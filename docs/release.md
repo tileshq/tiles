@@ -2,6 +2,8 @@
 
 The release workflow, `.github/workflows/release.yml`, has two channels ([ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)). Neither runs until the repository variable `PUBLIC` is `true`.
 
+Both wait on the nightly key. Until `scripts/install.sh` pins its public half as `nightly_signing_key`, the `gate` job builds no nightly and logs a notice saying so, and a release is any pushed `vX.Y.Z` tag, plain or annotated, as before: `git tag v0.4.1 && git push origin v0.4.1`. The commit that pins the key turns on the nightlies and the promotion below.
+
 ## Nightly
 
 Every 30 minutes the schedule starts a run whose first job, `gate` (`scripts/nightly-gate.py`), holds no secret and decides whether there is a nightly to build. It makes one only when:
@@ -9,7 +11,8 @@ Every 30 minutes the schedule starts a run whose first job, `gate` (`scripts/nig
 - `main`'s head is the commit the run started at;
 - that commit's CI run on `main` finished green;
 - it is ahead of the newest nightly;
-- the newest nightly and the newest failed nightly run are at least 6 hours old.
+- the newest nightly and the newest failed nightly run are at least 6 hours old;
+- `install.sh` pins a nightly key.
 
 Otherwise every other job is skipped, and the gate's log says why. The tag is `v<X.Y.Z>-nightly.<YYYYMMDD>.<run>`, X.Y.Z being the patch after the latest release.
 
@@ -21,6 +24,8 @@ To build one now, even inside the 6 hours, such as for a fix:
 gh workflow run release.yml -f channel=nightly
 ```
 
+Dispatched nightlies have a concurrency group of their own, apart from scheduled ones, so a schedule tick never replaces a dispatch that waits behind a running nightly. Within a group GitHub keeps one running and one pending run, and a newer pending run replaces an older one.
+
 ## Pausing nightlies and pulling a bad one
 
 1. `gh variable set PAUSE_NIGHTLY --body true` stops scheduled runs; a dispatch still builds.
@@ -29,7 +34,7 @@ gh workflow run release.yml -f channel=nightly
 
 ## Release
 
-A release promotes a nightly that was run. On the Mac that ran it:
+Once `install.sh` pins the nightly key, a release promotes a nightly that was run. On the Mac that ran it:
 
 ```sh
 tiles update --channel nightly v0.4.1-nightly.20260106.1480   # if it is not the one installed

@@ -955,19 +955,43 @@ class ReleaseBinary(unittest.TestCase):
         self.assertTrue(release_binary.scan(binary, self.ROOT, []))
         leaky = binary + b"/home/runner/work/tiles/crates/tiles-cli/src/main.rs"
         self.assertTrue(any(p.startswith("path ") for p in release_binary.scan(leaky, self.ROOT, [], nightly=True)))
-        # The release workflow passes --nightly only for a nightly's build.
-        workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
-        steps = {ReleaseDryRun.label(s): s for s in workflow["jobs"]["build"]["steps"]}
-        leak = steps[ReleaseDryRun.LEAK_CHECK]
-        self.assertIn(" ${FEATURES:+--nightly} ", leak["run"])
-        build = steps["Build, with every source path remapped and the tag as the version"]
-        for step in (leak, build):
-            self.assertEqual(step["env"]["FEATURES"], "${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}")
-            for channel, features in (("nightly", "nightly"), ("stable", "")):
-                self.assertEqual(github_expression(step["env"]["FEATURES"], {}, {"needs.gate.outputs.channel": channel}), features)
-        self.assertIn(' ${FEATURES:+--features "$FEATURES"} ', build["run"])
         manifest = tomllib.loads((HERE.parent / "crates/tiles-cli/Cargo.toml").read_text())
         self.assertEqual(manifest["features"], {"nightly": []})
+
+    def test_only_a_nightly_build_turns_on_the_feature_and_lets_the_leak_check_pass_it(self):
+        """The build job's build and leak-check steps, run as each channel's gate output resolves
+        their env, against a stub cargo and python3 that record their arguments."""
+        workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+        steps = {ReleaseDryRun.label(s): s for s in workflow["jobs"]["build"]["steps"]}
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        leak = steps[ReleaseDryRun.LEAK_CHECK]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "work/scripts").mkdir(parents=True)
+        (root / "work/scripts/release-rustflags.sh").write_text("echo --remap\n")
+        for tool in ("cargo", "python3"):
+            (root / "bin" / tool).write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / tool}.args\n")
+            (root / "bin" / tool).chmod(0o755)
+        target = "aarch64-apple-darwin"
+        for channel, nightly in (("nightly", True), ("stable", False)):
+            with self.subTest(channel):
+                context = {"needs.gate.outputs.channel": channel, "needs.gate.outputs.tag": "v0.4.1", "matrix.target": target}
+                for step in (build, leak):
+                    env = {k: github_expression(v, {}, context) for k, v in step["env"].items()}
+                    env.update(PATH=f"{root / 'bin'}:/usr/bin:/bin", GITHUB_WORKSPACE="/ws", HOME="/home/runner")
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root / "work", env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                pack = leak["env"]["TILES_DESIGN_PACK"]
+                self.assertEqual(
+                    (root / "cargo.args").read_text().splitlines(),
+                    ["build", "--release", "--locked", "-p", "tiles-cli", *(["--features", "nightly"] if nightly else []), "--target", target],
+                )
+                self.assertEqual(
+                    (root / "python3.args").read_text().splitlines(),
+                    ["scripts/check-release-binary.py", f"target/{target}/release/tiles", "--forbid", "/ws", "--forbid", "/home/runner",
+                     *(["--nightly"] if nightly else []), "--pack", pack],
+                )
 
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
@@ -2054,7 +2078,7 @@ class NightlyChannel(unittest.TestCase):
         return nightly_gate.Promotion(**base)
 
     def test_a_release_only_promotes_a_published_nightly_of_its_own_commit(self):
-        out, why = nightly_gate.promoted(self.promotion())
+        out, why = nightly_gate.promoted(self.promotion(), pinned=True)
         self.assertEqual(out, {"channel": "stable", "tag": "v0.4.1", "sha": self.HEAD, "previous": ""}, why)
         cases = {
             "a dispatch": dict(event="workflow_dispatch"),
@@ -2072,9 +2096,24 @@ class NightlyChannel(unittest.TestCase):
         }
         for name, change in cases.items():
             with self.subTest(name):
-                out, why = nightly_gate.promoted(self.promotion(**change))
+                out, why = nightly_gate.promoted(self.promotion(**change), pinned=True)
                 self.assertIsNone(out, why)
                 self.assertTrue(why)
+
+    def test_until_a_nightly_key_is_pinned_any_plain_release_tag_releases(self):
+        """With install.sh's nightly_signing_key empty no nightly can ship, so v0.4.1 or a hotfix
+        releases as before ADR-229: plain or annotated, with no Promotes message."""
+        for name, change in {
+            "a lightweight tag": dict(annotated=False, message="", nightly=None, nightly_sha=None),
+            "an annotated tag with any message": dict(message="Release 0.4.1\n", nightly=None, nightly_sha=None),
+        }.items():
+            with self.subTest(name):
+                out, why = nightly_gate.promoted(self.promotion(**change), pinned=False)
+                self.assertEqual(out, {"channel": "stable", "tag": "v0.4.1", "sha": self.HEAD, "previous": ""}, why)
+                self.assertIsNone(nightly_gate.promoted(self.promotion(**change), pinned=True)[0])
+        # Still only a pushed vX.Y.Z tag.
+        for change in (dict(event="workflow_dispatch"), dict(tag="v0.4.1-rc.1"), dict(tag="v0.4.1-nightly.20260106.1480")):
+            self.assertIsNone(nightly_gate.promoted(self.promotion(**change), pinned=False)[0], change)
 
     def test_prune_keeps_the_newest_twenty_and_any_a_release_promotes(self):
         releases = [{"tag_name": f"v0.4.1-nightly.202601{d:02d}.{d}", "prerelease": True} for d in range(1, 26)]
@@ -2123,11 +2162,18 @@ class NightlyChannel(unittest.TestCase):
         gh.chmod(0o755)
 
         runs = iter(range(100))
+        # The gate reads the pin from the install.sh beside it, as the gate job's checkout has it.
+        (root / "scripts").mkdir()
+        shutil.copy(HERE / "nightly-gate.py", root / "scripts")
+        installer = (HERE / "install.sh").read_text()
+
+        def pin(key: str) -> None:
+            (root / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{key}'", installer))
 
         def gate(command: str, **env) -> tuple[subprocess.CompletedProcess, str]:
             out = root / f"out-{next(runs)}"
             result = subprocess.run(
-                [sys.executable, str(HERE / "nightly-gate.py"), command],
+                [sys.executable, str(root / "scripts/nightly-gate.py"), command],
                 env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "GITHUB_REPOSITORY": "tileshq/tiles", "GITHUB_SHA": self.HEAD,
                      "GITHUB_RUN_NUMBER": "1480", "GITHUB_OUTPUT": str(out), **env},
                 capture_output=True,
@@ -2135,6 +2181,7 @@ class NightlyChannel(unittest.TestCase):
             )
             return result, out.read_text() if out.exists() else ""
 
+        pin("ssh-ed25519 AAAAnot-a-real-key tiles-nightly")
         result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout)
@@ -2149,8 +2196,24 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(out, "")
         self.assertIn("gh: not found", result.stderr)
+        # A plain tag promotes nothing, so with a key pinned it makes no release.
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.0", GITHUB_SHA="d" * 40)
+        self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+        self.assertIn("::error::v0.4.0 is not an annotated tag", result.stdout)
         result, _ = gate("prune", GITHUB_EVENT_NAME="schedule")
         self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        # With no key pinned, as install.sh ships today: no nightly, with a notice, and a plain tag releases.
+        pin("")
+        for event in ("schedule", "workflow_dispatch"):
+            result, out = gate("nightly", GITHUB_EVENT_NAME=event)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")
+            self.assertEqual(result.stdout, "::notice::install.sh pins no nightly key, so no nightly is published\n")
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.0", GITHUB_SHA="d" * 40)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(out, f"channel=stable\ntag=v0.4.0\nsha={'d' * 40}\nprevious=\n")
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.1-rc.1")
+        self.assertEqual((result.returncode, out), (1, ""), result.stdout)
 
     def test_promote_tags_only_a_published_signed_nightly_on_main_that_ran_here(self):
         """scripts/promote-nightly.sh against a throwaway origin, a stub tiles and a stub gh."""
@@ -2221,6 +2284,14 @@ class NightlyChannel(unittest.TestCase):
         result = promote(nightly, "v0.4.1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("is not signed by the Tiles nightly key", result.stderr)
+        # With no nightly key pinned there is nothing to promote; a plain tag releases instead.
+        pinned = (root / "clone/scripts/install.sh").read_text()
+        (root / "clone/scripts/install.sh").write_text("nightly_signing_key=''\n")
+        sign("nightly")
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("install.sh pins no nightly key", result.stderr)
+        (root / "clone/scripts/install.sh").write_text(pinned)
         sign("nightly")
         result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2247,8 +2318,12 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(doc["on"]["schedule"], [{"cron": "8,38 * * * *"}])
         self.assertEqual(doc["on"]["workflow_dispatch"]["inputs"]["channel"]["options"], ["nightly"])
         self.assertEqual(doc["concurrency"]["cancel-in-progress"], False)
-        for event, group in (("push", "release-stable"), ("schedule", "release-nightly"), ("workflow_dispatch", "release-nightly")):
-            self.assertEqual("release-" + github_expression("${{ " + doc["concurrency"]["group"].split("${{ ", 1)[1], {}, {"github.event_name": event}), group)
+        # A group keeps one pending run and a newer one replaces it, so a schedule tick must never
+        # share a group with a dispatch, and neither with a release.
+        prefix, expression = doc["concurrency"]["group"].split("${{ ", 1)
+        groups = {event: prefix + github_expression("${{ " + expression, {}, {"github.event_name": event}) for event in ("push", "schedule", "workflow_dispatch")}
+        self.assertEqual(len(set(groups.values())), 3, groups)
+        self.assertTrue(all(g.startswith("release-") for g in groups.values()), groups)
         jobs = doc["jobs"]
         gate = jobs["gate"]
         context = lambda event: {"github.repository": "tileshq/tiles", "github.event_name": event}  # noqa: E731

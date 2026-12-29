@@ -33,10 +33,12 @@
 # job waits for gate, which waits for it.
 #
 # Two channels share these jobs. A release comes from a pushed vX.Y.Z tag;
-# a tag with a dash starts nothing. The gate job lets it through only when
-# the tag is annotated and promotes a published nightly at the same commit
-# (scripts/promote-nightly.sh writes such a tag), so a release is always a
-# fresh build of a commit a nightly build of it was run from. A nightly comes
+# a tag with a dash starts nothing. Once install.sh pins a nightly key, the
+# gate job lets it through only when the tag is annotated and promotes a
+# published nightly at the same commit (scripts/promote-nightly.sh writes
+# such a tag), so a release is always a fresh build of a commit a nightly
+# build of it was run from; until then there is no nightly to promote, any
+# vX.Y.Z tag releases, and the gate builds no nightly. A nightly comes
 # from the schedule, every 30 minutes, or a dispatch: the gate job
 # (scripts/nightly-gate.py, no secret) makes one only when main's head has a
 # green CI run, is ahead of the newest nightly, and, on the schedule, the
@@ -68,10 +70,13 @@ on:
 permissions:
   contents: read
 
-# A nightly never cancels or waits on a release, and a release never on a
-# nightly.
+# A group holds one running and one pending run, and a newer pending run
+# replaces an older one. Releases, scheduled nightlies and dispatched
+# nightlies each have a group of their own, so a schedule tick never
+# replaces a dispatch waiting behind a running nightly, and neither channel
+# waits on the other.
 concurrency:
-  group: release-${{ github.event_name == 'push' && 'stable' || 'nightly' }}
+  group: release-${{ github.event_name == 'push' && 'stable' || github.event_name == 'workflow_dispatch' && 'nightly-dispatch' || 'nightly' }}
   cancel-in-progress: false
 
 env:
@@ -85,9 +90,10 @@ env:
 jobs:
   # Says which channel this run builds, and for a nightly whether there is
   # anything to build; with nothing to build every other job is skipped. It
-  # holds no secret and reads GitHub with this run's read-only token. For a
-  # release it refuses a tag that does not promote a published nightly at
-  # its commit.
+  # holds no secret and reads GitHub with this run's read-only token. Once
+  # install.sh pins a nightly key, it refuses a release tag that does not
+  # promote a published nightly at its commit; until then it builds no
+  # nightly.
   gate:
     if: vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
     runs-on: ubuntu-24.04
@@ -104,7 +110,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/nightly-gate.py
+          sparse-checkout: |
+            scripts/nightly-gate.py
+            scripts/install.sh
           sparse-checkout-cone-mode: false
       - name: Decide the channel, and for a nightly whether main has a new build
         id: gate

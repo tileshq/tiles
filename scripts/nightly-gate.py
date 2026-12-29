@@ -8,12 +8,14 @@ and writes `channel`, `tag`, `sha` and `previous` to $GITHUB_OUTPUT.
     nightly-gate.py nightly   a scheduled or dispatched run: a nightly of
                               main's head, or nothing (channel empty)
     nightly-gate.py stable    a pushed v* tag: a release, once the tag
-                              promotes a published nightly of its commit
+                              promotes a published nightly of its commit,
+                              or at once while install.sh pins no nightly key
     nightly-gate.py prune     prints the nightly tags past the newest KEEP
                               that no release names, oldest last
 
 A nightly is made only when all of these hold, else the run makes nothing
 and says why:
+  - scripts/install.sh pins a nightly key, so an install can check one;
   - main's head is the commit this run started at, so the workflow file
     that runs and the source it builds are one commit;
   - main's head has a CI run on push that finished green;
@@ -26,7 +28,8 @@ latest release, and it must sort above every nightly already published.
 A release tag must be vX.Y.Z, annotated, with a message that starts
 `Promotes v<nightly tag>`; that nightly must be a published prerelease at
 the tag's commit and older than the release (scripts/promote-nightly.sh
-writes such a tag).
+writes such a tag). While install.sh pins no nightly key there is no
+nightly to promote, so any vX.Y.Z tag, plain or annotated, is a release.
 """
 
 import json
@@ -36,6 +39,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 GAP_HOURS = 6
 KEEP = 20
@@ -43,6 +47,8 @@ RELEASE = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})")
 NIGHTLY = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})-nightly\.(\d{8})\.(\d{1,9})")
 PROMOTES = re.compile(r"Promotes (v[^\s;]+)")
 NIGHTLY_EVENTS = {"schedule", "workflow_dispatch"}
+INSTALL_SH = Path(__file__).resolve().parent / "install.sh"
+PIN = re.compile(r"^nightly_signing_key='(.*)'$", re.M)
 
 
 def version(tag: str) -> tuple[int, ...] | None:
@@ -57,6 +63,12 @@ def version(tag: str) -> tuple[int, ...] | None:
 
 def is_nightly(tag: str) -> bool:
     return NIGHTLY.fullmatch(tag) is not None
+
+
+def nightly_key_pinned() -> bool:
+    """Whether install.sh pins a nightly key, as its nightly_signing_key line."""
+    m = PIN.search(INSTALL_SH.read_text(encoding="utf-8"))
+    return bool(m and m[1])
 
 
 def when(stamp: str) -> datetime:
@@ -132,12 +144,16 @@ class Promotion:
     nightly_sha: str | None  # the commit the nightly's tag names
 
 
-def promoted(p: Promotion) -> tuple[dict[str, str] | None, str]:
-    """The release to make, as outputs, or None, and why it is refused."""
+def promoted(p: Promotion, pinned: bool) -> tuple[dict[str, str] | None, str]:
+    """The release to make, as outputs, or None, and why it is refused.
+    `pinned` is whether install.sh pins a nightly key; until it does no
+    nightly can ship, so a release promotes none."""
     if p.event != "push":
         return None, f"a release comes only from a pushed tag, not a {p.event} event"
     if not RELEASE.fullmatch(p.tag):
         return None, f"{p.tag} is not vX.Y.Z; a nightly's or any other tag with a dash makes no release"
+    if not pinned:
+        return {"channel": "stable", "tag": p.tag, "sha": p.run_sha, "previous": ""}, f"releasing {p.tag}; install.sh pins no nightly key, so it promotes no nightly"
     if not p.annotated:
         return None, f"{p.tag} is not an annotated tag; scripts/promote-nightly.sh makes one that names the nightly it promotes"
     m = PROMOTES.match(p.message.strip())
@@ -241,12 +257,16 @@ def main(argv: list[str]) -> int:
     env = dict(os.environ)
     command = argv[1] if len(argv) == 2 else ""
     if command == "nightly":
-        out, why = decide(nightly_facts(env))
-        print(why)
+        if nightly_key_pinned():
+            out, why = decide(nightly_facts(env))
+            print(why)
+        else:
+            out = None
+            print("::notice::install.sh pins no nightly key, so no nightly is published")
         write_outputs(out, env)
         return 0
     if command == "stable":
-        out, why = promoted(promotion_facts(env))
+        out, why = promoted(promotion_facts(env), nightly_key_pinned())
         if out is None:
             print(f"::error::{why}")
             return 1

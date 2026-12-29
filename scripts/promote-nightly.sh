@@ -8,6 +8,7 @@
 #
 # Run it on the Mac that ran the nightly, from a clone of the repository
 # with gh signed in. It refuses unless all of these hold:
+#   - install.sh pins a nightly key;
 #   - `tiles --version` on your PATH prints exactly that nightly, which is
 #     how the tag records that the nightly ran here;
 #   - the nightly is a published prerelease;
@@ -33,6 +34,10 @@ echo "$nightly" | grep -Eqx 'v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}-nightly\.[0-9]{
 echo "$release" | grep -Eqx 'v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}' ||
   fail "$release is not vX.Y.Z"
 
+key="$(sed -n "s/^nightly_signing_key='\(.*\)'\$/\1/p" "$(git rev-parse --show-toplevel)/scripts/install.sh")"
+[ -n "$key" ] ||
+  fail "install.sh pins no nightly key, so no nightly ships to promote; until it pins one, a pushed $release tag releases without one"
+
 # A nightly sorts below its own X.Y.Z, so vX.Y.Z is newer when its X.Y.Z is
 # at least the nightly's.
 core="${nightly%%-*}"
@@ -52,8 +57,6 @@ state="$(gh release view "$nightly" --repo "$repo" --json isDraft,isPrerelease -
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 gh release download "$nightly" --repo "$repo" --dir "$work" --pattern SHA256SUMS --pattern SHA256SUMS.sig
-key="$(sed -n "s/^nightly_signing_key='\(.*\)'\$/\1/p" "$(git rev-parse --show-toplevel)/scripts/install.sh")"
-[ -n "$key" ] || fail "install.sh pins no nightly key"
 printf 'tiles-nightly namespaces="tiles-nightly" %s\n' "$key" > "$work/allowed"
 ssh-keygen -Y verify -f "$work/allowed" -I tiles-nightly -n tiles-nightly -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" >/dev/null 2>&1 ||
   fail "$nightly's SHA256SUMS is not signed by the Tiles nightly key"

@@ -322,24 +322,19 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut out = Args::default();
     let mut args = args.iter();
     while let Some(a) = args.next() {
-        let channel = match a.as_str() {
-            "--channel" => Some(args.next().map_or("", String::as_str)),
-            other => other.strip_prefix("--channel="),
-        };
-        if let Some(word) = channel {
-            out.channel = Some(match word {
-                "stable" => Track::Stable,
-                "nightly" => Track::Nightly,
-                other => {
-                    return Err(format!(
-                        "--channel takes stable or nightly, not \"{}\"",
-                        sanitize::line(other, 40)
-                    ));
-                }
-            });
-            continue;
-        }
         match a.as_str() {
+            "--channel" => {
+                out.channel = Some(match args.next().map_or("", String::as_str) {
+                    "stable" => Track::Stable,
+                    "nightly" => Track::Nightly,
+                    other => {
+                        return Err(format!(
+                            "--channel takes stable or nightly, not \"{}\"",
+                            sanitize::line(other, 40)
+                        ));
+                    }
+                });
+            }
             "--check" => out.check = true,
             "--allow-older" => out.allow_older = true,
             flag if flag.starts_with('-') && flag != "-" => {
@@ -682,20 +677,28 @@ fn not_needed(line: String) -> String {
     }
 }
 
-/// What `--check` says of `latest` against this binary's version, for a
-/// `tiles` installed as `installed`.
+/// What `--check` says of `latest`, the newest on `track`, against this
+/// binary's version, for a `tiles` installed as `installed`.
 fn check_line(
     current: Option<Version>,
     latest: Version,
     repo: &str,
     installed: Installed,
+    track: Track,
 ) -> String {
+    let newest = newest_on(track);
     match current {
-        Some(c) if c == latest => format!("tiles {c} is the latest release of {repo}"),
-        Some(c) if c > latest => {
-            format!("tiles {c} is newer than the latest release of {repo}, v{latest}")
-        }
+        Some(c) if c == latest => format!("tiles {c} is {newest} of {repo}"),
+        Some(c) if c > latest => format!("tiles {c} is newer than {newest} of {repo}, v{latest}"),
         _ => available(latest, installed),
+    }
+}
+
+/// What the newest version `track` follows is called.
+fn newest_on(track: Track) -> &'static str {
+    match track {
+        Track::Stable => "the latest release",
+        Track::Nightly => "the newest build on the nightly track",
     }
 }
 
@@ -1128,6 +1131,7 @@ fn update_nightly(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> 
             newest(&source)?,
             &repo,
             installed,
+            Track::Nightly,
         )]);
     }
     let new = match args.tag {
@@ -1178,6 +1182,7 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             source.latest(cx, &repo)?,
             &repo,
             installed,
+            Track::Stable,
         )]);
     }
     let new = match (&source, public) {
@@ -2286,19 +2291,31 @@ pub fn doctor_line(
             "update check: {on}, but there is no HOME or {ENV_STATE_DIR} to keep its timestamp in, so it does not run"
         );
     };
+    let track = track(env, current, installed_here(env));
+    let (asks, newest) = match track {
+        Track::Stable => (
+            format!("{repo}'s latest release"),
+            format!("latest release of {repo}"),
+        ),
+        Track::Nightly => {
+            let newest = format!("{} of {repo}", newest_on(track));
+            (newest.clone(), newest)
+        }
+    };
     let seen = state
         .latest
+        .filter(|v| track == Track::Nightly || !v.is_nightly())
         .map_or_else(|| "none yet".to_string(), |v| format!("v{v}"));
     let line = match state.checked {
         None => format!(
-            "update check: {on}, not run yet; at most once a day it asks api.github.com for {repo}'s latest release"
+            "update check: {on}, not run yet; at most once a day it asks api.github.com for {asks}"
         ),
         Some(t) => format!(
-            "update check: {on}, last run {}, latest release of {repo} seen {seen}",
+            "update check: {on}, last run {}, {newest} seen {seen}",
             ago(t, now)
         ),
     };
-    if track(env, current, installed_here(env)) == Track::Nightly {
+    if track == Track::Nightly {
         format!("{line}; on the nightly track (tiles update --channel stable leaves it)")
     } else {
         line

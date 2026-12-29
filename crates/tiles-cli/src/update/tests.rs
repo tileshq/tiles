@@ -1893,12 +1893,12 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     assert_eq!(elsewhere(&update, Installed::InPlace), None);
     let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::Package),
+        super::check_line(old, new, "acme/tiles", Installed::Package, Track::Stable),
         "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it",
         "never the tiles update it refuses"
     );
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::InPlace),
+        super::check_line(old, new, "acme/tiles", Installed::InPlace, Track::Stable),
         "Tiles v0.1.5 is available; run tiles update"
     );
     assert_eq!(
@@ -2007,7 +2007,7 @@ fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
     assert_eq!(elsewhere(&check, Installed::Homebrew), None);
     let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::Homebrew),
+        super::check_line(old, new, "acme/tiles", Installed::Homebrew, Track::Stable),
         "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
     );
 }
@@ -2584,11 +2584,22 @@ fn channel_is_stable_or_nightly_and_a_nightly_tag_parses() {
         Some(Track::Nightly)
     );
     assert_eq!(
-        args(&["--channel=stable"]).unwrap().channel,
+        args(&["--channel", "stable"]).unwrap().channel,
         Some(Track::Stable)
     );
     assert_eq!(args(&["--check"]).unwrap().channel, None);
-    for bad in [&["--channel"][..], &["--channel", "beta"], &["--channel="]] {
+    // Only `--channel <word>`, as the usage line spells it.
+    for joined in ["--channel=stable", "--channel=nightly", "--channel="] {
+        assert_eq!(
+            args(&[joined]).unwrap_err(),
+            format!("update has no option \"{joined}\""),
+        );
+    }
+    for bad in [
+        &["--channel"][..],
+        &["--channel", "beta"],
+        &["--channel", ""],
+    ] {
         assert!(
             args(bad)
                 .unwrap_err()
@@ -2647,6 +2658,24 @@ fn the_nightly_track_installs_the_newest_build_signed_with_the_nightly_key() {
         again.run(&Args::default()).unwrap(),
         [format!(
             "tiles is already {NIGHTLY}, the newest on the nightly track; nothing to do"
+        )]
+    );
+    // --check on the track names the newest build on it, not a release.
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    assert_eq!(
+        again.run(&check).unwrap(),
+        [format!(
+            "tiles {NIGHTLY} is the newest build on the nightly track of tileshq/tiles"
+        )]
+    );
+    again.newest = Ok(Version::parse_release("9.9.10-nightly.20260101.1").unwrap());
+    assert_eq!(
+        again.run(&check).unwrap(),
+        [format!(
+            "tiles {NIGHTLY} is newer than the newest build on the nightly track of tileshq/tiles, v9.9.10-nightly.20260101.1"
         )]
     );
 }
@@ -2851,18 +2880,54 @@ fn the_notice_names_a_nightly_only_on_the_nightly_track() {
         Version::parse_release("9.9.10-nightly.20260103.8")
     );
     assert_eq!(read_state(&root.join("update-check.json")), seen);
+    let line = doctor_line(&env, NIGHTLY, Some(&seen), 10 * 86_400 + 60);
     assert!(
-        doctor_line(&env, NIGHTLY, Some(&seen), 10 * 86_400 + 60)
-            .ends_with("seen v9.9.10-nightly.20260103.8; on the nightly track (tiles update --channel stable leaves it)")
+        line.ends_with(", last run 1 min ago, the newest build on the nightly track of tileshq/tiles seen v9.9.10-nightly.20260103.8; on the nightly track (tiles update --channel stable leaves it)"),
+        "{line}"
+    );
+    // Back on the stable track, the nightly the last check saw is not
+    // named as a release.
+    let line = doctor_line(&env, "9.9.9", Some(&seen), 10 * 86_400 + 60);
+    assert!(
+        line.ends_with(", last run 1 min ago, latest release of tileshq/tiles seen none yet"),
+        "{line}"
     );
 }
 
 #[test]
-fn the_nightly_key_is_the_one_install_sh_pins_beside_the_release_key() {
-    let pinned = include_str!("../../../../scripts/install.sh")
-        .lines()
-        .find_map(|l| l.strip_prefix("nightly_signing_key='")?.strip_suffix('\''))
-        .unwrap();
-    assert_eq!(nightly_key(), pinned);
-    assert_ne!(nightly_key(), release_key());
+fn the_shipped_nightly_key_takes_no_other_signature() {
+    // install.sh pins no nightly key yet, so a nightly signed by any key is
+    // refused; once it pins one, these throwaway keys still are.
+    for (key, namespace) in [
+        ("other", "tiles-nightly"),
+        ("key", "tiles-nightly"),
+        ("key", "tiles-release"),
+    ] {
+        let mut m = nightly_machine(&format!("shipped-nightly-{key}-{namespace}"));
+        m.nightly_key = nightly_key().to_string();
+        sign(&m.root.join("nightly/SHA256SUMS"), key, namespace);
+        assert_eq!(
+            m.run(&Args {
+                channel: Some(Track::Nightly),
+                ..Args::default()
+            })
+            .unwrap_err(),
+            "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced",
+            "{key} {namespace}"
+        );
+        assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    }
+    // A release-key signature under tiles-release is no nightly's, even
+    // with that key pinned as the nightly key too.
+    let mut m = nightly_machine("shipped-nightly-release-namespace");
+    m.nightly_key = test_key();
+    sign(&m.root.join("nightly/SHA256SUMS"), "key", "tiles-release");
+    assert_eq!(
+        m.run(&Args {
+            channel: Some(Track::Nightly),
+            ..Args::default()
+        })
+        .unwrap_err(),
+        "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced"
+    );
 }
