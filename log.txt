@@ -1,0 +1,27 @@
+10:14:32Z screen 1280x800, visible frame 1280x705 at 0,30
+10:14:33Z whole-screen still WK-start
+10:14:51Z screen 1280x800, visible frame 1280x705 at 0,30
+10:14:52Z asked size 1000x690 pt of pid 4144
+10:14:52Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:14:52Z fits WK-open: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:14:52Z still WK-1-open (window 54)
+10:15:03Z screen 1280x800, visible frame 1280x705 at 0,30
+10:15:04Z fits WK-doctor-tab: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:15:04Z still WK-doctor-tab (window 54)
+10:15:10Z still WK-focus (window 54)
+10:15:18Z screen 1280x800, visible frame 1280x705 at 0,30
+10:15:18Z asked size 1000x690 pt of pid 4144
+10:15:18Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:15:18Z fits WK-replace: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:15:18Z whole-screen still WK-after-place
+10:15:19Z still WK-after-place-win (window 54)
+10:15:37Z whole-screen still WK-focus2
+10:15:37Z still WK-focus2-win (window 54)
+10:15:46Z screen 1280x800, visible frame 1280x705 at 0,30
+10:15:46Z fits WK-doctor: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:15:51Z still WK-2-doctor (window 54)
+10:16:03Z screen 1280x800, visible frame 1280x705 at 0,30
+10:16:04Z fits WK-cost-tab: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+10:16:14Z still WK-3-start (window 54)
+10:30:16Z still WK-4-end (window 54)
+10:30:31Z stopped pid 4144

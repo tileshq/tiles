@@ -1,0 +1,96 @@
+VM-A
+WK R-K1 composed screen start, echo and idle cost in Warp
+RC v0.4.0 release binary
+Grok weekly % start: 16.6% (not readable live)
+Grok weekly % after WK: 16.6% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  isPrerelease false; install.sh, SHA256SUMS, SHA256SUMS.sig and tiles-v0.4.0-aarch64-apple-darwin.tar.gz present
+  shasum -a 256 -c SHA256SUMS --ignore-missing: install.sh OK, tiles-v0.4.0-aarch64-apple-darwin.tar.gz OK
+  install.sh: Signature matches the release key; Checksum matches SHA256SUMS; installed tiles 0.4.0
+  vis: screen 1280x800, visible frame 1280x705 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 2.76 1.59 0.74 }; later at window list { 9.81 4.81 2.27 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Device Hub pid 655; Warp pid 931 and child pid 1125
+  step 0 still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr -l: no output, exit 0
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  cost.py 4b1d0355c31b02bb7b12304ec4d23112847e8503b990f2d8b83eae9f7dcec5b6
+
+Warp 0.2026.12.16.08.18.00, already installed
+open -na Warp; ps row: 4144 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+place 1000x690: fits place: window 1000x690 at 0,30, inside the visible frame 1280x705 at 0,30
+fits WK-open: window 1000x690 at 0,30
+geometry 0, 30, 1000, 690
+
+Focus:
+  leftover Warp pid 931 was in front after open -a. One title-bar click at screen 500,44 missed; front stayed 931.
+  leftover Warp window moved to 280,30 and left running. Second title-bar click at screen 120,44: front 4144.
+  leftover Warp window put back at 0,30 after this job's Warp was stopped.
+
+prompts_now: dialogs none at WK-start, WK-open, before doctor tab, before doctor, and at WK. No system dialog click.
+Warp banners: still WK-1-open shows restored session tabs in the sidebar and a black pane with no prompt text yet. No AI, agent, or Warpify banner. None clicked.
+still WK-focus2-win shows the cursor in this job's Warp window.
+
+Doctor:
+  fresh tab, bash doctor.sh warp
+  still WK-2-doctor shows stty size 40 89
+  size.txt 89 cols, 40 rows
+  terminal: warp, route kitty-precut
+  cell size: 8x16 device px
+  scale: 1
+  check exit 1
+  still shows fail coding tools: none of claude, codex, opencode or pi on PATH. Other check lines pass, including rows TILES_ROWS=40.
+
+Cost run:
+  fresh tab, bash WK.sh
+  size.txt 89 cols, 40 rows
+  load before { 10.88 7.52 3.72 }
+  still WK-3-start shows READY, assistant reply, the Signups by week chart, BLOCKEND, and an echo prompt
+  load after { 2.99 4.52 4.35 }
+  still WK-4-end shows the FAIL result line and cost exit 0
+  ON trace WK-s00: kitty-precut route, 40 rows by 89 columns, whole: line present
+  ON trace WK-s02: kitty-precut route, 40 rows by 89 columns, whole: line present
+
+WK-result.txt:
+WK | FAIL | start FAIL (start ms median ON 284.9 OFF 262.1 (Tiles adds 22.8), p90 ON 839.4 OFF 710.3, over 20+20 sessions; card ms median ON 292.1 OFF 262.1; C72's ratio against the stand-in alone: median x1.09 (C72 rule <= x1.10), p90 x1.18 (<= x1.15); per-pair ratio ON(i)/OFF(i) median x1.07, p90 x3.27 over 20 pairs; rule (b): C72's factors against the stand-in alone (median ON <= OFF x1.10, p90 ON <= OFF x1.15); load control: the bare stand-in's start median 262.1 against 400.0); echo PASS (echo ms median ON 0.37 OFF 0.07 (Tiles adds 0.29), p90 ON 1.19 OFF 0.23, 1000+1000 keys, 0 missed; C72's rule against the stand-in alone: ON <= 1.08; rule (b): C72's against the stand-in alone; load control: the bare stand-in's echo median 0.07 against 1.00); idle PASS (idle CPU % of the session's process tree over 60 s, median ON 0.00 OFF 0.00 (rule ON <= OFF + 0.5, C72), 3+3 sessions; bytes sent while idle ON 0 OFF 0; idle wakeups median ON 0 OFF 0); picture PASS (first picture write (kitty a=T/a=p or sixel) after BLOCKEND, ms median 10.0, max 12.9; late (over 1 s) or missing: none); ON traces PASS (20 ON traces, route kitty-precut; the card's 'whole:' line missing in none; 'compose: gave up' in none); load RECORD (1-minute load at each session 2.79 to 12.99, at the end 2.81 (recorded, not judged: the bare stand-in is the load control, rule (b)))
+
+FAIL (p90 only; compare SAI-459): start median ratio x1.09, p90 x1.18, echo ON 0.37 OFF 0.07 ms. B48 WK: start median ratio x1.07, p90 x1.16, echo ON 0.34 OFF 0.06 ms.
+
+WK FAIL
+
+Timings:
+  WK start 2026-12-29T10:14:32Z
+  WK end 2026-12-29T10:30:16Z
+  WK job wall 943.48 s
+
+gh auth status before WK push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 24

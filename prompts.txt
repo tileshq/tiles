@@ -1,0 +1,57 @@
+== prompts_now 10:14:32Z (WK-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+41 pid 931 layer 0 Warp: ~
+== prompts_now 10:14:51Z (WK-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+54 pid 4144 layer 0 Warp: zsh
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+41 pid 931 layer 0 Warp: ~
+== prompts_now 10:15:00Z (WK-before-doctor-tab)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+41 pid 931 layer 0 Warp: ~
+54 pid 4144 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:15:43Z (WK-before-doctor)
+dialogs: none
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+54 pid 4144 layer 0 Warp: ~
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:16:00Z (WK)
+dialogs: none
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+54 pid 4144 layer 0 Warp: bash
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
