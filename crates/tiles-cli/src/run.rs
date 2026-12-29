@@ -149,7 +149,7 @@ pub fn scale_fact(
     match found {
         Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
         None => format!(
-            "scale: 2 device px a CSS px, as the terminal proves none{}; {SCALE_HOW}",
+            "scale: 2 device px a CSS px, the default; the terminal reported no scale{}; {SCALE_HOW}",
             displays_none(displays)
         ),
     }
