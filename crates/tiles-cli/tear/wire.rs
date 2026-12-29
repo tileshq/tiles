@@ -59,7 +59,8 @@ const AGENTS: usize = SESSIONS.len();
 const BOUND: Duration = Duration::from_secs(30);
 /// The shape a pinned fault of this model needs, required of a share of
 /// the passing trials (tear's `cover`): an agent that dies with replies
-/// owed, about half what the pull request's 300 trials from seed 1 reach.
+/// owed, about half the 10.7% that 300 trials from seed 1 reach with the
+/// network moves weighed up.
 /// The two pinned tokens guard the fault of two servers carrying out theme
 /// sets in one step, a shape those trials reach too rarely for cover
 /// (ADR-208).
