@@ -1,0 +1,76 @@
+F R-F1 to R-F8 render half: every fixture, dark and light
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after F: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  release published 2026-12-28T22:50:08Z, isPrerelease false, 8 assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  342 in RC: 1
+  fixtures at tag: 40
+  auth-check branch pushed through guard, then deleted
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Rig sha256: all matched; rig files not staged
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+prompts_now F-start: dialogs none
+still F-start: desktop, no dialog
+
+F step 1:
+  forms exit 0
+  form count: 32
+  names: column bar line area area-labelled big-number multi-line grouped-bar stacked-bar stacked-100-bar lollipop dot-plot slope dumbbell bullet waterfall scatter histogram box-plot range-bands funnel diverging-bar bump small-multiples calendar-heatmap bar-line donut matrix timeline table band-line flow
+  342 in RC: 1
+  dot-plot     Ranked dots on faint tracks, measured from zero, for comparing amounts.
+  fixture count: 40
+  step 1 PASS
+
+F step 2:
+  every top-level fixture dark and light exit 0
+  40 fixtures, 80 renders
+  no missing PNG, no empty PNG
+  step 2 PASS
+
+F step 3:
+  table-worst, flow-worst, flow-one-row, line-log-worst, scatter-log, bar-ms, stack5, csvbar, timeline-worst, multi-line-rtl, bump-worst, big-number-worst, dot-plot-worst, calendar-heatmap-432, bump-432, dot-plot-432: all exit 0
+  step 3 PASS
+
+F step 4 refusals:
+  donut-six-parts exit 1, no PNG
+  tiles: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+  pie exit 1, no PNG
+  tiles: Tiles read claim.kind as compare.
+  tiles: Tiles read claim.tone as neutral.
+  tiles: form: "pie" is not a form; use donut, the nearest form: it splits a whole into two to five parts
+  step 4 PASS
+
+F step 5:
+  png count including stills: 97
+  render png count: 96
+  sizes in png-sizes.txt
+  step 5 PASS
+
+prompts_now F-end: dialogs none
+A4 look and contact sheet: judged on fm-vps from these PNGs; no colour written here
+
+Verdicts:
+  F PASS
+
+gh auth status before F push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+F job wall 17.94 s
+F start 2026-12-29T08:09:25Z end 2026-12-29T08:09:43Z

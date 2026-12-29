@@ -1,0 +1,98 @@
+area-labelled dark exit 0
+area-labelled light exit 0
+area dark exit 0
+area light exit 0
+band-line dark exit 0
+band-line light exit 0
+bar-line-combo dark exit 0
+bar-line-combo light exit 0
+bar-line dark exit 0
+bar-line light exit 0
+bar dark exit 0
+bar light exit 0
+big-number-count dark exit 0
+big-number-count light exit 0
+big-number dark exit 0
+big-number light exit 0
+box-plot dark exit 0
+box-plot light exit 0
+bullet dark exit 0
+bullet light exit 0
+bump dark exit 0
+bump light exit 0
+calendar-heatmap dark exit 0
+calendar-heatmap light exit 0
+column-target dark exit 0
+column-target light exit 0
+column dark exit 0
+column light exit 0
+diverging-bar dark exit 0
+diverging-bar light exit 0
+donut dark exit 0
+donut light exit 0
+dot-plot dark exit 0
+dot-plot light exit 0
+dumbbell dark exit 0
+dumbbell light exit 0
+flow dark exit 0
+flow light exit 0
+funnel dark exit 0
+funnel light exit 0
+grouped-bar dark exit 0
+grouped-bar light exit 0
+histogram dark exit 0
+histogram light exit 0
+line dark exit 0
+line light exit 0
+lollipop dark exit 0
+lollipop light exit 0
+matrix-revenue dark exit 0
+matrix-revenue light exit 0
+matrix dark exit 0
+matrix light exit 0
+multi-line-target dark exit 0
+multi-line-target light exit 0
+multi-line dark exit 0
+multi-line light exit 0
+range-bands dark exit 0
+range-bands light exit 0
+scatter-bubble dark exit 0
+scatter-bubble light exit 0
+scatter dark exit 0
+scatter light exit 0
+slope dark exit 0
+slope light exit 0
+small-multiples dark exit 0
+small-multiples light exit 0
+stacked-100-bar dark exit 0
+stacked-100-bar light exit 0
+stacked-bar dark exit 0
+stacked-bar light exit 0
+step-line dark exit 0
+step-line light exit 0
+table dark exit 0
+table light exit 0
+timeline-today dark exit 0
+timeline-today light exit 0
+timeline dark exit 0
+timeline light exit 0
+waterfall dark exit 0
+waterfall light exit 0
+table-worst exit 0
+flow-worst exit 0
+flow-one-row exit 0
+line-log-worst exit 0
+scatter-log exit 0
+bar-ms exit 0
+stack5 exit 0
+csvbar exit 0
+timeline-worst exit 0
+multi-line-rtl exit 0
+bump-worst exit 0
+big-number-worst exit 0
+dot-plot-worst exit 0
+calendar-heatmap-432 exit 0
+bump-432 exit 0
+dot-plot-432 exit 0
+donut-six-parts exit 1
+pie exit 1

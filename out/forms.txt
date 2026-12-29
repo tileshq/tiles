@@ -1,0 +1,129 @@
+column       Vertical bars in data order, one per period or category, each carrying its value. Takes a target rule.
+               x       Category, required: the period or category under each bar
+               y       Number, required: the bar's value
+bar          Horizontal bars ranked largest first, labelled on the left, each carrying its value.
+               x       Category, required: the category beside each bar
+               y       Number, required: the bar's value
+line         One line across ordered periods, with a point on each value. Takes a target rule, a step line and a log scale.
+               x       Category, required: the ordered period on the horizontal axis
+               y       Number, required: the value
+area         One filled line from a zero baseline across ordered periods. Takes a target rule and a step line.
+               x       Category, required: the ordered period on the horizontal axis
+               y       Number, required: the value
+area-labelled The area variant that edges the fill with its line and writes the value at the highlighted period. Takes a target rule and a step line.
+               x       Category, required: the ordered period on the horizontal axis
+               y       Number, required: the value
+big-number   One headline number: the last row's value over a sparkline of the rows, which names where it starts, with an optional target.
+               y       Number, required: the measure; the last row is the headline
+               x       Category, optional: the period of each row, for the sparkline; monthly YYYY-MM periods name its start as "12 months ago"
+               target  Number, optional: the goal for the headline value
+multi-line   Several lines across ordered periods, one per series; the highlighted series takes the accent. Takes a target rule, a step line and a log scale.
+               x       Category, required: the ordered period on the horizontal axis
+               y       Number, required: the value
+               series  Category, required: which line each row belongs to
+grouped-bar  Columns side by side for each category, one per series.
+               x       Category, required: the category of each group
+               y       Number, required: the bar's value
+               series  Category, required: which bar in the group
+stacked-bar  Columns stacked from zero, one segment per series, with the total on top.
+               x       Category, required: the category of each stack
+               y       Number, required: the segment's value
+               series  Category, required: which segment
+stacked-100-bar Each category's mix as a horizontal bar stacked to 100%, one segment per series with its share written inside; naming a series ranks the bars by its share.
+               x       Category, required: the category of each bar
+               y       Number, required: the segment's value; each bar's values are drawn as shares of their sum
+               series  Category, required: which segment
+lollipop     Ranked stems ending in a dot, largest first, each carrying its value, with the average marked by a dashed rule over a value axis. Takes an axis title.
+               x       Category, required: the category beside each stem
+               y       Number, required: the value
+               average Number, optional: the average to mark, such as the average across all payments; the first row's number is used, and when left out the rows' own mean, which one row does not draw
+dot-plot     Ranked dots on faint tracks, measured from zero, for comparing amounts.
+               x       Category, required: the category beside each dot
+               y       Number, required: the value
+slope        Each series' change between two periods, as lines from the first to the second.
+               x       Category, required: the period; the first and last periods are drawn
+               y       Number, required: the value
+               series  Category, required: which line each row belongs to
+dumbbell     The change between two values per category: a grey dot for the first, an accent dot for the second, joined by a bar, largest change first. Takes an axis title.
+               x       Category, required: the category of each row
+               lo      Number, required: the first value, such as before; drawn grey
+               hi      Number, required: the second value, such as after; drawn in the accent
+bullet       A value against its target per row: a bar on a track with a target tick. Takes an axis title.
+               x       Category, required: the name of each measure
+               y       Number, required: the actual value
+               target  Number, required: the goal
+waterfall    Signed steps from zero to a total: rises in the accent, falls in a lighter tint of it, red only on a bad claim. Takes a closing total: when the last row is the total, name it in total; total false keeps every row a step.
+               x       Category, required: the name of each step
+               y       Number, required: the signed change; the last row may instead be the closing total, named in total
+scatter      Two measures per item as points, optionally sized by a third and cut into named quarters; highlighted items are labelled. Takes a log scale.
+               x       Number, required: the horizontal measure
+               y       Number, required: the vertical measure
+               label   Category, optional: the item's name, used for highlight and labels
+               size    Number, optional: a third measure of zero or more, drawn as each point's area
+histogram    How values spread: touching columns counting each bin over a value axis. Send each value and Tiles bins them, or send bin starts in x with counts in y; a threshold draws a dashed rule and colours the bins from it on. Takes an axis title.
+               x       Number, required: each value, such as minutes to first touch, or each bin's start when y gives the counts
+               y       Number, optional: the count in each bin, with x as the bin's start; send bin starts an equal step apart, with a row of y 0 for an empty bin, or leave y out and send the values
+               threshold Number, optional: a limit the title names, such as an SLA of 15; the first row's number is used, and the bins from it on take the accent
+box-plot     How values spread in each group: a box from the 25th to the 75th percentile with the median across it, whiskers to the furthest values within 1.5 boxes, and dots past them. Send one row per value; Tiles computes the rest. Takes an axis title.
+               x       Category, required: the group each value belongs to
+               y       Number, required: one value, such as one deal's days to close
+range-bands  A spread per category from precomputed bounds: a light band from lo to hi, an optional darker inner band and a dot at the middle value, such as the 5th to 95th percentile, the middle half and the median. Takes an axis title.
+               x       Category, required: the category of each row, one row each
+               lo      Number, required: the low end of the outer band, such as the 5th percentile
+               hi      Number, required: the high end of the outer band, such as the 95th percentile
+               mid     Number, optional: the middle value drawn as a dot, such as the median
+               inner_lo Number, optional: the low end of the darker inner band, such as the 25th percentile; needs inner_hi
+               inner_hi Number, optional: the high end of the inner band, such as the 75th percentile; needs inner_lo
+funnel       How many reach each step of a process, in order: a bar per step over a ghost of the step before, each written with its share of the step before.
+               x       Category, required: the step, in the order people pass through them
+               y       Number, required: how many reached the step
+diverging-bar Signed differences from a reference, such as points above or below target: bars either side of a zero rule, largest first, each with its signed value.
+               x       Category, required: the category of each bar
+               y       Number, required: the signed difference, such as points above (+) or below (-) target
+bump         How rankings change over time: one line per series through its rank in each period, first at the top. Send the measure and Tiles ranks the series in each period, largest first.
+               x       Category, required: the period, in time order
+               y       Number, required: the measure each series is ranked by in its period, such as payment volume
+               series  Category, required: what is ranked, such as each payment method
+small-multiples One small line chart per series on a shared scale, for comparing the shape of several trends without a tangle: each panel draws its own line over the others in faint grey, up to 12 panels.
+               x       Category, required: the period, in time order
+               y       Number, required: the value
+               series  Category, required: the panel each row belongs to, such as each segment
+calendar-heatmap When something happens across two time scales, such as hour of day by weekday: a grid of cells shaded from light to the accent by value. Name a row, a column or both in highlight to write those cells' values.
+               x       Category, required: the column, such as the hour
+               row     Category, required: the row, such as the weekday
+               y       Number, required: the value that shades each cell, such as contacts per hour
+bar-line     Wide columns side by side for each category, one per series, carrying their values over them (in compact form when full numbers do not fit, a series in two figures where three do not, or per-label with a left axis on a narrow card), with a line of a second measure drawn across the same plot in a series colour of its own on a zero-anchored right-hand axis sharing the columns' gridlines, each point labelled on a knockout patch: such as a count and its base as columns with their rate as the line. The line's values take line_unit.
+               x       Category, required: the category or period of each group
+               y       Number, required: the column's value, or a list of measure columns (omitting series) for wide rows; at most 4 measures, 3 beside a highlight, as the line takes a colour of its own
+               series  Category, optional: which column in the group, such as count and base; leave it out for one column per category, or when fields.y lists measure columns
+               line    Number, required: the line's value for the category, such as a rate, on its own right-hand axis; one value per category, on any of its rows
+donut        How a whole splits into two to five parts, such as a bill by service: a ring of parts, largest first from the top, the total in the centre and each part's amount and share listed beside it. Name one part in highlight to give it the accent; with six or more parts, keep the four largest and group the rest as Other.
+               x       Category, required: the part, such as a service
+               y       Number, required: the part's amount, zero or more; shares are drawn of the parts' sum
+matrix       When each value sits where two categories meet and every number matters, such as a cohort's share still active by month since signup, or a pivot of counts: a table of cells, each writing its value and shaded from light to the accent by it. A missing cell stays empty. Name a row then a column in highlight, in that order, to ring the one cell where they meet. One measure over a run of periods for a few series, such as revenue by month for each region, goes on a line (multi-line) rather than this grid.
+               x       Category, required: the column, such as months since signup
+               row     Category, required: the row, such as the signup month
+               y       Number, required: the value each cell writes and is shaded by, such as the share still active
+timeline     One bar per row from its start to its end, in the order sent, its length written beside it, such as the jobs of a CI run or the work to a release. Start and end are numbers, or ISO dates and times on a time axis. A progress column fills each bar from its start, and today draws a dashed rule. Takes an axis title.
+               x       Category, required: the name of each row, such as a job or a task, one row each
+               start   Category, required: where the bar starts: a number, such as seconds from the run's start, or an ISO date or time such as 2026-12-22
+               end     Category, required: where the bar ends, as start is sent and no earlier
+               progress Number, optional: the share done, from 0 to 1, filled from the start
+table        A small table of up to 12 rows and 6 columns: each row's name, then the measure the title is about with a bar beside each value, the rows sorted by it largest first and the rows the title names leading; then the other columns fields.columns lists, in its order; then an optional small trend line per row and a plain chip of text at each row's end; and a total row under a rule when total names it.
+               x       Category, required: the row's name, one row per name
+               y       Number, required: the measure the title is about: the rows are sorted by it, largest first, and each value carries a bar
+               columns Category, optional: a list of the other columns to show, numbers or text, in the order listed
+               trend   Number, optional: a list of columns, oldest period first, drawn as a small trend line in each row
+               chip    Category, optional: a short word for each row, such as its status, written in a plain chip at the row's end
+band-line    How a spread moves over time: a middle line in a darker inner band inside a lighter outer band across ordered periods, such as a median latency with its middle half and its 5th to 95th percentile. Send each period's line in y with its bounds in lo and hi (inner_lo and inner_hi for the inner band), or one row per value in y alone, and Tiles computes each period's median, middle half and 5th to 95th percentile. With a target, the stretch of the outer band past it is marked, in red for a bad finding.
+               x       Category, required: the ordered period, such as a 15-minute window; one row per period with lo and hi, or any number with y alone
+               y       Number, required: the middle line, such as the median, with lo and hi; or, without them, one value, such as one request's latency, for Tiles to summarise
+               lo      Number, optional: the low end of the outer band, such as the 5th percentile; needs hi
+               hi      Number, optional: the high end of the outer band, such as the 95th percentile; needs lo
+               inner_lo Number, optional: the low end of the darker inner band, such as the 25th percentile; needs inner_hi, lo and hi
+               inner_hi Number, optional: the high end of the inner band, such as the 75th percentile; needs inner_lo, lo and hi
+flow         How a count splits and joins across two to four stages, such as runs that pass, fail, then pass on retry: a ribbon per flow as thick as its count, each node written with its count and its share of the first stage.
+               x       Category, required: the node a flow leaves; a node nothing enters starts the first stage
+               to      Category, required: the node it reaches, in the next stage
+               y       Number, required: how many went that way
+               label   Category, optional: the flow's own name, written on it when the highlight names it

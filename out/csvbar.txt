@@ -1,0 +1,2 @@
+tiles: Tiles read claim.kind as compare.
+tiles: Tiles read claim.tone as neutral.

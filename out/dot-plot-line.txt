@@ -1,0 +1,1 @@
+dot-plot     Ranked dots on faint tracks, measured from zero, for comparing amounts.

@@ -1,0 +1,388 @@
+== area-dark.png
+/Users/lume/b46/out/F/area-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== area-labelled-dark.png
+/Users/lume/b46/out/F/area-labelled-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== area-labelled-light.png
+/Users/lume/b46/out/F/area-labelled-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== area-light.png
+/Users/lume/b46/out/F/area-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== band-line-dark.png
+/Users/lume/b46/out/F/band-line-dark.png
+  pixelWidth: 1280
+  pixelHeight: 754
+== band-line-light.png
+/Users/lume/b46/out/F/band-line-light.png
+  pixelWidth: 1280
+  pixelHeight: 754
+== bar-dark.png
+/Users/lume/b46/out/F/bar-dark.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== bar-light.png
+/Users/lume/b46/out/F/bar-light.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== bar-line-combo-dark.png
+/Users/lume/b46/out/F/bar-line-combo-dark.png
+  pixelWidth: 1280
+  pixelHeight: 774
+== bar-line-combo-light.png
+/Users/lume/b46/out/F/bar-line-combo-light.png
+  pixelWidth: 1280
+  pixelHeight: 774
+== bar-line-dark.png
+/Users/lume/b46/out/F/bar-line-dark.png
+  pixelWidth: 1280
+  pixelHeight: 774
+== bar-line-light.png
+/Users/lume/b46/out/F/bar-line-light.png
+  pixelWidth: 1280
+  pixelHeight: 774
+== bar-ms.png
+/Users/lume/b46/out/F/bar-ms.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== big-number-count-dark.png
+/Users/lume/b46/out/F/big-number-count-dark.png
+  pixelWidth: 1280
+  pixelHeight: 504
+== big-number-count-light.png
+/Users/lume/b46/out/F/big-number-count-light.png
+  pixelWidth: 1280
+  pixelHeight: 504
+== big-number-dark.png
+/Users/lume/b46/out/F/big-number-dark.png
+  pixelWidth: 1280
+  pixelHeight: 554
+== big-number-light.png
+/Users/lume/b46/out/F/big-number-light.png
+  pixelWidth: 1280
+  pixelHeight: 554
+== big-number-worst.png
+/Users/lume/b46/out/F/big-number-worst.png
+  pixelWidth: 1280
+  pixelHeight: 592
+== box-plot-dark.png
+/Users/lume/b46/out/F/box-plot-dark.png
+  pixelWidth: 1280
+  pixelHeight: 648
+== box-plot-light.png
+/Users/lume/b46/out/F/box-plot-light.png
+  pixelWidth: 1280
+  pixelHeight: 648
+== bullet-dark.png
+/Users/lume/b46/out/F/bullet-dark.png
+  pixelWidth: 1280
+  pixelHeight: 678
+== bullet-light.png
+/Users/lume/b46/out/F/bullet-light.png
+  pixelWidth: 1280
+  pixelHeight: 678
+== bump-432.png
+/Users/lume/b46/out/F/bump-432.png
+  pixelWidth: 432
+  pixelHeight: 394
+== bump-dark.png
+/Users/lume/b46/out/F/bump-dark.png
+  pixelWidth: 1280
+  pixelHeight: 750
+== bump-light.png
+/Users/lume/b46/out/F/bump-light.png
+  pixelWidth: 1280
+  pixelHeight: 750
+== bump-worst.png
+/Users/lume/b46/out/F/bump-worst.png
+  pixelWidth: 1280
+  pixelHeight: 788
+== calendar-heatmap-432.png
+/Users/lume/b46/out/F/calendar-heatmap-432.png
+  pixelWidth: 432
+  pixelHeight: 333
+== calendar-heatmap-dark.png
+/Users/lume/b46/out/F/calendar-heatmap-dark.png
+  pixelWidth: 1280
+  pixelHeight: 734
+== calendar-heatmap-light.png
+/Users/lume/b46/out/F/calendar-heatmap-light.png
+  pixelWidth: 1280
+  pixelHeight: 734
+== column-dark.png
+/Users/lume/b46/out/F/column-dark.png
+  pixelWidth: 1280
+  pixelHeight: 736
+== column-light.png
+/Users/lume/b46/out/F/column-light.png
+  pixelWidth: 1280
+  pixelHeight: 736
+== column-target-dark.png
+/Users/lume/b46/out/F/column-target-dark.png
+  pixelWidth: 1280
+  pixelHeight: 738
+== column-target-light.png
+/Users/lume/b46/out/F/column-target-light.png
+  pixelWidth: 1280
+  pixelHeight: 738
+== csvbar.png
+/Users/lume/b46/out/F/csvbar.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== diverging-bar-dark.png
+/Users/lume/b46/out/F/diverging-bar-dark.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== diverging-bar-light.png
+/Users/lume/b46/out/F/diverging-bar-light.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== donut-dark.png
+/Users/lume/b46/out/F/donut-dark.png
+  pixelWidth: 1280
+  pixelHeight: 612
+== donut-light.png
+/Users/lume/b46/out/F/donut-light.png
+  pixelWidth: 1280
+  pixelHeight: 612
+== dot-plot-432.png
+/Users/lume/b46/out/F/dot-plot-432.png
+  pixelWidth: 432
+  pixelHeight: 361
+== dot-plot-dark.png
+/Users/lume/b46/out/F/dot-plot-dark.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== dot-plot-light.png
+/Users/lume/b46/out/F/dot-plot-light.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== dot-plot-worst.png
+/Users/lume/b46/out/F/dot-plot-worst.png
+  pixelWidth: 1280
+  pixelHeight: 722
+== dumbbell-dark.png
+/Users/lume/b46/out/F/dumbbell-dark.png
+  pixelWidth: 1280
+  pixelHeight: 658
+== dumbbell-light.png
+/Users/lume/b46/out/F/dumbbell-light.png
+  pixelWidth: 1280
+  pixelHeight: 658
+== F-start.png
+/Users/lume/b46/out/F/F-start.png
+  pixelWidth: 1280
+  pixelHeight: 800
+== flow-dark.png
+/Users/lume/b46/out/F/flow-dark.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== flow-light.png
+/Users/lume/b46/out/F/flow-light.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== flow-one-row.png
+/Users/lume/b46/out/F/flow-one-row.png
+  pixelWidth: 1280
+  pixelHeight: 684
+== flow-worst.png
+/Users/lume/b46/out/F/flow-worst.png
+  pixelWidth: 1280
+  pixelHeight: 942
+== funnel-dark.png
+/Users/lume/b46/out/F/funnel-dark.png
+  pixelWidth: 1280
+  pixelHeight: 664
+== funnel-light.png
+/Users/lume/b46/out/F/funnel-light.png
+  pixelWidth: 1280
+  pixelHeight: 664
+== grouped-bar-dark.png
+/Users/lume/b46/out/F/grouped-bar-dark.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== grouped-bar-light.png
+/Users/lume/b46/out/F/grouped-bar-light.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== histogram-dark.png
+/Users/lume/b46/out/F/histogram-dark.png
+  pixelWidth: 1280
+  pixelHeight: 742
+== histogram-light.png
+/Users/lume/b46/out/F/histogram-light.png
+  pixelWidth: 1280
+  pixelHeight: 742
+== line-dark.png
+/Users/lume/b46/out/F/line-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== line-light.png
+/Users/lume/b46/out/F/line-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== line-log-worst.png
+/Users/lume/b46/out/F/line-log-worst.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== lollipop-dark.png
+/Users/lume/b46/out/F/lollipop-dark.png
+  pixelWidth: 1280
+  pixelHeight: 810
+== lollipop-light.png
+/Users/lume/b46/out/F/lollipop-light.png
+  pixelWidth: 1280
+  pixelHeight: 810
+== matrix-dark.png
+/Users/lume/b46/out/F/matrix-dark.png
+  pixelWidth: 1280
+  pixelHeight: 620
+== matrix-light.png
+/Users/lume/b46/out/F/matrix-light.png
+  pixelWidth: 1280
+  pixelHeight: 620
+== matrix-revenue-dark.png
+/Users/lume/b46/out/F/matrix-revenue-dark.png
+  pixelWidth: 1280
+  pixelHeight: 956
+== matrix-revenue-light.png
+/Users/lume/b46/out/F/matrix-revenue-light.png
+  pixelWidth: 1280
+  pixelHeight: 956
+== multi-line-dark.png
+/Users/lume/b46/out/F/multi-line-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== multi-line-light.png
+/Users/lume/b46/out/F/multi-line-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== multi-line-rtl.png
+/Users/lume/b46/out/F/multi-line-rtl.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== multi-line-target-dark.png
+/Users/lume/b46/out/F/multi-line-target-dark.png
+  pixelWidth: 1280
+  pixelHeight: 768
+== multi-line-target-light.png
+/Users/lume/b46/out/F/multi-line-target-light.png
+  pixelWidth: 1280
+  pixelHeight: 768
+== range-bands-dark.png
+/Users/lume/b46/out/F/range-bands-dark.png
+  pixelWidth: 1280
+  pixelHeight: 728
+== range-bands-light.png
+/Users/lume/b46/out/F/range-bands-light.png
+  pixelWidth: 1280
+  pixelHeight: 728
+== scatter-bubble-dark.png
+/Users/lume/b46/out/F/scatter-bubble-dark.png
+  pixelWidth: 1280
+  pixelHeight: 764
+== scatter-bubble-light.png
+/Users/lume/b46/out/F/scatter-bubble-light.png
+  pixelWidth: 1280
+  pixelHeight: 764
+== scatter-dark.png
+/Users/lume/b46/out/F/scatter-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== scatter-light.png
+/Users/lume/b46/out/F/scatter-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== scatter-log.png
+/Users/lume/b46/out/F/scatter-log.png
+  pixelWidth: 1280
+  pixelHeight: 760
+== slope-dark.png
+/Users/lume/b46/out/F/slope-dark.png
+  pixelWidth: 1280
+  pixelHeight: 738
+== slope-light.png
+/Users/lume/b46/out/F/slope-light.png
+  pixelWidth: 1280
+  pixelHeight: 738
+== small-multiples-dark.png
+/Users/lume/b46/out/F/small-multiples-dark.png
+  pixelWidth: 1280
+  pixelHeight: 768
+== small-multiples-light.png
+/Users/lume/b46/out/F/small-multiples-light.png
+  pixelWidth: 1280
+  pixelHeight: 768
+== stack5.png
+/Users/lume/b46/out/F/stack5.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== stacked-100-bar-dark.png
+/Users/lume/b46/out/F/stacked-100-bar-dark.png
+  pixelWidth: 1280
+  pixelHeight: 740
+== stacked-100-bar-light.png
+/Users/lume/b46/out/F/stacked-100-bar-light.png
+  pixelWidth: 1280
+  pixelHeight: 740
+== stacked-bar-dark.png
+/Users/lume/b46/out/F/stacked-bar-dark.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== stacked-bar-light.png
+/Users/lume/b46/out/F/stacked-bar-light.png
+  pixelWidth: 1280
+  pixelHeight: 798
+== step-line-dark.png
+/Users/lume/b46/out/F/step-line-dark.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== step-line-light.png
+/Users/lume/b46/out/F/step-line-light.png
+  pixelWidth: 1280
+  pixelHeight: 730
+== table-dark.png
+/Users/lume/b46/out/F/table-dark.png
+  pixelWidth: 1280
+  pixelHeight: 664
+== table-light.png
+/Users/lume/b46/out/F/table-light.png
+  pixelWidth: 1280
+  pixelHeight: 664
+== table-worst.png
+/Users/lume/b46/out/F/table-worst.png
+  pixelWidth: 1280
+  pixelHeight: 1038
+== timeline-dark.png
+/Users/lume/b46/out/F/timeline-dark.png
+  pixelWidth: 1280
+  pixelHeight: 718
+== timeline-light.png
+/Users/lume/b46/out/F/timeline-light.png
+  pixelWidth: 1280
+  pixelHeight: 718
+== timeline-today-dark.png
+/Users/lume/b46/out/F/timeline-today-dark.png
+  pixelWidth: 1280
+  pixelHeight: 748
+== timeline-today-light.png
+/Users/lume/b46/out/F/timeline-today-light.png
+  pixelWidth: 1280
+  pixelHeight: 748
+== timeline-worst.png
+/Users/lume/b46/out/F/timeline-worst.png
+  pixelWidth: 1280
+  pixelHeight: 786
+== waterfall-dark.png
+/Users/lume/b46/out/F/waterfall-dark.png
+  pixelWidth: 1280
+  pixelHeight: 754
+== waterfall-light.png
+/Users/lume/b46/out/F/waterfall-light.png
+  pixelWidth: 1280
+  pixelHeight: 754
