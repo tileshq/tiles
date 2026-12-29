@@ -976,6 +976,44 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     Some(found)
 }
 
+/// The terminal a herdr pane runs in, by a variable of its own that herdr
+/// leaves in the pane: herdr sets `TERM` and `TERM_PROGRAM` itself and takes
+/// out `KITTY_WINDOW_ID`, `WEZTERM_PANE` and `ITERM_SESSION_ID`, but keeps the
+/// rest of the shell it was started from (herdr 0.9.5, read in a lab on
+/// 29 December 2026). Ghostty's and Warp's are read by `terminal_from_env`
+/// already; Terminal.app is named by the bundle macOS starts its shells
+/// from. herdr answers the terminal's questions itself, so these are all
+/// that names it (ADR-236). Only an unknown terminal no override names, in
+/// a herdr pane, is named so.
+fn behind_herdr(
+    env: &dyn Fn(&str) -> Option<String>,
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: Option<Terminal>,
+) -> Option<(Terminal, &'static str)> {
+    let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
+    if multiplexer != Some(Multiplexer::Herdr) || terminal != Terminal::Unknown || forced.is_some()
+    {
+        None
+    } else if env("__CFBundleIdentifier").is_some_and(|b| b == "com.apple.Terminal") {
+        Some((
+            Terminal::AppleTerminal,
+            "__CFBundleIdentifier=com.apple.Terminal left in the herdr pane",
+        ))
+    } else if has("REX_BLOCK") || has("REX_BIN_DIR") || has("REX_SESSION") {
+        Some((Terminal::Rex, "REX_* left in the herdr pane"))
+    } else if has("KITTY_PID") || has("KITTY_PUBLIC_KEY") {
+        Some((Terminal::Kitty, "KITTY_PID left in the herdr pane"))
+    } else if has("WEZTERM_UNIX_SOCKET") || has("WEZTERM_EXECUTABLE") {
+        Some((
+            Terminal::Wezterm,
+            "WEZTERM_UNIX_SOCKET left in the herdr pane",
+        ))
+    } else {
+        None
+    }
+}
+
 /// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
 /// its panes.
 fn tmux_names_itself(env: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -1114,6 +1152,46 @@ fn native_route(
     terminal.native_route()
 }
 
+/// The route a card takes through the multiplexer between, and why, where
+/// it is not the terminal's own (ADR-236).
+fn through(
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: bool,
+    replies: Option<&Replies>,
+    route: Route,
+) -> Option<(Route, &'static str)> {
+    match multiplexer {
+        // herdr leaves the kitty graphics query unanswered where its own
+        // kitty graphics are off (`terminal.kitty_graphics = false`); it
+        // answers it itself otherwise, whatever the terminal.
+        Some(Multiplexer::Herdr)
+            if (route.draws_images() || terminal == Terminal::Unknown)
+                && replies.is_some_and(|r| r.complete && !r.kitty_graphics) =>
+        {
+            Some((
+                Route::Text,
+                "; herdr answered no kitty graphics query, so its kitty graphics are off",
+            ))
+        }
+        // A terminal nothing names behind herdr is drawn as herdr draws.
+        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && !forced => {
+            Some((Route::KittyPrecut, "; herdr passes kitty graphics through"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::Sixel => {
+            Some((Route::Text, "; herdr passes no sixel"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => Some((
+            Route::KittyPrecut,
+            "; herdr ignores the placeholder row mark",
+        )),
+        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
+            Some((Route::Text, "; the multiplexer passes no graphics"))
+        }
+        _ => None,
+    }
+}
+
 /// Detects the terminal and route from the environment (`env` looks up one
 /// variable) and the query replies, if any were read.
 ///
@@ -1172,7 +1250,7 @@ pub fn detect(
         })?),
         None => None,
     };
-    let (terminal, mut reason) = match forced_terminal {
+    let (mut terminal, mut reason) = match forced_terminal {
         Some(t) => (t, format!("{ENV_TERMINAL} override")),
         None => found_terminal(env, replies, multiplexer.is_some()),
     };
@@ -1190,6 +1268,9 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR_UNKNOWN);
     }
+    if let Some((t, why)) = behind_herdr(env, multiplexer, terminal, forced_terminal) {
+        (terminal, reason) = (t, why.to_string());
+    }
     let mut route = native_route(
         terminal,
         forced_terminal,
@@ -1197,20 +1278,15 @@ pub fn detect(
         replies,
         &mut reason,
     );
-    match multiplexer {
-        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && forced_terminal.is_none() => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr passes kitty graphics through");
-        }
-        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr ignores the placeholder row mark");
-        }
-        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
-            route = Route::Text;
-            reason.push_str("; the multiplexer passes no graphics");
-        }
-        _ => {}
+    if let Some((r, why)) = through(
+        multiplexer,
+        terminal,
+        forced_terminal.is_some(),
+        replies,
+        route,
+    ) {
+        route = r;
+        reason.push_str(why);
     }
     if let Some(why) = ignored {
         reason.push_str("; ");
@@ -1295,8 +1371,10 @@ mod tests {
         assert!(d.reason.contains("herdr"));
     }
 
+    /// A pane whose terminal nothing names is drawn as herdr draws: herdr
+    /// passes kitty graphics on, as v0.3.3 drew there.
     #[test]
-    fn herdr_hiding_the_outer_terminal_still_draws() {
+    fn a_multiplexer_pane_that_names_no_terminal_still_draws() {
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
@@ -1306,9 +1384,129 @@ mod tests {
                 Route::KittyPrecut
             )
         );
-        let r = Replies::parse(b"\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), Some(&r)).unwrap();
         assert_eq!(d.route, Route::KittyPrecut);
+        // A terminal the person named is drawn as that terminal draws.
+        let named = [("TERM_PROGRAM", "herdr"), ("TILES_TERMINAL", "kitty")];
+        let d = detect(&env(&named), Some(&r)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Kitty, Route::KittyPrecut));
+    }
+
+    /// The variables a herdr 0.9.5 pane kept of the shell it was started
+    /// from, read in a lab on 29 December 2026, name the terminal behind it;
+    /// those it takes out name none.
+    #[test]
+    fn the_terminal_behind_a_multiplexer_is_named_by_what_it_leaves() {
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        for (left, terminal, route) in [
+            (
+                &[("REX_BLOCK", "b1")][..],
+                Terminal::Rex,
+                Route::KittyPrecut,
+            ),
+            (&[("REX_BIN_DIR", "/r")], Terminal::Rex, Route::KittyPrecut),
+            (&[("REX_SESSION", "s")], Terminal::Rex, Route::KittyPrecut),
+            (&[("KITTY_PID", "42")], Terminal::Kitty, Route::KittyPrecut),
+            (
+                &[("KITTY_PUBLIC_KEY", "k")],
+                Terminal::Kitty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_UNIX_SOCKET", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_EXECUTABLE", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WARP_SESSION_ID", "w")],
+                Terminal::Warp,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ALACRITTY_WINDOW_ID", "5")],
+                Terminal::Alacritty,
+                Route::Text,
+            ),
+            (&[("VTE_VERSION", "7600")], Terminal::Vte, Route::Text),
+            (
+                &[("__CFBundleIdentifier", "com.apple.Terminal")],
+                Terminal::AppleTerminal,
+                Route::Text,
+            ),
+            // Ghostty's own variable wins over a stray one of Rex's.
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g"), ("REX_BLOCK", "b1")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("TERM_SESSION_ID", "t")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ITERM_PROFILE", "p")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+        ] {
+            let mut pairs = pane.to_vec();
+            pairs.extend_from_slice(left);
+            let d = detect(&env(&pairs), None).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route),
+                (terminal, Some(Multiplexer::Herdr), route),
+                "{left:?}: {d}"
+            );
+        }
+        // Outside herdr they name nothing.
+        for alone in [
+            "REX_BLOCK",
+            "KITTY_PID",
+            "WEZTERM_UNIX_SOCKET",
+            "__CFBundleIdentifier",
+        ] {
+            assert_eq!(terminal(&[(alone, "x")]), Terminal::Unknown, "{alone}");
+            assert_eq!(
+                terminal(&[(alone, "x"), ("TMUX", "/t,1,0")]),
+                Terminal::Unknown,
+                "{alone}"
+            );
+        }
+    }
+
+    /// herdr with `terminal.kitty_graphics = false` leaves the kitty
+    /// graphics query unanswered and draws no picture.
+    #[test]
+    fn a_multiplexer_with_its_kitty_graphics_off_is_drawn_as_text() {
+        let pane = [("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b1")];
+        let off = Replies::parse(b"\x1bP>|libghostty\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pane), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Rex, Route::Text));
+        assert!(
+            d.reason.ends_with("so its kitty graphics are off"),
+            "{}",
+            d.reason
+        );
+        let d = detect(&env(&pane[..1]), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
+        // Answers cut short by the time-out say nothing of it.
+        let cut = Replies::parse(b"\x1bP>|libghostty\x1b\\");
+        assert_eq!(
+            detect(&env(&pane), Some(&cut)).unwrap().route,
+            Route::KittyPrecut
+        );
     }
 
     /// The variables of a herdr pane, as herdr sets them in its own panes.
@@ -1752,7 +1950,8 @@ mod tests {
 
     #[test]
     fn herdr_inside_rex_stays_on_precut() {
-        // herdr rewrites TERM_PROGRAM and inherits REX_*.
+        // herdr rewrites TERM_PROGRAM and inherits REX_*, which name Rex
+        // behind it (ADR-236).
         let rewritten = [
             ("TERM_PROGRAM", "herdr"),
             ("TERM", "xterm-256color"),
@@ -1761,11 +1960,7 @@ mod tests {
         let d = detect(&env(&rewritten), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
-            (
-                Terminal::Unknown,
-                Some(Multiplexer::Herdr),
-                Route::KittyPrecut
-            )
+            (Terminal::Rex, Some(Multiplexer::Herdr), Route::KittyPrecut)
         );
         for kept in [
             [("TERM_PROGRAM", "herdr"), ("TERM", "xterm-rex")],

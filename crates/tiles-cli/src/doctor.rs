@@ -115,6 +115,40 @@ pub(crate) fn graphics_answer(r: &Replies, env: &dyn Fn(&str) -> Option<String>)
     }
 }
 
+/// Which way a chart goes under the multiplexer between Tiles and the
+/// terminal, and why (ADR-236): its picture passes through to the terminal,
+/// or it opens in the window beside it, or it is drawn as text. `None`
+/// where no multiplexer is between.
+pub(crate) fn multiplexer_line(
+    d: &detect::Detected,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    use detect::Multiplexer;
+    let between = d.multiplexer?;
+    let name = between.name();
+    if d.route.draws_images() {
+        let to = match d.terminal {
+            detect::Terminal::Unknown => "the terminal",
+            t => t.name(),
+        };
+        return Some(format!("{name}: pictures pass through to {to}"));
+    }
+    let why = match between {
+        Multiplexer::Tmux => {
+            "Tiles sends no pictures through tmux, which passes them only with allow-passthrough"
+        }
+        Multiplexer::Screen => "GNU screen passes no pictures",
+        Multiplexer::Herdr => tiles_term::compose::route::held(d)
+            .unwrap_or("the terminal herdr runs in shows no pictures"),
+    };
+    let goes = if crate::companion::wanted(d.route, env) {
+        "charts open in the window beside the terminal"
+    } else {
+        "charts are drawn as text in the terminal"
+    };
+    Some(format!("{name}: {goes}, because {why}"))
+}
+
 /// The terminal, its answers and the cell size cards are drawn for.
 fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
@@ -124,6 +158,7 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let terminal = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             out.push(format!("terminal: {d}"));
+            out.extend(multiplexer_line(&d, i.env).map(|l| format!("  {l}")));
             cards = crate::companion::text_route_line(&d, i.env);
             d.terminal
         }
@@ -846,7 +881,7 @@ mod tests {
 
     /// What `tiles run` draws with is what doctor reports: Konsole, which
     /// Tiles does not know, by the kitty graphics it answered, and a herdr
-    /// pane as text, though herdr passes kitty graphics on.
+    /// pane whose terminal nothing names by the pictures herdr passes on.
     #[test]
     fn doctor_reports_the_route_tiles_run_draws_with() {
         let konsole = run_answered(
@@ -873,10 +908,84 @@ mod tests {
             .find(|l| l.starts_with("terminal: "))
             .unwrap_or_default();
         assert!(
-            terminal.starts_with("terminal: unknown inside herdr, route text (")
-                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            terminal.starts_with("terminal: unknown inside herdr, route kitty-precut (")
+                && terminal.ends_with("; herdr passes kitty graphics through)"),
             "{herdr}"
         );
+    }
+
+    /// One line says which way a chart goes under the multiplexer, and why.
+    #[test]
+    fn doctor_says_which_way_a_chart_goes_under_a_multiplexer() {
+        let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\\x1b[6;16;8t\x1b[?62;22c";
+        let line = |vars: &[(&str, &str)], answers: &[u8]| {
+            let text = run_answered(vars, &Store(None), None, answers, (8, 16));
+            let lines: Vec<&str> = text.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.starts_with("terminal: "))
+                .unwrap_or_else(|| panic!("{text}"));
+            let next = lines.get(at + 1).copied().unwrap_or_default();
+            (next.to_string(), text)
+        };
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        let rex = [pane[0], pane[1], ("REX_BLOCK", "b1")];
+        let (got, text) = line(&rex, herdr);
+        assert_eq!(got, "  herdr: pictures pass through to rex", "{text}");
+        assert!(
+            text.contains(
+                "terminal: rex inside herdr, route kitty-precut (REX_* left in the herdr pane)"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("  pictures: "), "{text}");
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let (got, text) = line(&pane, herdr);
+        assert_eq!(
+            got, "  herdr: pictures pass through to the terminal",
+            "{text}"
+        );
+        let apple = [
+            pane[0],
+            pane[1],
+            ("__CFBundleIdentifier", "com.apple.Terminal"),
+        ];
+        let (got, text) = line(&apple, herdr);
+        assert_eq!(
+            got,
+            format!("  herdr: {window}, because the terminal herdr runs in shows no pictures"),
+            "{text}"
+        );
+        let off = b"\x1bP>|libghostty\x1b\\\x1b[?62;22c";
+        let (got, text) = line(&rex, off);
+        assert_eq!(
+            got,
+            format!("  herdr: {window}, because herdr's own kitty graphics are off"),
+            "{text}"
+        );
+        let tmux = [
+            ("TERM", "tmux-256color"),
+            ("TERM_PROGRAM", "tmux"),
+            ("TMUX", "/t,1,0"),
+            ("REX_BLOCK", "b1"),
+        ];
+        let (got, text) = line(&tmux, b"\x1bP>|tmux 3.4\x1b\\\x1b[?62;22c");
+        assert_eq!(
+            got,
+            format!(
+                "  tmux: {window}, because Tiles sends no pictures through tmux, which passes them \
+                 only with allow-passthrough"
+            ),
+            "{text}"
+        );
+        let plain = run(&[("TERM_PROGRAM", "WarpTerminal")], &Store(None));
+        for name in ["herdr: ", "tmux: ", "screen: "] {
+            assert!(!plain.contains(&format!("  {name}")), "{plain}");
+        }
     }
 
     #[test]
