@@ -1,0 +1,25 @@
+{
+  "kind": "tiles-dashboard",
+  "version": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "saved": "2026-12-28",
+  "cards": [
+    {
+      "id": "c1",
+      "intent": {
+        "form": "column",
+        "title": "July was the busiest month",
+        "claim": { "kind": "rank", "tone": "good" },
+        "fields": { "x": "orders.created_at[month]", "y": "orders.count" }
+      },
+      "query": {
+        "omni": {
+          "topic": "orders",
+          "fields": ["orders.created_at[month]", "orders.count"],
+          "limit": 6
+        }
+      }
+    }
+  ],
+  "layout": [["c1"]]
+}

@@ -1,0 +1,16 @@
+13:35:22Z screen 1280x800, visible frame 1280x699 at 0,30
+13:35:22Z whole-screen still P4Q-start
+13:35:25Z fits P4Q: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:35:25Z still P4Q-shell (window 100)
+13:35:30Z still P4Q-e-1 (window 100)
+13:35:32Z still P4Q-e-2 (window 100)
+13:35:34Z still P4Q-e-3 (window 100)
+13:35:36Z still P4Q-e-4 (window 100)
+13:35:44Z still P4Q-f-1-question (window 100)
+13:35:47Z still P4Q-f-2-n (window 100)
+13:35:53Z still P4Q-f-2-question (window 100)
+13:35:55Z still P4Q-f-3-enter (window 100)
+13:35:58Z still P4Q-f-4-noterm (window 100)
+13:36:05Z still P4Q-j-1 (window 100)
+13:36:06Z still P4Q-ls (window 100)
+13:36:12Z stopped pid 7859

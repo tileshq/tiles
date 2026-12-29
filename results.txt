@@ -1,0 +1,144 @@
+P4Q: #264 C-P4e, C-P4f, C-P4j
+264 release build, nightly
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at P4Q end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+264 at 46ce99ac, PR head now 46ce99ac
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted.
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build wall 105 s, exit 0
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+264 release build, nightly
+
+Ghostty 1.4.0. Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover Warp pid 594 and Device Hub pid 581 left running. Tips notification not clicked.
+
+Pre-job
+prompts_now P4Q-start (13:35:22Z): dialogs none. Whole-screen still P4Q-start.
+Copied theirs.tiles and call.json into $P before the window.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap P4Q, open -na Ghostty 150x39.
+ps: 7859 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=7859. frontpid 7859.
+fits P4Q: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1204, 699
+size.txt: 150 cols, 39 rows.
+Still P4Q-shell: p4$ prompt.
+Doctor render route: not a doctor run. No pane trace.
+
+C-P4e
+Still P4Q-e-1:
+  tiles pane: bad.tiles is not a dashboard Tiles saved: arguments: is not JSON (line 13, column 25); open a file Tiles saved with tiles pane --save
+  exit 1
+Still P4Q-e-2:
+  tiles pane: arguments: not a valid chart: EOF while parsing a string at line 13 column 23; send v, form, title, claim, fields and data as keys of this object itself, not nested under another key, and optionally subtitle, highlight, unit, line_unit, scale, note, axis, total, today, target, step and quadrants
+  exit 1
+Still P4Q-e-3:
+  tiles pane: cannot open nothere: it is no file, and no dashboard is saved as nothere in this folder
+  exit 1
+Still P4Q-e-4:
+  tiles pane: notes.tiles is not a dashboard Tiles saved: arguments: is not JSON (line 1, column 1); open a file Tiles saved with tiles pane --save
+  exit 1
+Each still is the shell. The screen was never taken.
+
+C-P4e PASS
+
+C-P4f
+Still P4Q-f-1-question, before the screen:
+  tiles pane: theirs.tiles was not saved by Tiles on this machine.
+  Opening it asks for these rows with your own Omni or warehouse login, not with the login of whoever saved it:
+  card 1, July was the busiest month: Omni topic orders; fields orders.created_at[month], orders.count; at most 6 rows
+  Open it and ask for these rows? [y/N]
+Answered n. Still P4Q-f-2-n:
+  tiles pane: not opened, and nothing was asked for
+  exit 0
+Second ask, still P4Q-f-2-question: the same question. Return alone. Still P4Q-f-3-enter:
+  tiles pane: not opened, and nothing was asked for
+  exit 0
+No terminal. Still P4Q-f-4-noterm:
+  tiles pane: theirs.tiles was not saved by Tiles on this machine as it is, and opening it runs 1 query with your login; open it from a terminal, which shows them and asks first
+  exit 1
+Nothing was fetched. No y was typed.
+
+C-P4f PASS
+
+C-P4j
+Still P4Q-j-1:
+  tiles pane: call.json is a chart call, and opening it runs 1 query with your login; open it from a terminal, which shows them and asks first
+  exit 1
+The screen was never taken. No question was printed.
+
+C-P4j PASS
+
+ls -la $P includes bad.tiles, notes.tiles, theirs.tiles, call.json, weekly.tiles, monday.tiles, mondayweekly.tiles, weekly, onlyfolder.
+
+P4Q PASS
+C-P4e PASS. C-P4f PASS. C-P4j PASS.
+
+stopapp 7859.
+
+wall: P4Q start 2026-12-29T13:35:22Z
+P4Q wall end 2026-12-29T13:36:12Z
+P4Q wall time: 50 s
+
+P7 dropped the ps-before and ps-after copies.
+
+gh auth status before P4Q push: Logged in to github.com account cursor
+
+Files pushed: 31
+  results.txt
+  P4Q-env.txt
+  P4Q-size.txt
+  P4Q-tty.txt
+  P4Q.sh
+  log.txt
+  proj/bad.tiles
+  proj/call.json
+  proj/ls-la.txt
+  proj/notes.tiles
+  proj/theirs.tiles
+  proj/weekly.tiles
+  prompts.txt
+  rig/b51.sh
+  rig/call.json
+  rig/rc1.sh
+  rig/theirs.tiles
+  stills/P4Q-e-1.png
+  stills/P4Q-e-2.png
+  stills/P4Q-e-3.png
+  stills/P4Q-e-4.png
+  stills/P4Q-f-1-question.png
+  stills/P4Q-f-2-n.png
+  stills/P4Q-f-2-question.png
+  stills/P4Q-f-3-enter.png
+  stills/P4Q-f-4-noterm.png
+  stills/P4Q-j-1.png
+  stills/P4Q-ls.png
+  stills/P4Q-shell.png
+  stills/P4Q-start.png
+  wall.txt

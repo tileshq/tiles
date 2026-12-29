@@ -1,0 +1,10 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b54/ws/P4Q/cache
+LC_ALL=en_US.UTF-8
+S=/Users/lume/b54/src/46ce99ac
+T=/Users/lume/b54/bin/264n/tiles
+W=/Users/lume/b54/ws/P4Q
+TILES_SCALE=1
+LANG=en_US.UTF-8

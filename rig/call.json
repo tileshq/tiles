@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "form": "column",
+  "title": "July was the busiest month",
+  "claim": { "kind": "rank", "tone": "good" },
+  "fields": { "x": "orders.created_at[month]", "y": "orders.count" },
+  "data": {
+    "omni": {
+      "topic": "orders",
+      "fields": ["orders.created_at[month]", "orders.count"],
+      "limit": 6
+    }
+  }
+}
