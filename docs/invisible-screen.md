@@ -54,7 +54,7 @@ Each is read when the session starts.
 | Variable | Read by | Values |
 |---|---|---|
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape and a drag. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
-| `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
+| `TILES_COMPOSE_SHORT` | `tiles run` | Unset, the chart server writes the short block: a whole token on the first row, every eighth row and the last, and `[t02]` on the others, so the model types about half as much and its block takes about half as long ([ADR-234](adr/ADR-234-a-composed-session-writes-the-short-block-unless-turned-off.md)). `0` asks for the long block, a whole token on every row; anything else is as unset |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
 | `TILES_TRACE` | `tiles run` | A file that gets what was drawn as text, dropped, lost and held, each card whose block was seen whole (`<id> whole:`, which `tiles check` reads), and any way the composed screen gave up, added to its end. It holds the session's token, so a file made here is readable by its owner alone, a link at its name is not followed, and only a regular file is written to; do not pass it on |
 | `TILES_MOTION` | `tiles run` | `on`, `reduce` or `off` |
@@ -64,7 +64,7 @@ Each is read when the session starts.
 | Variable | Meaning |
 |---|---|
 | `TILES_BARE_BLOCK` | `1` in a composed session: the block holds tokens and no title |
-| `TILES_SHORT_ROWS` | `1` in a composed session with `TILES_COMPOSE_SHORT=1`: the short block |
+| `TILES_SHORT_ROWS` | `1` in a composed session unless `TILES_COMPOSE_SHORT=0`: the short block |
 | `TILES_TEXT_BLOCK` | `1` in a composed session that draws each card as text: the block is as many rows as the card's text has lines, not its picture's ([ADR-201](adr/ADR-201-every-session-in-a-terminal-is-composed.md)) |
 | `TILES_FRAMES` | One card's entrance frames, on every route that draws pictures, with `TILES_MOTION=reduce` under reduce motion: the server draws main's entrance ([ADR-030](adr/ADR-030-entrance-by-the-clock-on-every-route.md)), a dashboard's longer, and every route plays each of its frames 50 ms apart, as main does |
 | `TILES_FPS` | `60` where the terminal keeps up (kitty, Ghostty): the server draws three frames to each of main's, and the screen plays them 50/3 ms apart; a card whose frames are not all in the terminal by its reveal plays main's ([ADR-104](adr/ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)) |

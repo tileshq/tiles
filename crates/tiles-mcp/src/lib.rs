@@ -196,6 +196,10 @@ pub fn reader_from_env(env: &dyn Fn(&str) -> Option<String>) -> Reader {
 /// draws: no other route finds its rows.
 pub const SHORT_ROWS_ENV: &str = "TILES_SHORT_ROWS";
 
+/// The person's switch for the short block: a composed run asks for it
+/// unless this is `0` (ADR-234).
+pub const COMPOSE_SHORT_ENV: &str = "TILES_COMPOSE_SHORT";
+
 /// Whether [`SHORT_ROWS_ENV`] asks for the short block.
 #[must_use]
 pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -227,16 +231,17 @@ pub const BESIDE_ENV: &str = "TILES_BESIDE";
 pub const TEXT_BLOCK_ENV: &str = "TILES_TEXT_BLOCK";
 
 /// The variables that tell this run's server how to write its blocks and
-/// draw its cards: only a composed run asks for anything, and only one
-/// that draws each card as `text` for the text's block. One that `env`
-/// holds already, from an agent this run was started in, is taken back.
+/// draw its cards: only a composed run asks for anything, the short block
+/// unless [`COMPOSE_SHORT_ENV`] is `0`, and only one that draws each card
+/// as `text` for the text's block. One that `env` holds already, from an
+/// agent this run was started in, is taken back.
 #[must_use]
 pub fn block_env(
     composed: bool,
     text: bool,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<(String, String)> {
-    let short = composed && env("TILES_COMPOSE_SHORT").as_deref() == Some("1");
+    let short = composed && env(COMPOSE_SHORT_ENV).as_deref() != Some("0");
     [
         (BARE_BLOCK_ENV, composed),
         (BESIDE_ENV, composed),
