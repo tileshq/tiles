@@ -373,6 +373,19 @@ pub struct Table {
     rows: Vec<Vec<Cell>>,
 }
 
+/// Where in its source a refusal of the rows points, for
+/// [`Table::from_json_rows_keyed`].
+#[derive(Debug, Clone, Copy)]
+enum Spot<'a> {
+    /// A column's name, by the column's index from 0.
+    Name(usize),
+    /// A row, by its index from 0 among the rows.
+    Row(usize),
+    /// One cell: its row's index and its column's index, both from 0,
+    /// and the column's name.
+    Cell(usize, usize, &'a str),
+}
+
 impl Table {
     /// Builds a table from JSON row objects.
     ///
@@ -390,6 +403,22 @@ impl Table {
         rows: Vec<Map<String, Value>>,
         columns: Option<&[String]>,
         origin: &str,
+    ) -> Result<Self, DataError> {
+        Self::from_json_rows_keyed(rows, columns, origin, |spot| match spot {
+            Spot::Name(i) => format!("{origin}[0] column {i}"),
+            Spot::Row(r) => format!("{origin}[{r}]"),
+            Spot::Cell(r, _, name) => format!("{origin}[{r}].{name}"),
+        })
+    }
+
+    /// Builds a table from JSON row objects like [`Table::from_json_rows`],
+    /// with the key of each refusal of one column name, row or cell built by
+    /// `at`. Refusals of the whole table still name `origin`.
+    fn from_json_rows_keyed(
+        rows: Vec<Map<String, Value>>,
+        columns: Option<&[String]>,
+        origin: &str,
+        at: impl Fn(Spot<'_>) -> String,
     ) -> Result<Self, DataError> {
         if rows.len() > MAX_ROWS {
             return Err(DataError::new(
@@ -415,7 +444,7 @@ impl Table {
         for (i, name) in names.iter().enumerate() {
             if let Err((problem, fix)) = check_column_name(name) {
                 return Err(DataError::new(
-                    &format!("{origin}[0] column {i}"),
+                    &at(Spot::Name(i)),
                     format!("has a name that {problem}"),
                     fix,
                 ));
@@ -426,14 +455,14 @@ impl Table {
         for (r, mut row) in rows.into_iter().enumerate() {
             if row.len() != names.len() || !names.iter().all(|n| row.contains_key(n)) {
                 return Err(DataError::new(
-                    &format!("{origin}[{r}]"),
+                    &at(Spot::Row(r)),
                     format!("does not hold exactly the {} expected columns", names.len()),
                     "give every row the same keys",
                 ));
             }
             let mut cells = Vec::with_capacity(names.len());
             for (c, name) in names.iter().enumerate() {
-                let key = || format!("{origin}[{r}].{name}");
+                let key = || at(Spot::Cell(r, c, name));
                 let cell = Cell::from_json(row.remove(name).unwrap_or(Value::Null), &key)?;
                 let kind = cell.kind();
                 if kind != ColumnKind::Empty {
