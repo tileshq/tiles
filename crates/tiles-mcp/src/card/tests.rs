@@ -1201,6 +1201,49 @@ fn the_forms_listed_without_an_engine_are_the_engines() {
     assert_eq!(listed, painter.forms());
 }
 
+/// The block a model is given in a run, as that run tells its server:
+/// `tiles run`'s own `env` passed through [`crate::block_env`].
+fn block_in_run(composed: bool, run: &[(&str, &str)]) -> Vec<String> {
+    let mut card = card();
+    card.cells = (60, 22);
+    card.block = (60, 22);
+    let told = crate::block_env(composed, false, &|k| {
+        run.iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| (*v).to_string())
+    });
+    super::result::block_lines(&card, &|k| {
+        told.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+    })
+}
+
+/// ADR-234: a composed session writes the short block unless the person
+/// turned it off; any other session writes the long one.
+#[test]
+fn a_composed_run_writes_the_short_block_unless_turned_off() {
+    let long: Vec<String> = (1..=22)
+        .map(|n| format!("[tile:a1b2c3 {n:02}/22]"))
+        .collect();
+    let short: Vec<String> = (1..=22)
+        .map(|n| match n {
+            1 | 9 | 17 | 22 => format!("[tile:a1b2c3 {n:02}/22]"),
+            _ => format!("[t{n:02}]"),
+        })
+        .collect();
+    assert_eq!(short[1], "[t02]");
+    assert_eq!(block_in_run(true, &[]), short, "unset");
+    assert_eq!(block_in_run(true, &[("TILES_COMPOSE_SHORT", "1")]), short);
+    assert_eq!(block_in_run(true, &[("TILES_COMPOSE_SHORT", "0")]), long);
+    let titled = block_in_run(false, &[]);
+    assert_eq!(titled[0], "[tile:a1b2c3 01/22] Signups dipped in W3");
+    assert_eq!(titled[1..], long[1..], "not composed");
+    assert_eq!(
+        block_in_run(false, &[("TILES_COMPOSE_SHORT", "1")]),
+        titled,
+        "not composed, asked"
+    );
+}
+
 #[test]
 fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
     let has = |set: &'static [(&'static str, &'static str)]| {
@@ -1214,22 +1257,37 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         crate::block_env(composed, false, &has(set))
     };
     let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+    // A composed run asks for the short block unless the person turned it
+    // off with `TILES_COMPOSE_SHORT=0`.
+    let short = [
+        pair("TILES_BARE_BLOCK", "1"),
+        pair("TILES_BESIDE", "1"),
+        pair("TILES_SHORT_ROWS", "1"),
+    ];
+    assert_eq!(names(true, &[]), short);
+    assert_eq!(names(true, &[("TILES_COMPOSE_SHORT", "1")]), short);
+    assert_eq!(names(true, &[("TILES_COMPOSE_SHORT", "")]), short);
     assert_eq!(
-        names(true, &[]),
+        names(true, &[("TILES_COMPOSE_SHORT", "0")]),
         [pair("TILES_BARE_BLOCK", "1"), pair("TILES_BESIDE", "1")]
     );
+    // Turned off, an inherited ask for the short block is taken back.
     assert_eq!(
-        names(true, &[("TILES_COMPOSE_SHORT", "1")]),
+        names(
+            true,
+            &[("TILES_COMPOSE_SHORT", "0"), ("TILES_SHORT_ROWS", "1")]
+        ),
         [
             pair("TILES_BARE_BLOCK", "1"),
             pair("TILES_BESIDE", "1"),
-            pair("TILES_SHORT_ROWS", "1")
+            pair("TILES_SHORT_ROWS", "0")
         ]
     );
     // Any other run's server is told nothing, or that what it inherits from
     // an agent it was started in is not meant for it.
     assert_eq!(names(false, &[]), []);
     assert_eq!(names(false, &[("TILES_COMPOSE_SHORT", "1")]), []);
+    assert_eq!(names(false, &[("TILES_COMPOSE_SHORT", "0")]), []);
     // Only a composed run that draws each card as text asks for the text's
     // block, and one that draws pictures takes an inherited ask back.
     let text = |composed, set: &'static [(&'static str, &'static str)]| {
@@ -1240,6 +1298,7 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         [
             pair("TILES_BARE_BLOCK", "1"),
             pair("TILES_BESIDE", "1"),
+            pair("TILES_SHORT_ROWS", "1"),
             pair("TILES_TEXT_BLOCK", "1")
         ]
     );
@@ -1249,18 +1308,10 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         [
             pair("TILES_BARE_BLOCK", "1"),
             pair("TILES_BESIDE", "1"),
+            pair("TILES_SHORT_ROWS", "1"),
             pair("TILES_TEXT_BLOCK", "0")
         ]
     );
-    let asked = |v: Option<&str>| {
-        crate::look_from_env(&|k| {
-            (k == "TILES_TEXT_BLOCK")
-                .then(|| v.map(String::from))
-                .flatten()
-        })
-        .text
-    };
-    assert!(asked(Some("1")) && !asked(Some("0")) && !asked(None));
     assert_eq!(
         names(
             false,
@@ -1277,13 +1328,24 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         ]
     );
     assert_eq!(
-        names(true, &[("TILES_SHORT_ROWS", "1")]),
-        [
-            pair("TILES_BARE_BLOCK", "1"),
-            pair("TILES_BESIDE", "1"),
-            pair("TILES_SHORT_ROWS", "0")
-        ]
+        names(true, &[("TILES_SHORT_ROWS", "0")]),
+        short,
+        "the run's own default stands over what it inherits"
     );
+}
+
+/// The server reads each of `tiles run`'s asks as on only when it is `1`.
+#[test]
+fn the_server_reads_each_ask_as_on_only_at_one() {
+    let asked = |v: Option<&str>| {
+        crate::look_from_env(&|k| {
+            (k == "TILES_TEXT_BLOCK")
+                .then(|| v.map(String::from))
+                .flatten()
+        })
+        .text
+    };
+    assert!(asked(Some("1")) && !asked(Some("0")) && !asked(None));
     for (value, bare) in [
         (Some("1"), true),
         (Some("0"), false),

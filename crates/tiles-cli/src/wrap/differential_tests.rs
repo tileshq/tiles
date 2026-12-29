@@ -254,6 +254,20 @@ fn a_difference_under_a_card_is_not_one() {
     );
 }
 
+/// A short block's rows stand for a card as its whole tokens do, in a
+/// quoted reply as on a bare row; a mark in a sentence is no block's.
+#[test]
+fn a_short_blocks_rows_are_a_blocks_rows() {
+    let mut agent = vt100::Parser::new(12, 50, 0);
+    agent.process(
+        "words\r\n\r\n\r\n  │ [t02]\r\n\r\n\r\n[t07]\r\n\r\n\r\nsee [t03] here".as_bytes(),
+    );
+    assert_eq!(
+        block_rows(agent.screen()),
+        BTreeSet::from([2, 3, 4, 5, 6, 7])
+    );
+}
+
 #[test]
 fn each_row_is_written_once_and_each_frame_by_its_rows() {
     let keep = Keep {

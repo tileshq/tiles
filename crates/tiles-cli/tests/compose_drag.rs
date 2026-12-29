@@ -13,7 +13,8 @@ mod asked;
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
-/// A full-screen agent that makes one card, types its block at once and
+/// A full-screen agent that makes one card, types its block (short, as a
+/// composed run asks for it by default: ADR-234) at once and
 /// draws its screen again at every size, until it is told to quit: `H`
 /// shows no more than its first rows, `R` the rest, `S` scrolls it out of
 /// view and `B` back.
@@ -36,7 +37,7 @@ def ask(n, method, params):
             return answer
 ask(1, "initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="opencode", version="1")))
 text = "".join(c.get("text", "") for c in ask(2, "tools/call", dict(name="chart", arguments=json.load(open(os.environ["INTENT"]))))["result"]["content"])
-block = [l.strip()[:19] for l in text.splitlines() if l.strip().startswith("[tile:")]
+block = [l.strip()[:19] for l in text.splitlines() if l.strip().startswith("[t")]
 shown = 0 if os.environ.get("HALF") else 99
 away = False
 def draw():

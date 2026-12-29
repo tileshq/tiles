@@ -24,9 +24,9 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const SCROLLED: &[u8] = b"scrolled-on-by-the-agent";
 
 /// A fake `codex` that, once the file `go` is there, makes a card and
-/// prints its block; once `scroll` is there it scrolls half the block off
-/// the screen's top and writes [`SCROLLED`] in the same write, and once
-/// `end` is there it ends.
+/// prints its block, short rows included, in the card's order; once
+/// `scroll` is there it scrolls half the block off the screen's top and
+/// writes [`SCROLLED`] in the same write, and once `end` is there it ends.
 fn lab(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tiles-foot-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -40,7 +40,7 @@ fn lab(name: &str) -> PathBuf {
             "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'codex-cli 0.163.0'; exit 0; }}\n\
              printf '\\033[?1049h'\n\
              while [ ! -e '{go}' ]; do sleep 0.05; done\n\
-             B=$('{TILES}' card '{intent}' | tr ',' '\\n' | grep -o '\\[tile:[^]]*\\]' | sort -u)\n\
+             B=$('{TILES}' card '{intent}' | tr ',' '\\n' | grep -oE '\\[t(ile:[^]]*|[0-9][0-9])\\]' | awk '!seen[$0]++')\n\
              printf '%s\\n' \"$B\"\n\
              while [ ! -e '{scroll}' ]; do sleep 0.05; done\n\
              printf '\\033[40;1H'\n\
