@@ -1,0 +1,94 @@
+VM-A
+A387i Option sent as Alt (Esc+): Alt-] and then q closes the pane, iTerm2
+plain build, --profile pane
+PR 387 at d710fe0c, PR head now d710fe0c
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after A387i: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  pinned heads match the PR heads
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse d710fe0c544dd85b94ad0cd776d45cef0c63cf49
+  cargo build --profile pane wall 47.89 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 4e311452245e4e6e452b6b88f194c382a504802a8476696445fd739a0978c805
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  iterm-escplus.json 089be9e1fd4ff1c5d0603a82cdfac821ef7ed6767d408646289bb482a1bc21dc
+
+iTerm2 3.7.10, already installed at /Applications/iTerm.app
+snap iterm-pre: no iTerm2 row
+Tips banner on the start still; not clicked
+
+Profile:
+  copied rig file to DynamicProfiles/grok-b50r-escplus.json, sha256 matched
+  profile Guid in the rig file: grok-b50-esc-plus
+  default guid before: 5BC8279A-7DF2-4001-8091-4E64E9E45950
+  defaults write Default Bookmark Guid grok-b50r-esc-plus
+  default guid now: grok-b50r-esc-plus
+  the written default guid and the profile Guid differ
+
+Open:
+  ps row: 42663 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  prompts_now at start, before open, at the window, and before the new window: dialogs none
+  Cmd+N
+  fits A387i: window 587x462 at 350,167, inside the visible frame 1280x699 at 0,30
+  frontpid 42663
+  pointer on the menu bar at 640,5
+  typed bash /Users/lume/b50r/A387i.sh
+  the row script did not start: ws/A387i was not created, and alt-readback.txt.ready did not appear
+
+Locale sheet, seen on still A387i-shell after the type:
+  text: No valid UNIX locale exists for your computer's current language and country.
+  the popup showed English (Australia), UTF-8
+  click popup screen 644,401
+  click English (United States), UTF-8 screen 640,641
+  still A387i-locale-us-screen shows English (United States), U...
+  click OK screen 643,474
+  still A387i-locale-after shows the shell prompt and no locale sheet
+
+After OK, still A387i-locale-after-screen shows a sheet:
+  Enable Python API?
+  The Python API allows scripts you run to control iTerm2 and access all its data.
+  Remember my choice
+  Cancel
+  OK
+  Behind it, a window title reads Check for updates automatically?
+  Neither sheet is dismissed. The Python API sheet is not on the allowed list, so no click.
+
+Readback: NOT RUN
+Pane: NOT RUN
+Alt-] and q: NOT RUN
+No trace, size.txt, env.txt, tty.txt, exit.txt, or alt-readback.txt, because the row script did not start.
+
+Restore:
+  stopped pid 42663
+  removed DynamicProfiles/grok-b50r-escplus.json
+  default guid restored: 5BC8279A-7DF2-4001-8091-4E64E9E45950
+
+A387i VOID (rig)
+
+Timings:
+  build 387 wall 47.89 s
+  pane drawn: NOT RUN
+  A387i start 2026-12-29T09:32:22Z
+  A387i end 2026-12-29T09:34:01Z
+  A387i job wall 98.88 s
+
+gh auth status before A387i push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 17

@@ -1,0 +1,13 @@
+09:32:22Z screen 1280x800, visible frame 1280x699 at 0,30
+09:32:22Z whole-screen still A387i-start
+09:32:42Z screen 1280x800, visible frame 1280x699 at 0,30
+09:32:42Z fits A387i: window 587x462 at 350,167, inside the visible frame 1280x699 at 0,30
+09:32:42Z fits A387i: window 587x462 at 350,167, inside the visible frame 1280x699 at 0,30
+09:32:42Z still A387i-shell (window 785)
+09:33:19Z still A387i-locale-menu (window 785)
+09:33:39Z whole-screen still A387i-locale-menu-screen
+09:33:45Z still A387i-locale-us (window 785)
+09:33:46Z whole-screen still A387i-locale-us-screen
+09:33:52Z still A387i-locale-after (window 784)
+09:33:52Z whole-screen still A387i-locale-after-screen
+09:34:01Z stopped pid 42663

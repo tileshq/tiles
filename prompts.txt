@@ -1,0 +1,54 @@
+== prompts_now 09:32:22Z (A387i-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:32:22Z (A387i-before-open)
+dialogs: none
+778 pid 191 layer 2147483630 Window Server: StatusIndicator
+777 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:32:30Z (A387i-window)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+785 pid 42663 layer 0 iTerm2: 
+784 pid 42663 layer 0 iTerm2: 
+783 pid 42663 layer 0 iTerm2: 
+== prompts_now 09:32:39Z (A387i-before-new-window)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+785 pid 42663 layer 0 iTerm2: 
+784 pid 42663 layer 0 iTerm2: 
+783 pid 42663 layer 0 iTerm2: 
+== prompts_now 09:33:52Z (A387i-after-locale)
+dialogs: none
+799 pid 191 layer 2147483630 Window Server: StatusIndicator
+798 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+796 pid 42663 layer 8 iTerm2: 
+784 pid 42663 layer 0 iTerm2:  
+783 pid 42663 layer 0 iTerm2: 
