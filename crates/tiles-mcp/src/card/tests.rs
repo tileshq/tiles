@@ -68,6 +68,7 @@ impl Painter for FakePainter {
                     .iter()
                     .map(|r| format!("{}: {}", r[x].label(), r[y].label()).into())
                     .collect(),
+                ranked: false,
                 notes: intent.notes.clone(),
                 fetched: None,
             });
@@ -96,6 +97,7 @@ fn face() -> Face {
         title: "Signups dipped in W3".into(),
         form: "column".into(),
         values: vec!["week: W3 · signups: 298".into()],
+        ranked: false,
         notes: Vec::new(),
         fetched: None,
     }
@@ -3123,6 +3125,22 @@ fn a_long_cards_text_lists_its_newest_values() {
         "{listed:?}"
     );
     assert_eq!(listed[0], "  … 8 more", "{listed:?}");
+}
+
+/// A ranked card lists its largest values, the top one its headline,
+/// whatever order its rows were sent in; the smallest are counted.
+#[test]
+fn a_long_ranked_cards_text_lists_its_top_values() {
+    let json = include_str!("../../../tiles-engine/tests/intents/bar.json");
+    let mut card: serde_json::Value = serde_json::from_str(json).unwrap();
+    card["highlight"] = serde_json::json!([]);
+    card["data"]["rows"] = (1..=20)
+        .map(|a| serde_json::json!({ "account": format!("Account {a:02}"), "revenue": 1000 * a }))
+        .collect();
+    let listed = listed_values(&card.to_string());
+    assert!(listed[0].contains("Account 20"), "{listed:?}");
+    assert!(listed[11].contains("Account 09"), "{listed:?}");
+    assert_eq!(listed[12], "  … 8 more", "{listed:?}");
 }
 
 /// A spotlit series' values are kept before any other, so the series the

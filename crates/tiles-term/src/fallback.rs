@@ -14,7 +14,8 @@ pub struct Value {
     /// Whether the intent's highlight names its mark.
     pub highlighted: bool,
     /// The series its mark is drawn in, where the card names its series;
-    /// every value of a card that names none is in one series.
+    /// every value of a card that names none is in one series. A card whose
+    /// values run in the order of their periods keeps each series' last.
     pub series: Option<String>,
 }
 
@@ -36,36 +37,51 @@ impl From<&str> for Value {
 
 /// The text summary of a card, line by line: its title, its values, and
 /// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it keeps
-/// that many: the highlighted ones first, then the others, and within each
-/// group each series' latest, the last of that series in the card's order,
-/// before the newest of the rest. It lists the kept highlighted ones, a count of those left out,
-/// and the other kept ones, each group in the card's order; where every kept
-/// value is highlighted, the count comes before them.
+/// that many, the highlighted ones first. A `ranked` card, its values
+/// largest first, then keeps its first values and lists the kept
+/// highlighted ones, the others, and a count of those left out. Any other
+/// card's values run in the order of their periods: it keeps, in either
+/// group, each series' last value before the newest of the rest, and lists
+/// the kept highlighted ones, the count, and the others, the count first
+/// where every kept value is highlighted. Each group is in the card's order.
 #[must_use]
-pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
+pub fn summary(title: &str, values: &[Value], ranked: bool, png: &str) -> Vec<String> {
     let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
     let line = |v: &Value| format!("  {}", crate::sanitize::line(&v.text, 100));
-    if values.len() <= MAX_VALUE_LINES {
+    let n = values.len();
+    if n <= MAX_VALUE_LINES {
         out.extend(values.iter().map(line));
     } else {
         let mut seen = std::collections::HashSet::new();
-        let mut rank: Vec<(bool, bool, usize)> = (0..values.len())
-            .rev()
-            .map(|i| (values[i].highlighted, seen.insert(&values[i].series), i))
-            .collect();
-        rank.sort_unstable_by(|a, b| b.cmp(a));
-        let mut kept: Vec<usize> = rank[..MAX_VALUE_LINES].iter().map(|r| r.2).collect();
+        let mut last = vec![false; n];
+        if !ranked {
+            for i in (0..n).rev() {
+                last[i] = seen.insert(&values[i].series);
+            }
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| {
+            let along = if ranked { i } else { n - i };
+            (!values[i].highlighted, !last[i], along)
+        });
+        let mut kept = order[..MAX_VALUE_LINES].to_vec();
         kept.sort_unstable();
         let (lead, rest): (Vec<usize>, Vec<usize>) =
             kept.into_iter().partition(|&i| values[i].highlighted);
-        let (before, after) = if rest.is_empty() {
-            (rest, lead)
+        let more = format!("  … {} more", n - MAX_VALUE_LINES);
+        let lines = |group: &[usize]| group.iter().map(|&i| line(&values[i])).collect::<Vec<_>>();
+        if ranked {
+            out.extend(lines(&lead));
+            out.extend(lines(&rest));
+            out.push(more);
+        } else if rest.is_empty() {
+            out.push(more);
+            out.extend(lines(&lead));
         } else {
-            (lead, rest)
-        };
-        out.extend(before.iter().map(|&i| line(&values[i])));
-        out.push(format!("  … {} more", values.len() - MAX_VALUE_LINES));
-        out.extend(after.iter().map(|&i| line(&values[i])));
+            out.extend(lines(&lead));
+            out.push(more);
+            out.extend(lines(&rest));
+        }
     }
     out.push(format!("  PNG: {}", crate::sanitize::line(png, 300)));
     out
@@ -195,7 +211,7 @@ mod tests {
     #[test]
     fn summary_caps_values_and_names_the_png() {
         let values: Vec<Value> = (0..20).map(|i| format!("W{i}: {i}").into()).collect();
-        let s = summary("Signups dipped", &values, "/tmp/c.png");
+        let s = summary("Signups dipped", &values, false, "/tmp/c.png");
         assert_eq!(s[0], "▍ Signups dipped");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
         // The newest are kept, the earlier counted before them.
@@ -204,7 +220,12 @@ mod tests {
         assert_eq!(s[s.len() - 2], "  W19: 19");
         assert_eq!(s.last().unwrap(), "  PNG: /tmp/c.png");
         // As many as fit are listed in order, with no count.
-        let s = summary("Signups dipped", &values[..MAX_VALUE_LINES], "/tmp/c.png");
+        let s = summary(
+            "Signups dipped",
+            &values[..MAX_VALUE_LINES],
+            false,
+            "/tmp/c.png",
+        );
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 1);
         assert_eq!(s[1], "  W0: 0");
     }
@@ -221,7 +242,7 @@ mod tests {
                 series: None,
             })
             .collect();
-        let s = summary("Signups dipped in W2", &values, "/tmp/c.png");
+        let s = summary("Signups dipped in W2", &values, false, "/tmp/c.png");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
         assert_eq!(s[1..4], ["  W2: 2", "  W15: 15", "  … 8 more"]);
         assert_eq!(s[4], "  W9: 9");
@@ -234,7 +255,7 @@ mod tests {
                 ..v.clone()
             })
             .collect();
-        let s = summary("Every week", &all, "/tmp/c.png");
+        let s = summary("Every week", &all, false, "/tmp/c.png");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
         assert_eq!(s[1], "  … 8 more");
         assert_eq!(s[2], "  W8: 8");
@@ -256,7 +277,7 @@ mod tests {
                 })
             })
             .collect();
-        let s = summary("Five regions", &values, "/tmp/c.png");
+        let s = summary("Five regions", &values, false, "/tmp/c.png");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
         assert_eq!(s[1], "  … 48 more");
         assert_eq!(s[2..6], ["  A M12", "  B M12", "  C M12", "  D M12"]);
@@ -272,7 +293,7 @@ mod tests {
                 ..v.clone()
             })
             .collect();
-        let s = summary("E climbs fastest", &short, "/tmp/c.png");
+        let s = summary("E climbs fastest", &short, false, "/tmp/c.png");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
         assert_eq!(s[1], "  E M1");
         assert_eq!(s[6], "  E M6");
@@ -291,16 +312,42 @@ mod tests {
                 })
             })
             .collect();
-        let s = summary("X and Y", &two, "/tmp/c.png");
+        let s = summary("X and Y", &two, false, "/tmp/c.png");
         assert_eq!(s[1], "  … 8 more");
         assert_eq!(s[2..4], ["  X M9", "  X M10"]);
         assert_eq!(s[4], "  Y M1");
         assert_eq!(s[13], "  Y M10");
     }
 
+    /// A ranked card's values run largest first: its first are kept, the
+    /// highlighted ones before them, and the count of the smallest after.
+    #[test]
+    fn a_ranked_summary_keeps_its_first_values() {
+        let mut values: Vec<Value> = (0..20)
+            .map(|i| format!("A{i}: {}", 100 - i).into())
+            .collect();
+        let s = summary("A0 leads", &values, true, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1], "  A0: 100");
+        assert_eq!(s[12], "  A11: 89");
+        assert_eq!(s[13], "  … 8 more");
+        values[15].highlighted = true;
+        let s = summary("A15 trails", &values, true, "/tmp/c.png");
+        assert_eq!(s[1], "  A15: 85");
+        assert_eq!(s[2], "  A0: 100");
+        assert_eq!(s[12], "  A10: 90");
+        assert_eq!(s[13], "  … 8 more");
+        assert_eq!(s.iter().filter(|l| *l == "  A15: 85").count(), 1, "{s:?}");
+    }
+
     #[test]
     fn summary_is_plain_text() {
-        let s = summary("\x1b[2Jt", &["v\x1b]52;c;x\x07".into()], "/p\u{2066}");
+        let s = summary(
+            "\x1b[2Jt",
+            &["v\x1b]52;c;x\x07".into()],
+            false,
+            "/p\u{2066}",
+        );
         assert!(
             s.iter()
                 .all(|l| !l.chars().any(tiles_intent::text::is_unsafe_char))

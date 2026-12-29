@@ -157,11 +157,11 @@ fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
         } else {
             &face.values
         };
-        let mut lines = tiles_term::fallback::summary(&face.title, values, png);
+        let mut lines = tiles_term::fallback::summary(&face.title, values, face.ranked, png);
         lines.pop();
         out.extend(lines);
     }
-    out.extend(tiles_term::fallback::summary("", &[], png).pop());
+    out.extend(tiles_term::fallback::summary("", &[], false, png).pop());
     out
 }
 
@@ -197,6 +197,7 @@ mod tests {
             title: title.into(),
             form: "bar".into(),
             values: values.iter().map(|v| (*v).into()).collect(),
+            ranked: false,
             notes: Vec::new(),
             fetched: fetched.map(String::from),
         }

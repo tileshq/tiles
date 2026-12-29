@@ -254,6 +254,9 @@ pub struct Face {
     /// One line per tooltip: the values the card shows, each marked where
     /// the intent's highlight names its mark.
     pub values: Vec<tiles_term::fallback::Value>,
+    /// Whether its form ranks its values largest first, rather than keeping
+    /// them in the order of their periods ([`tiles_term::fallback::summary`]).
+    pub ranked: bool,
     /// What the engine left out of the intent rather than refusing it, one
     /// sentence each.
     pub notes: Vec<String>,

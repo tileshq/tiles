@@ -47,7 +47,7 @@ fn the_placeholder_block_and_the_summary_are_plain() {
     for e in corpus() {
         let lines = block::lines("a1b2c3", 3, &e, 80);
         assert!(lines.iter().all(|l| plain(l)), "{e:?}");
-        let summary = fallback::summary(&e, &[e.as_str().into()], &e);
+        let summary = fallback::summary(&e, &[e.as_str().into()], false, &e);
         assert!(summary.iter().all(|l| plain(l)), "{e:?}");
     }
 }
