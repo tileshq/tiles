@@ -53,7 +53,7 @@ MUTANTS = [
 TEST = [
     "cargo", "test", "--locked", "-p", "tiles-cli", "--lib",
     "--test", "open", "--test", "picture",
-    "--", "--include-ignored", "--skip", "differential_tests::",
+    "--", "--include-ignored", "--skip", "wrap::", "--skip", "pane::",
 ]
 LIMIT = 900
 

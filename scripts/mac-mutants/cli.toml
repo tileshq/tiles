@@ -25,6 +25,7 @@ additional_cargo_args = [
   "--test", "open", "--test", "picture", "--test", "update", "--test", "setup", "--test", "keychain",
 ]
 # The ignored tests are the real window (TILES_WINDOW_TEST) and the Keychain
-# refusals (TILES_KEYCHAIN_TEST); the recorded-session differential ones take
-# minutes and judge none of these files.
-additional_cargo_test_args = ["--", "--include-ignored", "--skip", "differential_tests::"]
+# refusals (TILES_KEYCHAIN_TEST). The pane's and the wrapper's library tests,
+# 400 of the 866, are left out to keep a mutant to minutes (the whole library
+# took 285 s on macos-15); a mutant they pass is run again with them.
+additional_cargo_test_args = ["--", "--include-ignored", "--skip", "wrap::", "--skip", "pane::"]

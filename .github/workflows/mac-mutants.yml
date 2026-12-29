@@ -74,6 +74,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TILES_WINDOW_TEST: on-a-throwaway-runner
           TILES_KEYCHAIN_TEST: on-a-throwaway-runner
+          # rust-cache sets 0 for the whole job; a mutant's rebuild wants 1.
+          CARGO_INCREMENTAL: "1"
         run: |
           set +e
           if [ "$GROUP" = js ]; then

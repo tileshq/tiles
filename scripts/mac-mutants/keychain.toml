@@ -8,4 +8,4 @@ examine_re = [
 exclude_re = []
 test_package = ["tiles-omni", "tiles-cli"]
 additional_cargo_args = ["--locked", "--lib", "--test", "keychain", "--test", "setup"]
-additional_cargo_test_args = ["--", "--include-ignored", "--skip", "differential_tests::"]
+additional_cargo_test_args = ["--", "--include-ignored", "--skip", "wrap::", "--skip", "pane::"]
