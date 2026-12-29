@@ -1,0 +1,8 @@
+08:10:15Z CS start 2026-12-29T08:10:15Z
+08:10:15Z RC v0.4.0 release binary
+08:10:15Z whole-screen still CS-start
+08:10:17Z CS steps 1-5 done
+08:10:27Z still CS-1-window (window 70)
+08:10:29Z still CS-2-saved (window 70)
+08:10:30Z still CS-3-copied (window 70)
+08:10:31Z whole-screen still CS-end

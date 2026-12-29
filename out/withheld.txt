@@ -1,0 +1,17 @@
+=== TILES_RUN save C ===
+tiles: card b61ea6 shows values fetched from Omni, a warehouse or a file, which stay out of the model's reach, so run tiles save b61ea6 in your own terminal
+exit 1
+=== TILES_RUN copy C ===
+tiles: card b61ea6 shows values fetched from Omni, a warehouse or a file, which stay out of the model's reach, so run tiles copy b61ea6 in your own terminal
+exit 1
+=== TILES_RUN save A ===
+Saved card 262a06 to /Users/lume/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06-3.png
+exit 0
+=== ls after withheld ===
+total 344
+drwxr-xr-x  6 lume  staff    192 Dec 29 00:10 .
+drwxr-xr-x  4 lume  staff    128 Dec 29 00:10 ..
+-rw-r--r--  1 lume  staff  44669 Dec 29 00:10 germany-leads-revenue-by-region-262a06-2.png
+-rw-r--r--  1 lume  staff  44669 Dec 29 00:10 germany-leads-revenue-by-region-262a06-3.png
+-rw-r--r--  1 lume  staff  44669 Dec 29 00:10 germany-leads-revenue-by-region-262a06.png
+-rw-r--r--  1 lume  staff  38273 Dec 29 00:10 lisbon-leads-visitors-b61ea6.png

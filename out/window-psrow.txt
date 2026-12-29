@@ -1,0 +1,2 @@
+  PID  PPID TTY      COMM
+ 5821     1 ??       /usr/bin/osascript

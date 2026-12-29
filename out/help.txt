@@ -1,0 +1,10 @@
+=== Cards help ===
+Cards
+  tiles theme         list the themes, or switch to one
+  tiles open          show a card again and print its file
+  tiles copy          put a card's picture on the clipboard
+  tiles save          save a card's picture to Downloads
+  tiles cache clear   delete every saved card
+
+=== pane grep ===
+pane grep exit 1

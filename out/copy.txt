@@ -1,0 +1,8 @@
+=== copy A ===
+Copied card 262a06's picture to the clipboard.
+exit 0
+=== pasteboard length ===
+44669
+pasteboard exit 0
+=== cache png size ===
+44669

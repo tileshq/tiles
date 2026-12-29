@@ -1,0 +1,20 @@
+=== save newest ===
+Saved card b61ea6 to /Users/lume/b46/homeC/Downloads/lisbon-leads-visitors-b61ea6.png
+exit 0
+=== save A first ===
+Saved card 262a06 to /Users/lume/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06.png
+exit 0
+=== save A second ===
+Saved card 262a06 to /Users/lume/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06-2.png
+exit 0
+=== ls homeC Downloads ===
+total 256
+drwxr-xr-x  5 lume  staff    160 Dec 29 00:10 .
+drwxr-xr-x  4 lume  staff    128 Dec 29 00:10 ..
+-rw-r--r--  1 lume  staff  44669 Dec 29 00:10 germany-leads-revenue-by-region-262a06-2.png
+-rw-r--r--  1 lume  staff  44669 Dec 29 00:10 germany-leads-revenue-by-region-262a06.png
+-rw-r--r--  1 lume  staff  38273 Dec 29 00:10 lisbon-leads-visitors-b61ea6.png
+=== cmp ===
+cmp C 0
+cmp A 0
+cmp A-2 0

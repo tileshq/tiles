@@ -1,0 +1,108 @@
+CS R-CS copy and save a card, and the window buttons
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after CS: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  release published 2026-12-28T22:50:08Z, isPrerelease false, 8 assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  auth-check branch pushed through guard, then deleted
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Rig sha256: all matched; rig files not staged
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+prompts_now CS-start: dialogs none
+still CS-start: desktop, no dialog
+Downloads before: empty
+HOME=$G/b46/homeC
+TILES_CACHE_DIR=$G/b46/ws/CS/cache
+
+CS step 1:
+  A=262a06 C=b61ea6
+  A text: If the user asks to copy or save this chart, run `tiles copy 262a06` or `tiles save 262a06` yourself; do not mention them otherwise.
+  C text: If the user asks to copy or save this chart, tell them to run `tiles copy b61ea6` or `tiles save b61ea6` in their own terminal; do not mention them otherwise.
+  step 1 PASS
+
+CS step 2:
+  Cards help lists tiles copy and tiles save
+  tiles --help | grep -n -i pane: exit 1
+  step 2 PASS
+
+CS step 3:
+  Saved card b61ea6 to /Users/lume/b46/homeC/Downloads/lisbon-leads-visitors-b61ea6.png exit 0
+  Saved card 262a06 to /Users/lume/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06.png exit 0
+  Saved card 262a06 to /Users/lume/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06-2.png exit 0
+  cmp C 0; cmp A 0; cmp A-2 0
+  step 3 PASS
+
+CS step 4:
+  Copied card 262a06's picture to the clipboard.
+  exit 0
+  pasteboard length 44669
+  cache png size 44669
+  no paste prompt
+  step 4 PASS
+
+CS step 5:
+  TILES_RUN save C exit 1
+  tiles: card b61ea6 shows values fetched from Omni, a warehouse or a file, which stay out of the model's reach, so run tiles save b61ea6 in your own terminal
+  TILES_RUN copy C exit 1
+  tiles: card b61ea6 shows values fetched from Omni, a warehouse or a file, which stay out of the model's reach, so run tiles copy b61ea6 in your own terminal
+  TILES_RUN save A saved germany-leads-revenue-by-region-262a06-3.png exit 0
+  no extra file from the withheld C calls
+  step 5 PASS
+
+CS step 6:
+  open pid 5816
+  window pid 5821 1 ?? /usr/bin/osascript
+  prompts_now CS-window: dialogs none
+  frontpid 702 (Finder), not the window pid; chords still reached the window
+  still CS-1-window: bar under the card with Copy and Download at the right
+  still CS-2-saved: Saved card 262a06 to ~/b46/homeC/Downloads/germany-leads-revenue-by-region-262a06-4.png
+  file germany-leads-revenue-by-region-262a06-4.png exists and cmp with cache png is 0
+  still CS-3-copied: Copied card 262a06's picture to the clipboard.
+  Cmd-W closed the window; osascript 5821 gone
+  expected bar text: Saved card 262a06 to ~/Downloads/germany-leads-revenue-by-region-262a06-4.png
+  shown bar text used ~/b46/homeC/Downloads/
+  step 6 FAIL (save path text differs from the brief's ~/Downloads/ line)
+
+Downloads after: real ~/Downloads still empty
+ls homeC/Downloads names:
+  germany-leads-revenue-by-region-262a06-2.png
+  germany-leads-revenue-by-region-262a06-3.png
+  germany-leads-revenue-by-region-262a06-4.png
+  germany-leads-revenue-by-region-262a06.png
+  lisbon-leads-visitors-b61ea6.png
+saved PNGs not pushed
+
+prompts_now CS-end: dialogs none
+
+Verdicts:
+  CS FAIL: steps 1-5 PASS; step 6 save status used ~/b46/homeC/Downloads/ rather than ~/Downloads/
+
+ps rows used:
+  5816 tiles open
+  5821 1 ?? /usr/bin/osascript
+  702 1 ?? Finder (frontpid)
+
+gh auth status before CS push: Logged in to github.com account cursor
+gh auth exit 0
+guard dropped:
+dropped: out/ps-cs-before.txt (P7)
+dropped: out/ps-cs-after.txt (P7)
+guard: two ps snap files dropped by P7
+CS start 2026-12-29T08:10:15Z
+CS job wall 37.52 s
