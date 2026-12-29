@@ -4036,7 +4036,7 @@ mod tests {
         });
     }
 
-    // ADR-205: each key at the right of the status line is a cap, its
+    // ADR-070, ADR-205: each key at the right of the status line is a cap, its
     // letter in the ink on the theme's grid colour, and what it does
     // follows it in the muted colour on the pane's own ground. Nothing
     // else on the line has a ground of its own.
