@@ -12,7 +12,7 @@ use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
     ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, Rise,
-    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When,
+    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When, in_order,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -10455,4 +10455,62 @@ fn a_hold_begun_on_the_old_screen_after_a_shorter_window_shows_the_agent_s_redra
         s.scene.notes().contains(&"hold: resized, as typed"),
         "given up as typed"
     );
+}
+
+/// Block `abc123`'s rows `ns` of 12 from the top, a line of text at the
+/// third row and card `def456`'s first row at the foot.
+fn scrambled(ns: &[Option<u16>]) -> Grid {
+    let mut lines: Vec<String> = ns
+        .iter()
+        .map(|n| {
+            n.map_or("  some text".to_string(), |n| {
+                format!("  [tile:abc123 {n:02}/12]")
+            })
+        })
+        .collect();
+    lines.push("  [tile:def456 01/04]".to_string());
+    grid(10, 40, &lines)
+}
+
+#[test]
+fn a_block_in_order_is_left_as_it_is() {
+    let parted = scrambled(&[Some(3), Some(4), None, Some(5), Some(6)]);
+    assert_eq!(in_order(&parted, "abc123", 40), None);
+    let whole = scrambled(&[Some(1), Some(2), Some(3)]);
+    assert_eq!(in_order(&whole, "abc123", 40), None);
+}
+
+#[test]
+fn a_block_out_of_order_is_put_in_order_from_its_top_and_no_row_moves() {
+    let g = scrambled(&[Some(7), Some(8), None, Some(2), Some(3), Some(9)]);
+    let out = in_order(&g, "abc123", 40).expect("out of order");
+    assert_eq!(
+        text(&out)[..7],
+        [
+            "  [tile:abc123 07/12]",
+            "  [tile:abc123 08/12]",
+            "  some text",
+            "  [tile:abc123 10/12]",
+            "  [tile:abc123 11/12]",
+            "  [tile:abc123 12/12]",
+            "  [tile:def456 01/04]",
+        ]
+    );
+}
+
+#[test]
+fn a_row_past_the_cards_last_is_blank() {
+    let g = scrambled(&[Some(11), Some(1), Some(2)]);
+    let out = in_order(&g, "abc123", 40).expect("out of order");
+    assert_eq!(
+        text(&out)[..4],
+        [
+            "  [tile:abc123 11/12]",
+            "  [tile:abc123 12/12]",
+            "",
+            "  [tile:def456 01/04]",
+        ]
+    );
+    // Its token's cells keep the page's colour.
+    assert!(out.row(2).iter().all(|c| c.text.is_blank()));
 }
