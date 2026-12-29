@@ -1,0 +1,79 @@
+VM-A
+RD Rex install without quarantine, shell tab, doctor and check
+RC v0.4.0 release binary
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after RD: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  RD-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: no quarantine
+  codesign Identifier=tiles-8208e6966665fffa Signature=adhoc
+  this job would have run /Users/lume/b53/bin/rc/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+
+prompts_now RD-start: dialogs none. No click.
+prompts_now RD-before-open: dialogs none. No click.
+
+RD
+  Rex was already installed. Version before: 1.0.2
+  quarantine before: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+  brew reinstall --cask --no-quarantine rex-app printed: Error: invalid option: --no-quarantine
+  brew exit 1
+  quarantine after: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+  version after: 1.0.2
+  Rex stayed as it was. Gatekeeper Open was then allowed.
+
+  ps row: 12170 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+  frontpid after open: 441
+  Rex had no window. fits RD: no geometry for pid 12170.
+  prompts_now RD-open: dialogs CoreServicesUIAgent
+  RD-1-open shows the Gatekeeper dialog:
+    "Rex" is an app downloaded from the Internet. Are you sure you want to open it?
+    Homebrew Cask downloaded this file today at 2:31 AM. Apple checked it for malicious software and none was detected.
+    Buttons: Cancel, Open.
+  click 1: Open at screen 698,380. RD-1b-after-open still shows the same dialog. Open did not take.
+  click 2: Open at screen 698,380 on the same dialog. RD-1c-after-open2 still shows the same dialog. Open did not take.
+  No further click. Cancel was not clicked.
+
+  step 2 VOID (rig): Gatekeeper Open for Rex did not take after two clicks.
+  step 3 NOT RUN: rexready needs a Rex window.
+  step 4 NOT RUN: doctor and check need a Rex shell tab.
+  doctor route: not reached
+  stopped pid 12170
+  RD-after-stop still shows the same Gatekeeper dialog. CoreServicesUIAgent pid 405 was not started by this batch and was left running. The dialog was left on screen. No click.
+
+RD VOID (rig)
+
+BM4 and RO are VOID (rig) for the same reason: Gatekeeper Open for Rex did not take.
+
+Timings:
+  RD start 2026-12-29T13:29:10Z
+  RD end 2026-12-29T13:30:57Z
+  RD job wall 106.86 s
+  doctor: not reached
+  OpenCode readiness: not this job
+
+gh auth status before RD push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-rex-after.txt (P7)
+dropped: ps-rex-before.txt (P7)
+The ps rows used are logged above. The stills stay.
+pushed file count: 12

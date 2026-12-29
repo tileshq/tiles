@@ -1,0 +1,13 @@
+13:29:10Z screen 1280x800, visible frame 1280x699 at 0,30
+13:29:10Z whole-screen still RD-start
+13:29:24Z whole-screen still RD-1-open
+13:29:24Z screen 1280x800, visible frame 1280x699 at 0,30
+13:29:24Z fits RD: no geometry for pid 12170 ('')
+13:29:45Z whole-screen still RD-1b-after-open
+13:29:45Z screen 1280x800, visible frame 1280x699 at 0,30
+13:29:45Z fits RD: no geometry for pid 12170 ('')
+13:29:59Z whole-screen still RD-1c-after-open2
+13:29:59Z screen 1280x800, visible frame 1280x699 at 0,30
+13:29:59Z fits RD: no geometry for pid 12170 ('')
+13:30:20Z stopped pid 12170
+13:30:22Z whole-screen still RD-after-stop

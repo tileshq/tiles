@@ -1,0 +1,65 @@
+== prompts_now 13:29:10Z (RD-start)
+dialogs: none
+3 pid 203 layer 2147483630 Window Server: Cursor
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:29:15Z (RD-before-open)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:29:24Z (RD-open)
+dialogs: CoreServicesUIAgent: 
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+192 pid 405 layer 8 CoreServicesUIAgent: 
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:29:45Z (RD-after-open-click)
+dialogs: CoreServicesUIAgent: 
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+192 pid 405 layer 8 CoreServicesUIAgent: 
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:29:59Z (RD-after-open-click2)
+dialogs: CoreServicesUIAgent: 
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+192 pid 405 layer 8 CoreServicesUIAgent: 
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:30:22Z (RD-after-stop)
+dialogs: CoreServicesUIAgent: 
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+192 pid 405 layer 8 CoreServicesUIAgent: 
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
