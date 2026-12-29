@@ -1,0 +1,21 @@
+14:22:35Z screen 1280x800, visible frame 1280x699 at 0,30
+14:22:35Z whole-screen still RO-start
+14:22:37Z opencode models exit 0 (opencode v2.6.7)
+14:23:29Z OpenCode free model opencode/flint-v1.1-free answers pong
+14:23:47Z menus of pid 4736: exit 0, 183 items in /Users/lume/b56/out/RO/rex-menus.txt
+14:23:52Z pressed '/' with {command down} (mods 0)
+14:23:53Z still RO-1-sidebar (window 58)
+14:23:57Z still RO-1b-default-font (window 58)
+14:23:57Z pressed '0' with {command down} (mods 0)
+14:23:58Z pressed '+' with {command down} (mods 0)
+14:23:59Z pressed '+' with {command down} (mods 0)
+14:24:00Z pressed '+' with {command down} (mods 0)
+14:24:04Z still RO-2-font (window 58)
+14:24:04Z screen 1280x800, visible frame 1280x699 at 0,30
+14:24:04Z fits RO-font: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+14:24:13Z pressed '0' with {command down} (mods 0)
+14:24:14Z pressed '+' with {command down} (mods 0)
+14:24:15Z pressed '+' with {command down} (mods 0)
+14:24:16Z pressed '+' with {command down} (mods 0)
+14:24:21Z still RO-2b-font-retry (window 58)
+14:24:42Z stopped pid 4736

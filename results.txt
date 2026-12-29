@@ -1,0 +1,67 @@
+VM-A
+RO R-T4 #182 narrow card at 35 rows by 52 columns
+RC v0.4.0 release binary
+Grok weekly % start: 33.6% (not readable live)
+Grok weekly % after RO: 33.6% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover windows logged and not stopped: Warp pid 446 and child pid 534; Device Hub pid 435
+  Rex Gatekeeper dialog left from B53 was already gone at step 0.
+  batch wall when RO started: about 6 minutes, under 90 minutes
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  this job would have run /Users/lume/b56/bin/rc/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+
+Rex 1.0.2, pid 4736 kept open from RD.
+ps row: 4736 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+fits at font check: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+geometry 0, 30, 1000, 690
+
+prompts_now RO-start: dialogs none. No click.
+RO-start still shows Rex, a Tips banner, and a notification: Dock Tile Extension Added. "Rex" added 1 Dock tile extension. You can manage extensions in Login Items & Extensions. Neither was clicked.
+No password prompt. No sign-in screen.
+
+RO
+  step 1 PASS: ocfree wall 53.28 s. OpenCode free model opencode/flint-v1.1-free answers pong. Config model is opencode/flint-v1.1-free.
+  step 2: menus of pid 4736, 183 items.
+    View > Toggle Sidebar | key / | mods 0
+    View > Reset Font Size | key 0 | mods 0
+    View > Increase Font Size | key + | mods 0
+    View > Pane > Split Right | key D | mods 0
+  step 3: pressed / with command down. RO-1-sidebar shows no right-hand list. Sidebar closed.
+  step 4: fresh tab, default stty size 42 137. RO-1b-default-font shows 42 137.
+    pressed Reset Font Size, then Increase Font Size three times.
+    fresh tab, stty size 42 137. RO-2-font shows 42 137. Same numbers as before.
+    tried the menu keys once more: Reset Font Size, then Increase Font Size three times.
+    fresh tab, stty size 42 137. RO-2b-font-retry shows 42 137. Still the same.
+  step 4 VOID (rig): the font steps did not change rows or columns.
+  steps 5-8 NOT RUN
+  no card run. No tile remnant check.
+  stopped pid 4736
+
+RO VOID (rig)
+
+Timings:
+  OpenCode readiness 53.28 s
+  RO start 2026-12-29T14:22:35Z
+  RO end 2026-12-29T14:24:56Z
+  RO job wall 140.47 s
+
+gh auth status before RO push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 16
