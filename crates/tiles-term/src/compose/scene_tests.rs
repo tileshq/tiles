@@ -5866,8 +5866,8 @@ fn typed_wide(l: Layout, n: u16, cols: usize) -> Vec<Vec<String>> {
 /// block were read from the old screen at once, so the drawing read as the
 /// view scrolled: the card was cut to its typed rows and rose with each).
 /// A row typed on the old screen past [`REDRAW`] lays the card out from it,
-/// where it stood; the drawing then, with no wheel since the resize, is no
-/// scroll either.
+/// where it stood; the drawing then, with no wheel nor key since the
+/// resize, is no scroll either.
 #[test]
 fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawing() {
     let mut cases = Vec::new();
@@ -7557,6 +7557,66 @@ fn a_resize_that_cuts_nothing_while_the_agents_view_is_wheeled_up_leaves_the_whe
 fn a_resize_after_the_agents_view_is_wheeled_up_leaves_the_card_cut() {
     for rows in [38, 40, 42] {
         wheeled_and_resized(3, rows);
+    }
+}
+
+/// A window narrowed by width alone, the lines over the block short enough
+/// that none wraps anew: the agent's drawing for the new width is its old
+/// screen cut, its box and the block's top where they stood. A row typed
+/// past [`REDRAW`] lays the card out from that screen. Then the person's
+/// key (`OpenCode`'s Page Up) scrolls the agent's view: that is no drawing
+/// for the new size, but a scroll, so the card stays cut in the agent's
+/// view until the block ends, as with no resize.
+#[test]
+fn a_key_that_scrolls_the_agents_view_after_a_narrower_window_leaves_the_card_cut() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&screen(OPENCODE, &talk, 1));
+    for r in 1..=10 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&screen(OPENCODE, &talk, 2));
+    }
+    // Row 11, half typed.
+    let row = |r: u16| format!("  [tile:a1b2c3 {r:02}/{N:02}]");
+    talk.push(row(11)[..15].into());
+    let before = lab.step(&screen(OPENCODE, &talk, 2));
+    assert_eq!((before.held, before.bands.len()), (false, 1));
+    lab.scene.resized();
+    (lab.cols, lab.edge) = (50, 50);
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &screen(OPENCODE, &talk, 2));
+    assert_eq!((&s.bands, kept(&lab)), (&before.bands, (true, false)));
+    // Row 11 whole, past REDRAW: laid out from the screen as it stands.
+    *talk.last_mut().expect("row 11") = row(11);
+    let s = lab.at(t + 2 * REDRAW, &screen(OPENCODE, &talk, 2));
+    assert_eq!((s.held, s.bands.len(), kept(&lab)), (false, 1, (false, true)));
+    // Page Up, and the agent's view scrolled there as it types on.
+    lab.scene.sent(b"\x1b[5~");
+    let at = talk.len();
+    let mut r = 12;
+    for up in [6; 4] {
+        talk.push(row(r));
+        r += 1;
+        lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk[..at - up], 3));
+    }
+    let mut shown = Vec::new();
+    for r in r..=N {
+        talk.push(row(r));
+        let s = lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk, 4));
+        let bands: Vec<_> = s.bands.iter().map(|b| (b.1, b.2)).collect();
+        shown.push(bands);
+    }
+    // Back at the end, the card stays cut in the agent's view: each frame
+    // shows the rows typed where the agent has them, its last row standing
+    // still, so it moves only with the agent's rows.
+    let end = shown.last().expect("frames").clone();
+    assert_eq!(end.iter().map(|b| b.1).collect::<Vec<_>>(), [N]);
+    let foot = end[0].0 + end[0].1;
+    for ((n, s), typed) in shown.iter().enumerate().zip(r..=N) {
+        assert_eq!(s, &vec![(foot - typed, typed)], "frame {n} back");
     }
 }
 
