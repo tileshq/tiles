@@ -38,8 +38,8 @@ impl From<&str> for Value {
 /// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it keeps
 /// that many: the highlighted ones, then the last value of each series in
 /// the card's order, then the first of each, then the earliest of the rest,
-/// each of those four in the card's order. It lists the kept highlighted ones, the
-/// others, each in the card's order, and a count of those left out.
+/// each of those four in the card's order. It lists the kept highlighted
+/// ones, the others, each in the card's order, and a count of those left out.
 #[must_use]
 pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
     let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
