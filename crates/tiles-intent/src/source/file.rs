@@ -126,7 +126,7 @@ impl FileSource {
 ///
 /// The first problem found, never a value: a CSV refusal names the file line
 /// (from 1, the header being line 1) and the column (from 1), and a JSON or
-/// JSON lines refusal names the line or the row object (from 0).
+/// JSON lines refusal names the line (from 1) or the row object (from 0).
 pub fn read_rows(bytes: &[u8], format: FileFormat) -> Result<Table, DataError> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err(too_big(bytes.len()));
