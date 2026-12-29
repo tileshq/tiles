@@ -853,7 +853,10 @@ mod tests {
                 assert!(pressed(key, &view(mouse)), "{mouse:?} {key:?}");
             }
             for quiet in ["\x1b[I", "\x1b[O", "\x1b[97;1:3u", "\x1b[57441;2u"] {
-                assert!(!pressed(quiet.as_bytes(), &view(mouse)), "{mouse:?} {quiet:?}");
+                assert!(
+                    !pressed(quiet.as_bytes(), &view(mouse)),
+                    "{mouse:?} {quiet:?}"
+                );
             }
         }
         for mouse in [Mouse::Cells, Mouse::Pixels(20)] {

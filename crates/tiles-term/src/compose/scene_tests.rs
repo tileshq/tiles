@@ -7607,7 +7607,10 @@ fn a_key_that_scrolls_the_agents_view_after_a_narrower_window_leaves_the_card_cu
     // Row 11 whole, past REDRAW: laid out from the screen as it stands.
     *talk.last_mut().expect("row 11") = row(11);
     let s = lab.at(t + 2 * REDRAW, &screen(OPENCODE, &talk, 2));
-    assert_eq!((s.held, s.bands.len(), kept(&lab)), (false, 1, (false, true)));
+    assert_eq!(
+        (s.held, s.bands.len(), kept(&lab)),
+        (false, 1, (false, true))
+    );
     // Page Up, and the agent's view scrolled there as it types on.
     lab.scene.sent(b"\x1b[5~");
     lab.scene.pressed();
