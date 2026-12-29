@@ -1,0 +1,24 @@
+13:18:00Z screen 1280x800, visible frame 1280x699 at 0,30
+13:18:00Z whole-screen still BM7-start
+13:18:04Z fits BM7-full: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:18:04Z pane drawn after 1 s
+13:18:06Z still BM7-full-1-cards (window 57)
+13:18:16Z still BM7-full-2-tooltip (window 57)
+13:18:23Z still BM7-full-3-keys (window 57)
+13:18:24Z still BM7-full-4-moved (window 57)
+13:18:25Z still BM7-full-5-s (window 57)
+13:18:26Z still BM7-full-6-keys (window 57)
+13:18:27Z still BM7-full-7-q (window 57)
+13:18:29Z still BM7-full-8-quit (window 57)
+13:18:30Z stopped pid 5216
+13:18:42Z screen 1280x800, visible frame 1280x699 at 0,30
+13:18:42Z fits BM7-30: window 244x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:18:42Z pane drawn after 1 s
+13:18:44Z still BM7-30-1-cards (window 70)
+13:18:45Z still BM7-30-2-keys (window 70)
+13:18:49Z stopped pid 5725
+13:18:52Z fits BM7-8: window 1204x172 at 0,557, inside the visible frame 1280x699 at 0,30
+13:18:53Z pane drawn after 1 s
+13:18:55Z still BM7-8-1-cards (window 79)
+13:18:56Z still BM7-8-2-keys (window 79)
+13:19:00Z stopped pid 5862

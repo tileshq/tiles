@@ -1,0 +1,109 @@
+17.531 start terminal=ghostty pixels=yes cell=8x17 scale=1
+17.625 size waited_ms=0.001 rows=39 cols=150
+17.678 begin update=1 kind=first
+19.787 rss kb=21680
+19.823 cpu ms=20.0
+22.242 draw update=1 kind=first card=0
+23.039 draw update=1 kind=first card=1
+23.618 draw update=1 kind=first card=2
+24.247 draw update=1 kind=first card=3
+25.985 draw update=1 kind=first card=4
+26.890 draw update=1 kind=first card=5
+27.782 draw update=1 kind=first card=6
+28.982 draw update=1 kind=first card=7
+30.202 draw update=1 kind=first card=8
+30.458 writing update=1 kind=first
+33.501 write update=1 kind=first bytes=232199 cards=9
+1034.703 rss kb=26992
+1034.831 cpu ms=30.0
+2046.775 rss kb=26992
+2046.841 cpu ms=30.0
+3066.206 rss kb=26992
+3066.322 cpu ms=30.0
+4075.415 rss kb=26992
+4075.483 cpu ms=30.0
+5086.115 rss kb=26992
+5086.207 cpu ms=30.0
+6094.818 rss kb=26976
+6094.875 cpu ms=40.0
+7107.263 rss kb=26976
+7107.339 cpu ms=40.0
+8116.578 rss kb=26976
+8116.641 cpu ms=40.0
+9128.105 rss kb=26976
+9128.187 cpu ms=40.0
+10136.169 rss kb=26976
+10136.211 cpu ms=40.0
+11140.289 rss kb=26976
+11140.325 cpu ms=40.0
+12155.788 rss kb=26976
+12155.926 cpu ms=40.0
+13088.396 read bytes=15 reports=1
+13088.446 begin update=2 kind=hover
+13089.300 draw update=2 kind=hover card=overlay
+13089.337 writing update=2 kind=hover
+13089.667 write update=2 kind=hover bytes=8673 cards=0
+13161.903 rss kb=27072
+13161.946 cpu ms=40.0
+14170.017 rss kb=27072
+14170.053 cpu ms=40.0
+15186.938 rss kb=27072
+15187.082 cpu ms=40.0
+16201.324 rss kb=27072
+16201.395 cpu ms=40.0
+17211.370 rss kb=27072
+17211.437 cpu ms=50.0
+18225.931 rss kb=27072
+18226.164 cpu ms=50.0
+19239.640 rss kb=27072
+19239.786 cpu ms=50.0
+20033.192 read bytes=1 reports=0
+20033.229 begin update=3 kind=help
+20033.307 writing update=3 kind=help
+20033.389 write update=3 kind=help bytes=2412 cards=0
+20247.507 rss kb=27088
+20247.537 cpu ms=50.0
+21219.173 read bytes=14 reports=1
+21229.597 read bytes=13 reports=1
+21229.657 read bytes=13 reports=1
+21254.847 rss kb=27088
+21254.886 cpu ms=50.0
+22261.636 rss kb=27088
+22261.699 cpu ms=50.0
+22378.936 read bytes=1 reports=0
+22378.976 begin update=4 kind=help
+22382.128 draw update=4 kind=help card=0
+22382.784 draw update=4 kind=help card=1
+22383.342 draw update=4 kind=help card=2
+22383.937 draw update=4 kind=help card=3
+22385.591 draw update=4 kind=help card=4
+22386.451 draw update=4 kind=help card=5
+22387.310 draw update=4 kind=help card=6
+22388.279 draw update=4 kind=help card=7
+22389.250 draw update=4 kind=help card=8
+22389.410 writing update=4 kind=help
+22391.218 write update=4 kind=help bytes=232199 cards=9
+23277.661 rss kb=28272
+23277.850 cpu ms=60.0
+23545.431 read bytes=1 reports=0
+23545.473 begin update=5 kind=help
+23545.542 writing update=5 kind=help
+23545.610 write update=5 kind=help bytes=2412 cards=0
+24283.715 rss kb=28272
+24283.805 cpu ms=70.0
+24674.517 read bytes=1 reports=0
+24674.558 begin update=6 kind=help
+24677.130 draw update=6 kind=help card=0
+24677.800 draw update=6 kind=help card=1
+24678.369 draw update=6 kind=help card=2
+24678.972 draw update=6 kind=help card=3
+24681.206 draw update=6 kind=help card=4
+24682.248 draw update=6 kind=help card=5
+24683.242 draw update=6 kind=help card=6
+24684.248 draw update=6 kind=help card=7
+24685.222 draw update=6 kind=help card=8
+24685.403 writing update=6 kind=help
+24689.084 write update=6 kind=help bytes=232199 cards=9
+25293.652 rss kb=28288
+25293.729 cpu ms=80.0
+25841.628 read bytes=1 reports=0

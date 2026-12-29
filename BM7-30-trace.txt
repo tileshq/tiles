@@ -1,0 +1,30 @@
+15.930 start terminal=ghostty pixels=yes cell=8x17 scale=1
+16.006 size waited_ms=0.001 rows=39 cols=30
+16.045 begin update=1 kind=first
+17.973 rss kb=22288
+18.000 cpu ms=10.0
+18.260 writing update=1 kind=first
+18.296 write update=1 kind=first bytes=270 cards=0
+1025.215 rss kb=22720
+1025.256 cpu ms=20.0
+2032.593 rss kb=22720
+2032.630 cpu ms=20.0
+3040.359 rss kb=22720
+3040.399 cpu ms=20.0
+4047.708 rss kb=22720
+4047.747 cpu ms=20.0
+5051.592 rss kb=22704
+5051.631 cpu ms=20.0
+5207.622 read bytes=1 reports=0
+5207.667 begin update=2 kind=help
+5207.754 writing update=2 kind=help
+5207.830 write update=2 kind=help bytes=1890 cards=0
+6059.174 rss kb=22736
+6059.210 cpu ms=20.0
+6331.235 read bytes=1 reports=0
+6331.471 begin update=3 kind=help
+6332.918 writing update=3 kind=help
+6332.958 write update=3 kind=help bytes=270 cards=0
+7066.691 rss kb=22784
+7066.737 cpu ms=20.0
+7401.880 read bytes=1 reports=0

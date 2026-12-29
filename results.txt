@@ -1,0 +1,142 @@
+VM-A
+BM7 #413 B-M7 the key list at full window, 30 columns and 8 rows, in Ghostty
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM7: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM7-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly cargo build --release --locked -p tiles-cli --features nightly, release rustflags, TILES_VERSION=0.4.1-nightly.20270103.1
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  nightly file: Mach-O 64-bit executable arm64
+  stable cargo build --release --locked -p tiles-cli, same flags and TILES_VERSION
+  stable build wall 27.50 s exit 0
+  stable tiles --version: tiles 0.4.1-nightly.20270103.1
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  the two sha256 values differ
+  this job ran /Users/lume/b53/bin/413n/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now BM7-start: dialogs none. No click.
+prompts_now BM7-full-before-open: dialogs none. No click.
+prompts_now BM7-30-before-open: dialogs none. No click.
+prompts_now BM7-8-before-open: dialogs none. No click.
+No password prompt. No Automation prompt. No Gatekeeper prompt.
+
+BM7-full at 150x39
+  asked 150x39
+  size.txt: 150 cols, 39 rows
+  fits BM7-full: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1204, 699
+  ps row: 5216 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  frontpid 5216
+  pane drawn after 1 s
+  trace start: 17.531 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 17.625 size waited_ms=0.001 rows=39 cols=150
+  no winch line in the trace
+  tty /dev/ttys013
+  env: TERM_PROGRAM=ghostty TERM=xterm-ghostty TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+
+  step 1 PASS: BM7-full-1-cards shows Payments, Q2 2026 and the dashboard cards. Status line: click a value to highlight it on every chart; right end reads ?  keys   q  close. Also ↓ 3 more cards.
+  bar point: still pixel 1009,381; window 0,30; screen 1009,411. Hover brought a tooltip within 1 s.
+  step 2 PASS: BM7-full-2-tooltip shows tooltip Germany, revenue 2.29M, click to highlight Germany. Trace: 13088.446 begin update=2 kind=hover; 13089.667 write update=2 kind=hover bytes=8673 cards=0.
+  step 2 PASS: BM7-full-3-keys: cards and tooltip gone; Keys on the second row; 11 key lines on the page colour; keys as key caps in one column; last row reads press any key to go back to the cards. Trace: 20033.229 begin update=3 kind=help; 20033.389 write update=3 kind=help bytes=2412 cards=0.
+  click point: still pixel 200,200; screen 200,230.
+  step 3 PASS: BM7-full-4-moved is the same keys page as BM7-full-3-keys. Moving and clicking changed nothing.
+  step 4 PASS: BM7-full-5-s shows the cards back, nothing sorted, same as BM7-full-1-cards, no tooltip. Trace: 22391.218 write update=4 kind=help bytes=232199 cards=9.
+  step 5 PASS: BM7-full-6-keys shows the keys page again. BM7-full-7-q shows the keys closed and the cards. The first q did not quit. exit.txt was absent after the first q. Trace last line: 25841.628 read bytes=1 reports=0.
+  step 6 PASS: after the second q, exit.txt reads pane exit 0. BM7-full-8-quit shows pane exit 0.
+  stopped pid 5216
+  BM7-full PASS
+
+BM7-30 at 30x39
+  pointer stayed on the menu bar at 640,5
+  asked 30x39
+  size.txt: 30 cols, 39 rows
+  fits BM7-30: window 244x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 244, 699
+  ps row: 5725 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  pane drawn after 1 s
+  trace start: 15.930 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 16.006 size waited_ms=0.001 rows=39 cols=30
+  first write: 18.296 write update=1 kind=first bytes=270 cards=0
+  no winch line
+  tty /dev/ttys013
+
+  step PASS: BM7-30-1-cards status line reads too narrow: 37 columns. The narrow status line has no ?.
+  step PASS: BM7-30-2-keys: Keys title; lines are cut with … at the edge; nothing wraps; last row reads any key goes back. Trace: 5207.830 write update=2 kind=help bytes=1890 cards=0.
+  then x, then q. exit.txt reads pane exit 0.
+  stopped pid 5725
+  BM7-30 PASS
+
+BM7-8 at 150x8
+  pointer stayed on the menu bar at 640,5
+  asked 150x8
+  size.txt: 150 cols, 8 rows
+  fits BM7-8: window 1204x172 at 0,557, inside the visible frame 1280x699 at 0,30
+  geometry 0, 557, 1204, 172
+  ps row: 5862 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  pane drawn after 1 s
+  trace start: 16.297 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 16.389 size waited_ms=0.002 rows=8 cols=150
+  first write: 30.957 write update=1 kind=first bytes=227540 cards=9
+  no winch line
+  tty /dev/ttys013
+
+  step PASS: BM7-8-1-cards shows the top of the dashboard. Status line: click a value to highlight it on every chart; right end reads ↓ 8 more cards   ↕  scroll   ?  keys   q  close. This window is 150 columns, so the status line has ?.
+  step PASS: BM7-8-2-keys: no title; 7 key lines from the first row (point, click, click a legend entry, s, d, u, r); last row reads press any key to go back to the cards. Trace: 5194.640 write update=2 kind=help bytes=1624 cards=0.
+  then x, then q. exit.txt reads pane exit 0.
+  stopped pid 5862
+  BM7-8 PASS
+
+BM7 PASS
+
+Timings:
+  nightly build wall 66.46 s
+  stable build wall 27.50 s
+  BM7-full pane drawn after 1 s
+  BM7-30 pane drawn after 1 s
+  BM7-8 pane drawn after 1 s
+  BM7 start 2026-12-29T13:18:00Z
+  BM7 end 2026-12-29T13:20:10Z
+  BM7 job wall 129.96 s
+
+gh auth status before BM7 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM7-30-after.txt (P7)
+dropped: ps-BM7-30-before.txt (P7)
+dropped: ps-BM7-8-after.txt (P7)
+dropped: ps-BM7-8-before.txt (P7)
+dropped: ps-BM7-full-after.txt (P7)
+dropped: ps-BM7-full-before.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 39
