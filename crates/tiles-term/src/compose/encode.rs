@@ -370,6 +370,42 @@ fn marks(frame: &Frame, sink: &dyn BandSink) -> Vec<Vec<Mark>> {
     out
 }
 
+/// `frame`'s rows as cells, with the text a sink that draws text writes in
+/// its bands set in them a character a cell, as its frames show it: the
+/// text card's lines, for the print as Tiles leaves (ADR-231).
+pub(crate) fn texts(frame: &Frame, sink: &dyn BandSink) -> Vec<Vec<Cell>> {
+    let w = usize::from(frame.cols).max(1);
+    let marks = marks(frame, sink);
+    frame
+        .cells
+        .chunks(w)
+        .zip(marks)
+        .map(|(row, marks)| {
+            let mut row = row.to_vec();
+            for mark in marks {
+                let style = Style {
+                    fg: mark.pen.fg,
+                    bg: mark.pen.bg,
+                    ..Style::default()
+                };
+                for (x, c) in (mark.col..mark.col + mark.cols).zip(mark.text.chars()) {
+                    let Some(cell) = row.get_mut(x) else { break };
+                    *cell = if c == ' ' {
+                        Cell::blank(style.bg)
+                    } else {
+                        Cell {
+                            text: Text::new(c.encode_utf8(&mut [0; 4])),
+                            style,
+                            width: 1,
+                        }
+                    };
+                }
+            }
+            row
+        })
+        .collect()
+}
+
 /// Each row's cells, start and end, under a band of `was` that `next` has
 /// not in the same place: a sink whose pictures only text erases leaves
 /// them there until they are written again.

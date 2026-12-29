@@ -1,10 +1,11 @@
 //! The whole pipe: the agent's bytes in, the terminal's bytes out. Pure, so
 //! the loop, a replay, the hostile corpus and the fuzzer run the same code.
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
-use super::encode::{Encoder, Uploads};
+use super::encode::{self, Encoder, Uploads};
 use super::facts::Facts;
 use super::frame::{self, Card, Show};
 use super::memory::short;
@@ -280,6 +281,9 @@ pub struct Pipe {
     /// When that frame was made, when its write began and those cards:
     /// until it lands, the terminal shows the step before.
     written: Option<(Duration, Duration, Vec<CardId>)>,
+    /// Each card a frame found, by its id as typed: the print as Tiles
+    /// leaves writes a text card's lines in its place (ADR-231).
+    cards: HashMap<String, Card>,
 }
 
 /// What the last frame did with lines a settle held back.
@@ -347,6 +351,7 @@ impl Pipe {
             owed_since: None,
             stepped: None,
             written: None,
+            cards: HashMap::new(),
         }
     }
 
@@ -830,8 +835,15 @@ impl Pipe {
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
         let edge = self.body.edge();
         self.scene.typing(self.body.typing.clone(), &self.body.live);
-        let (scene, grid) = (&mut self.scene, &self.body.grid);
-        let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
+        let (scene, grid, cards) = (&mut self.scene, &self.body.grid, &mut self.cards);
+        let found = &mut |id: &str| {
+            let card = deck.card(id);
+            if let Some(card) = card {
+                cards.insert(id.to_owned(), card);
+            }
+            card
+        };
+        let frame = contained(|| frame::compose(grid, scene, edge, found, now))?;
         let mut frame = if self.over > 0 {
             self.over_held(&frame, deck, edge, now)?
         } else {
@@ -983,6 +995,8 @@ impl Pipe {
     /// Gives the terminal back: every mode undone, every picture freed, and
     /// the agent's main screen printed once, marker text blank, but for the
     /// rows a stop printed that stand as they were. Nothing the second time.
+    /// A card's rows are blank, its picture gone; a card the text sink drew
+    /// is printed as its text where its block stands (ADR-231).
     /// All in one synchronized update: a terminal that reads it in pieces
     /// shows the last frame until the print is whole, never a print half
     /// done, such as a lone rule of the agent's input box.
@@ -996,6 +1010,7 @@ impl Pipe {
         let memory = &mut self.body.memory;
         let size = self.body.size;
         let done = &self.body.printed;
+        let text = (self.sink.name() == "text").then_some((&self.cards, &*self.sink));
         let tail = contained(|| {
             let (first, lines) = memory.numbered_tail(size.0);
             let mut notice = false;
@@ -1013,7 +1028,7 @@ impl Pipe {
                 .map(|(_, row)| row)
                 .collect();
             kept.reverse();
-            printed(&kept, size.1)
+            printed(&kept, size.1, text)
         });
         out.extend(tail.unwrap_or_default());
         out.extend_from_slice(b"\x1b[?2026l");
@@ -1044,7 +1059,7 @@ impl Pipe {
             let (rows, cols) = self.body.size;
             let words = contained(|| {
                 let (first, lines) = memory.since(after, rows);
-                let words = printed(&lines, cols);
+                let words = printed(&lines, cols, None);
                 (words, (first..).zip(lines).collect::<Vec<_>>())
             });
             if let Some((words, lines)) = words.filter(|(words, _)| !words.is_empty()) {
@@ -1129,9 +1144,14 @@ fn first(gone: Vec<u8>, frame: Vec<u8>) -> Vec<u8> {
 }
 
 /// Main-screen rows, as [`Memory::tail`] gives them, as plain lines, marker
-/// text blank. The agent's own blank lines stay; a card's rows at the end do
-/// not.
-fn printed(lines: &[Vec<Cell>], cols: u16) -> Vec<u8> {
+/// text blank. The agent's own blank lines stay; a card's blank rows at the
+/// end do not. With `text`, the cards found and the text sink, each card of
+/// them is written as its text in its block's place, as the frames showed it.
+fn printed(
+    lines: &[Vec<Cell>],
+    cols: u16,
+    text: Option<(&HashMap<String, Card>, &dyn BandSink)>,
+) -> Vec<u8> {
     if lines.is_empty() {
         return Vec::new();
     }
@@ -1143,8 +1163,16 @@ fn printed(lines: &[Vec<Cell>], cols: u16) -> Vec<u8> {
             *cell = *from;
         }
     }
-    let frame = frame::place(&grid, cols, &mut |_| None, &mut |_| Show::Blank);
-    let mut rows: Vec<Vec<Cell>> = frame.cells.chunks(w).map(<[Cell]>::to_vec).collect();
+    let mut rows: Vec<Vec<Cell>> = if let Some((cards, sink)) = text {
+        let steps = sink.steps();
+        let frame = frame::place(&grid, cols, &mut |id| cards.get(id).copied(), &mut |_| {
+            Show::Band { step: steps, steps }
+        });
+        encode::texts(&frame, sink)
+    } else {
+        let frame = frame::place(&grid, cols, &mut |_| None, &mut |_| Show::Blank);
+        frame.cells.chunks(w).map(<[Cell]>::to_vec).collect()
+    };
     let blank = |row: &[Cell]| row.iter().all(|c| c.text.is_blank());
     while rows
         .last()

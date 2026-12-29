@@ -203,6 +203,84 @@ fn a_block_on_the_text_sink_shows_no_token_and_no_picture() {
     assert!(rows.iter().all(|r| !r.contains("[tile:")), "{rows:#?}");
 }
 
+/// A session on `route` that shows card `a1b2c3` in its place and ends:
+/// the terminal's rows trimmed, at the last frame and once the pipe has
+/// left, and the bytes it left with.
+fn ended(route: Sink) -> (Vec<String>, Vec<String>, Vec<u8>) {
+    let facts = Facts::default();
+    let mut pipe = Pipe::new(
+        (ROWS, COLS),
+        facts.clone(),
+        sink::make(route, 10, &facts),
+        None,
+    );
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    seen.process(b"$ tiles run codex\r\n");
+    seen.process(&pipe.enter());
+    let mut deck = Deck1::default();
+    let mut now = Duration::ZERO;
+    let mut stream = String::from("Here is the chart.\r\n");
+    stream.push_str(&block("a1b2c3", 4));
+    stream.push_str("Done.\r\n");
+    pipe.feed(stream.as_bytes(), now);
+    for _ in 0..400 {
+        now += ms(20);
+        if pipe.due().is_some_and(|d| d <= now) {
+            seen.process(&pipe.frame(&mut deck, now));
+        }
+    }
+    seen.process(&pipe.frame(&mut deck, now));
+    let trimmed = |p: &vt100::Parser| -> Vec<String> {
+        screen(p).iter().map(|r| r.trim_end().into()).collect()
+    };
+    let last = trimmed(&seen);
+    let left = pipe.leave();
+    seen.process(&left);
+    (last, trimmed(&seen), left)
+}
+
+/// Seen in Terminal.app on 29 December 2026 (Grok batch B48, job TT): the
+/// card drawn as text in its block's place for the whole session, then,
+/// once the harness quit, the last screen printed under the shell's lines
+/// with the card's seven rows blank. On the text route the text is the card:
+/// the print at the end keeps it where the session showed it (ADR-231).
+#[test]
+fn a_card_drawn_as_text_stays_in_the_print_as_tiles_run_ends() {
+    let (last, after, _) = ended(Sink::Text);
+    let card = [
+        "Here is the chart.",
+        "▍ Signups dipped in W3",
+        "  W1: 120",
+        "  W2: 118 ?[2J?",
+        "  PNG: /c/cards/a1b2c3.png",
+        "Done.",
+    ];
+    assert_eq!(last[..6], card, "the last frame: {last:#?}");
+    assert_eq!(after[0], "$ tiles run codex", "{after:#?}");
+    assert_eq!(after[1..7], card, "the print as tiles run ends: {after:#?}");
+}
+
+/// A card drawn as a picture leaves its rows blank in the print: its
+/// picture is freed as Tiles leaves, and no placeholder cell is printed.
+#[test]
+fn a_cards_picture_leaves_its_rows_blank_in_the_print_as_tiles_run_ends() {
+    let (last, after, left) = ended(Sink::PlaceholderKitty);
+    assert!(
+        last.iter().any(|r| r.contains('\u{10EEEE}')),
+        "the card shows at the last frame: {last:#?}"
+    );
+    assert_eq!(after[0], "$ tiles run codex", "{after:#?}");
+    assert_eq!(
+        after[1..7],
+        ["Here is the chart.", "", "", "", "", "Done."],
+        "the print as tiles run ends: {after:#?}"
+    );
+    let print = &left[left.windows(8).rposition(|w| w == b"\x1b[?1049l").unwrap()..];
+    let print = String::from_utf8_lossy(print);
+    assert!(!print.contains('\u{10EEEE}'), "{print:?}");
+    assert!(!print.contains("Signups"), "{print:?}");
+}
+
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
