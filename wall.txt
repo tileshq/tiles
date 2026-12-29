@@ -1,0 +1,7 @@
+R419 wall start 2026-12-29T14:17:20Z
+R419 wall end 2026-12-29T14:27:07Z
+R419 wall 587 s
+Grok weekly % at R419 start: 33.6% (not readable live on this VM)
+Grok weekly % at R419 end: 33.6% (not readable live on this VM)
+ocfree exit 0 wall 3 s
+419 build wall 35 s

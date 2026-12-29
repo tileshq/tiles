@@ -1,0 +1,11 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b59/ws/R419/cache
+O=/Users/lume/b59/out/R419
+LC_ALL=en_US.UTF-8
+S=/Users/lume/b59/src/6bd08e94
+T=/Users/lume/b59/bin/419/tiles
+W=/Users/lume/b59/ws/R419
+TILES_SCALE=1
+LANG=en_US.UTF-8

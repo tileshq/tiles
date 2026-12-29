@@ -1,0 +1,182 @@
+14:17:20Z R419 wall start
+14:17:20Z 419 release build
+14:17:20Z screen 1280x800, visible frame 1280x699 at 0,30
+14:17:20Z whole-screen still R419-start
+14:17:20Z ps before ocfree
+14:17:21Z opencode models exit 0 (opencode v2.6.7)
+14:17:23Z OpenCode free model opencode/flint-v1.1-free answers pong
+14:17:23Z ocfree exit 0 wall 3 s
+14:17:23Z ps after ocfree, new opencode rows:
+31232     1 ??       /Users/lume/.opencode/bin/opencode
+14:17:27Z pointer menu bar 640,5
+14:17:30Z P=31380
+14:17:30Z newpid rows:
+14:17:30Z screen 1280x800, visible frame 1280x699 at 0,30
+14:17:30Z fits R419: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:17:55Z still R419-1-ready (window 413)
+14:17:55Z trace first lines:
+14:17:55Z frontpid 31380 want 31380
+14:18:14Z frontpid before check 31380 want 31380
+14:18:14Z check chart prompt typed 14:18:14Z
+14:18:19Z still R419-2-wait-1 (window 413)
+14:18:24Z still R419-2-wait-2 (window 413)
+14:18:29Z still R419-2-wait-3 (window 413)
+14:18:34Z still R419-2-wait-4 (window 413)
+14:18:39Z still R419-2-wait-5 (window 413)
+14:18:44Z still R419-2-wait-6 (window 413)
+14:18:49Z still R419-2-wait-7 (window 413)
+14:18:54Z still R419-2-wait-8 (window 413)
+14:19:00Z still R419-2-wait-9 (window 413)
+14:19:05Z still R419-2-wait-10 (window 413)
+14:19:10Z still R419-2-wait-11 (window 413)
+14:19:15Z still R419-2-wait-12 (window 413)
+14:19:20Z still R419-2-wait-13 (window 413)
+14:19:20Z check reply still unchanged after 65 s
+14:19:20Z check reply wait done=1
+14:19:20Z still R419-2-check (window 413)
+14:19:20Z trace bytes 245
+14:19:20Z trace lines 4
+14:19:25Z step 3: card line and card on still; Flint types blocks
+14:19:25Z frontpid before long reply 31380 want 31380
+14:19:26Z long reply typed 14:19:26Z
+14:19:31Z still R419-3-wait-1 (window 413)
+14:19:36Z still R419-3-wait-2 (window 413)
+14:19:41Z still R419-3-wait-3 (window 413)
+14:19:46Z still R419-3-wait-4 (window 413)
+14:19:51Z still R419-3-wait-5 (window 413)
+14:19:56Z still R419-3-wait-6 (window 413)
+14:20:01Z still R419-3-wait-7 (window 413)
+14:20:06Z still R419-3-wait-8 (window 413)
+14:20:11Z still R419-3-wait-9 (window 413)
+14:20:16Z still R419-3-wait-10 (window 413)
+14:20:22Z still R419-3-wait-11 (window 413)
+14:20:27Z still R419-3-wait-12 (window 413)
+14:20:32Z still R419-3-wait-13 (window 413)
+14:20:37Z still R419-3-wait-14 (window 413)
+14:20:42Z still R419-3-wait-15 (window 413)
+14:20:42Z long reply still unchanged after 75 s
+14:20:42Z long reply wait done=1
+14:20:42Z still R419-3-text (window 413)
+14:20:51Z frontpid before step 5 chart 31380 want 31380
+14:20:51Z try 1 card-line count before chart 1
+14:20:51Z try 1 chart prompt typed 14:20:51Z
+14:21:22Z first new card line after 24 s:  234897.4 c40fdf whole: its block is on screen with its card
+14:21:22Z screen 1280x800, visible frame 1280x699 at 0,30
+14:21:22Z asked size 804x699 pt of pid 31380
+14:21:22Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:21:22Z trace lines 5
+14:21:22Z still R419-4-held-100 (window 413)
+14:21:23Z asked size 644x699 pt of pid 31380
+14:21:23Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:21:23Z trace lines 5
+14:21:23Z still R419-5-held-80 (window 413)
+14:21:24Z still R419-6-after-1 (window 413)
+14:21:25Z still R419-6-after-2 (window 413)
+14:21:26Z still R419-6-after-3 (window 413)
+14:21:28Z still R419-6-after-4 (window 413)
+14:21:29Z still R419-6-after-5 (window 413)
+14:21:30Z still R419-6-after-6 (window 413)
+14:21:35Z still R419-7-wait-1 (window 413)
+14:21:40Z still R419-7-wait-2 (window 413)
+14:21:40Z try 1 chart reply still unchanged after 10 s
+14:21:40Z try 1 chart reply wait done=1
+14:21:40Z still R419-7-final (window 413)
+14:21:50Z try 1 not counted: first new card line was already whole:, and no hold: resized
+14:21:50Z screen 1280x800, visible frame 1280x699 at 0,30
+14:21:50Z asked size 1124x699 pt of pid 31380
+14:21:50Z fits place: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:21:55Z still R419-t2-wide (window 413)
+14:21:55Z frontpid before try 2 chart 31380 want 31380
+14:21:55Z try 2 card-line count before chart 2
+14:21:55Z try 2 chart prompt typed 14:21:55Z
+14:22:31Z try 2 first new card line after 28 s:  303366.3 25d197 whole: its block is on screen with its card
+14:22:31Z asked size 804x699 pt of pid 31380
+14:22:31Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:22:31Z trace lines 6
+14:22:31Z still R419-t2-4-held-100 (window 413)
+14:22:32Z asked size 644x699 pt of pid 31380
+14:22:32Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:22:32Z trace lines 6
+14:22:32Z still R419-t2-5-held-80 (window 413)
+14:22:33Z still R419-t2-6-after-1 (window 413)
+14:22:34Z still R419-t2-6-after-2 (window 413)
+14:23:23Z still R419-t2-6-after-3 (window 413)
+14:23:24Z still R419-t2-6-after-4 (window 413)
+14:23:25Z still R419-t2-6-after-5 (window 413)
+14:23:26Z still R419-t2-6-after-6 (window 413)
+14:23:31Z still R419-t2-7-wait-1 (window 413)
+14:23:42Z still R419-t2-7-wait-2 (window 413)
+14:23:42Z try 2 chart reply still unchanged after 10 s
+14:23:42Z try 2 chart reply wait done=1
+14:23:42Z still R419-t2-7-final (window 413)
+14:25:10Z try 2 not counted: first new card line was already whole:, and no hold: resized
+14:25:10Z screen 1280x800, visible frame 1280x699 at 0,30
+14:25:10Z asked size 1124x699 pt of pid 31380
+14:25:10Z fits place: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:25:15Z still R419-t3-wide (window 413)
+14:25:15Z frontpid before try 3 chart 31380 want 31380
+14:25:15Z try 3 card-line count before chart 3
+14:25:15Z try 3 chart prompt typed 14:25:15Z
+14:25:37Z try 3 first new card line after 17 s:  489291.2 4bdcfb whole: its block is on screen with its card
+14:25:38Z try 3 narrowed 1.5 s after the first new card line
+14:25:38Z asked size 804x699 pt of pid 31380
+14:25:38Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:25:38Z trace lines 7
+14:25:38Z still R419-t3-4-held-100 (window 413)
+14:25:39Z asked size 644x699 pt of pid 31380
+14:25:39Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:25:39Z trace lines 7
+14:25:39Z still R419-t3-5-held-80 (window 413)
+14:25:40Z still R419-t3-6-after-1 (window 413)
+14:25:41Z still R419-t3-6-after-2 (window 413)
+14:25:42Z still R419-t3-6-after-3 (window 413)
+14:25:43Z still R419-t3-6-after-4 (window 413)
+14:25:45Z still R419-t3-6-after-5 (window 413)
+14:25:46Z still R419-t3-6-after-6 (window 413)
+14:25:51Z still R419-t3-7-wait-1 (window 413)
+14:25:56Z still R419-t3-7-wait-2 (window 413)
+14:26:01Z still R419-t3-7-wait-3 (window 413)
+14:26:01Z try 3 chart reply still unchanged after 15 s
+14:26:01Z try 3 chart reply wait done=1
+14:26:01Z still R419-t3-7-final (window 413)
+14:26:06Z try 3 not counted: first new card line was already whole:, and no hold: resized
+14:26:06Z screen 1280x800, visible frame 1280x699 at 0,30
+14:26:06Z asked size 1124x699 pt of pid 31380
+14:26:06Z fits place: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:26:11Z still R419-t4-wide (window 413)
+14:26:11Z frontpid before try 4 chart 31380 want 31380
+14:26:11Z try 4 card-line count before chart 4
+14:26:11Z try 4 chart prompt typed 14:26:11Z
+14:26:29Z try 4 first new card line after 14 s:  542218.5 cafe91 whole: its block is on screen with its card
+14:26:31Z try 4 narrowed 1.5 s after the first new card line
+14:26:31Z asked size 804x699 pt of pid 31380
+14:26:31Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:26:31Z trace lines 8
+14:26:31Z still R419-t4-4-held-100 (window 413)
+14:26:32Z asked size 644x699 pt of pid 31380
+14:26:32Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:26:32Z trace lines 8
+14:26:32Z still R419-t4-5-held-80 (window 413)
+14:26:33Z still R419-t4-6-after-1 (window 413)
+14:26:34Z still R419-t4-6-after-2 (window 413)
+14:26:35Z still R419-t4-6-after-3 (window 413)
+14:26:36Z still R419-t4-6-after-4 (window 413)
+14:26:37Z still R419-t4-6-after-5 (window 413)
+14:26:39Z still R419-t4-6-after-6 (window 413)
+14:26:44Z still R419-t4-7-wait-1 (window 413)
+14:26:49Z still R419-t4-7-wait-2 (window 413)
+14:26:49Z try 4 chart reply still unchanged after 10 s
+14:26:49Z try 4 chart reply wait done=1
+14:26:49Z still R419-t4-7-final (window 413)
+14:26:54Z try 4 not counted: first new card line was already whole:, and no hold: resized
+14:26:54Z none of 4 tries counted: R419 VOID (timing)
+14:26:54Z frontpid before exit 31380 want 31380
+14:26:54Z typed /exit
+14:26:58Z still R419-8-exit (window 413)
+14:26:58Z status.txt: tiles run exit 0
+14:27:04Z stop Ghostty 31380; ps row at open: 31380 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+14:27:05Z stopped pid 31380
+14:27:06Z pid 31384 already gone
+14:27:06Z pid 31383 already gone
+14:27:06Z stop ocfree opencode 31232; ps row after ocfree: 31232 1 ?? /Users/lume/.opencode/bin/opencode
+14:27:07Z stopped pid 31232

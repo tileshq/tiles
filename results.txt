@@ -1,0 +1,310 @@
+R419: #419 held screen after narrowing, OpenCode in Ghostty
+419 release build
+VM-B
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+Grok weekly % at start: 33.6% (not readable live on this VM)
+Grok weekly % at R419 end: 33.6% (not readable live on this VM)
+Owner hard stop 99%. Brief hard stop 90% is overridden by the owner.
+
+Step 0
+git ls-remote:
+  d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+  6bd08e94798366e69564c93c97aa9543412c93af refs/pull/419/head
+PR head matches the pinned sha.
+419 at 6bd08e94, PR head now 6bd08e94
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6
+sysctl vm.loadavg { 1.38 2.07 3.36 }
+gh auth status: Logged in to github.com account cursor
+auth-check branch: empty orphan, guard exit 0, P7 exit 0, pushed, then deleted.
+brief commit: b139673ec92594c86bfc1fa29e5407df08cd1c87
+brief.md sha256: fcbac39f40e3219967756bef5f3aad0601f7051a6a2955c97dfcdae1b1a62c1a
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+SHA256s rechecked before this push: all match.
+
+Build
+git rev-parse HEAD: 6bd08e94798366e69564c93c97aa9543412c93af
+build: start 2026-12-29T14:16:30Z end 2026-12-29T14:17:05Z exit 0, wall 35 s
+--version: tiles 0.0.0
+sha256: 7f5fbb9742664f01025f601fc0f538ef3e0e9d8642caab71bb8fdcb7f4033021
+file: Mach-O 64-bit executable arm64
+419 release build
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594 and pid 813, Device Hub pid 581. Device Hub still showed its window and a Tips notification. Neither was clicked.
+
+Pre-job
+prompts_now R419-start (14:17:20Z): dialogs none. Whole-screen still R419-start shows leftover Device Hub, the iPhone window, Warp, and the Tips notification.
+prompts_now R419-before-window (14:17:27Z): dialogs none.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+pointer: menu bar 640,5. No click.
+
+Step 1 OpenCode free model
+ps before ocfree: no opencode row.
+opencode v2.6.7
+ocfree exit 0, wall 3 s, 14:17:21Z to 14:17:23Z
+OpenCode free model opencode/flint-v1.1-free answers pong
+HOME for ocfree: /Users/lume/b59/home
+config model: opencode/flint-v1.1-free
+ps after ocfree, new row this job started: 31232 1 ?? /Users/lume/.opencode/bin/opencode
+No sign-in. Connect provider was visible later and was not clicked.
+Step 1 PASS
+
+Step 2 open and ready
+snap R419, open -na Ghostty 140x39, window-save-state=never.
+ps: 31380 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=31380. frontpid 31380.
+fits R419: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1124, 699
+size.txt: 140 cols, 39 rows. Matches 140x39.
+tty: /dev/ttys002
+env: TILES_SCALE=1, TERM_PROGRAM=ghostty, T=/Users/lume/b59/bin/419/tiles, S=/Users/lume/b59/src/6bd08e94
+The row script dumps env before it exports TILES_TRACE, so env.txt does not list TILES_TRACE. The trace file was written.
+Waited 25 s from open at 14:17:30Z to still R419-1-ready at 14:17:55Z.
+Still R419-1-ready: OpenCode home, Flint 1.1 Free, version 2.6.7, Ask anything, no sign-in.
+Trace first lines:
+  tiles session 188f1731fdfb49e0 on the kitty-placeholders route, 39 rows by 140 columns
+  compose: drawn by the placeholder-steps sink
+  compose: entrance 28 frames, 16.7 ms apart (60 fps)
+Route: kitty-placeholders, composed by the placeholder-steps sink.
+OpenCode ready: 25 s after the window opened.
+Step 2 PASS
+
+Step 3 does this model type the block
+frontpid 31380. Check chart prompt typed 14:18:14Z.
+Reply settled after 65 s. Still R419-2-check: a bar chart card titled Weekly signups, bars W1 120, W2 180, W3 150, and the line A column chart of the made-up weekly signups example.
+grep:
+  4:  95219.6 ee8bcd whole: its block is on screen with its card
+ee8bcd.json cols 51 rows 22.
+A card line and the card on the still: Flint types blocks. No model switch.
+Step 3 PASS
+
+Step 4 long reply
+frontpid 31380. Long reply typed 14:19:26Z.
+Reply settled after 75 s. Still R419-3-text: six paragraphs on weekly signups, no chart. Getting started with Connect provider was on the right and was not clicked.
+Step 4 PASS
+
+Step 5 try 1
+card-line count before chart 1. Chart prompt typed 14:20:51Z.
+first new card line after 24 s: 234897.4 c40fdf whole: its block is on screen with its card
+place 804x699 at 0,30. trace lines 5. Still R419-4-held-100.
+place 644x699 at 0,30. trace lines 5. Still R419-5-held-80.
+Six after stills. Reply settled after 10 s. Still R419-7-final.
+c40fdf.json cols 61 rows 22.
+grep after the try:
+  4:  95219.6 ee8bcd whole: its block is on screen with its card
+  5: 234897.4 c40fdf whole: its block is on screen with its card
+No hold: resized. First new card line was already whole:. Try 1 not counted.
+
+R419-4-held-100 top three text lines above the input box:
+  + 2 thoughts, 1 tool
+  A column chart of the made-up weekly signups example.
+  The card shows one bar per week in data order.
+The still shows the bar chart whole, with Ghostty resize text 100 x 39 over the chart.
+
+R419-5-held-80 top three text lines above the input box:
+  + 2 thoughts, 1 tool
+  A column chart of the made-up weekly signups example.
+  The card shows one bar per week in data order.
+The still shows the bar chart whole, with Ghostty resize text 80 x 39 over the chart.
+
+R419-7-final top three text lines above the input box:
+  + 2 thoughts, 1 tool
+  A column chart of the made-up weekly signups example.
+  The card shows one bar per week in data order.
+The still shows the bar chart whole at 80 columns. The two short sentences asked for are not on the still. Window 644x699 at 0,30.
+
+Step 5 try 2
+place 1124x699. Still R419-t2-wide.
+Line chart prompt typed 14:21:55Z.
+first new card line after 28 s: 303366.3 25d197 whole: its block is on screen with its card
+place 804x699. Still R419-t2-4-held-100: line chart whole, Ghostty resize text 100 x 39.
+place 644x699. Still R419-t2-5-held-80: line chart whole, Ghostty resize text 80 x 39.
+R419-t2-6-after-3 was taken at 14:23:23Z, 49 s after after-2. The still shows the same settled line chart.
+Still R419-t2-7-final: line chart whole, and A line chart of the made-up weekly signups example.
+25d197.json cols 60 rows 22.
+No hold: resized. Try 2 not counted.
+
+Step 5 try 3
+place 1124x699. Still R419-t3-wide.
+Line chart prompt typed 14:25:15Z.
+first new card line after 17 s: 489291.2 4bdcfb whole: its block is on screen with its card
+Narrowed 1.5 s after that line.
+Still R419-t3-4-held-100 and R419-t3-5-held-80: line chart whole, Ghostty resize text over the chart.
+Still R419-t3-7-final: line chart whole.
+4bdcfb.json cols 60 rows 22.
+No hold: resized. Try 3 not counted.
+
+Step 5 try 4
+place 1124x699. Still R419-t4-wide.
+Line chart prompt typed 14:26:11Z.
+first new card line after 14 s: 542218.5 cafe91 whole: its block is on screen with its card
+Narrowed 1.5 s after that line.
+Still R419-t4-4-held-100 and R419-t4-5-held-80: line chart whole, the sentence under the chart, Ghostty resize text over the chart.
+Still R419-t4-7-final: line chart whole, and A line chart of the made-up weekly signups example.
+cafe91.json cols 60 rows 22.
+No hold: resized. Try 4 not counted.
+
+Step 6 count
+Try 1: first new card line already whole:, no hold: resized
+Try 2: first new card line already whole:, no hold: resized
+Try 3: first new card line already whole:, no hold: resized
+Try 4: first new card line already whole:, no hold: resized
+The trace never wrote hold:, drawn in its block, entrance starts, or settled during any try.
+Step 6 VOID (timing)
+
+Step 7 exit
+prompts_now R419-before-exit (14:26:54Z): dialogs none.
+Typed /exit at 14:26:54Z. Still R419-8-exit: OpenCode session end, tiles run exit 0, bash prompt.
+status.txt: tiles run exit 0
+exit.txt: tiles run exit 0
+Exit 0 is never a pass.
+Trace after exit, still no hold line:
+  tiles session 188f1731fdfb49e0 on the kitty-placeholders route, 39 rows by 140 columns
+  compose: drawn by the placeholder-steps sink
+  compose: entrance 28 frames, 16.7 ms apart (60 fps)
+  95219.6 ee8bcd whole: its block is on screen with its card
+  234897.4 c40fdf whole: its block is on screen with its card
+  303366.3 25d197 whole: its block is on screen with its card
+  489291.2 4bdcfb whole: its block is on screen with its card
+  542218.5 cafe91 whole: its block is on screen with its card
+  compose: dropped APC G (kitty graphics) (1)
+  compose: dropped OSC 1337 set (1)
+  compose: dropped OSC 66 set (2)
+  compose: dropped OSC 7501 query (1)
+  compose: dropped OSC 99 set (1)
+No doctor run. No doctor file.
+Step 7 logged. The job verdict does not rest on the exit code.
+
+R419 VOID (timing)
+None of 4 tries counted. Each first new card line was already whole:, and no hold: resized line was written. Every try's stills are kept. The cards did land whole on the final stills. The PASS and FAIL wrap checks were not reached.
+
+Close
+14:27:05Z stopped pid 31380. Open row: 31380 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+14:27:06Z pid 31384 already gone
+14:27:06Z pid 31383 already gone
+14:27:07Z stopped pid 31232. Open row: 31232 1 ?? /Users/lume/.opencode/bin/opencode
+Warp pid 594 and pid 813, and Device Hub pid 581, left running.
+No Ghostty, opencode, or tiles row remained after the stops.
+
+Wall
+start 2026-12-29T14:17:20Z
+end 2026-12-29T14:27:07Z
+wall 587 s
+OpenCode readiness: 25 s
+card line: check after the 65 s reply, try 1 after 24 s, try 2 after 28 s, try 3 after 17 s, try 4 after 14 s
+419 build wall 35 s
+
+ps copies: staged, then dropped by P7. The pid rows used are logged above.
+
+gh auth status before R419 push: Logged in to github.com account cursor
+
+Files pushed: 96
+R419-env.txt
+R419-size.txt
+R419-trace.txt
+R419-tty.txt
+R419.sh
+exit.txt
+log.txt
+opencode-models.txt
+opencode-version.txt
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+status.txt
+stills/R419-1-ready.png
+stills/R419-2-check.png
+stills/R419-2-wait-1.png
+stills/R419-2-wait-10.png
+stills/R419-2-wait-11.png
+stills/R419-2-wait-12.png
+stills/R419-2-wait-13.png
+stills/R419-2-wait-2.png
+stills/R419-2-wait-3.png
+stills/R419-2-wait-4.png
+stills/R419-2-wait-5.png
+stills/R419-2-wait-6.png
+stills/R419-2-wait-7.png
+stills/R419-2-wait-8.png
+stills/R419-2-wait-9.png
+stills/R419-3-text.png
+stills/R419-3-wait-1.png
+stills/R419-3-wait-10.png
+stills/R419-3-wait-11.png
+stills/R419-3-wait-12.png
+stills/R419-3-wait-13.png
+stills/R419-3-wait-14.png
+stills/R419-3-wait-15.png
+stills/R419-3-wait-2.png
+stills/R419-3-wait-3.png
+stills/R419-3-wait-4.png
+stills/R419-3-wait-5.png
+stills/R419-3-wait-6.png
+stills/R419-3-wait-7.png
+stills/R419-3-wait-8.png
+stills/R419-3-wait-9.png
+stills/R419-4-held-100.png
+stills/R419-5-held-80.png
+stills/R419-6-after-1.png
+stills/R419-6-after-2.png
+stills/R419-6-after-3.png
+stills/R419-6-after-4.png
+stills/R419-6-after-5.png
+stills/R419-6-after-6.png
+stills/R419-7-final.png
+stills/R419-7-wait-1.png
+stills/R419-7-wait-2.png
+stills/R419-8-exit.png
+stills/R419-start.png
+stills/R419-t2-4-held-100.png
+stills/R419-t2-5-held-80.png
+stills/R419-t2-6-after-1.png
+stills/R419-t2-6-after-2.png
+stills/R419-t2-6-after-3.png
+stills/R419-t2-6-after-4.png
+stills/R419-t2-6-after-5.png
+stills/R419-t2-6-after-6.png
+stills/R419-t2-7-final.png
+stills/R419-t2-7-wait-1.png
+stills/R419-t2-7-wait-2.png
+stills/R419-t2-wide.png
+stills/R419-t3-4-held-100.png
+stills/R419-t3-5-held-80.png
+stills/R419-t3-6-after-1.png
+stills/R419-t3-6-after-2.png
+stills/R419-t3-6-after-3.png
+stills/R419-t3-6-after-4.png
+stills/R419-t3-6-after-5.png
+stills/R419-t3-6-after-6.png
+stills/R419-t3-7-final.png
+stills/R419-t3-7-wait-1.png
+stills/R419-t3-7-wait-2.png
+stills/R419-t3-7-wait-3.png
+stills/R419-t3-wide.png
+stills/R419-t4-4-held-100.png
+stills/R419-t4-5-held-80.png
+stills/R419-t4-6-after-1.png
+stills/R419-t4-6-after-2.png
+stills/R419-t4-6-after-3.png
+stills/R419-t4-6-after-4.png
+stills/R419-t4-6-after-5.png
+stills/R419-t4-6-after-6.png
+stills/R419-t4-7-final.png
+stills/R419-t4-7-wait-1.png
+stills/R419-t4-7-wait-2.png
+stills/R419-t4-wide.png
+wall.txt
+
+P7 dropped list:
+dropped: ps-R419-after.txt (P7)
+dropped: ps-R419-before.txt (P7)
+dropped: ps-before-stop.txt (P7)
+dropped: ps-ocfree-after.txt (P7)
+dropped: ps-ocfree-before.txt (P7)
