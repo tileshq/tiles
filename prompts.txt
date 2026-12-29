@@ -1,0 +1,21 @@
+== prompts_now 10:39:21Z (I106-start)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:39:29Z (I106-window)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+200 pid 13590 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~

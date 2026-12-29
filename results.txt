@@ -1,0 +1,127 @@
+I106: no graphics answer reaches the harness as keys
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at I106 end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+stand.py sha256 rechecked before use: b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+RC v0.4.0 release binary
+
+iTerm2 3.7.10, already installed.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+
+I0 presets left in place
+Default Bookmark Guid = grok-b51
+NoSyncTipsDisabled = 1
+NoSyncPermissionToShowTip = 0
+SUEnableAutomaticChecks = 0
+SUAutomaticallyUpdate = 0
+SUHasLaunchedBefore = 1
+OpenNoWindowsAtStartup = 1
+EnableAPIServer: key not set (only read)
+profile Guid: grok-b51
+
+Pre-job
+prompts_now I106-start (10:39:21Z): dialogs none. Whole-screen still I106-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap iterm. open -na iTerm.app --env LANG=en_US.UTF-8 --env LC_ALL=en_US.UTF-8. sleep 8.
+ps: 13590 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=13590
+prompts_now I106-window (10:39:29Z): dialogs none.
+frontpid 13590. Cmd+N. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits I106: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1000, 690
+Typed bash /Users/lume/b51/I106.sh at 10:39:33Z.
+size.txt: 139 cols, 38 rows. At least 30 rows.
+ITERM_PROFILE=GROK-B51. tty /dev/ttys005.
+
+Step 1 card PASS
+whole line after 2 s. Still I106-1-card: stand-in reply, line card Weekly active teams climbed all year whole, after the block 1, 2 and 3.
+Trace:
+  tiles session 18c0214de26811d0 on the kitty-placeholders route, 38 rows by 139 columns
+  compose: drawn by the placeholder-steps sink
+  806.3 5c3420 whole: its block is on screen with its card
+Doctor render route: kitty-placeholders (trace session line).
+res.jsonl: inline card 5c3420 placed true, rows 22, size 38 by 139.
+
+Step 2 keys PASS
+Typed hello there, Left, Right, Up, Down, p. Still I106-2-typed: card still whole, after the block lines, then typed. No stray keys on screen.
+Then q. status.txt: tiles run exit 0
+
+Step 3 typed bytes PASS
+Still I106-3-od shows od -c:
+  h e l l o   t h e r e 033 [ D 033 [ C 033 [ A 033 [ B p q
+typed.txt holds hello there, the four arrow bytes, p and q, and nothing else. No graphics answer bytes.
+
+I106 PASS
+stopapp 13590. iTerm2 rows after stop: none. Presets left in place for I218.
+
+wall: I106 start 2026-12-29T10:39:21Z
+I106 wall end 2026-12-29T10:39:43Z
+I106 wall time: 22 s
+card whole after 2 s
+OpenCode readiness: not an OpenCode job
+
+Files pushed: 19
+  results.txt
+  I106.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/iterm.json
+  rig/stand.py
+  I106-trace.txt
+  I106-size.txt
+  I106-env.txt
+  I106-tty.txt
+  status.txt
+  typed.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/I106-start.png
+  stills/I106-1-card.png
+  stills/I106-2-typed.png
+  stills/I106-3-od.png
+
+gh auth status before I106 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

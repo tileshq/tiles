@@ -1,0 +1,10 @@
+10:39:21Z screen 1280x800, visible frame 1280x699 at 0,30
+10:39:21Z whole-screen still I106-start
+10:39:32Z asked size 1000x690 pt of pid 13590
+10:39:32Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:39:32Z fits I106: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:39:35Z whole line after 2 s
+10:39:35Z still I106-1-card (window 206)
+10:39:39Z still I106-2-typed (window 206)
+10:39:42Z still I106-3-od (window 206)
+10:39:43Z stopped pid 13590
