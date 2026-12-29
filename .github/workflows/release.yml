@@ -36,9 +36,13 @@
 # a tag with a dash starts nothing. Once install.sh on main pins a nightly
 # key, the gate job lets it through only when the tag is annotated and promotes a
 # published nightly at the same commit (scripts/promote-nightly.sh writes
-# such a tag), so a release is always a fresh build of a commit a nightly
-# build of it was run from; until then there is no nightly to promote, any
-# vX.Y.Z tag releases, and the gate builds no nightly. A nightly comes
+# such a tag), so a release is a fresh build of a commit a nightly build
+# of it was run from; until then there is no nightly to promote, any
+# vX.Y.Z tag releases, and the gate builds no nightly. A pushed tag runs
+# this file of the commit it tags, so that holds only for tags on commits
+# that carry this gate; a tag on a commit from before it, or one whose
+# workflow or gate script was changed, runs its own workflow and is not
+# held by it. A nightly comes
 # from the schedule, every 30 minutes, or a dispatch: the gate job
 # (scripts/nightly-gate.py, no secret) makes one only when main's head has a
 # green CI run, is ahead of the newest nightly, and, on the schedule, the

@@ -33,8 +33,12 @@ the tag's commit and older than the release (scripts/promote-nightly.sh
 writes such a tag). While install.sh on main pins no nightly key there is
 no nightly to promote, so any vX.Y.Z tag, plain or annotated, is a release,
 and the gate reads nothing of the tag. The pin is always main's, read
-through the API, never the tagged commit's, so a tag on a branch that
-predates the pin or empties it still needs a promotion.
+through the API, never the tagged commit's, so a tag on a commit whose
+install.sh empties the pin still needs a promotion. A pushed tag runs the
+release.yml and this script of the commit it tags, so all of this holds
+only for tags on commits that carry this gate; a tag on a commit from
+before it, or one whose workflow or gate script was changed, runs its own
+workflow and is not held by it.
 """
 
 import base64

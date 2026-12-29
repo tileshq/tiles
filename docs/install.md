@@ -215,7 +215,7 @@ or install one straight away with `curl -fsSL https://github.com/tileshq/tiles/r
 
 Each nightly's `SHA256SUMS` is signed with the Tiles nightly key under the namespace `tiles-nightly`, a key of its own that `install.sh` pins beside the release key. A nightly signed with the release key, or a release signed with the nightly key, is refused. `tiles update` and `install.sh` check it the same way as a release's; to check one by hand, run the commands [above](#checking-a-download-by-hand) with `tiles-nightly` in place of `tiles-release` and the nightly key's public half from `install.sh`'s `nightly_signing_key` line.
 
-A release is always a fresh build of the commit of a nightly that was run first ([release.md](release.md), [ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)).
+Once nightlies are published, a release made by the current release workflow is a fresh build of the commit of a nightly that was run first ([release.md](release.md), [ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)).
 
 ## Removing it
 
