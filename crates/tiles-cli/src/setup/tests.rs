@@ -2973,9 +2973,10 @@ fn a_bash_login_with_one_startup_file_left_alone_is_not_told_tiles_was_added_to_
         },
     );
     let dir = bin.display();
-    // A new non-login bash tab reads only the hand-changed .bashrc.
+    // A new non-login bash tab reads only the hand-changed .bashrc, and
+    // .profile already gets the PATH line, so no line for it is suggested.
     let off = format!(
-        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: "
+        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab)\n"
     );
 
     let dry = Args {
@@ -2990,7 +2991,23 @@ fn a_bash_login_with_one_startup_file_left_alone_is_not_told_tiles_was_added_to_
     assert!(ok, "{text}");
     assert!(text.contains(&off), "{text}");
     assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert!(!text.contains("for example, run: "), "{text}");
     assert_eq!(std::fs::read_to_string(&places.bashrc).unwrap(), changed);
+    std::fs::write(dirs.home.join(".profile"), "export EDITOR=vi\n").unwrap();
+
+    let mut out = Vec::new();
+    let ok = run_auto(
+        &r,
+        Style::default(),
+        &mut out,
+        &|_, _| (None, Ok(None)),
+        false,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(ok, "{text}");
+    assert!(text.contains(&off), "{text}");
+    assert!(!text.contains("for example, run: "), "{text}");
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 

@@ -686,16 +686,21 @@ fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
     out
 }
 
-/// Whether a new tab of the `login` shell reads what the edits put on
-/// `PATH`: it is one of `reached` and none of its startup files holds
-/// changed Tiles lines.
-fn reaches(login: Option<Kind>, reached: &[Kind], held_by: &[(Kind, PathBuf, Held)]) -> bool {
-    login.is_some_and(|k| {
-        reached.contains(&k)
-            && !held_by
-                .iter()
-                .any(|(hk, _, h)| *hk == k && *h == Held::Changed)
-    })
+/// Sets [`Plan::reaches_login`]: `login` is one of [`Plan::reached`] and
+/// none of its startup files holds changed Tiles lines. When a new tab of
+/// it still misses the folder, drops [`Plan::hint`] if the file the hint
+/// names, the last of those files, gets the edits' `PATH` lines already.
+fn reach_login(out: &mut Plan, login: Option<Kind>, held_by: &[(Kind, PathBuf, Held)]) {
+    let files = || held_by.iter().filter(|(k, _, _)| Some(*k) == login);
+    out.reaches_login = login.is_some_and(|k| out.reached.contains(&k))
+        && files().all(|(_, _, h)| *h != Held::Changed);
+    if !out.reaches_login
+        && files()
+            .next_back()
+            .is_some_and(|(_, _, h)| *h != Held::Changed)
+    {
+        out.hint = None;
+    }
 }
 
 /// The plan on this machine for scripts that run `tiles` for each of
@@ -799,7 +804,7 @@ pub fn plan(
             }
         }
     }
-    out.reaches_login = reaches(login, &out.reached, &held_by);
+    reach_login(&mut out, login, &held_by);
     let ours = [written, fished]
         .into_iter()
         .flatten()
