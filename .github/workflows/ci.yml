@@ -401,6 +401,14 @@ jobs:
           path: target/release/tiles
           retention-days: 1
           if-no-files-found: error
+      # The nightly channel's build of the same tree (ADR-197), after the
+      # stable binary is uploaded, since it takes its place: only tiles-mcp
+      # and tiles-cli are built again. The stable binary above must hold no
+      # pane, and this one must hold it.
+      - name: Build as the nightly channel does
+        run: TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features nightly
+      - name: The nightly binary carries the pane, and no source path or readable asset
+        run: python3 scripts/check-release-binary.py target/release/tiles --nightly --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" ${TILES_DESIGN_PACK:+--pack "$TILES_DESIGN_PACK"}
 
   adapters:
     name: add-ons

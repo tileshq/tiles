@@ -117,7 +117,7 @@ pub const PI_TOOL_NAME: &str = "tiles_chart";
 
 /// What Pi's name of a tool of the pane starts with, for the reason
 /// [`PI_TOOL_NAME`] keeps it: `tiles_pane_open`, as `OpenCode` lists it.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub const PI_PANE_PREFIX: &str = "tiles_";
 
 /// The pane's tools as Pi's extension offers them (ADR-213), in a build
@@ -128,7 +128,7 @@ pub const PI_PANE_PREFIX: &str = "tiles_";
 /// the step after drawing a dashboard ([`pi_pane_mode`]). `readOnly` is the
 /// server's hint: before a tool without it the extension asks as it asks
 /// before the card's chart call.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn pi_pane(reach: &Reach) -> serde_json::Value {
     let tools: Vec<serde_json::Value> = tiles_mcp::pane::tools(reach.fetches(), false)
         .iter()
@@ -187,7 +187,7 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         "env": env_map(&spec.env),
         "tools": tools,
     });
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     {
         made["pane"] = pi_pane(&spec.described());
     }
@@ -484,12 +484,12 @@ mod tests {
     #[test]
     fn pi_is_given_the_panes_tools_only_in_a_build_that_has_the_pane() {
         let tool = pi_tool(&spec());
-        #[cfg(not(debug_assertions))]
+        #[cfg(not(any(debug_assertions, feature = "nightly")))]
         assert!(
             tool.get("pane").is_none() && !tool.to_string().contains("pane"),
             "{tool}"
         );
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         {
             let fixture: Value =
                 serde_json::from_str(include_str!("../../../fixtures/pi/pane.json")).unwrap();

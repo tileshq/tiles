@@ -190,7 +190,7 @@ mod tests {
             self.0.borrow_mut().push(format!("state {card:?}"));
             match card {
                 Some("ffffff") => Err("the pane shows another card, not card ffffff".into()),
-                Some(id) => Ok(("Picked.".into(), Some(json!({ id: { "focus": null } })))),
+                Some(id) => Ok(("Picked.".into(), Some(json!({ id: { "highlight": null } })))),
                 None => Ok(("The user has picked nothing.".into(), None)),
             }
         }

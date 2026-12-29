@@ -1651,7 +1651,7 @@ mod tests {
         }
         assert!(!prompts(&plan(Harness::Codex, &s, &[])));
         // The build under test has the pane, or this pins nothing.
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         assert_eq!(pane, ["pane_open", "pane_state"]);
     }
 
