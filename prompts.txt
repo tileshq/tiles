@@ -1,0 +1,48 @@
+== prompts_now 14:28:39Z (RO-start)
+dialogs: none
+3 pid 196 layer 2147483630 Window Server: Cursor
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:28:47Z (RO-open)
+dialogs: none
+120 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+117 pid 9722 layer 0 Rex: zsh ~/b56/ws/RD - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:29:54Z (RO-font)
+dialogs: none
+3 pid 196 layer 2147483630 Window Server: Cursor
+120 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+117 pid 9722 layer 0 Rex: zsh ~ - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:30:20Z (RO-split)
+dialogs: none
+120 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+117 pid 9722 layer 0 Rex: zsh ~ - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~

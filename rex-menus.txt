@@ -1,0 +1,184 @@
+Apple > About This Mac | key  | mods 0
+Apple > System Information | key  | mods 10
+Apple > System Settings…, 1 update | key  | mods 0
+Apple > App Store | key  | mods 0
+Apple > Recent Items | key  | mods 0
+Apple > Recent Items > Applications | key  | mods 0
+Apple > Recent Items > Device Hub | key  | mods 8
+Apple > Recent Items > Show “Device Hub” in Finder | key  | mods 0
+Apple > Recent Items > Ghostty | key  | mods 8
+Apple > Recent Items > Show “Ghostty” in Finder | key  | mods 0
+Apple > Recent Items > iTerm | key  | mods 8
+Apple > Recent Items > Show “iTerm” in Finder | key  | mods 0
+Apple > Recent Items > Preview | key  | mods 8
+Apple > Recent Items > Show “Preview” in Finder | key  | mods 0
+Apple > Recent Items > Rex | key  | mods 8
+Apple > Recent Items > Show “Rex” in Finder | key  | mods 0
+Apple > Recent Items > System Settings | key  | mods 8
+Apple > Recent Items > Show “System Settings” in Finder | key  | mods 0
+Apple > Recent Items > Terminal | key  | mods 8
+Apple > Recent Items > Show “Terminal” in Finder | key  | mods 0
+Apple > Recent Items > Warp | key  | mods 8
+Apple > Recent Items > Show “Warp” in Finder | key  | mods 0
+Apple > Recent Items > WezTerm | key  | mods 8
+Apple > Recent Items > Show “WezTerm” in Finder | key  | mods 0
+Apple > Recent Items > Xcode | key  | mods 8
+Apple > Recent Items > Show “Xcode” in Finder | key  | mods 0
+Apple > Recent Items > Documents | key  | mods 0
+Apple > Recent Items > TT-card.command | key  | mods 8
+Apple > Recent Items > Show “TT-card.command” in Finder | key  | mods 0
+Apple > Recent Items > TT-doctor.command | key  | mods 8
+Apple > Recent Items > Show “TT-doctor.command” in Finder | key  | mods 0
+Apple > Recent Items > TT-nowin.command | key  | mods 8
+Apple > Recent Items > Show “TT-nowin.command” in Finder | key  | mods 0
+Apple > Recent Items > TT-oc.command | key  | mods 8
+Apple > Recent Items > Show “TT-oc.command” in Finder | key  | mods 0
+Apple > Recent Items > X1c-column.png | key  | mods 8
+Apple > Recent Items > Show “X1c-column.png” in Finder | key  | mods 0
+Apple > Recent Items > X1c-line.png | key  | mods 8
+Apple > Recent Items > Show “X1c-line.png” in Finder | key  | mods 0
+Apple > Recent Items > Servers | key  | mods 0
+Apple > Recent Items > macFUSE Volume | key  | mods 0
+Apple > Recent Items > Macintosh HD | key  | mods 0
+Apple > Recent Items > Clear Menu | key  | mods 0
+Apple > Force Quit… | key ⎋ | mods 2
+Apple > Force Quit Rex | key ⎋ | mods 3
+Apple > Sleep | key  | mods 0
+Apple > Restart… | key  | mods 0
+Apple > Restart | key  | mods 10
+Apple > Shut Down… | key  | mods 0
+Apple > Shut Down | key  | mods 10
+Apple > Lock Screen | key Q | mods 4
+Apple > Log Out lume… | key Q | mods 1
+Apple > Log Out lume | key Q | mods 3
+Rex > About Rex | key  | mods 8
+Rex > Check for Updates... | key  | mods 8
+Rex > Settings… | key , | mods 0
+Rex > Services | key  | mods 0
+Rex > Services > Activity Monitor | key  | mods 0
+Rex > Services > Allocations & Leaks | key  | mods 0
+Rex > Services > File Activity | key  | mods 0
+Rex > Services > System Trace | key  | mods 0
+Rex > Services > Time Profile Active Application | key  | mods 0
+Rex > Services > Time Profile App Under Mouse | key  | mods 0
+Rex > Services > Time Profile Entire System | key  | mods 0
+Rex > Services > Toggle Instruments Recording | key  | mods 0
+Rex > Services > Services Settings… | key  | mods 0
+Rex > Hide Rex | key H | mods 0
+Rex > Hide Others | key H | mods 2
+Rex > Show All | key  | mods 8
+Rex > Quit Rex | key Q | mods 0
+Rex > Quit and Keep Windows | key Q | mods 2
+File > New Session | key N | mods 0
+File > New Window | key N | mods 1
+File > Add Remote Host… | key  | mods 8
+File > New Tab | key T | mods 0
+File > Go to Directory… | key G | mods 1
+File > Close | key W | mods 0
+File > Close Tab | key W | mods 2
+File > Close Session | key  | mods 8
+File > Close Window | key W | mods 1
+Edit > Undo | key Z | mods 0
+Edit > Redo | key Z | mods 1
+Edit > Cut | key X | mods 0
+Edit > Copy | key C | mods 0
+Edit > Paste | key V | mods 0
+Edit > Paste and Match Style | key V | mods 3
+Edit > Delete | key  | mods 8
+Edit > Select All | key A | mods 0
+Edit > Insert Path… | key I | mods 4
+Edit > Find | key  | mods 0
+Edit > Find > Find… | key F | mods 0
+Edit > Find > Find Next | key G | mods 0
+Edit > Find > Find Previous | key G | mods 1
+Edit > AutoFill | key  | mods 0
+Edit > AutoFill > Contact… | key  | mods 0
+Edit > AutoFill > Passwords… | key  | mods 0
+Edit > AutoFill > Credit Card… | key  | mods 0
+Edit > Start Dictation… | key D | mods 24
+Edit > Emoji & Symbols | key E | mods 24
+View > Command Palette… | key P | mods 1
+View > Change Session… | key K | mods 0
+View > Refresh Sessions | key R | mods 0
+View > Pane | key  | mods 0
+View > Pane > Split Left | key  | mods 1
+View > Pane > Split Right | key D | mods 0
+View > Pane > Split Up | key  | mods 1
+View > Pane > Split Down | key D | mods 1
+View > Pane > Split Best Fit | key  | mods 0
+View > Pane > Float Pane | key  | mods 2
+View > Pane > New Floating Pane | key  | mods 8
+View > Pane > Minimize Floating Window | key M | mods 2
+View > Pane > Minimize All Floating Windows | key  | mods 3
+View > Pane > Zoom Pane | key  | mods 1
+View > Pane > Focus Left | key  | mods 2
+View > Pane > Focus Right | key  | mods 2
+View > Pane > Focus Up | key  | mods 2
+View > Pane > Focus Down | key  | mods 2
+View > Pane > Focus Previous Pane | key [ | mods 0
+View > Pane > Focus Next Pane | key ] | mods 0
+View > Pane > Move Pane Left | key  | mods 3
+View > Pane > Move Pane Right | key  | mods 3
+View > Pane > Move Pane Up | key  | mods 3
+View > Pane > Move Pane Down | key  | mods 3
+View > Customize View | key  | mods 0
+View > Customize View > Change Theme… | key  | mods 8
+View > Customize View > Color Scheme | key  | mods 0
+View > Customize View > Toolbar Layout | key  | mods 0
+View > Customize View > Pane Style | key  | mods 0
+View > Customize View > Interface Style | key  | mods 0
+View > Reset Font Size | key 0 | mods 0
+View > Increase Font Size | key + | mods 0
+View > Decrease Font Size | key - | mods 0
+View > Toggle Sidebar | key / | mods 0
+View > Show Activity | key . | mods 0
+View > Focus Tab Filter | key F | mods 2
+View > Reveal Toolbar | key T | mods 2
+View > Reveal Pane Header | key T | mods 3
+View > Enter Full Screen | key F | mods 24
+Window > Minimize | key M | mods 0
+Window > Minimize All | key  | mods 2
+Window > Zoom | key  | mods 8
+Window > Zoom All | key  | mods 10
+Window > Fill | key F | mods 28
+Window > Center | key C | mods 28
+Window > Move & Resize | key  | mods 0
+Window > Move & Resize > Halves | key  | mods 0
+Window > Move & Resize > Left | key  | mods 28
+Window > Move & Resize > Right | key  | mods 28
+Window > Move & Resize > Top | key  | mods 28
+Window > Move & Resize > Bottom | key  | mods 28
+Window > Move & Resize > Quarters | key  | mods 0
+Window > Move & Resize > Top Left | key  | mods 0
+Window > Move & Resize > Top Right | key  | mods 0
+Window > Move & Resize > Bottom Left | key  | mods 0
+Window > Move & Resize > Bottom Right | key  | mods 0
+Window > Move & Resize > Arrange | key  | mods 0
+Window > Move & Resize > Left & Right | key  | mods 29
+Window > Move & Resize > Left & Quarters | key  | mods 31
+Window > Move & Resize > Right & Left | key  | mods 29
+Window > Move & Resize > Right & Quarters | key  | mods 31
+Window > Move & Resize > Top & Bottom | key  | mods 29
+Window > Move & Resize > Top & Quarters | key  | mods 31
+Window > Move & Resize > Bottom & Top | key  | mods 29
+Window > Move & Resize > Bottom & Quarters | key  | mods 31
+Window > Move & Resize > Quarters | key  | mods 0
+Window > Move & Resize > Return to Previous Size | key R | mods 28
+Window > Full Screen Tile | key  | mods 0
+Window > Full Screen Tile > Left of Screen | key  | mods 0
+Window > Full Screen Tile > Right of Screen | key  | mods 0
+Window > Remove Window from Set | key  | mods 0
+Window > Rex Diagnostics | key , | mods 1
+Window > Copy Version Info | key  | mods 8
+Window > Copy Debug Info | key  | mods 8
+Window > Show Previous Tab | key 	 | mods 13
+Window > Show Next Tab | key 	 | mods 12
+Window > Move Tab Left | key  | mods 13
+Window > Move Tab Right | key  | mods 13
+Window > Previous Session | key  | mods 8
+Window > Next Session | key  | mods 8
+Window > Bring All to Front | key  | mods 8
+Window > Arrange in Front | key  | mods 10
+Window > zsh ~ - Onboarding | key  | mods 0
+Help > Rex Help | key ? | mods 0
+

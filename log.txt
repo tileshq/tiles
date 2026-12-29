@@ -1,0 +1,130 @@
+14:28:39Z RO start
+14:28:39Z Grok weekly % at start: 35.6% (not readable live)
+14:28:39Z owner hard stop 99% overrides brief 90%
+14:28:39Z whole-screen still RO-start
+14:28:39Z Rex version 1.0.2
+14:28:39Z xattr -p before: xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+14:28:39Z xattr -l before: com.apple.macl:  
+14:28:39Z no quarantine value printed; xattr -dr not run
+14:28:47Z Rex pid 9722
+14:28:47Z ps row:  9722     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+14:28:47Z screen 1280x800, visible frame 1280x699 at 0,30
+14:28:47Z fits RO: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+14:28:47Z geom after open: 0, 30, 1000, 690
+14:28:53Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+14:28:54Z still rexready-1 (window 117)
+14:28:54Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 137
+14:28:54Z rexready PASS
+14:28:54Z frontpid 9722
+14:28:58Z opencode models exit 0 (opencode v2.6.7)
+14:29:00Z OpenCode free model opencode/flint-v1.1-free answers pong
+14:29:00Z ocfree PASS model opencode/flint-v1.1-free
+14:29:00Z opencode config: {   "model": "opencode/flint-v1.1-free" } 
+14:29:04Z frontpid before menus 9722
+14:29:25Z frontpid before menus 9722
+14:29:39Z menus of pid 9722: exit 0, 183 items in /Users/lume/b60/out/RO/rex-menus.txt
+14:29:39Z filtered menu lines:
+14:29:39Z menu: File > New Tab | key T | mods 0
+14:29:39Z menu: View > Pane > Split Left | key  | mods 1
+14:29:39Z menu: View > Pane > Split Right | key D | mods 0
+14:29:39Z menu: View > Pane > Split Up | key  | mods 1
+14:29:39Z menu: View > Pane > Split Down | key D | mods 1
+14:29:39Z menu: View > Pane > Split Best Fit | key  | mods 0
+14:29:39Z menu: View > Pane > Zoom Pane | key  | mods 1
+14:29:39Z menu: View > Reset Font Size | key 0 | mods 0
+14:29:39Z menu: View > Increase Font Size | key + | mods 0
+14:29:39Z menu: View > Decrease Font Size | key - | mods 0
+14:29:39Z menu: View > Toggle Sidebar | key / | mods 0
+14:29:39Z menu: Window > Zoom | key  | mods 8
+14:29:39Z menu: Window > Zoom All | key  | mods 10
+14:29:39Z sidebar menukey: View > Toggle Sidebar | key / | mods 0
+14:29:40Z frontpid before sidebar press 9722
+14:29:40Z pressed '/' with {command down} (mods 0)
+14:29:41Z still RO-1-sidebar (window 117)
+14:29:41Z geom after sidebar: 0, 30, 1000, 690
+14:29:56Z frontpid before fresh tab 9722
+14:29:58Z screen 1280x800, visible frame 1280x699 at 0,30
+14:29:58Z asked size 1000x690 pt of pid 9722
+14:29:58Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+14:29:58Z geom font tab: 0, 30, 1000, 690
+14:30:00Z default stty: 42 137
+14:30:00Z still RO-1b-default-font (window 117)
+14:30:00Z menu View > Reset Font Size clicked (exit 0)
+14:30:02Z menu View > Increase Font Size clicked (exit 0)
+14:30:03Z menu View > Increase Font Size clicked (exit 0)
+14:30:04Z menu View > Increase Font Size clicked (exit 0)
+14:30:07Z same-tab stty after font menu: 34 107
+14:30:07Z still RO-2-font (window 117)
+14:30:11Z fresh-tab stty after font menu: 42 137
+14:30:12Z still RO-2b-font-newtab (window 117)
+14:30:12Z geom after font: 0, 30, 1000, 690
+14:30:22Z screen 1280x800, visible frame 1280x699 at 0,30
+14:30:22Z asked size 1000x698 pt of pid 9722
+14:30:22Z fits place: window 1000x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:24Z fits RO-split: window 1000x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:24Z geom split start: 0, 30, 1000, 698
+14:30:26Z split menu line: View > Pane > Split Right | key D | mods 0
+14:30:26Z pressed 'd' with {command down} (mods 0)
+14:30:29Z split-1 stty: 42 66 
+14:30:29Z still RO-3-split-1 (window 117)
+14:30:30Z geom after split-1: 0, 30, 1000, 698
+14:30:36Z screen 1280x800, visible frame 1280x699 at 0,30
+14:30:36Z asked size 748x558 pt of pid 9722
+14:30:36Z fits place: window 748x558 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:38Z fits RO-split-2: window 748x558 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:38Z geom split-2: 0, 30, 748, 558
+14:30:39Z split-2 stty: 32 48 
+14:30:39Z still RO-3-split-2 (window 117)
+14:30:43Z screen 1280x800, visible frame 1280x699 at 0,30
+14:30:43Z asked size 820x618 pt of pid 9722
+14:30:43Z fits place: window 820x618 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:45Z fits RO-split-3: window 820x618 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:45Z geom split-3: 0, 30, 820, 618
+14:30:46Z split-3 stty: 37 54 
+14:30:46Z still RO-3-split-3 (window 117)
+14:30:51Z screen 1280x800, visible frame 1280x699 at 0,30
+14:30:51Z asked size 784x578 pt of pid 9722
+14:30:51Z fits place: window 784x578 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:53Z fits RO-split-4: window 784x578 at 0,30, inside the visible frame 1280x699 at 0,30
+14:30:53Z geom split-4: 0, 30, 784, 578
+14:30:54Z split-4 stty: 34 51 
+14:30:54Z still RO-3-split-4 (window 117)
+14:30:59Z split missed 35 52 after 4 tries; last stty 34 51 
+14:31:02Z still RO-3-split-closed (window 117)
+14:31:02Z screen 1280x800, visible frame 1280x699 at 0,30
+14:31:03Z asked size 510x698 pt of pid 9722
+14:31:03Z fits place: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:05Z fits RO-narrow: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:05Z geom narrow: 0, 30, 510, 698
+14:31:09Z narrow-1 stty: 42 67 
+14:31:09Z still RO-4-narrow-1 (window 117)
+14:31:09Z geom after narrow-1: 0, 30, 510, 698
+14:31:19Z screen 1280x800, visible frame 1280x699 at 0,30
+14:31:19Z asked size 240x558 pt of pid 9722
+14:31:19Z fits place: window 480x558 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:21Z fits RO-narrow-2: window 480x558 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:21Z geom narrow-2: 0, 30, 480, 558
+14:31:24Z narrow-2 stty: 32 63 
+14:31:24Z still RO-4-narrow-2 (window 117)
+14:31:28Z screen 1280x800, visible frame 1280x699 at 0,30
+14:31:28Z asked size 282x618 pt of pid 9722
+14:31:29Z fits place: window 480x618 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:31Z fits RO-narrow-3: window 480x618 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:31Z geom narrow-3: 0, 30, 480, 618
+14:31:33Z narrow-3 stty: 37 63 
+14:31:33Z still RO-4-narrow-3 (window 117)
+14:31:39Z screen 1280x800, visible frame 1280x699 at 0,30
+14:31:40Z asked size 282x578 pt of pid 9722
+14:31:40Z fits place: window 480x578 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:42Z fits RO-narrow-4: window 480x578 at 0,30, inside the visible frame 1280x699 at 0,30
+14:31:42Z geom narrow-4: 0, 30, 480, 578
+14:31:44Z narrow-4 stty: 34 63 
+14:31:44Z still RO-4-narrow-4 (window 117)
+14:31:44Z last geom: 0, 30, 480, 578
+14:31:51Z RO-narrow VOID (size): last stty 34 63  geom 0, 30, 480, 578 sidebar closed yes
+14:31:53Z Ctrl+C sent
+14:31:56Z ps row before stop:  9722     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+14:31:57Z stopped pid 9722
+14:31:57Z ps after stop:
+  PID  PPID TTY      COMM
+14:31:57Z Rex stop done
