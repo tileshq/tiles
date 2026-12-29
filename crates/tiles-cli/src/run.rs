@@ -340,35 +340,41 @@ fn fail(e: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
-    println!(
-        "{}",
-        tiles_term::sanitize::line(&format!("terminal: {detected}"), 400)
-    );
-    println!(
-        "draw: {}, composed: {}",
-        plan.draw.name(),
-        if plan.wrap { "yes" } else { "no" }
-    );
-    println!(
-        "program: {}",
-        tiles_term::sanitize::line(&plan.launch.program, 80)
-    );
+fn print_plan(detected: &detect::Detected, plan: &harness::Plan) -> ExitCode {
+    let mut lines = vec![
+        tiles_term::sanitize::line(&format!("terminal: {detected}"), 400),
+        format!(
+            "draw: {}, composed: {}",
+            plan.draw.name(),
+            if plan.wrap { "yes" } else { "no" }
+        ),
+        format!(
+            "program: {}",
+            tiles_term::sanitize::line(&plan.launch.program, 80)
+        ),
+    ];
     // Each argument and variable whole, as the launch passes it: the
     // session instruction grows with Omni and each configured source.
     for a in &plan.launch.args {
-        println!("  arg: {}", tiles_term::sanitize::line(a, usize::MAX));
+        lines.push(format!(
+            "  arg: {}",
+            tiles_term::sanitize::line(a, usize::MAX)
+        ));
     }
     for (k, v) in &plan.launch.env {
-        println!("  env: {k}={}", tiles_term::sanitize::line(v, usize::MAX));
+        lines.push(format!(
+            "  env: {k}={}",
+            tiles_term::sanitize::line(v, usize::MAX)
+        ));
     }
     for (path, text) in &plan.files {
-        println!(
+        lines.push(format!(
             "  file: {} = {}",
             tiles_term::sanitize::line(&path.display().to_string(), 400),
             tiles_term::sanitize::lines(text)
-        );
+        ));
     }
+    crate::print(&format!("{}\n", lines.join("\n")))
 }
 
 use crate::asked::Asked;
@@ -841,12 +847,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     );
     if args.dry_run {
         let lost = session.is_some_and(Session::let_go);
-        print_plan(&detected, &plan);
+        let printed = print_plan(&detected, &plan);
         say(&said, false);
         if lost {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
-        return Ok(ExitCode::SUCCESS);
+        return Ok(printed);
     }
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
     say(&said, session.is_some());

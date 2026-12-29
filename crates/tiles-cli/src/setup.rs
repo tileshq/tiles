@@ -2291,10 +2291,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     };
     if let Some(scale) = args.scale {
         return match save_scale(scale, args.dry_run, &crate::serve::env) {
-            Ok(said) => {
-                println!("{said}");
-                ExitCode::SUCCESS
-            }
+            Ok(said) => crate::print(&format!("{said}\n")),
             Err(e) => {
                 eprintln!("tiles: {}", sanitize::line(&e, 400));
                 ExitCode::FAILURE

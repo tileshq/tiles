@@ -1441,10 +1441,10 @@ fn with_cargo(
             shown(running)
         )));
     };
-    println!(
+    crate::say(&format!(
         "cargo installed this tiles, {}; running {install}",
         shown(running)
-    );
+    ));
     let status = Command::new(cargo)
         .args(cargo_args(new, root))
         .env("TILES_VERSION", new.to_string())
@@ -1689,7 +1689,7 @@ fn print(done: Result<Vec<String>, String>) -> ExitCode {
     match done {
         Ok(lines) => {
             for l in lines {
-                println!("{}", sanitize::line(&l, 600));
+                crate::say(&sanitize::line(&l, 600));
             }
             ExitCode::SUCCESS
         }

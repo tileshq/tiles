@@ -422,10 +422,7 @@ pub fn main(args: &[String]) -> ExitCode {
         Err(why) => return crate::help::Misuse::of("replay", why).exit(),
     };
     match run(&args) {
-        Ok(said) => {
-            print!("{said}");
-            ExitCode::SUCCESS
-        }
+        Ok(said) => crate::print(&said),
         Err(why) => {
             eprintln!("tiles: {}", tiles_term::sanitize::line(&why, 300));
             ExitCode::FAILURE
