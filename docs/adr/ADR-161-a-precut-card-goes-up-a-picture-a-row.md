@@ -22,7 +22,7 @@ A whole picture cannot be cut down to its covered part in Warp. Warp ignores kit
   - A card first shown while its entrance's frames are still being cut ahead shows settled and never plays its entrance, as a card shown before its entrance was in the terminal did before this record. The cut comes before the sending, so the time in which a card typed soon after it reached the cache loses its entrance grows by the cut of the crisp card and its 8 frames: up to about 39 ms for a card and 135 ms for a dashboard a picture in a debug build, not measured in a release build. The recordings type cards 91 to 283 ms after they reach the cache.
   - A card's made cuts are kept up to 64 a card (`MADE_PER_CARD`, 8 before), enough for its crisp rows and every entrance frame's.
 - **A covered row waits; a bare row goes.** When a card is placed again, each row of the old picture is judged by where it shows now.
-  - It waits a tick, as ADR-044/126 set, if all of these hold: a row of the new picture covers it; that new row is a row of the card's body (not its first or last row, the shadow's margins) or the same card row; and the old row's columns overlap the new picture's, even where the old row reaches past them, as when the card is placed again narrower or at another column.
+  - It waits a tick, as ADR-044/126 set, if all of these hold: a row of the new picture stands on its screen row; that new row is a row of the card's body (not its first or last row, the shadow's margins) or the same card row; and the old row's columns overlap the new picture's, even where the old row reaches past them, as when the card is placed again narrower or at another column.
   - Any other old row is deleted in the update that places the new picture, after the placements.
   - A row that waits is judged again at the next move, and deleted then if nothing covers it any more.
   - A card that leaves the screen still takes all its rows at once.
@@ -30,7 +30,7 @@ A whole picture cannot be cut down to its covered part in Warp. Warp ignores kit
   - The painter counts scroll lines and keeps, for each strip, the count from when it went up. A row's place now is its place then less the lines scrolled since.
   - Some moves of the lines it does not count: a region scroll, a reverse index at the top, `CSI T`, `L` or `M`, a reset, a resize, and text that may wrap past the last column and ends on the bottom margin. After one of those, where every older row stands is not known, so every replaced row waits a tick, as before, and none is deleted in the update that places its cover.
 
-Warp's blank came from deleting a picture in the same update that placed its cover, and that stays forbidden: a row any body row of the new picture overlaps is never deleted in that update. Only the uncovered edge changes: the old rows no new row overlaps at all. Nothing new ever covered them, so deleting them at once leaves nothing missing.
+Warp's blank came from deleting a picture in the same update that placed its cover, and that stays forbidden: a row any body row of the new picture overlaps is never deleted in that update. Only the edge changes: the old rows no new body row overlaps and no new row showing the same card row overlaps. That is the rows no new row overlaps at all, and also those only the new picture's first or last row overlaps, the margins its shadow and corners leave clear, which would show through the card's edge (`keeps` in `Painter::replace`). No new body row ever covered them, so deleting them at once leaves nothing missing.
 
 ## Consequences
 
