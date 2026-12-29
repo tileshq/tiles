@@ -693,19 +693,21 @@ fn not_needed(line: String) -> String {
 }
 
 /// What `--check` says of `latest`, the newest on `track`, against this
-/// binary's version, for a `tiles` installed as `installed`.
+/// binary's version, for a `tiles` installed as `installed` that pins
+/// `nightly_key`.
 fn check_line(
     current: Option<Version>,
     latest: Version,
     repo: &str,
     installed: Installed,
     track: Track,
+    nightly_key: &str,
 ) -> String {
     let newest = newest_on(track);
     match current {
         Some(c) if c == latest => format!("tiles {c} is {newest} of {repo}"),
         Some(c) if c > latest => format!("tiles {c} is newer than {newest} of {repo}, v{latest}"),
-        _ => available(latest, installed),
+        _ => available(latest, installed, repo, nightly_key),
     }
 }
 
@@ -719,8 +721,16 @@ fn newest_on(track: Track) -> &'static str {
 
 /// That `latest` is out, and how to install it: the next package for a
 /// `tiles` the package installed, `brew upgrade` for Homebrew's, else
-/// `tiles update`, which runs cargo for cargo's.
-fn available(latest: Version, installed: Installed) -> String {
+/// `tiles update`, which runs cargo for cargo's. A nightly that
+/// `nightly_key`, empty, could not check is named with the ways to it that
+/// check it, never with `tiles update`.
+fn available(latest: Version, installed: Installed, repo: &str, nightly_key: &str) -> String {
+    if latest.is_nightly() && nightly_key.is_empty() {
+        return format!(
+            "Tiles v{latest} is available, a nightly build this tiles pins no key to check; {}",
+            by_its_own_install_sh(repo, latest)
+        );
+    }
     match installed {
         Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
@@ -1147,6 +1157,7 @@ fn update_nightly(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> 
             &repo,
             installed,
             Track::Nightly,
+            cx.nightly_key,
         )]);
     }
     let new = match args.tag {
@@ -1198,6 +1209,7 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             &repo,
             installed,
             Track::Stable,
+            cx.nightly_key,
         )]);
     }
     let new = match (&source, public) {
@@ -2226,7 +2238,7 @@ pub fn refresh(
 /// for a `tiles` installed as `installed` on `track`. The stable track
 /// never names a nightly, even one the state file kept from the nightly
 /// track. A nightly that `nightly_key`, empty, could not check is named
-/// with the way to it that checks it, not with `tiles update`.
+/// as [`available`] names it.
 #[must_use]
 pub fn notice(
     current: &str,
@@ -2240,13 +2252,7 @@ pub fn notice(
     let latest = state
         .latest
         .filter(|l| *l > current && (track == Track::Nightly || !l.is_nightly()))?;
-    if latest.is_nightly() && nightly_key.is_empty() {
-        return Some(format!(
-            "Tiles v{latest} is available, a nightly build this tiles pins no key to check; {}",
-            by_its_own_install_sh(repo, latest)
-        ));
-    }
-    Some(available(latest, installed))
+    Some(available(latest, installed, repo, nightly_key))
 }
 
 /// Seconds since the epoch now.

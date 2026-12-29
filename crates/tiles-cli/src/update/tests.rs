@@ -1902,12 +1902,26 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     assert_eq!(elsewhere(&update, Installed::InPlace), None);
     let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::Package, Track::Stable),
+        super::check_line(
+            old,
+            new,
+            "acme/tiles",
+            Installed::Package,
+            Track::Stable,
+            ""
+        ),
         "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it",
         "never the tiles update it refuses"
     );
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::InPlace, Track::Stable),
+        super::check_line(
+            old,
+            new,
+            "acme/tiles",
+            Installed::InPlace,
+            Track::Stable,
+            ""
+        ),
         "Tiles v0.1.5 is available; run tiles update"
     );
     assert_eq!(
@@ -2016,7 +2030,14 @@ fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
     assert_eq!(elsewhere(&check, Installed::Homebrew), None);
     let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", Installed::Homebrew, Track::Stable),
+        super::check_line(
+            old,
+            new,
+            "acme/tiles",
+            Installed::Homebrew,
+            Track::Stable,
+            ""
+        ),
         "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
     );
 }
@@ -2284,7 +2305,12 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["Tiles v9.9.9 is available; run tiles update"]
     );
     assert_eq!(
-        super::available(Version::parse("0.4.0").unwrap(), Installed::Cargo),
+        super::available(
+            Version::parse("0.4.0").unwrap(),
+            Installed::Cargo,
+            "tileshq/tiles",
+            ""
+        ),
         "Tiles v0.4.0 is available; run tiles update"
     );
 
@@ -2686,6 +2712,21 @@ fn the_nightly_track_installs_the_newest_build_signed_with_the_nightly_key() {
         [format!(
             "tiles {NIGHTLY} is newer than the newest build on the nightly track of tileshq/tiles, v9.9.10-nightly.20260101.1"
         )]
+    );
+    // A newer nightly is named with tiles update only by a tiles that pins
+    // a nightly key; one that pins none names the ways that check it, as
+    // the notice does.
+    again.newest = Ok(Version::parse_release("9.9.10-nightly.20260103.8").unwrap());
+    assert_eq!(
+        again.run(&check).unwrap(),
+        ["Tiles v9.9.10-nightly.20260103.8 is available; run tiles update"]
+    );
+    again.nightly_key = String::new();
+    assert_eq!(
+        again.run(&check).unwrap(),
+        [
+            "Tiles v9.9.10-nightly.20260103.8 is available, a nightly build this tiles pins no key to check; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v9.9.10-nightly.20260103.8/install.sh | sh -s v9.9.10-nightly.20260103.8, or run tiles update --channel stable for the latest release"
+        ]
     );
 }
 
