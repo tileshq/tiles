@@ -76,6 +76,14 @@ impl Deck for Cards {
 /// One placement the terminal shows: screen row, column, rows, columns.
 type Spot = (u16, u16, u16, u16);
 
+/// A card row in sight: card, card row, screen row, first column and the
+/// column after the last.
+type Seg = (CardId, u16, u16, u16, u16);
+
+/// Where a frame shows a card: card, screen row, column, rows, columns and
+/// the first card row.
+type Put = (CardId, u16, u16, u16, u16, u16);
+
 /// Card rows, each with the screen rows it is in sight at.
 type Rows = BTreeMap<u16, BTreeSet<u16>>;
 
@@ -285,6 +293,46 @@ impl Term {
         out
     }
 
+    /// Each card row in sight, as the placement stacked highest at each
+    /// cell shows it: a placement at screen row `r` shows its picture's
+    /// first card row there.
+    fn visible(&self) -> Vec<Seg> {
+        let mut all: Vec<(i32, u32, Spot)> = Vec::new();
+        for (image, spots) in &self.placed {
+            for (p, spot) in spots {
+                let z = self.z.get(&(*image, *p)).copied().unwrap_or(0);
+                all.push((z, *image, *spot));
+            }
+        }
+        let mut out = Vec::new();
+        for (z, image, (r, col, rows, cols)) in &all {
+            let card = self.card_of.get(image).copied().unwrap_or(0);
+            let first = self.first.get(image).copied().unwrap_or(0);
+            for y in *r..r + rows {
+                // The columns of this row no placement stacked higher hides.
+                let mut open = vec![(*col, col + cols)];
+                for (z2, i2, (r2, c2, rows2, cols2)) in &all {
+                    if (*z2, *i2) <= (*z, *image) || !(*r2..r2 + rows2).contains(&y) {
+                        continue;
+                    }
+                    let (a, b) = (*c2, c2 + cols2);
+                    open = open
+                        .into_iter()
+                        .flat_map(|(x0, x1)| {
+                            [(x0, x1.min(a)), (x0.max(b), x1)]
+                                .into_iter()
+                                .filter(|(p, q)| p < q)
+                        })
+                        .collect();
+                }
+                for (x0, x1) in open {
+                    out.push((card, first + (y - r), y, x0, x1));
+                }
+            }
+        }
+        out
+    }
+
     /// The images placed somewhere, with the row and column of each
     /// placement.
     fn shown(&self) -> BTreeMap<u32, BTreeSet<(u16, u16)>> {
@@ -357,6 +405,11 @@ struct Lab {
     /// Each frame written: when the terminal had read it, and where it
     /// shows each card.
     layouts: Vec<(Duration, BTreeMap<CardId, Layout>)>,
+    /// After each write, as [`Lab::states`]: each card row in sight, and
+    /// where the last frame written shows each card.
+    sights: Vec<(Vec<Seg>, Vec<Put>)>,
+    /// Where the last frame written shows each card.
+    puts: Vec<Put>,
 }
 
 /// Each card's images on screen, and when each was first placed.
@@ -522,6 +575,7 @@ impl Lab {
         self.states
             .push((now, self.term.cards(), self.want.clone()));
         self.twice.push((self.term.twice(), self.term.since()));
+        self.sights.push((self.term.visible(), self.puts.clone()));
     }
 
     /// After a frame written from state `mark` on: where it shows each
@@ -529,8 +583,10 @@ impl Lab {
     fn shown(&mut self, mark: usize) {
         let mut want: BTreeMap<CardId, Vec<Spot>> = BTreeMap::new();
         let mut layout: BTreeMap<CardId, Layout> = BTreeMap::new();
+        let mut puts = Vec::new();
         for b in self.pipe.shown().iter().flat_map(|f| f.bands.iter()) {
             if b.rows > 0 && b.cols > 0 {
+                puts.push((b.card, b.row, b.col, b.rows, b.cols, b.first));
                 want.entry(b.card)
                     .or_default()
                     .push((b.row, b.col, b.rows, b.cols));
@@ -544,13 +600,18 @@ impl Lab {
         }
         self.layouts.push((self.now, layout));
         self.want = want;
+        self.puts = puts;
         let wrote = self.states.len() > mark;
         if let Some(last) = self.states.last_mut().filter(|_| wrote) {
             last.2 = self.want.clone();
+            if let Some(sight) = self.sights.last_mut() {
+                sight.1 = self.puts.clone();
+            }
         } else {
             let state = (self.now, self.term.cards(), self.want.clone());
             self.states.push(state);
             self.twice.push((self.term.twice(), self.term.since()));
+            self.sights.push((self.term.visible(), self.puts.clone()));
         }
     }
 
@@ -625,6 +686,60 @@ impl Lab {
             want.get(&card).is_some_and(|w| !w.is_empty())
                 && cards.get(&card).is_none_or(Vec::is_empty)
         })
+    }
+
+    /// Each card's rows in sight in state `k` at a screen row or column
+    /// where the last frame written does not show that card row: the card
+    /// standing over text that is no longer its own.
+    fn astray(&self, k: usize) -> BTreeMap<CardId, Vec<Seg>> {
+        let (segs, puts) = &self.sights[k];
+        let mut out: BTreeMap<CardId, Vec<Seg>> = BTreeMap::new();
+        for seg in segs {
+            let (card, row, y, x0, x1) = *seg;
+            let fits = puts.iter().any(|(c, r, col, rows, cols, first)| {
+                *c == card
+                    && (*r..r + rows).contains(&y)
+                    && first + (y - r) == row
+                    && *col <= x0
+                    && x1 <= col + cols
+            });
+            if !fits {
+                out.entry(card).or_default().push(*seg);
+            }
+        }
+        out
+    }
+
+    /// The longest a card stood, even in part, over screen rows where the
+    /// last frame written shows other text, and when: how many writes in a
+    /// row, and what was in sight against what the frame shows.
+    fn stale(&self, until: Duration) -> (Duration, Duration, String) {
+        let mut worst = (Duration::ZERO, Duration::ZERO, String::new());
+        let mut since: BTreeMap<CardId, (Duration, usize)> = BTreeMap::new();
+        for k in 0..self.states.len() {
+            let at = self.states[k].0;
+            let next = self.states.get(k + 1).map_or(until, |s| s.0);
+            let astray = self.astray(k);
+            since.retain(|card, _| astray.contains_key(card));
+            for (card, segs) in &astray {
+                let (from, writes) = since.entry(*card).or_insert((at, 0));
+                *writes += 1;
+                let long = next.saturating_sub(*from);
+                if long > worst.0 {
+                    let rows: BTreeSet<(u16, u16)> = segs.iter().map(|s| (s.2, s.1)).collect();
+                    let puts: Vec<&Put> =
+                        self.sights[k].1.iter().filter(|p| p.0 == *card).collect();
+                    worst = (
+                        long,
+                        *from,
+                        format!(
+                            "card {card}, {writes} write(s): (screen row, card row) astray {rows:?}; the frame shows it at (card, row, col, rows, cols, first) {puts:?}"
+                        ),
+                    );
+                }
+            }
+        }
+        worst
     }
 
     /// The longest `wrong` held for one card without a break, from the
@@ -702,6 +817,8 @@ fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64)
         cold: 0,
         twice: Vec::new(),
         layouts: Vec::new(),
+        sights: Vec::new(),
+        puts: Vec::new(),
     };
     for (at, rec) in &recs {
         lab.run(*at);
@@ -783,6 +900,8 @@ struct Seen {
     /// One row of a card in sight twice.
     doubled: Worst,
     blank: Worst,
+    /// A card over text that is no longer its own.
+    stale: Worst,
     lingers: Worst,
     early: Vec<(Duration, Duration, String)>,
     loose: Vec<Duration>,
@@ -814,6 +933,7 @@ impl Seen {
             two_places: lab.two_places(until),
             doubled: lab.doubled(until),
             blank: lab.blank(until),
+            stale: lab.stale(until),
             lingers: lab.lingers(until),
             early: lab.early.clone(),
             loose: lab.loose.clone(),
@@ -949,6 +1069,19 @@ fn a_card_the_frame_shows_is_never_without_its_picture() {
     }
 }
 
+/// A chart never stands over text that moved: every write leaves each
+/// card's rows in sight only where the last frame written shows them, so a
+/// redraw that moves the agent's text moves or takes away the card's
+/// picture in the same update, under the wheel and in every recording,
+/// `OpenCode`'s own scrolling too.
+#[test]
+fn a_card_never_stands_over_text_that_moved() {
+    for s in seen() {
+        let (long, at, what) = &s.stale;
+        assert_eq!(*long, Duration::ZERO, "{}: at {at:?}, {what}", s.name);
+    }
+}
+
 /// A picture is taken away only while a copy of its card at its place
 /// placed a tick ago or more is left, or in the update that places what
 /// replaces it, or once its card left that place: never while every copy
@@ -1004,11 +1137,12 @@ fn a_card_ends_on_its_rows_after_the_wheel() {
 fn zz_report() {
     for s in seen() {
         println!(
-            "{} | two {:?} | twice {:?} | blank {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {})",
+            "{} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {})",
             s.name,
             s.two_places.0,
             s.doubled.0,
             s.blank.0,
+            s.stale.0,
             s.lingers.0,
             s.early.len(),
             s.early.iter().map(|e| e.1).min(),
@@ -1016,5 +1150,89 @@ fn zz_report() {
             s.swaps,
             s.cold
         );
+    }
+}
+
+/// Each card row run in sight, as `screen rows -> card rows`.
+fn runs(segs: &[(u16, u16)]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut it = segs.iter().copied();
+    let Some(mut start) = it.next() else {
+        return "none".into();
+    };
+    let mut last = start;
+    for s in it.chain([(u16::MAX, u16::MAX)]) {
+        if s.0 == last.0 + 1 && s.1 == last.1 + 1 {
+            last = s;
+            continue;
+        }
+        out.push(format!(
+            "screen {}-{} = card {}-{}",
+            start.0, last.0, start.1, last.1
+        ));
+        start = s;
+        last = s;
+    }
+    out.join(", ")
+}
+
+/// The writes of every `OpenCode` recording at once a second's rate in
+/// which a card stands over text that moved, frame by frame: what is in
+/// sight against where the frame shows the card. For a person reading the
+/// fault: `TILES_STALE_LOGS=foot/opencode-wheel.txt,...` picks recordings.
+#[test]
+#[ignore = "a report, not a check"]
+fn zz_stale_frames() {
+    let pick = std::env::var("TILES_STALE_LOGS").unwrap_or_else(|_| {
+        "foot/opencode-wheel.txt,foot/opencode-wheel-2.txt,foot/opencode-moved.txt,kitty/opencode-wheel.txt,konsole/opencode-wheel.txt".into()
+    });
+    for name in pick.split(',') {
+        let path = format!("{}/{name}", fixtures());
+        let lab = replay(&path, None, &[], RATES[0]);
+        let mut episodes = 0;
+        let mut writes = 0;
+        let mut was = false;
+        println!("== {name}: {} writes", lab.states.len());
+        for k in 0..lab.states.len() {
+            let astray = lab.astray(k);
+            if astray.is_empty() {
+                was = false;
+                continue;
+            }
+            writes += 1;
+            if !was {
+                episodes += 1;
+            }
+            was = true;
+            let at = lab.states[k].0;
+            for (card, segs) in &astray {
+                let mut all: Vec<(u16, u16)> = lab.sights[k]
+                    .0
+                    .iter()
+                    .filter(|s| s.0 == *card)
+                    .map(|s| (s.2, s.1))
+                    .collect();
+                all.sort_unstable();
+                all.dedup();
+                let mut off: Vec<(u16, u16)> = segs.iter().map(|s| (s.2, s.1)).collect();
+                off.sort_unstable();
+                off.dedup();
+                let mut puts: Vec<(u16, u16)> = Vec::new();
+                for (c, r, _, rows, _, first) in &lab.sights[k].1 {
+                    if c == card {
+                        puts.extend((0..*rows).map(|n| (r + n, first + n)));
+                    }
+                }
+                puts.sort_unstable();
+                println!(
+                    "  {:>9.1} ms card {card}: picture in sight {} | frame shows {} | astray {}",
+                    at.as_secs_f64() * 1000.0,
+                    runs(&all),
+                    runs(&puts),
+                    runs(&off)
+                );
+            }
+        }
+        println!("== {name}: {episodes} episode(s), {writes} write(s) with a card over moved text");
     }
 }
