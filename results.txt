@@ -1,0 +1,32 @@
+VM-A
+RO R-T4 #182 narrow card at 35 rows by 52 columns
+RC v0.4.0 release binary
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after RO: 23% (not readable live)
+
+RO VOID (rig): Gatekeeper Open for Rex did not take in RD after two clicks. The brief says RD, BM4 and RO are VOID (rig) when Open does not take.
+RO was not run. No Rex window was opened for this job. OpenCode was not started. The free model was not picked. No tile remnant check.
+prompts_now RO-start: dialogs CoreServicesUIAgent. RO-start still shows the same Gatekeeper dialog naming Rex, with Cancel and Open. No click.
+leftover processes logged and not stopped: Warp pid 431; Device Hub pid 441; CoreServicesUIAgent pid 405 and the Gatekeeper dialog left from RD.
+
+RD facts carried here:
+  brew reinstall --cask --no-quarantine rex-app printed: Error: invalid option: --no-quarantine
+  Rex 1.0.2 stayed quarantined
+  Gatekeeper dialog named Rex
+  first Open click at screen 698,380 did not take
+  second Open click at screen 698,380 did not take
+  Rex pid 12170 was stopped in RD
+  the Gatekeeper dialog stayed on screen after that stop
+
+batch wall at this write is under 120 minutes. The time gate is not the reason.
+steps NOT RUN
+OpenCode readiness: not reached
+
+Timings:
+  RO start 2026-12-29T13:30:43Z
+  RO end 2026-12-29T13:31:35Z
+  RO job wall 51.76 s
+
+gh auth status before RO push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 7
