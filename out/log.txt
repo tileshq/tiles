@@ -1,0 +1,4 @@
+08:49:17Z whole-screen still I218-start
+08:49:25Z whole-screen still I218-iterm-open
+08:49:29Z still I218-dialogs (window 170)
+08:49:30Z stopped pid 24614
