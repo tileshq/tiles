@@ -1,0 +1,56 @@
+== prompts_now 09:07:28Z (RK-start)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+== prompts_now 09:07:30Z (RK-before-tab)
+dialogs: none
+67 pid 197 layer 2147483630 Window Server: StatusIndicator
+66 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+== prompts_now 09:07:32Z (RK-after-tab)
+dialogs: none
+71 pid 197 layer 2147483630 Window Server: StatusIndicator
+70 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~/.config/rex - Onboarding
+== prompts_now 09:07:51Z (RK)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~/.config/rex - Onboarding
+== prompts_now 09:24:26Z (RK-end)
+dialogs: none
+81 pid 197 layer 2147483630 Window Server: StatusIndicator
+80 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: bash ~/b49r/ws/RK - Onboarding

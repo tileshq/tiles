@@ -1,0 +1,118 @@
+RK: R-K2 Rex start, echo and idle cost, 20 sessions with Tiles and 20 without
+RC v0.4.0 release binary
+Grok weekly % at start: 7.5% (not readable live on this VM)
+Grok weekly % at RK end: 7.5% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+brief.md sha256: e08f8b4a95565c6db2403cc9e0a518a76b0886c9fc3438cd3228bdbde397b503
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  probe.py d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  cost.py fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+
+Rex 1.0.2. PX=3627 kept open from RD. RD left no shell: rexready did not pass, and the marker never ran. RK opened a fresh tab with Cmd+T and that tab showed a zsh prompt. The onboarding sidebar stayed visible (Welcome, lume). No sign-in screen. No Automation prompt. No password prompt.
+Ghostty 1.4.0 was not opened in this job.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Pre-job
+prompts_now RK-start (09:07:28Z): dialogs none. Whole-screen still RK-start shows Rex on the onboarding page and an OpenCode pane left from RD. No disallowed dialog.
+chord 0 command down (default font), then place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30.
+prompts_now RK-before-tab (09:07:30Z): dialogs none.
+Fresh tab Cmd+T. fits RK-tab: window 1000x690 at 0,30, inside the frame.
+Still RK-tab: zsh prompt lume@Grok-Build rex %, onboarding sidebar, Autobalance banner. Banner not clicked.
+ps: 5545 login and 5546 zsh on ttys001.
+stty size typed in that tab. Still RK-stty shows 45 104. 45 rows and 104 columns. At least 38 rows and 51 columns: yes. No Cmd+- step.
+tput from the row script: cols 104, lines 45.
+env: TERM_PROGRAM=rex, TERM=xterm-256color, TILES_SCALE=1.
+
+prompts_now RK (09:07:51Z): dialogs none.
+Fresh tab for the run. fits RK-run: window 1000x690 at 0,30. Still RK-run-tab shows a zsh prompt. ps: 5800 login and 5801 zsh on ttys002.
+Typed bash /Users/lume/b49r/RK.sh.
+sysctl vm.loadavg at start: { 6.35 5.18 3.17 }
+Still RK-1-start, 10 s later: the typed command bash ~/b49r/ws/RK, cursor on the next line, no card yet. cost.py was waiting for load.
+sysctl vm.loadavg after 10 s: { 5.45 5.03 3.14 }
+cost.py log: settle: 1-minute load 3.27 after 120 s (waits up to 120 s for under 2). Load stayed at or over 2.
+Hands off until RK-result.txt. Wait checked every 60 s. Result found 2026-12-29T09:24:21Z after 16 checks.
+sysctl vm.loadavg at end: { 5.58 4.46 3.88 }
+prompts_now RK-end (09:24:26Z): dialogs none. Window title bash ~/b49r/ws/RK - Onboarding.
+Still RK-2-end: the result line, cost exit 0, then the bash prompt from the row script's final shell. Onboarding sidebar still visible. No card left on screen.
+
+RK-result.txt:
+RK | VOID (load at or over 2) | start RECORD (load at or over 2) (start ms median ON 281.5 OFF 263.8 (Tiles adds 17.7), p90 ON 739.3 OFF 768.2, over 20+20 sessions; card ms median ON 289.7 OFF 263.8; C72's ratio against the stand-in alone: median x1.07 (C72 rule <= x1.10), p90 x0.96 (<= x1.15); no verdict here (no older-path figure for this machine): compare with P10); echo RECORD (load at or over 2) (echo ms median ON 0.36 OFF 0.07 (Tiles adds 0.30), p90 ON 1.15 OFF 0.22, 1000+1000 keys, 0 missed; C72's rule against the stand-in alone: ON <= 1.07; no verdict here (no older-path figure for this machine): compare with P10); idle VOID (load at or over 2; measured PASS) (idle CPU % of the session's process tree over 60 s, median ON 0.00 OFF 0.00 (rule ON <= OFF + 0.5, C72), 3+3 sessions; bytes sent while idle ON 0 OFF 0; idle wakeups median ON 0 OFF 0); picture PASS (first picture write (kitty a=T/a=p or sixel) after BLOCKEND, ms median 10.6, max 13.6; late (over 1 s) or missing: none); ON traces PASS (20 ON traces, route kitty-precut; the card's 'whole:' line missing in none; 'compose: gave up' in none); load VOID (load at or over 2) (1-minute load at each session 2.02 to 6.91, at the end 2.96)
+
+Timings
+  start median ON 281.5 ms, OFF 263.8 ms, Tiles adds 17.7 ms; p90 ON 739.3 OFF 768.2
+  card median ON 289.7 ms, OFF 263.8 ms
+  echo median ON 0.36 ms, OFF 0.07 ms, Tiles adds 0.30 ms; p90 ON 1.15 OFF 0.22; 0 missed
+  idle median ON 0.00 %, OFF 0.00 %
+  picture median 10.6 ms, max 13.6 ms
+  first ON session card 739.3 ms; later ON cards mostly about 260 to 310 ms
+  RK-sessions.jsonl: 40 lines
+Doctor render route from the ON traces: kitty-precut. Trace lines:
+  tiles session 18ed7f6b124bee68 on the kitty-precut route, 45 rows by 104 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  599.9 d576e0 whole: its block is on screen with its card
+  tiles session 18ec83704a6271c8 on the kitty-precut route, 45 rows by 104 columns
+  201.1 480b43 whole: its block is on screen with its card
+
+Step size PASS
+stty size 45 104. Window 1000x690 at 0,30, inside the frame.
+
+Step cost VOID
+cost.py finished. Still RK-2-end shows the VOID line and cost exit 0. Exit 0 is not the verdict. Load at each session ran from 2.02 to 6.91, so the row is VOID (load at or over 2), not FAIL. Idle measured PASS. Picture PASS. ON traces PASS, route kitty-precut. Start and echo RECORD.
+
+RK VOID
+RK-lab removed before the push.
+
+wall: RK start 2026-12-29T09:07:28Z
+RK wall end 2026-12-29T09:24:35Z
+
+Files pushed: 20
+  results.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  RK-wait.txt
+  RK-result.txt
+  RK-log.txt
+  RK-sessions.jsonl
+  RK-s00-on-trace.txt
+  RK-s02-on-trace.txt
+  size.txt
+  env.txt
+  stills/RK-start.png
+  stills/RK-tab.png
+  stills/RK-tab-whole.png
+  stills/RK-stty.png
+  stills/RK-run-tab.png
+  stills/RK-1-start.png
+  stills/RK-2-end.png
+  stills/RK-2-end-whole.png
+
+gh auth status before RK push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

@@ -1,0 +1,17 @@
+09:07:28Z screen 1280x800, visible frame 1280x699 at 0,30
+09:07:28Z whole-screen still RK-start
+09:07:30Z asked size 1000x690 pt of pid 3627
+09:07:30Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:07:32Z fits RK-tab: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:07:32Z still RK-tab (window 54)
+09:07:32Z whole-screen still RK-tab-whole
+09:07:43Z still RK-stty (window 54)
+09:07:54Z screen 1280x800, visible frame 1280x699 at 0,30
+09:07:54Z fits RK-run: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:07:54Z still RK-run-tab (window 54)
+load at start: { 6.35 5.18 3.17 }
+09:08:07Z still RK-1-start (window 54)
+load after 10s: { 5.45 5.03 3.14 }
+load at end: { 5.58 4.46 3.88 }
+09:24:26Z still RK-2-end (window 54)
+09:24:26Z whole-screen still RK-2-end-whole
