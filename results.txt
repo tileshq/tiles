@@ -1,0 +1,69 @@
+G224: start and quit, and a split below (R-T1, #203 and #224, composed screen)
+RC v0.4.0 release binary
+Grok weekly % at start: <0.1% (not readable live on this VM)
+Grok weekly % at G224 end: <0.1% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+release published 2026-12-28T22:50:08Z, isPrerelease false, all 8 assets present
+RC binary tiles 0.4.0, Design pack 3, sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+file Mach-O 64-bit executable arm64, xattr none, codesign adhoc
+Ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Doctor render route from GD: ghostty, kitty-placeholders, cell 8x17, scale 1 from the Mac's displays.
+
+rig sha256:
+  inline.py e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  rc1.sh acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+
+prompts_now G224-start: dialogs none. Whole-screen still G224-start: desktop, Tips notification, no dialog.
+No Gatekeeper prompt. No password prompt. prompts_now before each window and at each window: dialogs none.
+
+G224-top
+Window asked 100x40. size.txt: 100 cols, 39 rows (within give or take 2 columns and 1 row).
+Window given 804x699 at 0,30. Open wall 3.13s. pid 8896.
+answer: bar card id 1cc511, 58x11 cells.
+Trace: tiles session 18d768cb250a4510 on the kitty-placeholders route, 39 rows by 100 columns; compose: drawn by the placeholder-steps sink; 402.5 1cc511 whole: its block is on screen with its card
+Still G224-top-1-card PASS: card covers the block rows under stand-in reply; after the block 1 to 3 sit right under the card. Shell seq lines are not on the alternate screen, as the brief says while the session runs.
+Still G224-top-2-typed PASS: same card, typed under the three after lines.
+Still G224-top-3-quit VOID: typed q, waited 2 s, pid 8896 already gone. Whole-screen still shows the desktop, not the shell lines and the harness last screen.
+
+G224-mid
+Window asked 100x40. size.txt: 100 cols, 39 rows. Open wall 3.1s. pid 9051.
+answer: bar card id e4d6a2, 58x11 cells.
+Trace: tiles session 18d6f5cd229c7328 on the kitty-placeholders route, 39 rows by 100 columns; compose: drawn by the placeholder-steps sink; 413.0 e4d6a2 whole: its block is on screen with its card
+Still G224-mid-1-card PASS: card on its block under stand-in reply; after the block 1 to 3 under the card.
+Still G224-mid-2-typed PASS: typed under the after lines.
+Still G224-mid-3-quit VOID: pid 9051 already gone. Whole-screen still shows the desktop. The mid shell lines 1 to 15 could not be checked after quit.
+
+G224-last
+Window asked 100x40. size.txt: 100 cols, 39 rows. Open wall 3.12s. pid 9205.
+answer: bar card id 0560d3, 58x11 cells.
+Trace: tiles session 18d650cf38748328 on the kitty-placeholders route, 39 rows by 100 columns; compose: drawn by the placeholder-steps sink; 456.6 0560d3 whole: its block is on screen with its card
+Still G224-last-1-card PASS: card on its block under stand-in reply; after the block 1 to 3 under the card.
+Still G224-last-2-typed PASS: typed under the after lines.
+Still G224-last-3-quit VOID: pid 9205 already gone. Whole-screen still shows the desktop. The end of seq 1 to 200 could not be checked after quit.
+
+G224-split
+Window asked 100x39. size.txt: 100 cols, 39 rows. Open wall 3.12s. pid 9359. geom 0,30 804x699.
+answer: bar card id 7cf239, 58x11 cells.
+Trace: tiles session 18d138d1509fd5e0 on the kitty-placeholders route, 39 rows by 100 columns; compose: drawn by the placeholder-steps sink; 417.1 7cf239 whole: its block is on screen with its card
+No hold: or settle: line in the trace.
+Still G224-split-1-card: card on its block, after lines under it.
+Still G224-split-2-below: Cmd+Shift+D split below. One card on its block in the upper pane; lower pane is a new shell. No second copy, no [tile: text.
+Click lower pane point 321,575. Typed tput lines. Still G224-split-2b-tput: lower pane printed 19.
+Click upper pane point 160,78 on the stand-in reply row. Typed p.
+Still G224-split-3-typed PASS: one card on its block in the upper pane, no second copy, no [tile: text. after the block 1 to 3 intact, typed under them.
+Click lower pane point 321,575, Cmd+W.
+Still G224-split-4-closed PASS: one card on its block, no second copy, no [tile: text. typed still under the after lines.
+Quit VOID: pid 9359 already gone after q. Whole-screen still G224-split-5-quit shows the desktop.
+
+G224 VOID. Live card and split stills match the composed-screen checks. Every quit still is VOID because Ghostty closed when tiles run exited, so the shell lines after quit could not be judged.
+wall: G224 start 2026-12-29T08:21:54Z
+G224 wall end 2026-12-29T08:22:40Z
+guard: nothing dropped
+gh auth status before G224 push: Logged in to github.com account cursor

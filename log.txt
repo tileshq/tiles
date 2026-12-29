@@ -1,0 +1,61 @@
+08:21:54Z whole-screen still G224-start
+08:21:54Z === G224-top start ===
+08:21:57Z G224-top Ghostty window open wall 3.13s pid 8896
+08:21:57Z G224-top size asked 100x40 given 100x39 geom 0, 30, 804, 699
+08:21:57Z G224-top frontpid 8896 want 8896
+08:21:57Z card line in /Users/lume/b47/out/G224/G224-top-trace.txt after 1 s
+08:21:58Z still G224-top-1-card (window 275)
+08:21:58Z G224-top answer: Tiles drew "Germany leads revenue by region" as a bar card (id 1cc511, 58x11 cells).
+08:21:58Z G224-top-before-p frontpid 8896 want 8896
+08:22:00Z still G224-top-2-typed (window 275)
+08:22:00Z G224-top-before-q frontpid 8896 want 8896
+08:22:02Z G224-top pid 8896 already gone after q; whole-screen still G224-top-3-quit
+08:22:02Z whole-screen still G224-top-3-quit
+08:22:03Z === G224-top end ===
+08:22:03Z === G224-mid start ===
+08:22:06Z G224-mid Ghostty window open wall 3.1s pid 9051
+08:22:06Z G224-mid size asked 100x40 given 100x39 geom 0, 30, 804, 699
+08:22:06Z G224-mid frontpid 9051 want 9051
+08:22:06Z card line in /Users/lume/b47/out/G224/G224-mid-trace.txt after 1 s
+08:22:07Z still G224-mid-1-card (window 285)
+08:22:07Z G224-mid answer: Tiles drew "Germany leads revenue by region" as a bar card (id e4d6a2, 58x11 cells).
+08:22:07Z G224-mid-before-p frontpid 9051 want 9051
+08:22:09Z still G224-mid-2-typed (window 285)
+08:22:09Z G224-mid-before-q frontpid 9051 want 9051
+08:22:11Z G224-mid pid 9051 already gone after q; whole-screen still G224-mid-3-quit
+08:22:11Z whole-screen still G224-mid-3-quit
+08:22:12Z === G224-mid end ===
+08:22:12Z === G224-last start ===
+08:22:15Z G224-last Ghostty window open wall 3.12s pid 9205
+08:22:15Z G224-last size asked 100x40 given 100x39 geom 0, 30, 804, 699
+08:22:15Z G224-last frontpid 9205 want 9205
+08:22:15Z card line in /Users/lume/b47/out/G224/G224-last-trace.txt after 1 s
+08:22:16Z still G224-last-1-card (window 295)
+08:22:16Z G224-last answer: Tiles drew "Germany leads revenue by region" as a bar card (id 0560d3, 58x11 cells).
+08:22:16Z G224-last-before-p frontpid 9205 want 9205
+08:22:18Z still G224-last-2-typed (window 295)
+08:22:18Z G224-last-before-q frontpid 9205 want 9205
+08:22:20Z G224-last pid 9205 already gone after q; whole-screen still G224-last-3-quit
+08:22:20Z whole-screen still G224-last-3-quit
+08:22:21Z === G224-last end ===
+08:22:21Z === G224-split start ===
+08:22:24Z G224-split Ghostty window open wall 3.12s pid 9359
+08:22:24Z G224-split size asked 100x39 given 100x39 geom 0, 30, 804, 699
+08:22:24Z G224-split frontpid 9359 want 9359
+08:22:24Z card line in /Users/lume/b47/out/G224/G224-split-trace.txt after 1 s
+08:22:25Z still G224-split-1-card (window 305)
+08:22:25Z G224-split answer: Tiles drew "Germany leads revenue by region" as a bar card (id 7cf239, 58x11 cells).
+08:22:25Z G224-split-before-split frontpid 9359 want 9359
+08:22:28Z still G224-split-2-below (window 305)
+08:22:29Z G224-split after split geom 0, 30, 804, 699
+08:22:29Z G224-split click lower pane point 321,575
+08:22:30Z still G224-split-2b-tput (window 305)
+08:22:30Z G224-split click upper pane point 160,78
+08:22:33Z still G224-split-3-typed (window 305)
+08:22:33Z G224-split click lower pane point 321,575
+08:22:36Z still G224-split-4-closed (window 305)
+08:22:37Z G224-split-before-q frontpid 9359 want 9359
+08:22:39Z G224-split pid 9359 already gone after q; whole-screen still G224-split-5-quit
+08:22:39Z whole-screen still G224-split-5-quit
+08:22:40Z === G224-split end ===
+08:22:40Z G224 driver finished

@@ -1,0 +1,86 @@
+== prompts_now 08:21:54Z (G224-start)
+dialogs: none
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:21:54Z (G224-top-before)
+dialogs: none
+270 pid 191 layer 2147483630 Window Server: StatusIndicator
+269 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:21:57Z (G224-top-window)
+dialogs: none
+270 pid 191 layer 2147483630 Window Server: StatusIndicator
+269 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+275 pid 8896 layer 0 Ghostty: /Users/lume/b47/G224-top.sh
+== prompts_now 08:22:03Z (G224-mid-before)
+dialogs: none
+279 pid 191 layer 2147483630 Window Server: StatusIndicator
+278 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:22:06Z (G224-mid-window)
+dialogs: none
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+285 pid 9051 layer 0 Ghostty: /Users/lume/b47/G224-mid.sh
+== prompts_now 08:22:12Z (G224-last-before)
+dialogs: none
+289 pid 191 layer 2147483630 Window Server: StatusIndicator
+288 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:22:15Z (G224-last-window)
+dialogs: none
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+295 pid 9205 layer 0 Ghostty: /Users/lume/b47/G224-last.sh
+== prompts_now 08:22:21Z (G224-split-before)
+dialogs: none
+299 pid 191 layer 2147483630 Window Server: StatusIndicator
+298 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:22:24Z (G224-split-window)
+dialogs: none
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+305 pid 9359 layer 0 Ghostty: /Users/lume/b47/G224-split.sh
