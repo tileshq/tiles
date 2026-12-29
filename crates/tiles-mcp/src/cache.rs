@@ -61,7 +61,8 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
 enum CardFile {
     /// `<id>.png`.
     Card,
-    /// `<id>.json`, `<id>.call.json` or `<id>-anim-NN.png`.
+    /// `<id>.json`, `<id>.call.json`, `<id>-anim-NN.png`, or `<id>.fit.json`
+    /// and `<id>.fit.png` ([`Cache::fit_ask_path`]).
     Beside,
     /// A write's `.<id>.<pid>-<n>.tmp`, or one it left behind.
     Temporary,
@@ -85,7 +86,7 @@ fn card_file(name: &str) -> Option<CardFile> {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     match rest {
         ".png" => Some(CardFile::Card),
-        ".json" | ".call.json" => Some(CardFile::Beside),
+        ".json" | ".call.json" | ".fit.json" | ".fit.png" => Some(CardFile::Beside),
         _ => frame.then_some(CardFile::Beside),
     }
 }
@@ -351,6 +352,55 @@ impl Cache {
             .is_ok_and(|held| held.iter().any(|(h, _)| h == id))
     }
 
+    /// The cards whose fetched rows this process holds, oldest first.
+    #[must_use]
+    pub fn held_cards(&self) -> Vec<String> {
+        self.held
+            .lock()
+            .map(|held| held.iter().map(|(id, _)| id.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Where the wrapper asks the process that holds card `id`'s rows for
+    /// a picture of the card as its window now shows it, and where that
+    /// process answers ([`crate::card::again`], ADR-227). It holds numbers
+    /// only: columns, rows and how many times larger a cell is.
+    #[must_use]
+    pub fn fit_ask_path(&self, id: &str) -> PathBuf {
+        self.cards.join(format!("{id}.fit.json"))
+    }
+
+    /// Where the picture asked for at [`Cache::fit_ask_path`] is put.
+    #[must_use]
+    pub fn fit_path(&self, id: &str) -> PathBuf {
+        self.cards.join(format!("{id}.fit.png"))
+    }
+
+    /// Writes what is asked or answered at [`Cache::fit_ask_path`].
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub fn write_fit_ask(&self, id: &str, ask: &serde_json::Value) -> Result<(), Failure> {
+        self.write_file(&self.fit_ask_path(id), id, ask.to_string().as_bytes())
+    }
+
+    /// Writes the picture at [`Cache::fit_path`].
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub fn write_fit(&self, id: &str, png: &[u8]) -> Result<(), Failure> {
+        self.write_file(&self.fit_path(id), id, png)
+    }
+
+    /// Removes what was asked for card `id` at [`Cache::fit_ask_path`], and
+    /// its picture.
+    pub fn remove_fit(&self, id: &str) {
+        let _ = fs::remove_file(self.fit_ask_path(id));
+        let _ = fs::remove_file(self.fit_path(id));
+    }
+
     fn release(&self, id: &str) {
         if let Ok(mut held) = self.held.lock() {
             held.retain(|(h, _)| h != id);
@@ -547,6 +597,7 @@ impl Cache {
             let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             let _ = fs::remove_file(self.call_path(id));
             self.remove_frames(id);
+            self.remove_fit(id);
             self.release(id);
         }
     }
@@ -641,6 +692,13 @@ mod tests {
         let cache = Cache::open(&dir).unwrap();
         for i in 0..KEEP_CARDS + 3 {
             cache.write_card(&format!("{i:06x}"), b"p").unwrap();
+            if i == 0 {
+                // What was asked of the first card and its picture go with it.
+                cache
+                    .write_fit_ask("000000", &serde_json::json!({}))
+                    .unwrap();
+                cache.write_fit("000000", b"p").unwrap();
+            }
         }
         let count = std::fs::read_dir(dir.join("cards")).unwrap().count();
         assert_eq!(count, KEEP_CARDS);
@@ -683,8 +741,13 @@ mod tests {
             cache.write_call(id, &serde_json::json!({})).unwrap();
         }
         cache.write_frames("000001", &[b"f0".to_vec()]).unwrap();
+        cache
+            .write_fit_ask("000001", &serde_json::json!({}))
+            .unwrap();
+        cache.write_fit("000001", b"p").unwrap();
         cache.hold("000001", vec![None]);
         assert!(cache.holds("000001") && !cache.holds("000002"));
+        assert_eq!(cache.held_cards(), ["000001"]);
         let cards = dir.join("cards");
         std::fs::write(cards.join(".000002.123-0.tmp"), b"half").unwrap();
         std::fs::write(cards.join("notes.txt"), b"mine").unwrap();

@@ -7,6 +7,7 @@
 //! change without touching a surface. The data sources sit behind [`Fetch`],
 //! injected by the binary, so this crate never reaches the network (ADR-005).
 
+pub mod again;
 mod compare;
 mod draw;
 mod painter;

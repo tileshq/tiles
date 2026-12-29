@@ -92,7 +92,7 @@ pub(crate) fn row_span(height: u32, rows: u16, first: u16, count: u16) -> (u32, 
 }
 
 /// Largest card file the wrapper reads.
-const MAX_CARD_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_CARD_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Largest geometry file read.
 const MAX_META_BYTES: u64 = 64 * 1024;
@@ -199,7 +199,7 @@ impl Gate {
 /// # Errors
 ///
 /// When it cannot be read now.
-fn read_file(path: &std::path::Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+pub(crate) fn read_file(path: &std::path::Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
     use std::io::Read as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     if !std::fs::metadata(path)?.is_file() {

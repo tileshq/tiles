@@ -2,7 +2,8 @@
 //! fresh picture replaces it once the size stands, and the window as it was
 //! restores it. A split opened beside the chat is the same in one step: a
 //! card wider than the chat is left shows whole in it, never cut at its
-//! edge, and is drawn again for it.
+//! edge, and is drawn again for it, one drawn from fetched rows by the
+//! server that holds them.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -21,7 +22,7 @@ const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 /// view and `B` back. With `STILL` it draws nothing at a new size. With
 /// `INLINE` it writes its lines once on the main screen, as an inline
 /// harness does, and `M` writes sixty more under them. `WORK` is the folder
-/// its server runs in.
+/// its server runs in, and `E` ends that server and says so.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import sys
 if sys.argv[1:2] in (["--version"], ["--help"]):
@@ -46,10 +47,11 @@ text = "".join(c.get("text", "") for c in ask(2, "tools/call", dict(name="chart"
 block = [l.strip()[:19] for l in text.splitlines() if l.strip().startswith("[tile:")]
 shown = 0 if os.environ.get("HALF") else 99
 away = False
+ended = False
 inline = os.environ.get("INLINE")
 def draw():
     rows, cols = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))[:2]
-    s = "\x1b[?2026h\x1b[2J\x1b[1;1HHere is the chart."
+    s = "\x1b[?2026h\x1b[2J\x1b[1;1HHere is the chart." + (" Its server ended." if ended else "")
     for i, l in enumerate(block[:shown]):
         if 3 + i < rows and not away:
             s += "\x1b[%d;3H%s" % (3 + i, l)
@@ -85,6 +87,10 @@ while True:
             away = True
         if b"B" in typed:
             away = False
+        if b"E" in typed:
+            server.terminate()
+            server.wait()
+            ended = True
         draw()
 termios.tcsetattr(0, termios.TCSADRAIN, old)
 if not inline:
@@ -642,13 +648,48 @@ fn chart_of_a_files_rows(work: &Path) -> String {
     intent.display().to_string()
 }
 
+/// The files `tiles run` and the server pass what is asked of a card and
+/// its picture in, of those in `s`'s cache.
+fn asked_files(s: &Session) -> Vec<String> {
+    let cards = std::fs::read_dir(s.dir.join("cache/cards")).unwrap();
+    cards
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains(".fit."))
+        .collect()
+}
+
 #[test]
-fn a_card_drawn_from_a_files_rows_keeps_its_picture_whole_in_the_chat() {
+fn a_card_drawn_from_a_files_rows_is_drawn_again_for_the_chat_by_the_server_that_read_them() {
     let name = "split-rows";
     let work = folder(name).join("work");
     let chart = chart_of_a_files_rows(&work);
+    let rows = work.join("trials.csv");
     let work = work.display().to_string();
     let (s, own) = before_a_split(name, &[("INTENT", chart.as_str()), ("WORK", work.as_str())]);
+    // The rows stay with the server that read them (ADR-027): it draws the
+    // card for the chat from those, and reads no file for it.
+    std::fs::remove_file(rows).unwrap();
+    let cols = open_a_split(&s);
+    assert!(cols < own, "{cols} of {own} columns");
+    // The split closes: the card has its own columns back, drawn for them.
+    let before = pictures(&s.bytes());
+    s.resize(42, WINDOW);
+    assert_eq!(drawn_again(&s, before, own), own);
+    assert_eq!(asked_files(&s), [""; 0], "nothing asked is left");
+}
+
+#[test]
+fn a_card_whose_server_ended_keeps_its_picture_whole_in_the_chat() {
+    let name = "split-rows-ended";
+    let work = folder(name).join("work");
+    let chart = chart_of_a_files_rows(&work);
+    let work = work.display().to_string();
+    let (mut s, own) = before_a_split(name, &[("INTENT", chart.as_str()), ("WORK", work.as_str())]);
+    s.key(b"E");
+    s.wait("its server's end", |b| {
+        String::from_utf8_lossy(b).contains("Its server ended.")
+    });
+    s.settle(Duration::from_millis(300));
     let before = pictures(&s.bytes());
     s.resize(42, CHAT);
     s.wait("the card in the chat's columns", |b| {
@@ -661,8 +702,8 @@ fn a_card_drawn_from_a_files_rows_keeps_its_picture_whole_in_the_chat() {
     // The terminal fits the picture it has to those columns: none is cut
     // off at the chat's edge.
     assert_eq!(placed(&bytes), Some(cols), "whole in its cells");
-    // The rows stay with the server that read them (ADR-027), so `tiles
-    // run` has none to draw the card from.
+    // The rows went with the server that read them (ADR-027), so nobody
+    // has any to draw the card from.
     assert_eq!(pictures(&bytes), before, "no picture is drawn");
     assert!(!String::from_utf8_lossy(&bytes).contains("[tile:"));
 }
