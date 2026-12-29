@@ -23,6 +23,6 @@ The counts were measured at the head on the plain tokens ([ADR-037](ADR-037-plai
 ## Consequences
 
 - A design pack whose marks or type differ from plain passes M22 when its cards keep every invariant.
-- A pack build can now write fewer values beside its lines, or float more named values, without a test failing. Its cards are still checked for every overlap, crossing, knockout, read-back, tick, gridline and column fault, and its goldens still show what it draws.
+- A pack build can now write fewer line or column values in all, have more cards write fewer line values, column values or category labels than under ADR-143, and float more named values or leave out more named or last values, without a test failing: it skips every written-value floor and residue ceiling. Its cards are still checked for every overlap, crossing, knockout, read-back, tick, gridline and column fault, and its goldens still show what it draws.
 - No engine behaviour, token or plain count changes.
 - Related: [ADR-037](ADR-037-plain-theme-for-builds-from-source.md), [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md), [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md).

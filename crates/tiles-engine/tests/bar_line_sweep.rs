@@ -14,8 +14,8 @@
 //! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
 //! its fallback, so it may write fewer line values, column values or
 //! category labels than it did under ADR-143, as `bar_line_sweep_adr143.txt`
-//! records them, and the cards that do are counted and held to the measured
-//! number.
+//! records them, and the cards that do are counted and, on a build from
+//! source, held to the measured number (ADR-174).
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
