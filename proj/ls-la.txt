@@ -1,0 +1,13 @@
+total 104
+drwxr-xr-x  12 lume  staff    384 Dec 29 05:35 .
+drwxr-xr-x  20 lume  staff    640 Dec 29 05:36 ..
+drwxr-xr-x@  3 lume  staff     96 Dec 29 05:34 .state
+-rw-r--r--@  1 lume  staff    300 Dec 29 05:35 bad.tiles
+-rw-r--r--   1 lume  staff    332 Dec 29 05:35 call.json
+-rw-------@  1 lume  staff  10647 Dec 29 05:33 monday.tiles
+-rw-------@  1 lume  staff  10647 Dec 29 05:34 mondayweekly.tiles
+-rw-r--r--@  1 lume  staff      6 Dec 29 05:35 notes.tiles
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 onlyfolder
+-rw-r--r--   1 lume  staff    584 Dec 29 05:35 theirs.tiles
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 weekly
+-rw-------@  1 lume  staff  10815 Dec 29 05:32 weekly.tiles

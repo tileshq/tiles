@@ -1,0 +1,236 @@
+P4K: #264 C-P4k, C-P4l
+264 release build, nightly
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at P4K end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+425 at 0c8a174c, PR head now 0c8a174c
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6, hw.memsize 10737418240
+sysctl vm.loadavg { 2.55 1.32 0.55 }
+gh auth status: Logged in to github.com account cursor
+auth-check branch: first push kept the clone index, so that push was not empty. The branch was deleted at once. Later pushes use an emptied orphan. Guard exit 0. P7 exit 0.
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+SHA256s rechecked before this job's push: all match.
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build: start 2026-12-29T13:28:22Z end 2026-12-29T13:30:07Z exit 0, wall 105 s
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+file: Mach-O 64-bit executable arm64
+help: 17: tiles pane
+264 release build, nightly
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594, Device Hub pid 581. Device Hub still showed its window and a Tips notification. Neither was clicked.
+
+Pre-job
+prompts_now P4K-start (13:36:43Z): dialogs none. Whole-screen still P4K-start shows leftover Device Hub, the iPhone window, and the Tips notification. No Ghostty window yet.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap P4K, open -na Ghostty 150x39, window-save-state=never.
+ps before open: no Ghostty row.
+ps: 8725 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=8725. frontpid 8725.
+fits P4K: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+size.txt: 150 cols, 39 rows. Matches 150x39.
+tty: /dev/ttys002
+env: TILES_SCALE=1, TERM_PROGRAM=ghostty, T and S set. P and TILES_STATE_DIR are set after the env grep in the row script, so they are not in P4K-env.txt.
+Still P4K-shell: p4$ prompt.
+Doctor render route: not a doctor run.
+
+C-P4k
+First typed line expanded an unset O in the driver and asked for a trace under /. The shell said cannot create the trace, Read-only file system. Still kept as the first P4K-k-1-keys take, then overwritten by the successful still of the same name.
+Second try used the literal path. A stray ? was already on the prompt, so the shell said No such file or directory. Backspace cleared it. Still P4K-k-cleared: shell, the failed lines, p4$.
+Literal path then opened the pane. Still P4K-k-0-pane: Payments, Q2 2026, status click a value to highlight it on every chart, 3 more cards, scroll, w save, ? keys, q close.
+Trace start: 17.133 start terminal=ghostty pixels=yes cell=8x17 scale=1
+Trace size: 17.223 size waited_ms=0.003 rows=39 cols=150
+Trace first write: 33.530 write update=1 kind=first bytes=232291 cards=9
+Pane drawn: still after the wait showed the dashboard. Trace start to first write is 16.397 on the trace clock.
+
+? Still P4K-k-1-keys: title Keys, twelve lines. Eighth after r: w save the dashboard under a name you type. Footer: press any key to go back to the cards.
+w. Still P4K-k-2-w1: cards back, status w save, ? keys, q close. No save as.
+w again. Still P4K-k-3-w2: save as, enter save, esc cancel.
+typ "?". Still P4K-k-4-qmark: no key list. Line: a name is letters, digits, - and _, 64 at most. enter save, esc cancel.
+q. Still P4K-k-5-q: save as q. Pane stayed.
+Escape. Still P4K-k-5-esc: cards, status w save, ? keys, q close.
+?. Still P4K-k-6-keys: Keys again, same twelve lines, eighth is w save the dashboard under a name you type.
+q. Still P4K-k-7-q1: cards only. Keys closed. Pane stayed.
+q. Still P4K-k-8-shell: p4$ prompt. Pane closed.
+
+C-P4k PASS
+? showed Keys and twelve lines; the eighth, after r, is w with save the dashboard under a name you type. The first w only brought the cards back. The second w showed save as. ? typed there showed no key list and the name-rule line. q typed there was a letter and the pane stayed. After Escape, ? showed the keys again, the next q only closed them, and the last q closed the pane.
+
+C-P4l
+prompts_now P4K-l-before (13:38:16Z): dialogs none. Ghostty pid 8725 still the window.
+First typed --trace $O/P4K-l-trace.txt with O unset in the window shell. Shell: cannot create the trace /P4K-l-trace.txt: Read-only file system. paneup waited 60 s and logged pane not drawn in 60 s. Still P4K-l-nodraw: that line, p4$.
+Typed O=/Users/lume/b54/out/P4K, then the brief line with the literal path. Log: pane drawn after 2 s.
+Trace start: 17.645 start terminal=ghostty pixels=yes cell=8x17 scale=1
+Trace size: 17.724 size waited_ms=0.001 rows=39 cols=150
+Trace first write: 32.946 write update=1 kind=first bytes=232291 cards=9
+Pointer stayed on the menu bar during the narrowing. Still P4K-l-150: status right w save   ? keys   q close. Window 1204x699 at 0,30.
+
+Narrowing, asked place width c*8+4 by 699. Every place fitted. Last winch matched the asked columns.
+
+150 P4K-l-150: w save   ? keys   q close
+146 winch size=39x146  place 1172x699  P4K-l-146: w save   ? keys   q close
+142 winch size=39x142  place 1140x699  P4K-l-142: w save   ? keys   q close
+138 winch size=39x138  place 1108x699  P4K-l-138: w save   ? keys   q close
+134 winch size=39x134  place 1076x699  P4K-l-134: w save   ? keys   q close
+130 winch size=39x130  place 1044x699  P4K-l-130: w save   ? keys   q close
+126 winch size=39x126  place 1012x699  P4K-l-126: w save   ? keys   q close
+122 winch size=39x122  place 980x699   P4K-l-122: w save   ? keys   q close
+118 winch size=39x118  place 948x699   P4K-l-118: w save   ? keys   q close
+114 winch size=39x114  place 916x699   P4K-l-114: w save   ? keys   q close
+110 winch size=39x110  place 884x699   P4K-l-110: w save   ? keys   q close
+106 winch size=39x106  place 852x699   P4K-l-106: w save   ? keys   q close
+102 winch size=39x102  place 820x699   P4K-l-102: w save   ? keys   q close
+98  winch size=39x98   place 788x699   P4K-l-98:  w save   ? keys   q close
+94  winch size=39x94   place 756x699   P4K-l-94:  w save   ? keys   q close
+90  winch size=39x90   place 724x699   P4K-l-90:  w save   ? keys   q close
+86  winch size=39x86   place 692x699   P4K-l-86:  w save   ? keys   q close
+82  winch size=39x82   place 660x699   P4K-l-82:  w save   ? keys   q close
+78  winch size=39x78   place 628x699   P4K-l-78:  w save   ? keys   q close
+74  winch size=39x74   place 596x699   P4K-l-74:  ? keys   q close
+70  winch size=39x70   place 564x699   P4K-l-70:  ? keys   q close
+66  winch size=39x66   place 532x699   P4K-l-66:  q close
+62  winch size=39x62   place 500x699   P4K-l-62:  q close
+58  winch size=39x58   place 468x699   P4K-l-58:  q close
+
+w save went at 74 columns. ? keys went at 66 columns. q close stayed through 58. w save never showed without ? keys beside it.
+Narrowest width where ? keys still shows and w save does not: 70 columns.
+
+place back to 564x699. winch size=39x70. Still P4K-l-70-narrowest: ? keys   q close.
+? Still P4K-l-keys: Keys, and the w line save the dashboard under a name you type is still listed. Longer lines are cut at the right edge.
+x. Still P4K-l-x: cards, ? keys   q close.
+w. Still P4K-l-w: save as, enter save, esc cancel.
+Escape. Still P4K-l-esc: cards, ? keys   q close.
+q. Still P4K-l-shell: p4$ prompt. Pane closed.
+
+C-P4l PASS
+Wide status right: w save   ? keys   q close. As the window narrowed, w save went first at 74 and ? keys stayed. Narrower, ? keys went at 66 and q close stayed to 58. w save never showed without ? keys. At 70, ? still listed w, and w still asked save as.
+
+Close
+13:41:15Z stopped pid 8725
+Ghostty gone after the stop. Warp pid 594 and Device Hub pid 581 left running.
+
+ls -la $P
+total 104
+drwxr-xr-x  12 lume  staff    384 Dec 29 05:35 .
+drwxr-xr-x  20 lume  staff    640 Dec 29 05:36 ..
+drwxr-xr-x@  3 lume  staff     96 Dec 29 05:34 .state
+-rw-r--r--@  1 lume  staff    300 Dec 29 05:35 bad.tiles
+-rw-r--r--   1 lume  staff    332 Dec 29 05:35 call.json
+-rw-------@  1 lume  staff  10647 Dec 29 05:33 monday.tiles
+-rw-------@  1 lume  staff  10647 Dec 29 05:34 mondayweekly.tiles
+-rw-r--r--@  1 lume  staff      6 Dec 29 05:35 notes.tiles
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 onlyfolder
+-rw-r--r--   1 lume  staff    584 Dec 29 05:35 theirs.tiles
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 weekly
+-rw-------@  1 lume  staff  10815 Dec 29 05:32 weekly.tiles
+P4K saved no new dashboard.
+
+P4K PASS
+C-P4k PASS. C-P4l PASS.
+
+Wall
+start 2026-12-29T13:36:43Z
+end 2026-12-29T13:41:15Z
+wall 272 s
+C-P4k pane: first successful draw logged by the still at 13:37:35Z, about 52 s after the job start, after the two failed typed lines.
+C-P4l pane: first try not drawn in 60 s. Second try drawn after 2 s, still at 13:39:35Z.
+
+ps copies: staged, then dropped by P7. The pid rows used are logged above.
+
+Files pushed: 64
+P4K.sh
+P4K-env.txt
+P4K-k-trace.txt
+P4K-l-trace.txt
+P4K-size.txt
+P4K-tty.txt
+log.txt
+prompts.txt
+results.txt
+wall.txt
+proj/ls-la.txt
+proj/bad.tiles
+proj/call.json
+proj/monday.tiles
+proj/mondayweekly.tiles
+proj/notes.tiles
+proj/theirs.tiles
+proj/weekly.tiles
+rig/b51.sh
+rig/rc1.sh
+stills/P4K-k-0-pane.png
+stills/P4K-k-1-keys.png
+stills/P4K-k-2-w1.png
+stills/P4K-k-3-w2.png
+stills/P4K-k-4-qmark.png
+stills/P4K-k-5-esc.png
+stills/P4K-k-5-q.png
+stills/P4K-k-6-keys.png
+stills/P4K-k-7-q1.png
+stills/P4K-k-8-shell.png
+stills/P4K-k-cleared.png
+stills/P4K-l-102.png
+stills/P4K-l-106.png
+stills/P4K-l-110.png
+stills/P4K-l-114.png
+stills/P4K-l-118.png
+stills/P4K-l-122.png
+stills/P4K-l-126.png
+stills/P4K-l-130.png
+stills/P4K-l-134.png
+stills/P4K-l-138.png
+stills/P4K-l-142.png
+stills/P4K-l-146.png
+stills/P4K-l-150.png
+stills/P4K-l-58.png
+stills/P4K-l-62.png
+stills/P4K-l-66.png
+stills/P4K-l-70-narrowest.png
+stills/P4K-l-70.png
+stills/P4K-l-74.png
+stills/P4K-l-78.png
+stills/P4K-l-82.png
+stills/P4K-l-86.png
+stills/P4K-l-90.png
+stills/P4K-l-94.png
+stills/P4K-l-98.png
+stills/P4K-l-esc.png
+stills/P4K-l-keys.png
+stills/P4K-l-nodraw.png
+stills/P4K-l-shell.png
+stills/P4K-l-w.png
+stills/P4K-l-x.png
+stills/P4K-shell.png
+stills/P4K-start.png
+
+gh auth status before P4K push: Logged in to github.com account cursor
+
+P7 dropped list:
+dropped: ps-P4K-after.txt (P7)
+dropped: ps-P4K-before.txt (P7)

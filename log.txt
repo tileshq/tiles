@@ -1,0 +1,103 @@
+13:36:43Z screen 1280x800, visible frame 1280x699 at 0,30
+13:36:43Z whole-screen still P4K-start
+13:36:46Z fits P4K: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:36:46Z still P4K-shell (window 121)
+13:36:50Z still P4K-k-1-keys (window 121)
+13:37:15Z still P4K-k-1-keys (window 121)
+13:37:32Z still P4K-k-cleared (window 121)
+13:37:35Z still P4K-k-0-pane (window 121)
+13:37:39Z still P4K-k-1-keys (window 121)
+13:37:40Z still P4K-k-2-w1 (window 121)
+13:37:41Z still P4K-k-3-w2 (window 121)
+13:37:42Z still P4K-k-4-qmark (window 121)
+13:37:44Z still P4K-k-5-q (window 121)
+13:37:45Z still P4K-k-5-esc (window 121)
+13:37:46Z still P4K-k-6-keys (window 121)
+13:37:47Z still P4K-k-7-q1 (window 121)
+13:37:49Z still P4K-k-8-shell (window 121)
+13:38:16Z screen 1280x800, visible frame 1280x699 at 0,30
+13:39:17Z pane not drawn in 60 s
+13:39:20Z still P4K-l-nodraw (window 121)
+13:39:32Z pane drawn after 2 s
+13:39:35Z still P4K-l-150 (window 121)
+13:39:35Z screen 1280x800, visible frame 1280x699 at 0,30
+13:39:35Z fits P4K-l-150: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:35Z asked size 1172x699 pt of pid 8725
+13:39:35Z fits place: window 1172x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:36Z still P4K-l-146 (window 121)
+13:39:37Z asked size 1140x699 pt of pid 8725
+13:39:37Z fits place: window 1140x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:38Z still P4K-l-142 (window 121)
+13:39:38Z asked size 1108x699 pt of pid 8725
+13:39:38Z fits place: window 1108x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:39Z still P4K-l-138 (window 121)
+13:39:40Z asked size 1076x699 pt of pid 8725
+13:39:40Z fits place: window 1076x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:41Z still P4K-l-134 (window 121)
+13:39:41Z asked size 1044x699 pt of pid 8725
+13:39:41Z fits place: window 1044x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:42Z still P4K-l-130 (window 121)
+13:39:42Z asked size 1012x699 pt of pid 8725
+13:39:43Z fits place: window 1012x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:44Z still P4K-l-126 (window 121)
+13:39:44Z asked size 980x699 pt of pid 8725
+13:39:44Z fits place: window 980x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:45Z still P4K-l-122 (window 121)
+13:39:45Z asked size 948x699 pt of pid 8725
+13:39:45Z fits place: window 948x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:47Z still P4K-l-118 (window 121)
+13:39:47Z asked size 916x699 pt of pid 8725
+13:39:47Z fits place: window 916x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:48Z still P4K-l-114 (window 121)
+13:39:48Z asked size 884x699 pt of pid 8725
+13:39:48Z fits place: window 884x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:49Z still P4K-l-110 (window 121)
+13:39:50Z asked size 852x699 pt of pid 8725
+13:39:50Z fits place: window 852x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:51Z still P4K-l-106 (window 121)
+13:39:51Z asked size 820x699 pt of pid 8725
+13:39:51Z fits place: window 820x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:52Z still P4K-l-102 (window 121)
+13:39:52Z asked size 788x699 pt of pid 8725
+13:39:53Z fits place: window 788x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:54Z still P4K-l-98 (window 121)
+13:39:54Z asked size 756x699 pt of pid 8725
+13:39:54Z fits place: window 756x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:55Z still P4K-l-94 (window 121)
+13:39:55Z asked size 724x699 pt of pid 8725
+13:39:55Z fits place: window 724x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:57Z still P4K-l-90 (window 121)
+13:39:57Z asked size 692x699 pt of pid 8725
+13:39:57Z fits place: window 692x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:39:58Z still P4K-l-86 (window 121)
+13:39:58Z asked size 660x699 pt of pid 8725
+13:39:58Z fits place: window 660x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:00Z still P4K-l-82 (window 121)
+13:40:00Z asked size 628x699 pt of pid 8725
+13:40:00Z fits place: window 628x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:01Z still P4K-l-78 (window 121)
+13:40:01Z asked size 596x699 pt of pid 8725
+13:40:01Z fits place: window 596x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:02Z still P4K-l-74 (window 121)
+13:40:03Z asked size 564x699 pt of pid 8725
+13:40:03Z fits place: window 564x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:04Z still P4K-l-70 (window 121)
+13:40:04Z asked size 532x699 pt of pid 8725
+13:40:04Z fits place: window 532x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:05Z still P4K-l-66 (window 121)
+13:40:05Z asked size 500x699 pt of pid 8725
+13:40:06Z fits place: window 500x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:07Z still P4K-l-62 (window 121)
+13:40:07Z asked size 468x699 pt of pid 8725
+13:40:07Z fits place: window 468x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:08Z still P4K-l-58 (window 121)
+13:40:51Z screen 1280x800, visible frame 1280x699 at 0,30
+13:40:51Z asked size 564x699 pt of pid 8725
+13:40:51Z fits place: window 564x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:40:53Z still P4K-l-70-narrowest (window 121)
+13:40:54Z still P4K-l-keys (window 121)
+13:40:55Z still P4K-l-x (window 121)
+13:40:56Z still P4K-l-w (window 121)
+13:40:57Z still P4K-l-esc (window 121)
+13:40:59Z still P4K-l-shell (window 121)
+13:41:15Z stopped pid 8725

@@ -1,0 +1,13 @@
+{
+  "kind": "tiles-dashboard",
+  "version": 1,
+  "id": "d82e0ef4a06cf005d292746160454031",
+  "saved": "2026-12-29",
+  "title": "Payments, Q2 2026",
+  "note": "Fixture data for the tiles pane prototype",
+  "cards": [
+    {
+      "id": "c1",
+      "intent": {
+        "claim": {
+          "kind": "tren
