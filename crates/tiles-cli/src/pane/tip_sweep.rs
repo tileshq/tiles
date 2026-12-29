@@ -42,6 +42,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
+        stood: None,
         pointer: None,
         narrow: None,
         kept: None,
