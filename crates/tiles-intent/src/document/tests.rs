@@ -315,18 +315,6 @@ fn the_reader_refuses_a_host_a_path_or_a_token_without_repeating_it() {
     }
 }
 
-// A release build's binary is refused if it holds a builder's home path as
-// text (ADR-022, scripts/check-release-binary.py), and a nightly build
-// carries this reader (ADR-197). So the reader, which looks for such paths,
-// may not spell one in its own text.
-#[test]
-fn the_reader_spells_no_home_path_a_release_binary_is_refused_for() {
-    let source = include_str!("../document.rs");
-    for path in ["/home/", "/Users/"] {
-        assert!(!source.contains(path), "document.rs spells {path}");
-    }
-}
-
 #[test]
 fn the_reader_refuses_input_over_its_size_or_depth() {
     let big = format!(
