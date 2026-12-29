@@ -1842,7 +1842,7 @@ fn a_view_held_before_the_card_and_kept_is_no_wheel_under_it() {
     // Held and lower: the wheel scrolled it.
     let mut j = unheld(
         &[(0, 12, 9), (400, 13, 9), (500, 9, 9)],
-        &[(0, Some(12)), (401, Some(13))],
+        &[(0, Some(12)), (401, Some(13)), (501, Some(9))],
     );
     j.screens[0].held = true;
     j.screens[1].held = true;
