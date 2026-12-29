@@ -139,7 +139,7 @@ impl Found {
         (ok, format!("OpenCode {version} {loads}; {verdict}"))
     }
 
-    /// `tiles check`'s shorter line: the version, how a `tiles run opencode`
+    /// `tiles check`'s line: the version, how a `tiles run opencode`
     /// session loads Tiles, and the version Tiles is tested with, passing
     /// on the same major version as [`Self::describe`] does.
     #[must_use]
