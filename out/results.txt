@@ -1,0 +1,122 @@
+VM-A
+GD R-T7 doctor and check at 1x, #36 case C
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 9.2% (not readable live)
+Grok weekly % after GD: 9.2% (not readable live)
+B48 cleanup: deleted /Users/lume/b48; du before 1164548 KB (1.1G); df avail rose 95056 KB; worktree was already unregistered
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  install: Signature (matches the release key); Checksum (matches SHA256SUMS); Next time: tiles update
+  tiles setup --auto: not run; installer said no coding tool on PATH
+
+Brief and rig from scratch/grok-b47r-brief at dc10c21382adadb845d9421327fbb2047ba5960a
+  b47r/brief.md sha256 84b3ba700dc807c08f5c9a70be49419075da5e6d651098f26b9c6a494fbcaab5
+  b47r/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b47r/rig/rc1.sh sha256 d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b47r/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b47r/rig/quiet.py sha256 f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  b47r/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b47r/rig/wide5.json sha256 bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  b47r/rig/wide6.json sha256 ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  b47r/rig/dash3.json sha256 7d523987f46f282e72f1670d76e110ab11b3c708df440b319e55840a9b871f0f
+  b47r/rig/pie.json sha256 8766060f29d828bf47694d49e6f1b4c0d3cd42c1f6c0fc83be9d43d9a498fdd6
+  b47r/rig/stack5.json sha256 43de766c68c288fb03724fab11720485b8b8f76f497dea1852ed2478ad405665
+  b47r/rig/csvbar.json sha256 4a5223d9818de79d3911519b8acaee4dbc701d2e88b621cdca18653d5cfe172c
+  b47r/rig/cities.csv sha256 0651fa119a286cbdb096ff5e9d9cfe54fb31c80e681dc8878c10ab873f89d18e
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  Rex not used
+
+Ghostty 1.4.0 already installed at /Applications/Ghostty.app
+  Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+  no Gatekeeper dialog
+  no setup clicks
+  Tips banner logged, not clicked
+
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+asked GD 100x30
+given size.txt 100 cols, 30 rows
+fits GD: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 183, 804, 546
+
+Doctor Ghostty:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  actual doctor render route: kitty-placeholders
+check:
+  pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  pass cell size: 8x17 device px, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, as device px 8x17)
+  pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+  check exit 0
+
+prompts_now GD-start: dialogs none
+prompts_now GD-window: dialogs none
+prompts_now GD-end: dialogs none
+system prompts seen: none
+clicks: none
+
+ps rows used:
+  27935 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+full ps dumps not staged
+
+points: none
+
+Step 1 PASS
+  still GD-start: desktop, no dialog, Tips banner
+  still GD-doctor and GD-doctor-whole: Ghostty 100x30 showing doctor and check output, check exit 0
+  no Gatekeeper dialog
+
+Step 2 PASS
+  ghostty, route kitty-placeholders, cell 8x17
+  doctor scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  check scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+  check exit 0
+
+Verdicts:
+  step 1 open: PASS
+  step 2 doctor: PASS
+  GD PASS
+
+Timings:
+  GD start 2026-12-29T08:58:45Z
+  GD end 2026-12-29T08:58:58Z
+  GD job wall 13.37 s
+
+gh auth status before GD push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+pushed file count: 18

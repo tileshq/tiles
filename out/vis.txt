@@ -1,0 +1,1 @@
+08:58:45Z screen 1280x800, visible frame 1280x699 at 0,30

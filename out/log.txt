@@ -1,0 +1,8 @@
+08:58:45Z screen 1280x800, visible frame 1280x699 at 0,30
+08:58:45Z whole-screen still GD-start
+08:58:48Z screen 1280x800, visible frame 1280x699 at 0,30
+08:58:48Z fits GD: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+08:58:49Z still GD-doctor (window 222)
+08:58:49Z whole-screen still GD-doctor-whole
+08:58:58Z stopped pid 27935
+08:58:58Z whole-screen still GD-end

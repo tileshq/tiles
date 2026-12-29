@@ -1,0 +1,12 @@
+pass version: tiles 0.4.0, from release v0.4.0
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: 8x17 device px, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, as device px 8x17)
+pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+pass rows: the kitty-placeholders route scrolls a whole card, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+pass opencode: /Users/lume/.opencode/bin/opencode, drawn by tiles run
+pass opencode server: OpenCode 2.6.7 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b47r/ws/GD/cache/cards, 0 saved
+check exit 0
