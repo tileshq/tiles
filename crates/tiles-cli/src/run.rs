@@ -462,11 +462,14 @@ fn claude_omni_names(files: &[PathBuf]) -> Vec<&'static str> {
         .collect()
 }
 
-/// The variables the pane's openers read (ADR-073), in a build that has the
-/// pane.
+/// The variables the pane's openers read (ADR-073), and this process named
+/// as the wrapper they look for among the session's ancestors, in a build
+/// that has the pane.
 #[cfg(debug_assertions)]
 fn opener_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    crate::pane::open::server_env(env)
+    let mut vars = crate::pane::open::server_env(env);
+    vars.push(crate::pane::open::wrapper_env(std::process::id()));
+    vars
 }
 
 /// The variables the pane's openers read: none without the pane (ADR-070).

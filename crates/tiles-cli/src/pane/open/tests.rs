@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use tiles_term::detect::Terminal;
 
 use super::{
-    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, ITERM2, Opened, PS, Place, Start, ghostty_at_least,
-    open, server_env,
+    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, ITERM2, Opened, Own, PS, Place, Start, WRAPPER_ENV,
+    ghostty_at_least, open, server_env, wrapper_env,
 };
 
 const PID: u32 = 400;
@@ -72,7 +72,12 @@ fn spelled(cmd: &Cmd) -> String {
 /// A session with one ancestor, the wrapper's, on ttys003, and the
 /// terminal's own shell on ttys001 under the program `top`.
 fn processes(top: &str) -> impl Fn(&Cmd) -> Option<String> {
-    let top = top.to_string();
+    wrapped_by("/opt/tiles run claude", top)
+}
+
+/// [`processes`], with `wrapper` what `ps` lists as the wrapper's command.
+fn wrapped_by(wrapper: &str, top: &str) -> impl Fn(&Cmd) -> Option<String> {
+    let (wrapper, top) = (wrapper.to_string(), top.to_string());
     move |cmd: &Cmd| {
         if cmd.program != PS {
             return None;
@@ -80,7 +85,7 @@ fn processes(top: &str) -> impl Fn(&Cmd) -> Option<String> {
         Some(match cmd.args.last().map(String::as_str) {
             Some("400") => "  390 ??       /opt/tiles mcp\n".into(),
             Some("390") => "  380 ttys003  claude\n".into(),
-            Some("380") => "  370 ttys001  /opt/tiles run claude\n".into(),
+            Some("380") => format!("  370 ttys001  {wrapper}\n"),
             Some("370") => "    9 ttys001  -zsh\n".into(),
             Some("9") => format!("    1 ??       {top}\n"),
             _ => String::new(),
@@ -966,6 +971,131 @@ fn a_pane_the_session_is_not_on_the_tty_of_is_never_split() {
     by_hand(how);
 }
 
+/// The ttys iTerm2 is told this session is on, `pairs` being the environment
+/// and `tree` the processes.
+fn ttys_told(pairs: &[(&str, &str)], tree: &impl Fn(&Cmd) -> Option<String>) -> Vec<String> {
+    let iterm = [pairs, &[("TERM_PROGRAM", "iTerm.app")]].concat();
+    let (_, _, ran) = opened(&iterm, |cmd: &Cmd| {
+        Ok(tree(cmd).unwrap_or_else(|| "ok\n".into()))
+    });
+    ran[0].args[3..].to_vec()
+}
+
+// The wrapper is the process `tiles run` named as itself (ADR-073): a copy
+// of `tiles` under another name, a path `ps` breaks at a space or cuts
+// short, and a command `ps` does not list are the wrapper all the same.
+#[test]
+fn the_wrapper_is_the_process_tiles_run_named_whatever_its_file_is_called() {
+    let named = [(WRAPPER_ENV, "380")];
+    for wrapper in [
+        "/opt/tiles-c3342e05-pane run codex",
+        "./tiles-dev run claude",
+        "/Users/a b/bin/tiles run claude",
+        "/a/path/so/long/that/ps/cut/it/before/the/last/of/its/words/til",
+        "",
+    ] {
+        let tree = wrapped_by(wrapper, "iTerm2");
+        assert_eq!(
+            ttys_told(&named, &tree),
+            ["/dev/ttys003", "/dev/ttys001"],
+            "{wrapper:?}"
+        );
+        let tree = wrapped_by(wrapper, "wezterm-gui");
+        let (_, how, _) = opened(&[&WEZTERM[..], &named].concat(), |cmd: &Cmd| {
+            Ok(tree(cmd).unwrap_or_else(|| WEZTERM_LIST.into()))
+        });
+        assert_eq!(how, Opened::Split, "{wrapper:?}");
+        let tree = wrapped_by(wrapper, GHOSTTY_APP);
+        let ghostty = [("TERM_PROGRAM", "ghostty"), named[0]];
+        let (_, how, ran) = opened(&ghostty, |cmd: &Cmd| {
+            Ok(tree(cmd).unwrap_or_else(|| match cmd.args[5].as_str() {
+                "list" => "A\t/dev/ttys008\nB\t/dev/ttys001\n".into(),
+                _ => "ok\n".into(),
+            }))
+        });
+        assert_eq!(how, Opened::Split, "{wrapper:?}");
+        assert_eq!(ran[1].args[4..7], ["9", "split", "B"], "{wrapper:?}");
+    }
+    // A wrapper whose file is called `tiles` is known unnamed too, as before.
+    assert_eq!(
+        ttys_told(&[], &processes("iTerm2")),
+        ["/dev/ttys003", "/dev/ttys001"]
+    );
+}
+
+// Only the named process is taken for the wrapper: no other program on
+// another tty, whatever stands in the variable.
+#[test]
+fn no_other_program_is_taken_for_the_wrapper() {
+    let unnamed = wrapped_by("/opt/tiles-c3342e05-pane run codex", "iTerm2");
+    for said in [
+        None,
+        Some(""),
+        Some("370"),
+        Some("9"),
+        Some("390"),
+        Some("400"),
+        Some("1"),
+        Some("0"),
+        Some("38"),
+        Some("3800"),
+        Some("-380"),
+        Some("380 "),
+        Some("380x"),
+        Some("pid"),
+        Some("99999999999999999999"),
+    ] {
+        let pairs: Vec<(&str, &str)> = said.map(|v| (WRAPPER_ENV, v)).into_iter().collect();
+        assert_eq!(ttys_told(&pairs, &unnamed), ["/dev/ttys003"], "{said:?}");
+        let (_, how, ran) = opened(&[&WEZTERM[..], &pairs].concat(), |cmd: &Cmd| {
+            Ok(unnamed(cmd).unwrap_or_else(|| WEZTERM_LIST.into()))
+        });
+        assert!(by_hand(how).contains("is not the one"), "{said:?}");
+        assert_eq!(ran.len(), 1, "{said:?}");
+    }
+    // The wrapper's tty is the last one: a terminal started from a shell
+    // keeps that shell's tty, which is no tty of this session's.
+    let in_xterm = |cmd: &Cmd| {
+        (cmd.program == PS)
+            .then(|| match cmd.args.last().map(String::as_str) {
+                Some("400") => "  390 ??       /opt/tiles-dev mcp\n",
+                Some("390") => "  380 ttys003  claude\n",
+                Some("380") => "  370 ttys001  /opt/tiles-dev run claude\n",
+                Some("370") => "  360 ttys001  -zsh\n",
+                Some("360") => "  350 ttys007  xterm\n",
+                Some("350") => "    1 ttys007  -zsh\n",
+                _ => "",
+            })
+            .map(String::from)
+    };
+    assert_eq!(
+        ttys_told(&[(WRAPPER_ENV, "380")], &in_xterm),
+        ["/dev/ttys003", "/dev/ttys001"]
+    );
+    // Naming a process with no tty of its own beyond the harness's adds none.
+    for named in ["390", "360", "350"] {
+        assert_eq!(
+            ttys_told(&[(WRAPPER_ENV, named)], &in_xterm),
+            ["/dev/ttys003"],
+            "{named}"
+        );
+    }
+}
+
+// `tiles run` names itself by its own process id, in the variable the
+// opener reads; the variable is not one it passes on from its own
+// environment, where another `tiles run` may have left one.
+#[test]
+fn tiles_run_names_itself_and_passes_no_other_naming_on() {
+    assert_eq!(wrapper_env(380), (WRAPPER_ENV.to_string(), "380".into()));
+    assert!(!ENV.contains(&WRAPPER_ENV));
+    let left = env(&[(WRAPPER_ENV, "380"), ("TERM_PROGRAM", "iTerm.app")]);
+    assert_eq!(
+        server_env(&left),
+        [("TERM_PROGRAM".to_string(), "iTerm.app".to_string())]
+    );
+}
+
 // What a terminal command answers when nothing is wrong with it.
 fn healthy(cmd: &Cmd) -> String {
     match (cmd.program.as_str(), cmd.args[0].as_str()) {
@@ -1014,7 +1144,11 @@ fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
 
 #[test]
 fn this_systems_ps_lists_this_process_and_its_parent() {
-    let above = Above::of(&super::super::agent::run, std::process::id());
+    let own = Own {
+        pid: std::process::id(),
+        wrapper: None,
+    };
+    let above = Above::of(&super::super::agent::run, own);
     let pids: Vec<u32> = above.chain.iter().take(2).map(|a| a.pid).collect();
     assert_eq!(
         pids,
