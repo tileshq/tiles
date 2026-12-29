@@ -124,10 +124,10 @@ fn ours(o: &Other, own: &[PathBuf]) -> bool {
 /// at `version`, a release: Homebrew's tap is behind the release, so `o`
 /// stays.
 fn ahead(o: &Other, own: &[PathBuf], kept: &Path, version: &str) -> bool {
-    let release = Version::parse(version).filter(|v| !v.is_development());
+    let release = Version::parse_release(version).filter(|v| !v.is_development());
     ours(o, own)
         && brewed(kept)
-        && release.is_some_and(|k| o.version.as_deref().and_then(Version::parse) > Some(k))
+        && release.is_some_and(|k| o.version.as_deref().and_then(Version::parse_release) > Some(k))
 }
 
 /// `kept`'s version, as `ask` reads it, and every `tiles` on `path`

@@ -8,7 +8,8 @@
 # secrets live there too, so sign-macos.sh passes the tarballs through
 # unsigned: codesign and notarytool do not run here. One step release.yml
 # lacks hands each built binary to the architecture check under the other
-# target, which must refuse it. Every job only reads; the binaries, installer
+# target, which must refuse it. It builds a release: FEATURES, which turns on
+# a nightly's cargo feature in release.yml, is unset here. Every job only reads; the binaries, installer
 # package and bottles stay in this run's artifacts.
 # scripts/test_policy_scripts.py fails when a step here differs from
 # release.yml's.
@@ -88,7 +89,7 @@ jobs:
       - name: Build, with every source path remapped and the tag as the version
         env:
           TARGET: ${{ matrix.target }}
-        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli ${FEATURES:+--features "$FEATURES"} --target "$TARGET"
       - name: The binary is its target's architecture, by lipo -info and file
         env:
           TARGET: ${{ matrix.target }}
@@ -100,7 +101,7 @@ jobs:
       - name: The binary carries no source path and no readable form, token or colour
         env:
           TARGET: ${{ matrix.target }}
-        run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME"
+        run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" ${FEATURES:+--nightly}
       - name: Package and hash
         env:
           TARGET: ${{ matrix.target }}
