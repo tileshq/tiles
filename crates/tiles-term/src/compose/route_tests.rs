@@ -481,3 +481,49 @@ fn each_terminal_draws_a_card_as_the_documentation_says() {
         );
     }
 }
+
+/// VS Code's xterm.js with `terminal.integrated.enableImages` off, its
+/// default, answers the whole first round and names neither kitty graphics
+/// nor sixel; turned on, it answers both (xterm.js 6.1.0-beta in VS Code
+/// 1.150 on a Mac). A picture sent with it off is never shown: each card's
+/// block stayed blank.
+#[test]
+fn vs_code_with_images_off_draws_each_card_as_text() {
+    let env = [("TERM_PROGRAM", "vscode"), ("TERM", "xterm-256color")];
+    let off = Replies::parse(b"\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\\x1b[?1;2c");
+    assert!(off.complete && !off.kitty_graphics && !off.sixel, "{off:?}");
+    let on =
+        Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\\x1b[?1;2;4c");
+    for harness in HARNESSES {
+        let d = found_with(&env, &off);
+        assert_eq!(d.terminal, Terminal::Vscode);
+        assert_eq!(d.route, Route::Text, "{}", d.reason);
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&off)),
+            Choice::Text("the terminal shows no pictures"),
+            "{harness}"
+        );
+        assert_eq!(ask(harness, &d, Some(&off)), None, "{harness}");
+        let d = found_with(&env, &on);
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&on)),
+            Choice::Compose(Sink::Precut),
+            "{harness}"
+        );
+    }
+    // Kitty graphics alone, or sixel alone, still shows pictures; a first
+    // round cut short, or none, proves nothing, as for every known terminal.
+    for bytes in [
+        &b"\x1b_Gi=31;OK\x1b\\\x1b[?1;2c"[..],
+        b"\x1b[?1;2;4c",
+        b"\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\",
+    ] {
+        let r = Replies::parse(bytes);
+        let d = found_with(&env, &r);
+        assert_eq!(d.route, Route::KittyPrecut, "{bytes:?}");
+    }
+    assert_eq!(found(&env).route, Route::KittyPrecut);
+    // Named by the person, VS Code keeps its route whatever it answered.
+    let named = found_with(&[("TILES_TERMINAL", "vscode")], &off);
+    assert_eq!(named.route, Route::KittyPrecut);
+}

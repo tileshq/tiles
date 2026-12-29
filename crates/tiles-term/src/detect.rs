@@ -674,9 +674,12 @@ pub enum CellSource {
     /// The window size in pixels over its rows and columns (`TIOCGWINSZ`).
     WindowSize,
     /// The window size, read as points and multiplied by the scale: Warp
-    /// reports it in points at every font, and so did any terminal whose
-    /// cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
+    /// and VS Code report it in points at every font, and so did any
+    /// terminal whose cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
     WindowPoints,
+    /// The terminal's `CSI 16 t` reply, read as CSS pixels and multiplied by
+    /// the scale: VS Code's xterm.js answers in CSS pixels at every font.
+    ReplyCss,
 }
 
 impl CellSource {
@@ -690,6 +693,7 @@ impl CellSource {
             }
             CellSource::WindowSize => "the window size in pixels",
             CellSource::WindowPoints => "the window size, read as points",
+            CellSource::ReplyCss => "the terminal's cell-size reply, read as points",
         }
     }
 }
@@ -838,7 +842,9 @@ pub fn scale(
 /// beside the window, else the window size (`TIOCGWINSZ` over rows and
 /// columns), read as points in Warp, which reports points at every font,
 /// and elsewhere when a cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
-/// `None` leaves the MCP server's default.
+/// VS Code's xterm.js gives both in CSS pixels at every font (7 by 14 for a
+/// cell of 14 by 28 device px on a 2x display), so there both are read as
+/// points. `None` leaves the MCP server's default.
 #[must_use]
 pub fn cell_px(
     terminal: Terminal,
@@ -848,9 +854,6 @@ pub fn cell_px(
 ) -> Option<((u16, u16), CellSource)> {
     let usable = |(w, h): (u16, u16)| w >= 4 && h >= 8;
     let window = window.filter(|(w, h)| *w > 0 && *h > 0);
-    if let Some(c) = reply.filter(|c| usable(*c)) {
-        return Some(reply_cell(c, window.filter(|c| usable(*c))));
-    }
     let times = |v: u16| {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped first.
         let px = (f32::from(v) * scale)
@@ -858,8 +861,16 @@ pub fn cell_px(
             .clamp(1.0, f32::from(u16::MAX)) as u16;
         px
     };
+    let css = terminal == Terminal::Vscode;
+    if let Some(c) = reply.filter(|c| usable(*c)) {
+        if css {
+            let c = (times(c.0), times(c.1));
+            return usable(c).then_some((c, CellSource::ReplyCss));
+        }
+        return Some(reply_cell(c, window.filter(|c| usable(*c))));
+    }
     let (w, h) = window?;
-    if terminal == Terminal::Warp || f32::from(h) / scale < MIN_CELL_CSS_HEIGHT {
+    if terminal == Terminal::Warp || css || f32::from(h) / scale < MIN_CELL_CSS_HEIGHT {
         let c = (times(w), times(h));
         return usable(c).then_some((c, CellSource::WindowPoints));
     }
@@ -1057,6 +1068,31 @@ fn found_terminal(
     (terminal, reason)
 }
 
+/// `terminal`'s own route ([`Terminal::native_route`]), but the text route
+/// for a VS Code with its images off. VS Code draws pictures only with
+/// `terminal.integrated.enableImages` on; with it off, its first round,
+/// answered to its end, names neither kitty graphics nor sixel, and a
+/// picture sent there is never shown. A terminal the person named (`forced`)
+/// keeps its route.
+fn native_route(
+    terminal: Terminal,
+    forced: Option<Terminal>,
+    replies: Option<&Replies>,
+    reason: &mut String,
+) -> Route {
+    if terminal == Terminal::Vscode
+        && forced.is_none()
+        && replies.is_some_and(|r| r.complete && !r.kitty_graphics && !r.sixel)
+    {
+        reason.push_str(
+            "; it answered neither kitty graphics nor sixel \
+             (VS Code's terminal.integrated.enableImages is off)",
+        );
+        return Route::Text;
+    }
+    terminal.native_route()
+}
+
 /// Detects the terminal and route from the environment (`env` looks up one
 /// variable) and the query replies, if any were read.
 ///
@@ -1133,7 +1169,7 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR_UNKNOWN);
     }
-    let mut route = terminal.native_route();
+    let mut route = native_route(terminal, forced_terminal, replies, &mut reason);
     if terminal == Terminal::Unknown
         && let Some(r) = replies
     {
@@ -1952,6 +1988,40 @@ mod tests {
             cell_px(Terminal::Warp, Some((0, 9)), Some((0, 0)), 2.0),
             None
         );
+    }
+
+    /// VS Code's xterm.js answers `CSI 16 t` and reports its window in CSS
+    /// pixels: 7x14 for a cell of 14x28 device px on a 2x Mac (the owner's
+    /// laptop measured 14.4x27.5). Read as device px, a card was laid out
+    /// at half its width and the terminal stretched it over twice the rows.
+    #[test]
+    fn vs_code_s_cell_reply_in_css_pixels_is_read_at_the_scale() {
+        use super::{CellSource, cell_px};
+        let at = |reply, window, scale| cell_px(Terminal::Vscode, reply, window, scale);
+        let two = Some(((14, 28), CellSource::ReplyCss));
+        assert_eq!(at(Some((7, 14)), Some((7, 14)), 2.0), two);
+        assert_eq!(at(Some((7, 14)), None, 2.0), two);
+        // At any font: a cell tall enough to pass for device pixels is not.
+        assert_eq!(
+            at(Some((12, 24)), Some((12, 24)), 2.0),
+            Some(((24, 48), CellSource::ReplyCss))
+        );
+        assert_eq!(
+            at(Some((8, 17)), Some((8, 17)), 1.0),
+            Some(((8, 17), CellSource::ReplyCss))
+        );
+        assert_eq!(
+            at(None, Some((12, 24)), 2.0),
+            Some(((24, 48), CellSource::WindowPoints))
+        );
+        // Every other terminal reads the same reply as before.
+        for t in Terminal::ALL.into_iter().filter(|t| *t != Terminal::Vscode) {
+            assert_eq!(
+                cell_px(t, Some((12, 24)), Some((12, 24)), 2.0),
+                Some(((12, 24), CellSource::Reply)),
+                "{t:?}"
+            );
+        }
     }
 
     #[test]
