@@ -14,12 +14,12 @@ use tiles_omni::replay::{ReplayServer, recorded};
 use tiles_term::input::{Event, Key, Parser, Paste};
 
 use super::super::{
-    App, Content, Fail, Job, Lost, Not, OnQ, Rows, RowsJob, Saved, SlowWarehouse, Watch, closes,
-    no_rows, noted, saved, stamp, unwatched,
+    App, CHANGED, Content, Fail, Job, Lost, Not, OnQ, Rows, RowsJob, Saved, SlowWarehouse, Watch,
+    closes, content, no_rows, noted, saved, stamp, unwatched,
 };
 use super::{
-    BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
-    settle, with_app_asking, with_app_watched,
+    BARS, BY_MONTH, OTHER, Screen, act, first_line, lines_written, middle, move_to, no_server,
+    press, settle, with_app_asking, with_app_watched,
 };
 
 /// A dashboard of `first` and `second` side by side under a heading, its
@@ -357,6 +357,51 @@ fn a_failed_fetch_says_why_on_its_card() {
     });
 }
 
+// ADR-220: a first load that fails for a reason about no one card, such
+// as a login that is not there, says why on the first card, and the others
+// that they wait on it.
+#[test]
+fn a_failure_that_names_no_card_says_why_on_the_first() {
+    const WHY: &str = "omni: no Omni login was found";
+    let json = board(BARS, BY_MONTH, None);
+    let failing: Job = Box::new(|| {
+        Err(Fail {
+            why: WHY.into(),
+            elsewhere: true,
+            card: None,
+        })
+    });
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &no_source, |app| {
+        first_line(app, &tty);
+        let mut parser = Parser::new();
+        assert!(app.ask_first(&json, Some(failing), &mut parser).unwrap());
+        assert!(settle(app).unwrap(), "the pane stays open");
+        let Content::Waiting { lost, .. } = &app.content else {
+            panic!("the waiting cards stay");
+        };
+        let why = Lost {
+            why: WHY.into(),
+            card: None,
+        };
+        assert_eq!(lost.as_ref(), Some(&why));
+        // The heading, then the two cards.
+        let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
+        assert!(said[1].contains("Orders by day"), "{said:?}");
+        assert!(said[1].contains(WHY), "{said:?}");
+        assert!(said[2].contains("July was the busiest month"), "{said:?}");
+        assert!(
+            said[2].contains("Not drawn, since another card could not be."),
+            "{said:?}"
+        );
+        assert_eq!(
+            said.iter().filter(|s| s.contains(WHY)).count(),
+            1,
+            "{said:?}"
+        );
+    });
+}
+
 // ADR-198 with ADR-220: a dashboard opened from its file waits for its
 // rows like any call, and what the file saved as focused is picked on its
 // cards once they are drawn; the pane goes on keeping the dashboard it was
@@ -548,6 +593,46 @@ fn a_second_card_is_asked_for_while_the_terminal_is_watched() {
     assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
 }
 
+// ADR-220: a `d` typed over a mark while the source of a card an agent
+// opens holds the pane's thread was made on the card before, which is about
+// to go: no source is asked for a drill of it, and the status line says the
+// card changed.
+#[test]
+fn a_drill_typed_while_another_card_is_asked_for_asks_no_source() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = OmniClient::new(server.config());
+    let sent = std::cell::RefCell::new(Vec::new());
+    let watch = |_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()| {
+        ask();
+        sent.borrow().clone()
+    };
+    let drills = std::cell::Cell::new(0);
+    let rows = |source: &OmniSource| {
+        drills.set(drills.get() + 1);
+        no_rows(source)
+    };
+    let tty = Screen::default();
+    let (size, link, fetch) = ((40, 120), no_server(), omni(&client));
+    with_app_watched(BY_MONTH, size, &link, &tty, &fetch, &rows, &watch, |app| {
+        first_line(app, &tty);
+        let august = mark(app, "2026-08-01");
+        *sent.borrow_mut() = vec![move_to(august.0, august.1), Event::Key(Key::Char('d'))];
+        assert!(app.show(1, "0419a1", &mut Parser::new()).unwrap());
+        assert_eq!(app.card, "0419a1");
+        assert_eq!(drills.get(), 0, "a source was asked for the card that went");
+        assert!(app.drilling.is_none() && !app.leaving);
+        let said = app
+            .note
+            .as_ref()
+            .map(|n| n.long.clone())
+            .unwrap_or_default();
+        assert!(said.starts_with(CHANGED), "{said:?}");
+        let last = lines_written(&tty).pop().unwrap();
+        assert!(last.contains(CHANGED), "{last}");
+    });
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
 // ADR-220 with ADR-197 and ADR-198: while a source holds the pane's thread,
 // `q` closes the pane there only where it would in the pane's own loop. With
 // the keys `?` shows up the first key closes them and nothing else, `q` too,
@@ -618,6 +703,65 @@ fn q_closes_a_pane_that_waits_only_where_it_would_at_any_time() {
     assert!(stays, "q is a letter of the name");
     assert_eq!(card, "0419a1");
     assert!(lines.iter().any(|l| l.contains("save as q")), "{lines:?}");
+}
+
+// ADR-220: a card an agent opens that reads but cannot be laid out is not
+// shown either, and leaves a drill that is on its way: the drilled card
+// follows once Omni answered.
+#[test]
+fn a_card_that_cannot_be_laid_out_leaves_a_drill_on_its_way() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let screen = first_line(app, &tty);
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            let screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            // A call that reads, as a form the engine lays out no card of.
+            let mut card = content(OTHER, &app.painter, app.fetch).unwrap();
+            let Content::Dashboard { shown, .. } = &mut card else {
+                panic!("a dashboard");
+            };
+            shown[0].form = "none".into();
+            let other = Saved {
+                json: OTHER.into(),
+                fetches: false,
+                job: None,
+            };
+            let mut parser = Parser::new();
+            assert!(
+                app.put(Some(1), "d4e5f6", other, card, &mut parser)
+                    .unwrap()
+            );
+            assert_eq!(app.card, "a1b2c3");
+            assert!(app.drilling.is_some(), "the card not shown took the drill");
+            let line = lines_written(&tty).pop().unwrap();
+            assert!(line.contains("another card was not opened"), "{line}");
+
+            gate.open();
+            tty.written.borrow_mut().clear();
+            assert!(settle(app).unwrap());
+            let line = lines_written(&tty).pop().unwrap();
+            assert!(line.contains("the period by week"), "{line}");
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert_eq!(state.drills[&0].len(), 1);
+        },
+    );
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
 }
 
 // ADR-220: while a drill's rows are asked for, the card stays as it was
