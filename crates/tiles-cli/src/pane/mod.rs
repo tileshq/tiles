@@ -767,6 +767,25 @@ fn draws() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Reads call `json` on a thread of its own, with the rows `ask` gets.
+/// [`DRAWS`] is held from before the fonts are loaded until the call is read
+/// and the painter is gone, but not while `ask` waits, which may take as long
+/// as the source does. So rows that arrive as the pane ends are not read.
+fn read_held(
+    json: &str,
+    ask: &dyn Fn(Query<'_>) -> Result<tiles_mcp::card::Fetched, String>,
+) -> Result<Call, String> {
+    let held = RefCell::new(Some(draws()));
+    let fetch = |query: Query<'_>, _: Instant| {
+        drop(held.take());
+        let rows = ask(query);
+        held.replace(Some(draws()));
+        rows
+    };
+    let painter = EnginePainter::new()?;
+    Call::read(json, &painter, &fetch).map_err(|e| e.to_string())
+}
+
 /// Runs `job` on a thread: where what it gets arrives, and what ends once it
 /// did. The thread ends with the process, so a pane that ends waits for none
 /// that asks for rows, and only for one in the drawing library to leave it
@@ -3642,24 +3661,12 @@ fn show(
                     why: one_line(&e),
                     elsewhere: true,
                 })?;
-                // In the drawing library but while rows are asked for, which
-                // may take as long as the source does.
-                let held = RefCell::new(Some(draws()));
-                let fetch = |query: Query<'_>, _| {
-                    drop(held.take());
-                    let rows = match query {
-                        Query::Omni(source) => crate::serve::omni_rows(omni, source),
-                        Query::Warehouse(_) => Err("no warehouse is asked here".into()),
-                        Query::File(source) => crate::file_rows::fetch(source),
-                    };
-                    held.replace(Some(draws()));
-                    rows
+                let ask = |query: Query<'_>| match query {
+                    Query::Omni(source) => crate::serve::omni_rows(omni, source),
+                    Query::Warehouse(_) => Err("no warehouse is asked here".into()),
+                    Query::File(source) => crate::file_rows::fetch(source),
                 };
-                EnginePainter::new()
-                    .and_then(|painter| {
-                        Call::read(&json, &painter, &fetch).map_err(|e| e.to_string())
-                    })
-                    .map_err(|e| Not::of(&e, true))
+                read_held(&json, &ask).map_err(|e| Not::of(&e, true))
             });
             job
         });
@@ -6735,6 +6742,70 @@ mod tests {
         "fields":{"x":"orders.created_at[month]","y":"orders.count"},"highlight":["2026-07-01"],
         "data":{"omni":{"topic":"orders","fields":["orders.created_at[month]","orders.count"],
         "sorts":[{"field":"orders.created_at[month]","desc":false}],"limit":6}}}"#;
+
+    // ADR-073: the thread that fetches another card's rows is in the drawing
+    // library again once it has them, and a pane that ends took the lock on
+    // it for good. The Omni here answers, as the one of the pane's own tests
+    // (`tests/pane.rs`) never does.
+    #[test]
+    fn a_thread_whose_rows_arrive_as_the_pane_ends_goes_no_further_with_them() {
+        use std::sync::TryLockError;
+        use std::sync::mpsc::{RecvTimeoutError, channel};
+        use tiles_mcp::card::Fetched;
+        use tiles_omni::replay::{ReplayServer, recorded};
+
+        const SOON: Duration = Duration::from_secs(30);
+        let server = ReplayServer::start("replay-key", recorded());
+        let config = server.config();
+        let (asks, asked) = channel();
+        let (answer, answered) = channel();
+        let (here, arrived) = channel();
+        let (reads, read) = channel();
+        std::thread::spawn(move || {
+            let client = tiles_omni::OmniClient::new(config);
+            let ask = |query: Query<'_>| {
+                asks.send(()).unwrap();
+                answered.recv_timeout(SOON).unwrap();
+                let rows = match query {
+                    Query::Omni(source) => client
+                        .query(source)
+                        .map(Fetched::omni)
+                        .map_err(|e| e.to_string()),
+                    Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+                };
+                here.send(rows.is_ok()).unwrap();
+                rows
+            };
+            let call = super::read_held(BY_MONTH, &ask);
+            let _ = reads.send(call.map(|call| call.intents.len()));
+        });
+        asked.recv_timeout(SOON).expect("the thread asks for rows");
+        // A thread that waits for rows keeps the lock from no pane that ends.
+        let waited = Instant::now();
+        let ending = loop {
+            match super::DRAWS.try_lock() {
+                Ok(held) => break held,
+                Err(TryLockError::Poisoned(held)) => break held.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    assert!(
+                        waited.elapsed() < Duration::from_secs(2),
+                        "held while rows are asked for"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        };
+        answer.send(()).unwrap();
+        assert_eq!(arrived.recv_timeout(SOON), Ok(true));
+        assert_eq!(
+            read.recv_timeout(Duration::from_millis(300)),
+            Err(RecvTimeoutError::Timeout),
+            "read with its rows while the pane ends"
+        );
+        // Not a pane that ends after all: the rows are read.
+        drop(ending);
+        assert_eq!(read.recv_timeout(SOON), Ok(Ok(1)));
+    }
 
     // ADR-065: a drill goes through the same source seam as the card, to
     // the replay server, which answers only the recorded requests.
