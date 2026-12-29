@@ -7616,16 +7616,31 @@ mod tests {
 
     // ADR-198 and ADR-070: `enter` and `esc` of the name prompt stand on
     // the ground every key of the status line stands on, so each reads as
-    // a key beside the word after it.
+    // a key beside the word after it. The ground is read from the status
+    // line's own keys as they are drawn, not from the theme, so that the
+    // prompt's keys cannot keep a ground the others have left.
     #[test]
     fn the_name_prompt_draws_its_keys_on_the_key_ground() {
+        // The colour after `48;2;` in the sequence that draws `key`.
+        fn ground(bytes: &str, key: &str) -> Option<String> {
+            let at = bytes.find(&format!("m{key}\x1b[0m"))?;
+            let colours = &bytes[bytes[..at].rfind("\x1b[")? + 2..at];
+            Some(colours.split_once("48;2;")?.1.to_string())
+        }
         with_app(BARS, (40, 120), &no_server(), &Screen::default(), |app| {
+            let line = String::from_utf8(app.status_bytes()).unwrap();
+            let of_keys = ground(&line, " q ").expect("q stands on a ground");
+            for key in [" w ", " ? "] {
+                assert_eq!(ground(&line, key).as_ref(), Some(&of_keys), "{line:?}");
+            }
             app.handle(&keys("w")).unwrap();
-            let ground = app.engine().tokens().palette(app.look.theme).grid;
-            let bytes = String::from_utf8(app.status_bytes()).unwrap();
+            let prompt = String::from_utf8(app.status_bytes()).unwrap();
             for key in [" enter ", " esc "] {
-                let drawn = format!("48;2;{};{};{}m{key}\x1b[0m", ground.r, ground.g, ground.b);
-                assert!(bytes.contains(&drawn), "{key}: {bytes:?}");
+                assert_eq!(
+                    ground(&prompt, key).as_ref(),
+                    Some(&of_keys),
+                    "{key}: {prompt:?}"
+                );
             }
         });
     }
