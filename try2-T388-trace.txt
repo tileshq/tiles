@@ -1,0 +1,101 @@
+14.776 start terminal=ghostty pixels=yes cell=8x17 scale=1
+14.860 size waited_ms=0.001 rows=35 cols=99
+14.902 begin update=1 kind=first
+16.706 rss kb=23936
+16.734 cpu ms=10.0
+17.126 draw update=1 kind=first card=0
+17.168 writing update=1 kind=first
+17.477 write update=1 kind=first bytes=23251 cards=1
+21.289 read bytes=3 reports=0
+22.305 read bytes=3 reports=0
+26.960 winch size=39x150
+27.023 begin update=2 kind=resize
+29.191 draw update=2 kind=resize card=0
+29.246 writing update=2 kind=resize
+29.559 write update=2 kind=resize bytes=26940 cards=1
+29.624 read bytes=9 reports=0
+70.796 read bytes=3 reports=0
+1032.979 rss kb=25472
+1033.131 cpu ms=20.0
+2044.165 rss kb=25472
+2044.329 cpu ms=20.0
+3051.360 rss kb=25472
+3051.395 cpu ms=20.0
+4069.558 rss kb=25472
+4069.721 cpu ms=20.0
+5077.780 rss kb=25472
+5077.825 cpu ms=20.0
+6085.305 rss kb=25456
+6085.372 cpu ms=20.0
+7105.394 rss kb=25456
+7105.582 cpu ms=30.0
+8121.367 rss kb=25456
+8121.536 cpu ms=30.0
+9128.309 rss kb=25456
+9128.340 cpu ms=30.0
+10139.692 rss kb=25456
+10139.902 cpu ms=30.0
+11149.222 rss kb=25456
+11149.284 cpu ms=30.0
+12159.397 rss kb=25456
+12159.546 cpu ms=30.0
+13171.074 rss kb=25456
+13171.144 cpu ms=40.0
+14185.980 rss kb=25456
+14186.134 cpu ms=40.0
+15194.544 rss kb=25456
+15194.589 cpu ms=40.0
+16204.238 rss kb=25456
+16204.276 cpu ms=40.0
+17219.552 rss kb=25456
+17219.762 cpu ms=40.0
+18235.514 rss kb=25456
+18235.817 cpu ms=40.0
+19245.276 rss kb=25456
+19245.307 cpu ms=40.0
+20255.669 rss kb=25456
+20255.767 cpu ms=40.0
+21269.199 rss kb=25456
+21269.328 cpu ms=50.0
+22283.937 rss kb=25456
+22284.085 cpu ms=50.0
+23293.147 rss kb=25456
+23293.192 cpu ms=50.0
+24306.307 rss kb=25456
+24306.456 cpu ms=50.0
+25323.000 rss kb=25456
+25323.195 cpu ms=50.0
+26328.034 rss kb=25456
+26328.075 cpu ms=50.0
+27344.463 rss kb=25456
+27344.659 cpu ms=50.0
+28361.726 rss kb=25456
+28361.885 cpu ms=60.0
+29364.741 rss kb=25456
+29364.776 cpu ms=60.0
+30382.651 rss kb=25456
+30382.841 cpu ms=60.0
+31393.052 rss kb=25456
+31393.129 cpu ms=60.0
+32408.633 rss kb=25456
+32408.842 cpu ms=60.0
+33412.293 rss kb=25456
+33412.326 cpu ms=60.0
+34425.802 rss kb=25456
+34425.906 cpu ms=60.0
+35442.090 rss kb=25456
+35442.250 cpu ms=70.0
+36455.497 rss kb=25456
+36455.649 cpu ms=70.0
+37471.986 rss kb=25456
+37472.196 cpu ms=70.0
+38492.281 rss kb=25456
+38492.487 cpu ms=70.0
+39503.508 rss kb=25456
+39503.596 cpu ms=70.0
+40517.997 rss kb=25456
+40518.137 cpu ms=80.0
+41538.262 rss kb=25456
+41538.422 cpu ms=80.0
+42552.903 rss kb=25456
+42553.007 cpu ms=80.0

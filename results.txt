@@ -1,0 +1,107 @@
+VM-A
+T388 a click on a table's total row says the total row takes no highlight and highlights nothing, Ghostty
+plain build, --profile pane
+PR 388 at fb4eafd6, PR head now fb4eafd6
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after T388: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  pinned heads match the PR heads
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  start still pixel size 1280x800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d
+  first shared-target cargo build --profile pane wall 0.14 s exit 0, binary sha256 matched the 387 binary
+  sources touched, same cargo build --profile pane rerun, wall 31.67 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 87c5a01b8b00208e6d919e97160a0c8537af9df1b2ed73e5ac2d2ea95eb8cd36
+  dep-info after the rerun pointed at src/fb4eafd6
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Tips banner on the start still; not clicked
+
+Judged run is the first open.
+asked 150x39
+size.txt 150 cols, 39 rows
+fits T388: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+geometry 0, 30, 1204, 699
+ps row: 39355 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+prompts_now: dialogs none at start, before open, and at the window. No click.
+pane drawn after 1 s
+start terminal=ghostty pixels=yes cell=8x17 scale=1
+size rows=39 cols=150
+table card box in still pixels: border 28,40 to 1175,274
+
+points, screen points, window origin 0,30:
+  menu bar 640,5
+  All regions label middle: still pixel 74,231 -> screen 74,261
+  Germany label middle: still pixel 63,122 -> screen 63,152
+
+step 1 PASS: still T388-1-off shows Revenue by region whole, rows Germany 4, France 3, Spain 2, All regions 9. Status line: click a value to highlight it on every chart. q close. No cut.
+
+step 2 PASS: hover All regions at screen 74,261. Still T388-2-total-hover shows tooltip All regions revenue 9 and the All regions row outlined. Status line: click a value to highlight it on every chart. No click to focus.
+
+step 3 PASS: click All regions at screen 74,261, pointer back to 640,5. Still T388-3-total-click status line holds the total row takes no highlight, and holds neither kept its picture nor highlighted. No row is in the accent colour. Compared with T388-1-off: the tooltip All regions revenue 9 and the All regions outline stayed on the card. The tooltip does not count.
+
+step 4 FAIL: hover Germany at screen 63,152. Still T388-4-germany-hover status line is click a value to highlight it on every chart and the total row takes no highlight. click to focus Germany is not on the still. No Germany tooltip. Click the same point, pointer to 640,5. Still T388-5-germany status line holds no value there. Germany is not in the accent colour. 1 value highlighted is not on the still.
+
+step 5 FAIL: hover and click All regions at screen 74,261, pointer to 640,5. Still T388-6-total-clear status line holds the total row takes no highlight. It does not hold highlight cleared. Germany row colour matches T388-1-off, because Germany was never highlighted. Tooltip All regions revenue 9 is on the card again.
+
+step 6: q typed. Trace ends with read bytes=1 reports=0. The first run's exit.txt was removed when the work folder was cleared for a later open. env.txt and tty.txt on this branch are from that later open; the binary path and TILES_SCALE match the row script. Window closed by pid 39355.
+
+Extra open, not judged: after the first window closed, T388 was opened again. That open's size.txt was 99 cols, 35 rows, then the trace winch size=39x150. The window was closed by pid 39936 before any hover or click. Its still and trace are try2-T388-1-off.png and try2-T388-trace.txt. No Don't Allow dialog took a key or click on the judged run.
+
+trace, judged run:
+  16.196 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  16.302 size waited_ms=0.002 rows=39 cols=150
+  16.367 begin update=1 kind=first
+  18.549 rss kb=21728
+  18.577 cpu ms=20.0
+  20.614 draw update=1 kind=first card=0
+  20.739 writing update=1 kind=first
+  21.434 write update=1 kind=first bytes=26940 cards=1
+  36484.005 begin update=2 kind=hover
+  36484.979 draw update=2 kind=hover card=overlay
+  36485.156 write update=2 kind=hover bytes=6885 cards=0
+  37619.460 begin update=3 kind=click
+  37619.530 write update=3 kind=click bytes=287 cards=0
+  38718.697 begin update=4 kind=hover
+  38718.752 write update=4 kind=hover bytes=75 cards=0
+  39835.340 begin update=5 kind=click
+  39835.411 write update=5 kind=click bytes=269 cards=0
+  40937.952 begin update=6 kind=hover
+  40938.588 draw update=6 kind=hover card=overlay
+  40938.804 write update=6 kind=hover bytes=6885 cards=0
+  41270.967 begin update=7 kind=click
+  41271.114 write update=7 kind=click bytes=287 cards=0
+  42509.391 read bytes=1 reports=0
+
+T388 FAIL
+
+Timings:
+  build 388 wall 31.67 s
+  pane drawn after 1 s
+  T388 start 2026-12-29T09:24:47Z
+  T388 first-run end 2026-12-29T09:25:32Z
+  T388 first-run wall 45.14 s
+  extra open closed 2026-12-29T09:26:39Z
+
+gh auth status before T388 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 20

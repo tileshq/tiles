@@ -1,0 +1,16 @@
+09:24:47Z screen 1280x800, visible frame 1280x699 at 0,30
+09:24:47Z whole-screen still T388-start
+09:24:50Z fits T388: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:24:50Z pane drawn after 1 s
+09:24:53Z still T388-1-off (window 662)
+09:25:25Z still T388-2-total-hover (window 662)
+09:25:26Z still T388-3-total-click (window 662)
+09:25:27Z still T388-4-germany-hover (window 662)
+09:25:28Z still T388-5-germany (window 662)
+09:25:30Z still T388-6-total-clear (window 662)
+09:25:32Z stopped pid 39355
+09:25:57Z screen 1280x800, visible frame 1280x699 at 0,30
+09:25:57Z fits T388-r2: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:25:57Z pane drawn after 1 s
+09:25:59Z still T388-1-off (window 674)
+09:26:39Z stopped pid 39936

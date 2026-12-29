@@ -1,0 +1,1 @@
+{"v":1,"form":"table","title":"Revenue by region","claim":{"kind":"rank","tone":"neutral"},"fields":{"x":"region","y":"revenue"},"total":"All regions","data":{"rows":[{"region":"Germany","revenue":4},{"region":"France","revenue":3},{"region":"Spain","revenue":2},{"region":"All regions","revenue":9}]}}
