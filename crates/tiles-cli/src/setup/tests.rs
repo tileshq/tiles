@@ -2987,6 +2987,19 @@ fn a_bash_login_with_one_startup_file_left_alone_is_not_told_tiles_was_added_to_
     assert!(text.contains(&off), "{text}");
     assert!(!text.contains("through the shell wiring"), "{text}");
 
+    let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.profile)\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dirs.home.join(".profile")).unwrap(),
+        "export EDITOR=vi\n"
+    );
+
     let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
     assert!(ok, "{text}");
     assert!(text.contains(&off), "{text}");

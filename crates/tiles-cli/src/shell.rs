@@ -459,6 +459,10 @@ pub struct Plan {
     /// what the edits put on `PATH`: not for a tcsh or other login shell,
     /// nor one with a startup file that holds changed Tiles lines.
     pub reaches_login: bool,
+    /// Whether the startup file [`Plan::hint`] names gets the edits' `PATH`
+    /// lines: the last startup file of the login shell, unless it holds
+    /// changed Tiles lines.
+    pub hint_written: bool,
     /// The shells with a startup file in [`Plan::files`], so whose new
     /// terminal tab reads what the edits put on `PATH`.
     pub reached: Vec<Kind>,
@@ -687,20 +691,15 @@ fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
 }
 
 /// Sets [`Plan::reaches_login`]: `login` is one of [`Plan::reached`] and
-/// none of its startup files holds changed Tiles lines. When a new tab of
-/// it still misses the folder, drops [`Plan::hint`] if the file the hint
-/// names, the last of those files, gets the edits' `PATH` lines already.
+/// none of its startup files holds changed Tiles lines; and
+/// [`Plan::hint_written`].
 fn reach_login(out: &mut Plan, login: Option<Kind>, held_by: &[(Kind, PathBuf, Held)]) {
     let files = || held_by.iter().filter(|(k, _, _)| Some(*k) == login);
     out.reaches_login = login.is_some_and(|k| out.reached.contains(&k))
         && files().all(|(_, _, h)| *h != Held::Changed);
-    if !out.reaches_login
-        && files()
-            .next_back()
-            .is_some_and(|(_, _, h)| *h != Held::Changed)
-    {
-        out.hint = None;
-    }
+    out.hint_written = files()
+        .next_back()
+        .is_some_and(|(_, _, h)| *h != Held::Changed);
 }
 
 /// The plan on this machine for scripts that run `tiles` for each of
