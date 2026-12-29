@@ -3920,6 +3920,62 @@ fn a_hold_is_the_wheels_only_when_begun_within_follows_after_it() {
     }
 }
 
+/// The frames of a reply whose first block ends, its card not known yet,
+/// in the frame where the next block begins, half a row typed; then that
+/// block typed on, a row whole and the next begun, on a screen of 40 rows.
+/// The person's wheel, if any, is told `wheel` before the first of them.
+fn begun_as_one_ends(wheel: Option<Duration>) -> (Lab, Vec<Shown>) {
+    let l = Layout {
+        rows: 40,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(40, 60);
+    let all = typed(l, N);
+    for s in &all[..all.len() - 1] {
+        lab.step(s);
+    }
+    assert!(lab.scene.still.as_ref().is_some_and(|s| s.peak > 1));
+    lab.late = true;
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    talk.extend((1..=N).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    talk.extend(["  ```", "", "  And another.", "  ```tiles"].map(String::from));
+    let t = lab.now + 45 * MS;
+    if let Some(before) = wheel {
+        lab.scene.wheel(t - before);
+    }
+    let mut shown = Vec::new();
+    for k in 1..=N {
+        let mut said = talk.clone();
+        said.extend((1..k).map(|r| format!("  [tile:0d0e0f {r:02}/{N:02}]")));
+        said.push(format!("  [tile:0d0e0f {k:02}/{N:02}]")[..15].to_owned());
+        shown.push(lab.step(&screen(l, &said, all.len() + usize::from(k))));
+    }
+    (lab, shown)
+}
+
+/// A wheel that moved nothing, at most `FOLLOWS` before a block begins in
+/// the very frame the last one ends with no card known: the last one's
+/// rows all stand in view, none went, so the new hold does not take its
+/// peak. It holds the conversation still as with no wheel while the agent
+/// scrolls it, and is never taken as wheeled.
+#[test]
+fn a_block_begun_as_the_last_ends_keeps_its_hold_after_a_wheel_that_moved_nothing() {
+    let (mut quiet, none) = begun_as_one_ends(None);
+    assert!(none.iter().all(|s| s.held && s.text != s.live));
+    assert!(quiet.scene.notes().is_empty());
+    for before in [20 * MS, FOLLOWS] {
+        let (mut lab, shown) = begun_as_one_ends(Some(before));
+        for (k, (s, n)) in shown.iter().zip(&none).enumerate() {
+            assert_eq!((s.held, &s.text), (n.held, &n.text), "{before:?} {k}");
+        }
+        assert!(lab.scene.notes().is_empty(), "{before:?}");
+        let still = lab.scene.still.as_ref().expect("a hold");
+        assert_eq!((still.id.as_str(), still.wheeled), ("0d0e0f", false));
+    }
+}
+
 /// Rows that go long after the person's wheel, or before it, are not its:
 /// a frame caught half drawn waits `SCROLLED` as with no wheel.
 #[test]
