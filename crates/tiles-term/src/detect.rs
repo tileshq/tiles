@@ -1068,12 +1068,13 @@ fn found_terminal(
     (terminal, reason)
 }
 
-/// `terminal`'s own route ([`Terminal::native_route`]), but the text route
-/// for a VS Code with its images off. VS Code draws pictures only with
-/// `terminal.integrated.enableImages` on; with it off, its first round,
-/// answered to its end, names neither kitty graphics nor sixel, and a
-/// picture sent there is never shown. A terminal the person named (`forced`)
-/// keeps its route.
+/// `terminal`'s own route ([`Terminal::native_route`]), but for a VS Code
+/// whose first round, answered to its end, names no kitty graphics, the
+/// sixel route when it names sixel and the text route when it names neither.
+/// VS Code draws pictures only with `terminal.integrated.enableImages` on;
+/// with it off, it names neither, and a picture sent there is never shown.
+/// A kitty graphics picture sent to one that names sixel alone is never shown
+/// either. A terminal the person named (`forced`) keeps its route.
 fn native_route(
     terminal: Terminal,
     forced: Option<Terminal>,
@@ -1082,8 +1083,12 @@ fn native_route(
 ) -> Route {
     if terminal == Terminal::Vscode
         && forced.is_none()
-        && replies.is_some_and(|r| r.complete && !r.kitty_graphics && !r.sixel)
+        && let Some(r) = replies.filter(|r| r.complete && !r.kitty_graphics)
     {
+        if r.sixel {
+            reason.push_str("; it answered sixel but not kitty graphics");
+            return Route::Sixel;
+        }
         reason.push_str(
             "; it answered neither kitty graphics nor sixel \
              (VS Code's terminal.integrated.enableImages is off)",

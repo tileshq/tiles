@@ -505,22 +505,33 @@ fn vs_code_with_images_off_draws_each_card_as_text() {
         );
         assert_eq!(ask(harness, &d, Some(&off)), None, "{harness}");
         let d = found_with(&env, &on);
+        assert_eq!(d.route, Route::KittyPrecut, "{}", d.reason);
         assert_eq!(
             route(harness, &d, &Facts::from_replies(&on)),
             Choice::Compose(Sink::Precut),
             "{harness}"
         );
     }
-    // Kitty graphics alone, or sixel alone, still shows pictures; a first
-    // round cut short, or none, proves nothing, as for every known terminal.
+    // Kitty graphics alone keeps the cut-picture route, and sixel alone
+    // takes the sixel route; a first round cut short, or none, proves
+    // nothing, as for every known terminal.
     for bytes in [
         &b"\x1b_Gi=31;OK\x1b\\\x1b[?1;2c"[..],
-        b"\x1b[?1;2;4c",
         b"\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\",
     ] {
         let r = Replies::parse(bytes);
         let d = found_with(&env, &r);
         assert_eq!(d.route, Route::KittyPrecut, "{bytes:?}");
+    }
+    let sixel = Replies::parse(b"\x1b[?1;2;4c");
+    let d = found_with(&env, &sixel);
+    assert_eq!(d.route, Route::Sixel, "{}", d.reason);
+    for harness in HARNESSES {
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&sixel)),
+            Choice::Compose(Sink::Sixel),
+            "{harness}"
+        );
     }
     assert_eq!(found(&env).route, Route::KittyPrecut);
     // Named by the person, VS Code keeps its route whatever it answered.

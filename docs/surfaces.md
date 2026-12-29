@@ -33,7 +33,7 @@ In a terminal `tiles run` draws every card itself, for every harness, on the com
 |---|---|
 | kitty, Ghostty, iTerm2 | placeholder cells |
 | Warp, WezTerm, VS Code with `terminal.integrated.enableImages` on, Rex | cut pictures |
-| foot, Windows Terminal | sixel |
+| foot, Windows Terminal, VS Code answering sixel but not kitty graphics | sixel |
 | a terminal Tiles does not know, such as Konsole, and one whose own XTVERSION answer names another terminal than its variables do | by what it answers: cut pictures for kitty graphics, else sixel, else text |
 | Terminal.app, Alacritty, GNOME Terminal, VS Code with images off (its default: it answers neither kitty graphics nor sixel), and anything inside tmux, GNU screen or herdr | as text in the block's place: the title, the values and the PNG path |
 
