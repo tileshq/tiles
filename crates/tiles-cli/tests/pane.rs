@@ -3573,7 +3573,7 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
             said,
             ["https://acme.omniapp.co", KEY, ""],
             "tiles run started this session without Omni, so Omni stays off in it; set Omni up \
-             where tiles run sees it (docs/omni.md) and start the session again",
+             where tiles run sees it (tiles omni --help) and start the session again",
         ),
     ];
     // A Mac's login Keychain may hold a login of its own.
