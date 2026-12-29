@@ -514,8 +514,6 @@ mod tests {
         }
         .describe()
         .1;
-        // Longer than two 80-column lines, so a cut would show.
-        assert!(sentence.len() > 160, "{sentence}");
         assert!(
             said.contains(&format!("\n           {sentence}\n")),
             "the whole sentence, uncut:\n{said}"

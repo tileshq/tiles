@@ -347,14 +347,17 @@ fn rows(i: &Inputs<'_>, detected: &Detected) -> String {
         Route::Sixel => {
             return line(
                 true,
-                "rows: the sixel route draws a tall card cut at the screen's edge, so it gets no TILES_ROWS",
+                "rows: nothing to set, as a tall card is cut at the screen's edge",
             );
         }
         Route::KittyPlaceholders => {
             return line(true, "rows: nothing to set, as a card here scrolls whole");
         }
         Route::Text => {
-            return line(true, "rows: the text route needs no TILES_ROWS");
+            return line(
+                true,
+                "rows: nothing to set, as cards here are drawn as text",
+            );
         }
     }
     match (
@@ -1123,7 +1126,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass rows: the sixel route draws a tall card cut at the screen's edge, so it gets no TILES_ROWS"
+                "pass rows: nothing to set, as a tall card is cut at the screen's edge"
             ),
             "{lines:#?}"
         );
@@ -1172,7 +1175,10 @@ mod tests {
             None,
         );
         assert!(
-            has(&lines, "pass rows: the text route needs no TILES_ROWS"),
+            has(
+                &lines,
+                "pass rows: nothing to set, as cards here are drawn as text"
+            ),
             "{lines:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -2318,7 +2324,7 @@ pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards s
 pass graphics: kitty not asked, sixel no; the window beside the terminal needs neither
 pass cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
-pass rows: the text route needs no TILES_ROWS
+pass rows: nothing to set, as cards here are drawn as text
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
@@ -2403,7 +2409,7 @@ pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards s
 pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
 pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
 pass scale: 2 device px per CSS px, the default; the terminal was not asked; on a 1x display, set it to 1 with tiles setup --scale 1
-pass rows: the text route needs no TILES_ROWS
+pass rows: nothing to set, as cards here are drawn as text
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
