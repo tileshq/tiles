@@ -9,13 +9,18 @@ version that is neither a pre-release nor deprecated. When it is newer than
 the newest version in its row, the script opens one issue for that package
 and version, unless an issue of any state already carries the version's
 marker. The issue names the package, both versions, the release notes and
-the steps that prove Tiles on the new release.
+the steps that prove Tiles on the new release. Once a release is proved,
+the script comments on and closes each open issue whose marker names that
+package at that release or an older one: the proved release's own issue as
+completed, an older release's as not planned, since a later release is
+proved. It closes nothing else.
 
 Usage: python3 scripts/harness-watch.py [--dry-run]
 
---dry-run prints the issues it would open and opens none. The workflow
-.github/workflows/harness-watch.yml runs it with GITHUB_REPOSITORY and
-GITHUB_TOKEN set. NPM_REGISTRY and GITHUB_API_URL override the two hosts.
+--dry-run prints the issues it would open and close, and changes none.
+The workflow .github/workflows/harness-watch.yml runs it with
+GITHUB_REPOSITORY and GITHUB_TOKEN set. NPM_REGISTRY and GITHUB_API_URL
+override the two hosts.
 """
 
 from __future__ import annotations
@@ -172,6 +177,47 @@ def issue(key: str, version: str, proved: list[str]) -> dict:
     return {"title": f"{name} {version} is out; Tiles was proved on {newest_proved}", "body": body, "labels": [LABEL]}
 
 
+def settled(proved: dict[str, list[str]], issues: list[dict]) -> tuple[list[dict], list[str]]:
+    """The open issues to close, as proved or superseded, and one line for each.
+
+    An issue is closed when it is open, is not a pull request, and every
+    marker in its body names a watched package at a release no newer than
+    the newest one proved in that package's row.
+    """
+    keys = {package: key for key, (_, package, _, _) in WATCHED.items()}
+    found = re.compile(
+        r"<!-- harness-watch: (" + "|".join(map(re.escape, keys)) + r")@(\S+) -->"
+    )
+    closing, lines = [], []
+    for item in issues:
+        if item.get("state") != "open" or "pull_request" in item:
+            continue
+        marks = found.findall(item.get("body") or "")
+        if not marks:
+            continue
+        top = {package: max(filter(None, map(release, proved[keys[package]]))) for package, _ in marks}
+        if not all((key := release(v)) and key <= top[package] for package, v in marks):
+            continue
+        package, version = marks[0]
+        name = WATCHED[keys[package]][0]
+        newest_proved = max(proved[keys[package]], key=release)
+        number = item["number"]
+        if version in proved[keys[package]]:
+            comment = f"Tiles is proved on {name} {version} now"
+            reason = "completed"
+            lines.append(f"{name}: closing #{number}, {version} is proved")
+        else:
+            comment = f"Tiles is proved on {name} {newest_proved}, a later release than {version}"
+            reason = "not_planned"
+            lines.append(f"{name}: closing #{number}, {version} is below the proved {newest_proved}")
+        comment += (
+            f" (`crates/tiles-cli/src/proved.rs`), so this issue is closed.\n\n"
+            "Closed by `.github/workflows/harness-watch.yml` (ADR-131)."
+        )
+        closing.append({"number": number, "title": item.get("title") or "", "comment": comment, "state_reason": reason})
+    return closing, lines
+
+
 def plan(proved: dict[str, list[str]], metadata: dict[str, dict], issues: list[dict]) -> tuple[list[dict], list[str]]:
     """The issues to open and one line per watched row.
 
@@ -225,11 +271,11 @@ def all_issues(api: str, repo: str, token: str | None) -> list[dict]:
     return issues
 
 
-def open_issue(api: str, repo: str, token: str, new: dict) -> str:
+def send(url: str, method: str, token: str, payload: dict) -> dict:
     request = urllib.request.Request(
-        f"{api}/repos/{repo}/issues",
-        data=json.dumps(new).encode(),
-        method="POST",
+        url,
+        data=json.dumps(payload).encode(),
+        method=method,
         headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
@@ -238,7 +284,18 @@ def open_issue(api: str, repo: str, token: str, new: dict) -> str:
         },
     )
     with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)["html_url"]
+        return json.load(response)
+
+
+def open_issue(api: str, repo: str, token: str, new: dict) -> str:
+    return send(f"{api}/repos/{repo}/issues", "POST", token, new)["html_url"]
+
+
+def close_issue(api: str, repo: str, token: str, close: dict) -> str:
+    """Comment on the issue, then close it with its reason; its URL."""
+    url = f"{api}/repos/{repo}/issues/{close['number']}"
+    send(f"{url}/comments", "POST", token, {"body": close["comment"]})
+    return send(url, "PATCH", token, {"state": "closed", "state_reason": close["state_reason"]})["html_url"]
 
 
 def main(argv: list[str]) -> int:
@@ -261,14 +318,21 @@ def main(argv: list[str]) -> int:
         package: get(f"{registry}/{urllib.parse.quote(package, safe='@')}", ABBREVIATED)[0]
         for _, package, _, _ in WATCHED.values()
     }
-    opened, lines = plan(proved, metadata, all_issues(api, repo, token))
-    for line in lines:
+    issues = all_issues(api, repo, token)
+    opened, lines = plan(proved, metadata, issues)
+    closing, closed_lines = settled(proved, issues)
+    for line in lines + closed_lines:
         print(line)
     for new in opened:
         if dry:
             print(f"\nWould open: {new['title']}\n\n{new['body']}")
         else:
             print(f"Opened {open_issue(api, repo, token, new)}: {new['title']}")
+    for close in closing:
+        if dry:
+            print(f"\nWould close #{close['number']}: {close['title']}\n\n{close['comment']}")
+        else:
+            print(f"Closed {close_issue(api, repo, token, close)}: {close['title']}")
     return 0
 
 
