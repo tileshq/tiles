@@ -1,0 +1,6 @@
+total 48
+drwxr-xr-x   5 lume  staff    160 Dec 29 05:52 .
+drwxr-xr-x  28 lume  staff    896 Dec 29 05:47 ..
+drwxr-xr-x   3 lume  staff     96 Dec 29 05:52 .state
+-rw-------@  1 lume  staff  10647 Dec 29 05:52 monday.tiles
+-rw-------@  1 lume  staff  10723 Dec 29 05:48 weekly.tiles

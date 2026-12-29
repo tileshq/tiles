@@ -1,0 +1,23 @@
+== prompts_now 13:47:30Z (P4D-start)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 13:47:38Z (P4D-open)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+230 pid 14678 layer 0 iTerm2: bash
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~

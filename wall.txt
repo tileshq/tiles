@@ -1,0 +1,4 @@
+P4D wall start 2026-12-29T13:47:30Z
+Grok weekly % at P4D start: 23% (not readable live on this VM)
+P4D wall end 2026-12-29T13:53:58Z
+P4D wall time: 388 s

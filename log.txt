@@ -1,0 +1,90 @@
+13:47:30Z screen 1280x800, visible frame 1280x699 at 0,30
+13:47:30Z whole-screen still P4D-start
+13:47:38Z PI=14678
+13:47:38Z whole-screen still P4D-open
+13:47:38Z frontpid 14678 want 14678
+13:47:42Z asked size 1000x690 pt of pid 14678
+13:47:42Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:47:42Z fits P4D: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:47:42Z frontpid before shell 14678 want 14678
+13:47:45Z still P4D-shell (window 236)
+13:47:46Z still P4D-stty (window 236)
+13:47:56Z frontpid before C-P4a 14678 want 14678
+13:47:59Z still P4D-a-1 (window 236)
+13:47:59Z C-P4a step 1 still taken
+13:48:09Z frontpid before scroll 14678 want 14678
+13:48:10Z still P4D-a-1-scrolled (window 236)
+13:48:25Z frontpid before Card click 14678 want 14678
+13:48:26Z still P4D-a-card-clicked (window 236)
+13:48:28Z still P4D-a-back-top (window 236)
+13:48:35Z frontpid before France click 14678 want 14678
+13:48:36Z still P4D-a-2 (window 236)
+13:48:36Z frontpid before q 14678 want 14678
+13:48:38Z still P4D-a-3 (window 236)
+13:48:55Z whole-screen still P4D-a-2-screen
+13:49:07Z frontpid before reopen 14678 want 14678
+13:49:10Z still P4D-a-retry-open (window 236)
+13:49:20Z frontpid before France retry 14678 want 14678
+13:49:21Z still P4D-a-2-retry (window 236)
+13:49:27Z whole-screen still P4D-a-retry-screen
+13:49:39Z frontpid before Germany probe click 14678 want 14678
+13:49:41Z still P4D-a-germany-probe (window 236)
+13:49:49Z frontpid before France move-click 14678 want 14678
+13:49:50Z still P4D-a-2 (window 236)
+13:50:10Z whole-screen still P4D-a-before-france
+13:50:20Z frontpid before France left click 14678 want 14678
+13:50:21Z still P4D-a-france-left (window 236)
+13:50:24Z frontpid before France label click 14678 want 14678
+13:50:26Z still P4D-a-france-label (window 236)
+13:50:34Z frontpid before France offset probe 14678 want 14678
+13:50:36Z still P4D-a-france-offset (window 236)
+13:50:41Z frontpid before Netherlands probe 14678 want 14678
+13:50:42Z still P4D-a-netherlands-probe (window 236)
+13:50:48Z whole-screen still P4D-a-netherlands-screen
+13:50:57Z frontpid before clear 14678 want 14678
+13:50:58Z still P4D-a-cleared (window 236)
+13:50:58Z whole-screen still P4D-a-cleared-screen
+13:51:05Z still P4D-a-pointer-off (window 236)
+13:51:05Z whole-screen still P4D-a-pointer-off-screen
+13:51:13Z still P4D-a-tooltip-gone (window 236)
+13:51:18Z whole-screen still P4D-a-france-ready
+13:51:21Z frontpid before France clean click 14678 want 14678
+13:51:23Z still P4D-a-2 (window 236)
+13:51:34Z frontpid before France value click 14678 want 14678
+13:51:35Z still P4D-a-france-value (window 236)
+13:51:41Z frontpid before q 14678 want 14678
+13:51:43Z still P4D-a-3-retry (window 236)
+13:51:44Z still P4D-a-mode (window 236)
+13:51:48Z still P4D-a-4 (window 236)
+13:52:01Z still P4D-a-4-now (window 236)
+13:52:08Z still P4D-a-4-lower (window 236)
+13:52:12Z frontpid before q after reopen 14678 want 14678
+13:52:14Z still P4D-a-4-shell (window 236)
+13:52:18Z still P4D-a-5 (window 236)
+13:52:19Z still P4D-a-5-lower (window 236)
+13:52:21Z still P4D-a-6 (window 236)
+13:52:28Z frontpid before C-P4b 14678 want 14678
+13:52:31Z still P4D-b-1 (window 236)
+13:52:33Z still P4D-b-2-prompt (window 236)
+13:52:34Z still P4D-b-3-slash (window 236)
+13:52:46Z still P4D-b-4-name (window 236)
+13:52:47Z still P4D-b-5-saved (window 236)
+13:52:48Z still P4D-b-6-offered (window 236)
+13:52:51Z still P4D-b-7-shell (window 236)
+13:52:54Z still P4D-b-8-reopen (window 236)
+13:52:57Z still P4D-b-9-closed (window 236)
+13:52:58Z still P4D-b-10-list (window 236)
+13:53:50Z stopped pid 14678
+13:53:50Z dynamic profile removed
+13:53:50Z iTerm2 defaults put back from iterm-before.plist (exit 0)
+13:53:50Z iTerm2 Default Bookmark Guid now: 4BF822FC-2A2B-44AF-B381-D6386DB69B86
+13:53:55Z stopped pid 14073
+13:53:56Z stopped pid 14725
+13:53:57Z stopped pid 14070
+13:53:58Z stopped pid 14724
+13:53:50Z stopped pid 14678
+13:53:50Z itermback: dynamic profile removed; defaults put back from iterm-before.plist exit 0; Default Bookmark Guid now 4BF822FC-2A2B-44AF-B381-D6386DB69B86
+13:53:55Z stopped pid 14073
+13:53:56Z stopped pid 14725
+13:53:57Z stopped pid 14070
+13:53:58Z stopped pid 14724

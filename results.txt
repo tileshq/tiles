@@ -1,0 +1,223 @@
+P4D: #264 C-P4d, C-P4a and C-P4b in iTerm2
+264 release build, nightly
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at P4D end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+425 at 0c8a174c, PR head now 0c8a174c
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+SHA256s rechecked before this job and before itermback: all match.
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build: start 2026-12-29T13:28:22Z end 2026-12-29T13:30:07Z exit 0, wall 105 s
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+264 release build, nightly
+
+iTerm2 3.7.10, already installed.
+I0 preset lines:
+  Default Bookmark Guid = grok-b51
+  NoSyncTipsDisabled = 1
+  NoSyncPermissionToShowTip = 0
+  SUEnableAutomaticChecks = 0
+  SUAutomaticallyUpdate = 0
+  SUHasLaunchedBefore = 1
+  OpenNoWindowsAtStartup = 1
+  EnableAPIServer: not set. Read only, never written.
+  profile Guid grok-b51
+  dynamic profile grok-b54.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+Doctor render route, from I0: terminal: iterm2, route kitty-placeholders, cell 7x17, scale 1.
+No pane trace on this job. The shell rows were not given --trace.
+
+Leftover windows not started by this batch, left running: Warp pid 594, Device Hub pid 581. Tips notification left unclicked.
+
+Pre-job
+prompts_now P4D-start (13:47:30Z): dialogs none. Whole-screen still P4D-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap P4D, open -na iTerm.app with LANG and LC_ALL en_US.UTF-8.
+ps: 14678 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=14678. frontpid 14678.
+prompts_now P4D-open (13:47:38Z): dialogs none. Window list names iTerm2 pid 14678.
+Still P4D-open: restored iTerm window and the banner "This already-running session was restored but its contents were not saved. Press any key to dismiss this message." That banner is not one of the three allowed preset sheets. It was not clicked.
+chord n. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits P4D: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+Typed bash /Users/lume/b54/P4D.sh. Still P4D-shell: p4$ prompt.
+stty size: 38 139. Still P4D-stty. At least 110 columns and 30 rows.
+size.txt: 139 cols, 38 rows.
+tty: /dev/ttys003
+env: TILES_SCALE=1, TERM_PROGRAM=iTerm.app, ITERM_PROFILE=GROK-B51, LANG=en_US.UTF-8, LC_ALL=en_US.UTF-8, S=/Users/lume/b54/src/46ce99ac, T=/Users/lume/b54/bin/264n/tiles
+Pane drawn: still P4D-a-1, taken after the 3 s wait, shows the dashboard. No --trace on these rows.
+
+C-P4a
+Typed $T pane $S/fixtures/pane/dashboard.json --save weekly.tiles. Still P4D-a-1: Payments, Q2 2026, status click a value to highlight it on every chart, 3 more cards, scroll, w save, ? keys, q close.
+The stacked-bar legend was below the first screen. Scrolled. Still P4D-a-1-scrolled shows Card, iDEAL, PayPal.
+Click Card: window still 390,335, screen 390,365. Still P4D-a-card-clicked: Card segments gone, status 1 hidden.
+Scrolled back. France bar on whole-screen still P4D-a-france-ready: screen x 759-850, y 450-458. Window origin 0,30, so window still pixel about 800,424.
+Click France bar: screen 800,454. Pointer to menu bar. Still P4D-a-2: status 1 hidden, no value there. France bar stayed gray. France was not focused.
+Earlier France clicks at screen 800,454, 770,454, label 735,463 and value 870,463 also showed no value there. Germany click screen 820,420 and Netherlands click screen 790,498 did focus those bars. Those probe clicks are not the step. Hover tooltips covered France after the probes. A click on empty chart at screen 300,520 dismissed the tooltip. The clean click on the uncovered France bar still showed no value there.
+q. Still P4D-a-3 shell:
+  tiles pane: saved the dashboard to weekly.tiles
+  the heading: Payments, Q2 2026; note: Fixture data for the tiles pane prototype
+  card 1: Revenue reached €1.30M in Q2 (6 rows typed in the call)
+  card 2: Orders grew to 18,400 (4 rows typed in the call)
+  card 3: Active merchants passed 2,900 (6 rows typed in the call)
+  card 4: Germany leads revenue by region (5 rows typed in the call)
+  card 5: Germany places the most orders (5 rows typed in the call)
+  card 6: Germany's revenue climbs fastest (30 rows typed in the call)
+  card 7: Card leads payments in four regions (15 rows typed in the call)
+  card 8: Spain refunds the most orders (5 rows typed in the call)
+  78 rows the call typed, in all; no fetched row, no host and no key
+Still P4D-a-3-retry shows the shell after a later $T pane weekly had already returned. It does not show the save listing. The save listing is on P4D-a-3.
+stat -f %Lp weekly.tiles: 600. Still P4D-a-mode.
+$T pane weekly. Still P4D-a-4 and P4D-a-4-now: same dashboard, status 1 hidden, France bar gray and not focused, no question. Still P4D-a-4-lower: Card segments hidden, status 1 hidden. q. Still P4D-a-4-shell: shell, no question.
+$T pane $P/weekly.tiles. Still P4D-a-5: same dashboard, status 1 hidden, France not focused, no question. Still P4D-a-5-lower: Card segments hidden. q. Still P4D-a-6: shell, no question.
+
+C-P4a FAIL
+Saved line, eight card lines, no fetched row, no host and no key. Mode 600. Both reopens kept Card hidden, status 1 hidden, and asked nothing. France was never focused, and neither reopen shows France focused.
+
+C-P4b
+$T pane dashboard.json. Still P4D-b-1 status right: w save, ? keys, q close.
+w. Still P4D-b-2-prompt: save as, enter save, esc cancel.
+typ mon/day. Still P4D-b-3-slash: save as monday. The slash is not in the name. The refusal line is not on this still.
+Then Backspace three times, day, q, Backspace once. Still P4D-b-4-name: save as monday. The pane stayed open. The edited name is not visible on that still; the field still reads monday.
+Return. Still P4D-b-5-saved: saved as monday; open it again with tiles pane monday.
+w. Still P4D-b-6-offered: save as monday. Escape. q. Still P4D-b-7-shell:
+  tiles pane: saved the dashboard to ./monday.tiles
+  then the heading and eight card lines, and 78 rows the call typed, in all; no fetched row, no host and no key
+ls -l monday.tiles: -rw------- 1 lume staff 10647 Dec 29 05:52 monday.tiles
+$T pane monday. Still P4D-b-8-reopen: Payments, Q2 2026, same cards, 3 more cards, status click a value to highlight it on every chart. q. Still P4D-b-9-closed: shell.
+
+C-P4b FAIL
+The slash was not kept. The line a name is letters, digits, - and _, 64 at most is not on P4D-b-3-slash or on any later P4D still. Saved as monday. Mode -rw-------. Reopen by name drew the dashboard. Pane stayed open while the name was typed.
+
+ls -la $P
+total 48
+drwxr-xr-x  5 lume staff 160 Dec 29 05:52 .
+drwxr-xr-x 28 lume staff 896 Dec 29 05:47 ..
+drwxr-xr-x  3 lume staff  96 Dec 29 05:52 .state
+-rw-------@ 1 lume staff 10647 Dec 29 05:52 monday.tiles
+-rw-------@ 1 lume staff 10723 Dec 29 05:48 weekly.tiles
+
+P4D FAIL
+C-P4a FAIL. C-P4b FAIL.
+
+Close
+13:53:50Z stopped pid 14678
+iTermServer and login rows left by this batch's iTerm launches were stopped by pid:
+  13:53:55Z stopped pid 14073
+  13:53:56Z stopped pid 14725
+  13:53:57Z stopped pid 14070
+  13:53:58Z stopped pid 14724
+No iTerm2 row after the stops. Warp pid 594 and Device Hub pid 581 left running.
+itermback:
+  dynamic profile removed
+  iTerm2 defaults put back from iterm-before.plist (exit 0)
+  iTerm2 Default Bookmark Guid now: 4BF822FC-2A2B-44AF-B381-D6386DB69B86
+
+Wall
+start 2026-12-29T13:47:30Z
+end 2026-12-29T13:53:58Z
+wall 388 s
+Pane drawn: still after the 3 s wait showed the dashboard. No trace clock on this job.
+
+ps copies: staged, then dropped by P7. The pid rows used are logged above.
+
+gh auth status before P4D push: Logged in to github.com account cursor
+
+guard: nothing dropped
+P7 dropped list:
+dropped: ps-P4D-after.txt (P7)
+dropped: ps-P4D-before.txt (P7)
+
+Files pushed: 63
+P4D-env.txt
+P4D-open.sh
+P4D-size.txt
+P4D-tty.txt
+P4D.sh
+doctor.txt
+itermprep.txt
+log.txt
+proj-i/ls-la.txt
+proj-i/monday.tiles
+proj-i/weekly.tiles
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+stills/P4D-a-1-scrolled.png
+stills/P4D-a-1.png
+stills/P4D-a-2-retry.png
+stills/P4D-a-2-screen.png
+stills/P4D-a-2.png
+stills/P4D-a-3-retry.png
+stills/P4D-a-3.png
+stills/P4D-a-4-lower.png
+stills/P4D-a-4-now.png
+stills/P4D-a-4-shell.png
+stills/P4D-a-4.png
+stills/P4D-a-5-lower.png
+stills/P4D-a-5.png
+stills/P4D-a-6.png
+stills/P4D-a-back-top.png
+stills/P4D-a-before-france.png
+stills/P4D-a-card-clicked.png
+stills/P4D-a-cleared-screen.png
+stills/P4D-a-cleared.png
+stills/P4D-a-france-label.png
+stills/P4D-a-france-left.png
+stills/P4D-a-france-offset.png
+stills/P4D-a-france-ready.png
+stills/P4D-a-france-value.png
+stills/P4D-a-germany-probe.png
+stills/P4D-a-mode.png
+stills/P4D-a-netherlands-probe.png
+stills/P4D-a-netherlands-screen.png
+stills/P4D-a-pointer-off-screen.png
+stills/P4D-a-pointer-off.png
+stills/P4D-a-retry-open.png
+stills/P4D-a-retry-screen.png
+stills/P4D-a-tooltip-gone.png
+stills/P4D-b-1.png
+stills/P4D-b-10-list.png
+stills/P4D-b-2-prompt.png
+stills/P4D-b-3-slash.png
+stills/P4D-b-4-name.png
+stills/P4D-b-5-saved.png
+stills/P4D-b-6-offered.png
+stills/P4D-b-7-shell.png
+stills/P4D-b-8-reopen.png
+stills/P4D-b-9-closed.png
+stills/P4D-open.png
+stills/P4D-shell.png
+stills/P4D-start.png
+stills/P4D-stty.png
+wall.txt
+
+P7 dropped list:
+dropped: ps-P4D-after.txt (P7)
+dropped: ps-P4D-before.txt (P7)
