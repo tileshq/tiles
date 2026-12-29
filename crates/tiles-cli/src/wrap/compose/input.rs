@@ -135,9 +135,6 @@ enum What {
     Report(Report),
     /// A report with numbers of no mouse.
     Unread,
-    /// The pointer moved with no button held, in `rxvt`'s numbers (1015),
-    /// whose rows are not mapped: no key.
-    Moved,
 }
 
 /// A mouse report, its place from 0.
@@ -153,13 +150,8 @@ impl Report {
     /// for every motion (1003): the motion bit and "no button", with any
     /// modifiers, and neither the wheel's bit nor an extra button's.
     fn moved(&self) -> bool {
-        moved(self.button) && !self.release
+        self.button & (128 | 64 | 32 | 3) == 32 | 3 && !self.release
     }
-}
-
-/// Whether a report's `button` number is the pointer moved with no button.
-fn moved(button: u16) -> bool {
-    button & (128 | 64 | 32 | 3) == 32 | 3
 }
 
 /// The input's state between reads.
@@ -364,7 +356,7 @@ impl Input {
                     agent(&mut acts, bytes);
                     self.touch = true;
                 }
-                What::Quiet | What::Moved => agent(&mut acts, bytes),
+                What::Quiet => agent(&mut acts, bytes),
                 What::Key | What::Interrupt(_) | What::Paste => {
                     self.touch = true;
                     if std::mem::take(&mut self.scrolled) {
@@ -611,7 +603,6 @@ fn csi(rest: &[u8]) -> Seq {
         | ([b'6', b';', ..], b't')
         | ([b'?' | b'>' | b'<' | b'=', ..], _) => What::Quiet,
         (b"200", b'~') => What::Paste,
-        (p, b'M') if rxvt_moved(p) => What::Moved,
         _ => key(body, last),
     };
     Seq::Whole(end + 3, what)
@@ -628,19 +619,6 @@ fn report(p: &[u8], release: bool) -> Option<Report> {
         y: u32::from(y.saturating_sub(1)),
         release,
     })
-}
-
-/// Whether `CSI p M` is `rxvt`'s report (1015) of the pointer moved with no
-/// button: three numbers, the first written 32 up.
-fn rxvt_moved(p: &[u8]) -> bool {
-    let n: Vec<Option<u16>> = p
-        .split(|b| *b == b';')
-        .map(|n| std::str::from_utf8(n).ok()?.parse().ok())
-        .collect();
-    match n[..] {
-        [Some(b), Some(_), Some(_)] => moved(b.wrapping_sub(32)),
-        _ => false,
-    }
 }
 
 /// A key in its long form: whether it is a press, and Esc or Ctrl-C.
@@ -1209,7 +1187,7 @@ mod tests {
         let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
         let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
         let now = Duration::ZERO;
-        let cases: [(&str, &[u8], bool); 23] = [
+        let cases: [(&str, &[u8], bool); 21] = [
             ("\x1b[?1003h\x1b[?1006h", b"\x1b[<35;5;5M", false),
             ("\x1b[?1003h\x1b[?1006h", b"\x1b[<51;5;5M", false),
             (
@@ -1228,8 +1206,6 @@ mod tests {
             ("\x1b[?1003h\x1b[?1006l", b"\x1b[MC%%", false),
             ("\x1b[?1003h\x1b[?1006l", b"\x1b[M@%%", true),
             ("\x1b[?1003h\x1b[?1005h", b"\x1b[MC%%", false),
-            ("\x1b[?1005l\x1b[?1015h", b"\x1b[67;5;5M", false),
-            ("\x1b[?1015h", b"\x1b[64;5;5M", true),
             ("\x1b[?1004h", b"\x1b[I", false),
             ("\x1b[?1004h", b"\x1b[O", false),
             ("", b"\x1b[97;1:3u", false),
