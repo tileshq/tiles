@@ -79,7 +79,8 @@ fn parts(intent: &Intent) -> Vec<(String, f64)> {
     out
 }
 
-/// Whether any row whose `y` cell is a number has a negative amount.
+/// Whether any row `parts` reads (an `x` and a `y` column, a `y` number)
+/// has a negative amount.
 fn has_negative_row(intent: &Intent) -> bool {
     if intent.column("x").is_none() {
         return false;
