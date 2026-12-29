@@ -1,0 +1,4 @@
+tiles-v0.4.0-aarch64-apple-darwin.tar.gz: OK
+tiles-v0.4.0-macos.pkg: OK
+install.sh: OK
+shasum exit 0

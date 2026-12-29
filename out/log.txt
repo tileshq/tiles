@@ -1,0 +1,6 @@
+08:11:03Z PK start 2026-12-29T08:11:03Z
+08:11:03Z RC v0.4.0 release binary
+08:11:03Z whole-screen still PK-start
+08:11:08Z whole-screen still PK-end
+PK job wall 5.40 s
+08:11:08Z PK end 2026-12-29T08:11:08Z

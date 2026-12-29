@@ -1,0 +1,36 @@
+=== lipo ===
+x86_64 arm64
+=== version ===
+tiles 0.4.0
+=== licence ===
+Code: FSL-1.1-ALv2, the Functional Source License (LICENSE)
+Design pack 3: the Tiles Design Licence (LICENSE-design)
+Inter font: the SIL Open Font License 1.1
+=== share ===
+total 32
+drwxr-xr-x  5 lume  staff   160 Dec 29 00:11 .
+drwxr-xr-x  3 lume  staff    96 Dec 29 00:11 ..
+-rw-r--r--  1 lume  staff  4423 Dec 29 00:11 LICENSE
+-rw-r--r--  1 lume  staff  1842 Dec 29 00:11 LICENSE-design
+-rwxr-xr-x  1 lume  staff   330 Dec 29 00:11 tiles-setup.command
+=== postinstall ===
+#!/bin/sh
+# Runs as root after the Tiles package puts tiles in /usr/local/bin
+# (ADR-035). Opens Terminal as the person signed in at the screen and runs
+# tiles setup --auto there, which sets Tiles up for every coding tool and
+# shell it finds and asks nothing (ADR-185). When it cannot, it writes the next step to the install log and
+# the installer's last page tells the person to run tiles setup. It always
+# exits 0: tiles is installed either way.
+#
+# Installer passes the package path, the install location and the target
+# volume; COMMAND_LINE_INSTALL is set when `installer` runs it from a shell.
+target="${3:-/}"
+setup=/usr/local/share/tiles/tiles-setup.command
+next() { echo "tiles: $1; open Terminal and run tiles setup"; exit 0; }
+[ "$target" = / ] || next "installed on $target, not the startup disk"
+[ -z "${COMMAND_LINE_INSTALL:-}" ] || next "installed from the command line"
+user="$(stat -f %Su /dev/console 2>/dev/null)"
+case "$user" in "" | root | loginwindow) next "no one is signed in at the screen" ;; esac
+uid="$(id -u "$user" 2>/dev/null)" || next "cannot find $user's user id"
+launchctl asuser "$uid" sudo -u "$user" open -a Terminal "$setup" || next "could not open Terminal"
+exit 0

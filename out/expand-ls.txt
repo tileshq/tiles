@@ -1,0 +1,16 @@
+Distribution
+Resources
+tiles-component.pkg
+
+/Users/lume/b46/ws/PK/x/Resources:
+conclusion.html
+welcome.html
+
+/Users/lume/b46/ws/PK/x/tiles-component.pkg:
+Bom
+PackageInfo
+Payload
+Scripts
+
+/Users/lume/b46/ws/PK/x/tiles-component.pkg/Scripts:
+postinstall

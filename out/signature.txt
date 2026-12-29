@@ -1,0 +1,8 @@
+=== pkgutil --check-signature ===
+Package "tiles-v0.4.0-macos.pkg":
+   Status: no signature
+exit 1
+=== spctl --assess ===
+/Users/lume/b46/dl/tiles-v0.4.0-macos.pkg: rejected
+source=no usable signature
+exit 3
