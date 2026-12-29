@@ -2916,6 +2916,12 @@ fn a_login_shell_the_wiring_leaves_out_is_not_told_tiles_was_added_to_path() {
     let (text, _, _) = drive(dry, &r, None);
     assert!(text.contains(&off), "{text}");
     assert!(!text.contains("through the shell wiring"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Shell          (would add Tiles to zsh: pi, typed in a new terminal tab, starts with Tiles; it also adds {dir} to PATH in zsh's files)\n"
+        )),
+        "{text}"
+    );
 
     let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
     assert!(ok, "{text}");
@@ -2929,6 +2935,65 @@ fn a_login_shell_the_wiring_leaves_out_is_not_told_tiles_was_added_to_path() {
         text.contains("Not yet: see the Tiles on PATH line, then "),
         "{text}"
     );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn a_login_shell_whose_startup_file_is_left_alone_is_not_told_tiles_was_added_to_path() {
+    let dirs = dirs("shell-zsh-changed-bashrc");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let changed = "# Added by tiles setup: changed by hand\n. ~/my-tiles.sh\n";
+    std::fs::write(&places.zshrc, changed).unwrap();
+    std::fs::write(&places.bashrc, "export EDITOR=vi\n").unwrap();
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let dir = bin.display();
+    // A new zsh tab reads only the hand-changed .zshrc, which gets no PATH line.
+    let off = format!(
+        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: "
+    );
+
+    let dry = Args {
+        dry_run: true,
+        ..Args::default()
+    };
+    let (text, _, _) = drive(dry, &r, None);
+    assert!(text.contains(&off), "{text}");
+    assert!(
+        text.contains(&format!("it also adds {dir} to PATH in bash's files")),
+        "{text}"
+    );
+
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(text.contains(&off), "{text}");
+    assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), changed);
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 

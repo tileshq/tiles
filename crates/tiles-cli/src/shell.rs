@@ -458,6 +458,9 @@ pub struct Plan {
     /// The login shell, the one a new terminal tab starts, when `$SHELL`
     /// names zsh, bash or fish.
     pub login: Option<Kind>,
+    /// The shells with a startup file in [`Plan::files`], so whose new
+    /// terminal tab reads what the edits put on `PATH`.
+    pub reached: Vec<Kind>,
 }
 
 impl Plan {
@@ -493,11 +496,12 @@ impl Plan {
         }
     }
 
-    /// Whether a new terminal tab starts one of [`Plan::shells`], so reads
-    /// what the edits put on `PATH`: not for a tcsh or other login shell.
+    /// Whether a new terminal tab starts one of [`Plan::reached`], so reads
+    /// what the edits put on `PATH`: not for a tcsh or other login shell,
+    /// nor one whose startup file holds changed Tiles lines.
     #[must_use]
     pub fn reaches_login(&self) -> bool {
-        self.login.is_some_and(|k| self.shells.contains(&k))
+        self.login.is_some_and(|k| self.reached.contains(&k))
     }
 }
 
@@ -738,6 +742,9 @@ pub fn plan(
             }
             Held::Changed => out.left.push(rc.clone()),
         }
+        if h != Held::Changed && !out.reached.contains(&kind) {
+            out.reached.push(kind);
+        }
         let path_block = places.path_block(&rc);
         if keep.is_some() && h != Held::Changed && !text.is_some_and(|t| t.contains(&path_block)) {
             out.edits.push(Edit::Append(rc.clone(), path_block));
@@ -771,6 +778,7 @@ pub fn plan(
     let fished = read(&places.fish);
     if login == Some(Kind::Fish) || places.fish_dir.is_dir() {
         out.shells.push(Kind::Fish);
+        out.reached.push(Kind::Fish);
         out.files.push(places.fish.clone());
         if fished.is_some() {
             out.wired.push((Kind::Fish, places.fish.clone()));

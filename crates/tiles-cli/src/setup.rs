@@ -1230,7 +1230,13 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
         )
     } else {
         let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
-            format!("; it also adds {} to PATH", dir.display())
+            let reached: Vec<&str> = plan.reached.iter().map(|k| Kind::name(*k)).collect();
+            let files = if plan.reaches_login() {
+                String::new()
+            } else {
+                format!(" in {}'s files", listed(&reached))
+            };
+            format!("; it also adds {} to PATH{files}", dir.display())
         });
         let row = match change {
             Change::Will => Row::new(
@@ -1287,7 +1293,7 @@ fn shell_edits(
         .then(|| crate::shell::apply(&shell.edits).err())
         .flatten();
     // A new tab of a login shell the wiring leaves out reads none of it.
-    let reaches = !shell.files.is_empty() && shell.reaches_login();
+    let reaches = shell.reaches_login();
     let added = shell
         .path
         .as_deref()
