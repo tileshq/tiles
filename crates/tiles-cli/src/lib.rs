@@ -2,8 +2,10 @@
 //! `tiles forms` lists the chart forms and their roles, `tiles omni` reads
 //! Omni topics (ADR-008), `tiles mcp` is the MCP server, `tiles card` draws
 //! one card for an add-on, `tiles pane` shows a call's cards as an
-//! interactive dashboard in a build with debug assertions, which a release
-//! build leaves off until the pane launches (ADR-065, ADR-070), `tiles run` launches a harness with Tiles loaded,
+//! interactive dashboard in a nightly build (the `nightly` feature) and in
+//! one with debug assertions, which a stable release leaves off until the
+//! pane launches there (ADR-065, ADR-197), `tiles run` launches a harness
+//! with Tiles loaded,
 //! `tiles install` adds Tiles to a harness for good, `tiles setup` runs
 //! that install for every harness on `PATH` and wires the shell so a harness
 //! typed at a prompt starts through `tiles run`, after one question (`tiles
@@ -55,7 +57,7 @@ mod login;
 mod motion;
 mod omni;
 mod opencode;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 mod pane;
 mod picture;
 mod proved;
@@ -127,9 +129,9 @@ enum Command {
     /// A registered source's command: its index and the arguments after
     /// its name.
     Source(usize, Vec<String>),
-    /// The interactive dashboard pane (ADR-063, ADR-065), only in a build
-    /// with debug assertions (ADR-070).
-    #[cfg(debug_assertions)]
+    /// The interactive dashboard pane (ADR-063, ADR-065), in a nightly
+    /// build and in one with debug assertions (ADR-197).
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     Pane(Vec<String>),
     /// A log of the invisible screen played again, only in a build with it.
     Replay(Vec<String>),
@@ -223,7 +225,7 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
                 "the only cache command is tiles cache clear",
             )),
         },
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         "pane" => Ok(Command::Pane(rest.to_vec())),
         "replay" => Ok(Command::Replay(rest.to_vec())),
         other => {
@@ -334,7 +336,13 @@ fn number(name: &str, v: &str) -> Result<f32, String> {
 /// Reads the intent, refusing anything over the payload limit before it is
 /// all in memory.
 pub(crate) fn read_input(input: &str) -> Result<String, String> {
-    let limit = u64::try_from(MAX_PAYLOAD_BYTES).unwrap_or(u64::MAX) + 1;
+    read_input_within(input, MAX_PAYLOAD_BYTES)
+}
+
+/// [`read_input`] with its own byte limit, `most`: a saved dashboard holds
+/// a call's every card written out (ADR-198).
+pub(crate) fn read_input_within(input: &str, most: usize) -> Result<String, String> {
+    let limit = u64::try_from(most).unwrap_or(u64::MAX) + 1;
     let mut bytes = Vec::new();
     let read = if input == "-" {
         std::io::stdin().take(limit).read_to_end(&mut bytes)
@@ -345,9 +353,9 @@ pub(crate) fn read_input(input: &str) -> Result<String, String> {
             .read_to_end(&mut bytes)
     };
     read.map_err(|e| format!("cannot read {}: {e}", one_line(input)))?;
-    if bytes.len() > MAX_PAYLOAD_BYTES {
+    if bytes.len() > most {
         return Err(format!(
-            "{ARGUMENTS}: larger than the {MAX_PAYLOAD_BYTES} byte limit; send fewer rows"
+            "{ARGUMENTS}: larger than the {most} byte limit; send fewer rows"
         ));
     }
     String::from_utf8(bytes)
@@ -358,6 +366,14 @@ pub(crate) fn read_input(input: &str) -> Result<String, String> {
 /// into place, so a reader never sees half a PNG and a planted symlink at
 /// the temporary name is never followed (ADR-009).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_mode(path, bytes, 0o666)
+}
+
+/// [`write_atomic`], the file made with `mode` before the umask: `0o600`
+/// for a file only its owner may read, such as a saved dashboard
+/// (ADR-198).
+pub(crate) fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -376,6 +392,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
+        .mode(mode)
         .open(&tmp)
         .map_err(|e| format!("cannot write {}: {e}", one_line(&tmp.display().to_string())))?;
     let result = f.write_all(bytes).and_then(|()| f.sync_all());
@@ -898,7 +915,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Open(id)) => serve::open(&id, sources),
         Ok(Command::Picture(action, id)) => picture::main(action, id.as_deref()),
         Ok(Command::CacheClear) => serve::cache_clear(),
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         Ok(Command::Pane(rest)) => return pane::main(&rest, sources),
         Ok(Command::Source(i, rest)) => source_command(
             sources[i],

@@ -103,8 +103,15 @@ fn event() -> impl Strategy<Value = Event> {
         Just(Key::Home),
         Just(Key::End),
     ];
+    // A pointer that left the window is read at no place.
+    let left = Mouse {
+        kind: MouseKind::Leave,
+        x: 0,
+        y: 0,
+    };
     prop_oneof![
         (kind, at.clone(), at).prop_map(|(kind, x, y)| Event::Mouse(Mouse { kind, x, y })),
+        Just(Event::Mouse(left)),
         key.prop_map(Event::Key),
         pasted().prop_map(|bytes| Event::Paste(Paste { bytes, cut: false })),
         any::<bool>().prop_map(Event::PixelMouse),
@@ -132,6 +139,8 @@ fn sent(event: &Event, alt: bool) -> Vec<u8> {
                 MouseKind::Release(b) => (u32::from(b), 'm'),
                 MouseKind::ScrollUp => (64, 'M'),
                 MouseKind::ScrollDown => (65, 'M'),
+                // Bit 8, with the motion bit as kitty sends it or alone.
+                MouseKind::Leave => (if alt { 288 } else { 256 }, 'M'),
             };
             format!("\x1b[<{code};{};{}{end}", x + 1, y + 1).into_bytes()
         }

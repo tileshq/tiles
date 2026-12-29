@@ -1702,7 +1702,7 @@ fn every_pane_tooltip_leaves_the_title_and_value_labels_clear() {
             let hints = [
                 None,
                 Some("click again to clear"),
-                Some("click to focus Netherlands"),
+                Some("click to highlight Netherlands"),
             ];
             let marks = hits.iter().filter(|h| h.row.is_some());
             for (hit, hint) in marks.flat_map(|h| hints.map(|n| (h, n))) {
@@ -1792,7 +1792,7 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
     let feet = [
         None,
         Some("click again to clear"),
-        Some("click to focus Netherlands"),
+        Some("click to highlight Netherlands"),
     ];
     let scale = 2.0;
     // How near each edge, left, top, right and bottom, a tooltip inside
@@ -1869,17 +1869,22 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
         crossed[..crossed.len().min(12)].join("\n")
     );
     // Only there do the card's title and value labels leave no clear place
-    // inside the card for a tooltip as wide as the one the pane draws.
+    // inside the card for a tooltip as wide as the one the pane draws. The
+    // bar at 296 and the bar-line at 328 and 424 are there since the
+    // tooltip's last line says highlight, the longer word (ADR-222).
     assert_eq!(
         margin.into_iter().collect::<Vec<_>>(),
         [
             "bar at 280",
             "bar at 288",
+            "bar at 296",
             "bar-line at 280",
             "bar-line at 288",
             "bar-line at 296",
             "bar-line at 312",
+            "bar-line at 328",
             "bar-line at 408",
+            "bar-line at 424",
             "flow at 288",
             "flow at 296",
             "flow at 472",
@@ -1921,7 +1926,7 @@ fn a_tooltip_wider_than_its_card_stays_inside_the_tile() {
             .expect("the long name's bar");
         let cue = tiles_engine::pane::Cue {
             pointer_x: Some(f32::midpoint(hit.left as f32, hit.right as f32) / scale),
-            hint: Some("click to focus Northwind"),
+            hint: Some("click to highlight Northwind"),
             focused: false,
         };
         let tip = e.hover(&s, hit, scale, cue).tip;
@@ -1999,7 +2004,7 @@ fn a_big_number_tooltip_leaves_the_hover_ring_clear() {
                 let feet = [
                     None,
                     Some("click again to clear"),
-                    Some("click to focus Q2 26"),
+                    Some("click to highlight Q2 26"),
                 ];
                 for (hit, hint) in marks.flat_map(|h| feet.map(|n| (h, n))) {
                     let pointer = f32::midpoint(hit.left as f32, hit.right as f32) / scale;

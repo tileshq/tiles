@@ -30,11 +30,14 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
+    (
+        "Cards",
+        &["theme", "open", "copy", "save", "pane", "cache clear"],
+    ),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
-        &["render", "forms", "card", "mcp", "pane"],
+        &["render", "forms", "card", "mcp"],
     ),
 ];
 
@@ -321,17 +324,28 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             usage: one("tiles mcp"),
             options: vec![],
         },
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         "pane" => Help {
-            summary: "show a card as an interactive dashboard (dev builds)",
-            about: "tiles pane shows a chart file or a saved card as an interactive \
-                    dashboard. Only a development build has it."
+            summary: "show a card as an interactive dashboard",
+            about: "tiles pane shows a chart file, a saved card, or a dashboard saved as a \
+                    file or under a name, as an interactive dashboard: point at a mark for \
+                    its values, click one to highlight it on every card, and press ? for \
+                    the keys. In it, w saves the dashboard under a name you type, as \
+                    <name>.tiles in the folder you are in, and tiles pane <name> opens it \
+                    again there."
                 .into(),
             usage: one(crate::pane::USAGE),
-            options: vec![opt(
-                "--trace <file>",
-                "write the memory and CPU time it used to <file>",
-            )],
+            options: vec![
+                opt(
+                    "--save <file>",
+                    "save the dashboard to <file>, readable by you alone, with what \
+                     you focused and hid when you quit",
+                ),
+                opt(
+                    "--trace <file>",
+                    "write the memory and CPU time it used to <file>",
+                ),
+            ],
         },
         "replay" => Help {
             summary: "play a recorded session log again",

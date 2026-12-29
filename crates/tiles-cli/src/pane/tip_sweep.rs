@@ -41,7 +41,9 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
+        help: false,
         pointer: None,
+        astray: false,
         narrow: None,
         kept: None,
         kept_sent: None,
@@ -70,6 +72,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         omni: Box::leak(Box::new(RefCell::new(None))),
         order: wire::Order::default(),
         agent: Box::leak(Box::new(RefCell::new(None))),
+        keeps: super::saved::Keep::new(TALL.into(), None, None, std::path::PathBuf::new()),
         trace: Arc::new(Trace::open(None, Instant::now()).unwrap()),
         update: 0,
     };

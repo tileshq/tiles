@@ -2,8 +2,9 @@
 //! answers the pane's probe as a terminal with pixel mouse reports does,
 //! moves the pointer onto a mark or a legend entry it finds with the same
 //! layout code, clicks it or presses a key, and reads every byte the pane
-//! writes and the trace it keeps. The panic and the stress grid exist only
-//! with debug assertions on.
+//! writes and the trace it keeps. The panic, the stress grid and the settle
+//! window a test sets exist only with debug assertions on; the rest runs
+//! wherever the pane is built, a nightly build included (ADR-197).
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -45,7 +46,7 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
 /// How long a pane may take to say the next thing on its line.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const SAYS_WITHIN: Duration = Duration::from_secs(120);
 
 struct Pane {
@@ -84,6 +85,29 @@ impl Pane {
         size: (u16, u16),
         cwd: Option<&Path>,
     ) -> Self {
+        Self::start_args(turn, name, &[fixture.as_os_str()], env, size, cwd)
+    }
+
+    /// [`Pane::start_in`] with `args` after `pane`, before `--trace`.
+    fn start_with(
+        name: &str,
+        args: &[&std::ffi::OsStr],
+        env: &[(&str, &str)],
+        size: (u16, u16),
+        cwd: Option<&Path>,
+    ) -> Self {
+        Self::start_args(turn(), name, args, env, size, cwd)
+    }
+
+    /// [`Pane::start_with`] on a `turn` taken already.
+    fn start_args(
+        turn: std::sync::MutexGuard<'static, ()>,
+        name: &str,
+        args: &[&std::ffi::OsStr],
+        env: &[(&str, &str)],
+        size: (u16, u16),
+        cwd: Option<&Path>,
+    ) -> Self {
         let (rows, cols) = size;
         let dir = std::env::temp_dir().join(format!("tiles-pane-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -110,11 +134,15 @@ impl Pane {
             .map(|(_, v)| *v);
         let linked = env.iter().any(|(k, _)| *k == "TILES_PANE_LINE");
         let mut cmd = pty_process::blocking::Command::new(TILES)
-            .args(["pane", fixture.to_str().unwrap(), "--trace"])
+            .arg("pane")
+            .args(args)
+            .arg("--trace")
             .arg(&trace)
             .args(agent.iter().flat_map(|a| ["--agent", *a]))
             .args(linked.then_some("--linked"))
             .env("TILES_CACHE_DIR", cache)
+            // What a save notes stays in the test's own folder.
+            .env("TILES_STATE_DIR", dir.join("state"))
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .env("TERM", "xterm-256color")
             .env_remove("TERM_PROGRAM")
@@ -192,7 +220,7 @@ impl Pane {
     }
 
     /// Answers the probe, and waits for nothing after it.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     fn answer(&mut self) {
         self.wait_for(b"\x1b[c");
         self.send(PROBE_REPLY);
@@ -532,6 +560,50 @@ fn a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses() 
     ] {
         assert!(trace.contains(kind), "{kind} in {trace}");
     }
+}
+
+// ADR-222: the tooltip goes when the pane loses the keyboard and when the
+// terminal reports that the pointer left the window (kitty's report, bit 8
+// of its first number), and the pointer's next report has it again.
+#[test]
+fn a_pane_that_loses_the_keyboard_or_the_pointer_takes_its_tooltip_away() {
+    const SHOWN: &[u8] = b"i=6999990,p=1,";
+    const FREED: [&[u8]; 2] = [b"a=d,d=I,q=2,i=6999990\x1b", b"a=d,d=I,q=2,i=6999992\x1b"];
+    let (x, y) = first_bar();
+    let mut pane = Pane::start("tooltip-goes", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let hovered = pane.wait_from(first, b"\x1b[?2026l");
+    assert!(has(&pane.seen[first..hovered], SHOWN), "a tooltip");
+    // The keyboard goes: the ring and the tooltip are freed, nothing placed.
+    pane.send(b"\x1b[O");
+    let away = pane.wait_from(hovered, b"\x1b[?2026l");
+    for freed in FREED {
+        assert!(
+            has(&pane.seen[hovered..away], freed),
+            "freed with the keyboard"
+        );
+    }
+    assert!(!has(&pane.seen[hovered..away], b",p=1,"));
+    pane.send(&report(35, x, y, 'M'));
+    let back = pane.wait_from(away, b"\x1b[?2026l");
+    assert!(has(&pane.seen[away..back], SHOWN), "back with the pointer");
+    // The pointer leaves the window, as kitty reports it.
+    pane.send(b"\x1b[<288;1;1M");
+    let left = pane.wait_from(back, b"\x1b[?2026l");
+    for freed in FREED {
+        assert!(has(&pane.seen[back..left], freed), "freed with the pointer");
+    }
+    assert!(!has(&pane.seen[back..left], b",p=1,"));
+    pane.send(&report(35, x, y, 'M'));
+    let again = pane.wait_from(left, b"\x1b[?2026l");
+    assert!(has(&pane.seen[left..again], SHOWN), "back once more");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "focus").len(), 1, "{trace}");
+    assert_eq!(updates(&trace, "leave").len(), 1, "{trace}");
+    assert_eq!(updates(&trace, "hover").len(), 3, "{trace}");
 }
 
 #[test]
@@ -982,7 +1054,7 @@ fn a_resize_lays_every_card_out_again_and_draws_it_from_nothing() {
 }
 
 /// How long the first frame waited for the split's size, as the trace says.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn waited_ms(trace: &str) -> f64 {
     trace
         .lines()
@@ -1069,7 +1141,7 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
 
 // A terminal that never says another size is drawn at once, unless the pane
 // is in a split and the size is the one a terminal starts with.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_pane_never_resized_waits_for_its_size_only_in_a_split_of_the_first_size() {
     let first = Line::new();
@@ -1104,7 +1176,7 @@ fn a_pane_never_resized_waits_for_its_size_only_in_a_split_of_the_first_size() {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_pane_that_waits_for_its_size_still_ends_on_a_signal() {
     let line = Line::new();
@@ -1702,7 +1774,7 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
 /// A `tiles mcp` session in a terminal nothing can split, so opening a pane
 /// starts no program; every other variable of this process is left out. Or
 /// the session of an add-on with no server ([`Session::without_a_server`]).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 struct Session {
     child: std::process::Child,
     replies: std::process::ChildStdout,
@@ -1717,7 +1789,7 @@ struct Session {
 
 /// What Pi's extension keeps for its session (ADR-213): the cards its chart
 /// tool drew, each with `tiles card`, whose ids go with every call.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 struct Own {
     cache: PathBuf,
     drew: Vec<String>,
@@ -1725,7 +1797,7 @@ struct Own {
     drawn: Option<String>,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 impl Session {
     fn start(cache: &Path, omni_values: bool) -> Self {
         Self::start_with(
@@ -1930,7 +2002,7 @@ impl Session {
 
 /// Draws `call` with `tiles card -`, as Pi's extension does, into `cache`:
 /// the card's id and the text the model reads.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn card_of(cache: &Path, call: &serde_json::Value) -> (String, String) {
     let mut child = Session::tiles(&["card", "-"], cache).spawn().unwrap();
     write!(child.stdin.take().unwrap(), "{call}").unwrap();
@@ -1944,7 +2016,7 @@ fn card_of(cache: &Path, call: &serde_json::Value) -> (String, String) {
     )
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -1955,7 +2027,7 @@ impl Drop for Session {
 // ADR-073: the agent opens the pane on a card it drew and reads what the
 // user clicked there: the card, the column and the rows it sent itself, and
 // none of the labels, with or without the opt-in for Omni's values.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
     let (x, y) = first_bar();
@@ -1988,7 +2060,10 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
         pane.wait_trace("kind=click bytes", 1);
         let said = session.call("pane_state", &nothing);
         assert!(said.contains(&format!("card {id}")), "{said}");
-        assert!(said.contains(": focused a mark by region, row"), "{said}");
+        assert!(
+            said.contains(": highlighted a value by region, row"),
+            "{said}"
+        );
         for label in ["Germany", "France", "Spain", "Italy"] {
             let titles = said.matches('"').count();
             assert!(titles > 0);
@@ -2005,18 +2080,18 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
         let card = &read[&id];
         assert_eq!(
             card.as_object().unwrap().keys().collect::<Vec<_>>(),
-            ["cards", "drill", "focus", "hidden", "sort", "title"]
+            ["cards", "drill", "hidden", "highlight", "sort", "title"]
         );
-        assert_eq!(card["focus"]["column"], "region", "{json}");
+        assert_eq!(card["highlight"]["column"], "region", "{json}");
         assert!(
-            !card["focus"]["rows"].as_array().unwrap().is_empty(),
+            !card["highlight"]["rows"].as_array().unwrap().is_empty(),
             "{json}"
         );
-        assert_eq!(card["focus"]["labels"], serde_json::json!([]), "{json}");
+        assert_eq!(card["highlight"]["labels"], serde_json::json!([]), "{json}");
         // The titles are the model's own words; nothing else names a region.
         let mut untitled = card.clone();
         untitled["title"] = serde_json::Value::Null;
-        untitled["focus"]["title"] = serde_json::Value::Null;
+        untitled["highlight"]["title"] = serde_json::Value::Null;
         for label in ["Germany", "France", "Spain", "Italy"] {
             assert!(!untitled.to_string().contains(label), "{label} in {json}");
         }
@@ -2040,7 +2115,7 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
 // clicked there, through `tiles pane --session`, in the words and by the
 // rules of the server's two tools: only a card the session drew, the command
 // where nothing can be split, the rows by position and no label.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
     let (x, y) = first_bar();
@@ -2097,7 +2172,10 @@ fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &nothing);
     assert!(said.contains(&format!("card {id}")), "{said}");
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     let unquoted: String = said.split('"').step_by(2).collect();
     for label in ["Germany", "France", "Spain", "Italy"] {
         assert!(!unquoted.contains(label), "{label} in {said}");
@@ -2107,9 +2185,9 @@ fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
         panic!("{said}");
     };
     let read: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    assert_eq!(read[&id]["highlight"]["column"], "region", "{json}");
     assert_eq!(
-        read[&id]["focus"]["labels"],
+        read[&id]["highlight"]["labels"],
         serde_json::json!([]),
         "{json}"
     );
@@ -2143,7 +2221,7 @@ fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
 // nothing the user clicked on the one the session before opened, and its
 // first card is shown in that same pane, with no other one asked for; a
 // click there is read as that card's.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
     let (x, y) = first_bar();
@@ -2166,7 +2244,10 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
     );
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &nothing);
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     session.begin_again();
     for args in [nothing.clone(), serde_json::json!({ "card": old })] {
         let said = session.call("pane_state", &args);
@@ -2230,7 +2311,7 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
         panic!("{said}");
     };
     let read: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    assert_eq!(read[&id]["highlight"]["column"], "region", "{json}");
     pane.send(b"q");
     let (status, _, _) = pane.finish();
     assert!(status.success(), "{status:?}");
@@ -2240,7 +2321,7 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
 
 // ADR-213: the session's side takes no word after its flag, and says so as
 // any misuse is said.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_sessions_side_of_the_pane_takes_no_arguments() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-session-words-{}", std::process::id()));
@@ -2263,7 +2344,7 @@ fn the_sessions_side_of_the_pane_takes_no_arguments() {
 // ADR-073: the server runs no program in tmux, whatever terminal that is in,
 // and writes no file; the command it gives instead is the linked pane on that
 // card, whose picks it reads.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -2329,7 +2410,10 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     );
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &serde_json::json!({}));
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     pane.send(b"q");
     let (status, _, _) = pane.finish();
     assert!(status.success(), "{status:?}");
@@ -2339,11 +2423,27 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A session's variables in a kitty whose `kitten` is the first on `path`
+/// and whose remote control listens on `socket`. kitty sets no
+/// `TERM_PROGRAM` of its own.
+#[cfg(any(debug_assertions, feature = "nightly"))]
+fn kitty_env<'a>(path: &'a str, socket: &'a str) -> [(&'a str, &'a str); 5] {
+    [
+        ("PATH", path),
+        ("TERM_PROGRAM", ""),
+        ("TERM", "xterm-kitty"),
+        ("KITTY_WINDOW_ID", "1"),
+        ("KITTY_LISTEN_ON", socket),
+    ]
+}
+
 // ADR-073: a terminal whose split command does not answer in time
 // may have split all the same (iTerm2 did, behind a sheet of its own). The
 // pane that starts in that split is what says so: the agent is told it is
-// open, and is not given a command for a second one.
-#[cfg(debug_assertions)]
+// open, and is not given a command for a second one. kitty stands for such
+// a terminal here: its command is found on PATH, and Rex, which stood here
+// before, gets the command and no split (ADR-197).
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -2352,27 +2452,20 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let (bin, cache) = (dir.join("bin"), dir.join("cache"));
     std::fs::create_dir_all(&bin).unwrap();
     let asked = dir.join("asked");
-    // Rex, which splits, says what it was asked to run in the split, and
+    // kitty, which splits, says what it was asked to run in the split, and
     // never answers.
-    let rex = bin.join("rex");
+    let kitten = bin.join("kitten");
     std::fs::write(
-        &rex,
+        &kitten,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
             asked.display()
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut session = Session::start_with(
-        &cache,
-        &[
-            ("PATH", "/usr/bin:/bin"),
-            ("TERM_PROGRAM", "rex"),
-            ("REX_BLOCK", "b1"),
-            ("REX_BIN_DIR", bin.to_str().unwrap()),
-        ],
-    );
+    std::fs::set_permissions(&kitten, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let mut session = Session::start_with(&cache, &kitty_env(&path, "unix:/tmp/kitty-unanswered"));
     let chart: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
     let drawn = session.call("chart", &chart);
@@ -2388,14 +2481,26 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(30),
-            "rex was never run"
+            "kitten was never run"
         );
         std::thread::sleep(Duration::from_millis(20));
     };
     let words: Vec<&str> = words.lines().collect();
     assert_eq!(
-        words[..6],
-        ["split", "--block", "b1", "--split", "right", "--"]
+        words[..11],
+        [
+            "@",
+            "--to",
+            "unix:/tmp/kitty-unanswered",
+            "launch",
+            "--match",
+            "window_id:1",
+            "--next-to",
+            "id:1",
+            "--location=vsplit",
+            "--keep-focus",
+            "--"
+        ]
     );
     let [.., "pane", card, "--agent", agent] = words[..] else {
         panic!("{words:?}");
@@ -2417,7 +2522,7 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let said = session.reply();
     assert_eq!(
         said,
-        format!("The pane is open on card {id}, in a split to the right in Rex.")
+        format!("The pane is open on card {id}, in a window beside this one in kitty.")
     );
     pane.send(b"q");
     let (status, _, _) = pane.finish();
@@ -2431,7 +2536,7 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
 /// What `tiles run` sets for its server, so the card of a chart call is the
 /// session's and has an entrance: what the wrapper sends ahead and draws.
 /// The harness it names makes the chart call's `pane` key the server's.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const RUN: [(&str, &str); 4] = [
     ("TILES_SESSION", "0000000000000007"),
     ("TILES_FRAMES", "10"),
@@ -2440,7 +2545,7 @@ const RUN: [(&str, &str); 4] = [
 ];
 
 /// The dashboard fixture as a chart call that asks for the pane (ADR-203).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn dashboard_for_the_pane() -> serde_json::Value {
     let mut chart: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
@@ -2449,7 +2554,7 @@ fn dashboard_for_the_pane() -> serde_json::Value {
 }
 
 /// The files in `cache` that hold an entrance frame of a card.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn frames_in(cache: &Path) -> Vec<String> {
     let mut found: Vec<String> = std::fs::read_dir(cache.join("cards"))
         .unwrap()
@@ -2464,7 +2569,7 @@ fn frames_in(cache: &Path) -> Vec<String> {
 // conversation. Its result gives the model no block to copy and no surface
 // a picture to draw, and its card is not the session's, so the wrapper
 // sends nothing ahead. The pane's tools still take its id.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -2473,23 +2578,19 @@ fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
     let (bin, cache) = (dir.join("bin"), dir.join("cache"));
     std::fs::create_dir_all(&bin).unwrap();
     let asked = dir.join("asked");
-    // Rex, which splits, says what it was asked to run in the split.
-    let rex = bin.join("rex");
+    // kitty, which splits, says what it was asked to run in the split.
+    let kitten = bin.join("kitten");
     std::fs::write(
-        &rex,
+        &kitten,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
             asked.display()
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut env = vec![
-        ("PATH", "/usr/bin:/bin"),
-        ("TERM_PROGRAM", "rex"),
-        ("REX_BLOCK", "b1"),
-        ("REX_BIN_DIR", bin.to_str().unwrap()),
-    ];
+    std::fs::set_permissions(&kitten, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let mut env = kitty_env(&path, "unix:/tmp/kitty-direct").to_vec();
     env.extend(RUN);
     let mut session = Session::start_with(&cache, &env);
     // The tool waits for the pane to start: the turn is taken first, so the
@@ -2503,7 +2604,7 @@ fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(30),
-            "rex was never run"
+            "kitten was never run"
         );
         std::thread::sleep(Duration::from_millis(20));
     };
@@ -2534,7 +2635,7 @@ fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
     );
     assert!(
         said.contains(&format!(
-            "\nThe pane is open on card {id}, in a split to the right in Rex.\n"
+            "\nThe pane is open on card {id}, in a window beside this one in kitty.\n"
         )),
         "{said}"
     );
@@ -2579,7 +2680,7 @@ fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
 // drawn in the conversation once, as the session's card, and its result
 // says why with the command that opens the pane by hand. That command
 // still opens it.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_dashboard_asked_for_the_pane_where_nothing_splits_is_drawn_inline_with_the_command() {
     let dir = std::env::temp_dir().join(format!("tiles-chart-pane-inline-{}", std::process::id()));
@@ -2658,7 +2759,7 @@ fn a_dashboard_asked_for_the_pane_where_nothing_splits_is_drawn_inline_with_the_
 
 // ADR-073: the pane shows the card the session drew, whatever stands under
 // that card's id in the directory the split starts in.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_file_named_like_the_card_is_not_shown_in_its_place() {
     for folder in [false, true] {
@@ -2697,7 +2798,7 @@ fn a_file_named_like_the_card_is_not_shown_in_its_place() {
 
 // ADR-073: the open pane takes another card itself, in one update and with no
 // other process, and what was picked on the one before is told as that one's.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn opening_another_card_shows_it_in_the_same_pane() {
     let (x, y) = first_bar();
@@ -2736,7 +2837,7 @@ fn opening_another_card_shows_it_in_the_same_pane() {
     );
     assert!(
         opened.contains(&format!("On card {old}, "))
-            && opened.contains(": focused a mark by region, row"),
+            && opened.contains(": highlighted a value by region, row"),
         "{opened}"
     );
     assert!(files(&dir) == before, "a file was made");
@@ -2775,7 +2876,7 @@ fn opening_another_card_shows_it_in_the_same_pane() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 impl Line {
     fn ask(&mut self, ask: &serde_json::Value) {
         writeln!(self.master, "{ask}").unwrap();
@@ -2799,7 +2900,7 @@ impl Line {
 // Review round 2: input that came with the order to show another card is
 // read as the card is put in place, and the pane waits for no more of it
 // before it answers the server again.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn input_read_as_another_card_is_put_in_place_leaves_the_pane_answering() {
     use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
@@ -2861,7 +2962,7 @@ fn input_read_as_another_card_is_put_in_place_leaves_the_pane_answering() {
 }
 
 /// Every file under `dir` with its contents.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
     for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -2877,7 +2978,7 @@ fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 
 // ADR-073: a pane outlives the session that opened it and then idles: the
 // line's end draws nothing and never spins it.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_pane_whose_session_ends_stays_open_and_idle() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-orphans-{}", std::process::id()));
@@ -2929,14 +3030,14 @@ fn a_pane_given_a_line_that_is_gone_opens_without_one() {
 
 /// A server's end of a line, as ADR-073 gives it: a raw pseudo-terminal whose
 /// window size is the token in its address.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 struct Line {
     master: std::fs::File,
     _slave: std::os::fd::OwnedFd,
     address: String,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 impl Line {
     fn new() -> Self {
         use rustix::fs::{Mode, OFlags};
@@ -3004,7 +3105,7 @@ impl Line {
 
 // ADR-073: what Ghostty types into a split names no line; the split's
 // environment does, and no program the pane starts gets it from there.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {
     let mut line = Line::new();
@@ -3033,7 +3134,7 @@ fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {
     assert!(!has(&out, b"line to the agent is gone"));
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_linked_pane_without_its_own_line_is_refused_and_takes_no_other() {
     let other = Line::new();
@@ -3081,7 +3182,7 @@ fn a_linked_pane_without_its_own_line_is_refused_and_takes_no_other() {
 }
 
 // ADR-013: neither the Omni host nor a digest of it is in a result.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn no_pane_result_tells_the_sessions_omni_from_another() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-marks-{}", std::process::id()));
@@ -3124,8 +3225,14 @@ fn no_pane_result_tells_the_sessions_omni_from_another() {
 /// A pane on a card with rows of its own that was asked for one of Omni's,
 /// which never answers: the pane, its line, the Omni and the directory of its
 /// cards.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
+    loading_with(name, &[])
+}
+
+/// [`loading`] with `more` in the pane's environment.
+#[cfg(any(debug_assertions, feature = "nightly"))]
+fn loading_with(name: &str, more: &[(&str, &str)]) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3157,17 +3264,15 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
     let mut line = Line::new();
     let address = line.address.clone();
-    let mut pane = Pane::start(
-        name,
-        Path::new("a1b2c3"),
-        &[
-            ("TILES_CACHE_DIR", cards.to_str().unwrap()),
-            ("TILES_TEST_AGENT", &address),
-            ("TILES_OMNI_URL", &url),
-            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
-            ("TILES_OMNI_MODEL_ID", ""),
-        ],
-    );
+    let mut env = vec![
+        ("TILES_CACHE_DIR", cards.to_str().unwrap()),
+        ("TILES_TEST_AGENT", address.as_str()),
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    env.extend_from_slice(more);
+    let mut pane = Pane::start(name, Path::new("a1b2c3"), &env);
     pane.first_frame();
     assert_eq!(line.hear()["say"], "hello");
     assert_eq!(line.hear()["say"], "ready");
@@ -3183,7 +3288,7 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
 }
 
 // ADR-073: a card that loads takes none of the ways out from the user.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
     for way in ["q", "TERM", "HUP", "gone"] {
@@ -3217,9 +3322,79 @@ fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
     }
 }
 
+/// A library that holds the process it is loaded into for 300 ms as that
+/// process ends, after everything its program frees for the whole process on
+/// the way out was freed.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+const EXIT_HOLD: &str = "\
+#include <time.h>
+__attribute__((destructor)) static void hold(void) {
+    struct timespec wait = {0, 300 * 1000000L};
+    nanosleep(&wait, 0);
+}
+";
+
+/// [`EXIT_HOLD`], built in `dir`. A process ends within microseconds of
+/// freeing what it kept, so a thread that still reads it is seen once in
+/// hundreds of runs; held there, it is seen every time.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+fn exit_hold(dir: &Path) -> PathBuf {
+    let source = dir.join("hold.c");
+    let lib = dir.join("hold.so");
+    std::fs::write(&source, EXIT_HOLD).unwrap();
+    let built = std::process::Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&lib)
+        .arg(&source)
+        .output()
+        .expect("this test builds a library with the C compiler `cc`");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    lib
+}
+
+// The drawing library frees its font reader for the whole process as the
+// process ends. The thread that fetches another card's rows loads its fonts
+// first, and one still loading them then read what was freed: the pane died
+// of a segmentation fault after it had given the screen back.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+#[test]
+fn while_another_card_loads_a_pane_held_as_its_process_ends_still_ends_whole() {
+    let built = std::env::temp_dir().join(format!("tiles-pane-exit-hold-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&built);
+    std::fs::create_dir_all(&built).unwrap();
+    let hold = exit_hold(&built);
+    for way in ["q", "TERM", "HUP"] {
+        let (mut pane, line, omni, dir) = loading_with(
+            &format!("held-{way}"),
+            &[("LD_PRELOAD", hold.to_str().unwrap())],
+        );
+        match way {
+            "q" => pane.send(b"q"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        assert!(status.success(), "{way}: {status:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop((line, omni));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&built);
+}
+
 // The card on screen answers as before, its picks are the agent's to read, and
 // a query that failed is not one another pane would do better.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn while_another_card_loads_the_one_on_screen_answers() {
     let (mut pane, mut line, omni, dir) = loading("loading-live");
@@ -3297,6 +3472,22 @@ fn first_load(name: &str) -> (Pane, std::net::TcpListener, PathBuf) {
 /// [`first_load`] with `more` in the pane's environment.
 #[cfg(debug_assertions)]
 fn first_load_with(name: &str, more: &[(&str, &str)]) -> (Pane, std::net::TcpListener, PathBuf) {
+    let (omni, url, dir) = omni_call(name);
+    let mut env = vec![
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    env.extend_from_slice(more);
+    let mut pane = Pane::start(name, &dir.join("call.json"), &env);
+    pane.yes();
+    (pane, omni, dir)
+}
+
+/// A folder for test `name` that holds `call.json`, a call whose one card's
+/// rows are Omni's: an Omni that never answers, its address and the folder.
+#[cfg(debug_assertions)]
+fn omni_call(name: &str) -> (std::net::TcpListener, String, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3311,17 +3502,19 @@ fn first_load_with(name: &str, more: &[(&str, &str)]) -> (Pane, std::net::TcpLis
     // Connections wait in its backlog.
     let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
-    let mut env = vec![
-        ("TILES_OMNI_URL", url.as_str()),
-        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
-        ("TILES_OMNI_MODEL_ID", ""),
-    ];
-    env.extend_from_slice(more);
-    let pane = Pane::start(name, &file, &env);
-    (pane, omni, dir)
+    (omni, url, dir)
 }
 
 impl Pane {
+    /// Answers yes to the question a call file that names Omni or a
+    /// warehouse is opened with (ADR-198), which is asked in the shell,
+    /// before the screen is taken.
+    #[cfg(debug_assertions)]
+    fn yes(&mut self) {
+        self.wait_for(b"Open it and ask for these rows? [y/N] ");
+        self.send(b"y\r");
+    }
+
     /// Whether `needle` arrives within `limit`, answering the probe on the
     /// way: for what a pane that waits for its rows may never write.
     #[cfg(debug_assertions)]
@@ -3411,40 +3604,6 @@ fn q_during_a_load_ends_at_once() {
     }
 }
 
-/// A library that holds the process it is loaded into for 300 ms as that
-/// process ends, after everything its program frees for the whole process on
-/// the way out was freed.
-#[cfg(all(debug_assertions, target_os = "linux"))]
-const EXIT_HOLD: &str = "\
-#include <time.h>
-__attribute__((destructor)) static void hold(void) {
-    struct timespec wait = {0, 300 * 1000000L};
-    nanosleep(&wait, 0);
-}
-";
-
-/// [`EXIT_HOLD`], built in `dir`. A process ends within microseconds of
-/// freeing what it kept, so a thread that still reads it is seen once in
-/// hundreds of runs; held there, it is seen every time.
-#[cfg(all(debug_assertions, target_os = "linux"))]
-fn exit_hold(dir: &Path) -> PathBuf {
-    let source = dir.join("hold.c");
-    let lib = dir.join("hold.so");
-    std::fs::write(&source, EXIT_HOLD).unwrap();
-    let built = std::process::Command::new("cc")
-        .args(["-shared", "-fPIC", "-o"])
-        .arg(&lib)
-        .arg(&source)
-        .output()
-        .expect("this test builds a library with the C compiler `cc`");
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    lib
-}
-
 // The drawing library frees its font reader for the whole process as the
 // process ends. The thread that asks for a first card's rows loads its fonts
 // before it asks, here 100 ms after the pane was closed, and one that did so
@@ -3507,7 +3666,8 @@ fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
     });
     let file = dir.join("call.json");
     std::fs::write(&file, call.to_string()).unwrap();
-    let pane = Pane::start(name, &file, &[("TILES_TEST_WAREHOUSE_WAIT", wait)]);
+    let mut pane = Pane::start(name, &file, &[("TILES_TEST_WAREHOUSE_WAIT", wait)]);
+    pane.yes();
     (pane, dir)
 }
 
@@ -3975,31 +4135,38 @@ fn a_key_typed_after_escape_acts_and_alt_q_does_not_quit() {
 
 // ADR-013: a refusal of a fetched card may quote a row, so the server is told
 // only that there was one; the user reads the rest on the pane's terminal.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-refusals-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, data, why) in [
+    // The agent opens a card its session drew, by its id.
+    let cards = dir.join("cache");
+    let cache = tiles_mcp::cache::Cache::open(&cards).unwrap();
+    for (name, id, data, why) in [
         (
             "refused-omni",
+            "a1b2c3",
             r#"{"omni":{"topic":"orders","fields":["o.region","o.revenue"]}}"#,
             &b"could not connect to Omni"[..],
         ),
         (
             "refused-warehouse",
+            "d4e5f6",
             r#"{"warehouse":{"sql":"SELECT 1 FROM {{ ref('fct') }}","target":"dev"}}"#,
             b"no warehouse is configured",
         ),
     ] {
-        let card = dir.join(format!("{name}.json"));
         let call = format!(
             r#"{{"v":1,"form":"column","title":"Revenue by region",
               "claim":{{"kind":"rank","tone":"good"}},
               "fields":{{"x":"o.region","y":"o.revenue"}},"data":{data}}}"#
         );
-        std::fs::write(&card, call).unwrap();
+        let call: serde_json::Value = serde_json::from_str(&call).unwrap();
+        cache
+            .write_call(id, &serde_json::json!({ "call": call }))
+            .unwrap();
         let mut line = Line::new();
         writeln!(
             line.master,
@@ -4009,8 +4176,9 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
         let address = line.address.clone();
         let pane = Pane::start(
             name,
-            &card,
+            Path::new(id),
             &[
+                ("TILES_CACHE_DIR", cards.to_str().unwrap()),
                 ("TILES_TEST_AGENT", &address),
                 ("TILES_OMNI_URL", "https://127.0.0.1:9"),
                 ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
@@ -4035,7 +4203,7 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
 
 // ADR-073: a pane an agent opened reaches Omni only as its session does, and
 // says which of the two is wrong, on its own terminal and to the server.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
     const KEY: &str = "omni_planted_key_7Yq2xL9vR4";
@@ -4046,15 +4214,16 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-logins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let card = dir.join("omni.json");
-    std::fs::write(
-        &card,
-        r#"{"v":1,"form":"column","title":"Revenue by region",
-          "claim":{"kind":"rank","tone":"good"},
-          "fields":{"x":"orders.region","y":"orders.revenue"},
-          "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}}"#,
-    )
-    .unwrap();
+    // The agent opens a card its session drew, by its id.
+    let cards = dir.join("cache");
+    let call = serde_json::json!({"v":1,"form":"column","title":"Revenue by region",
+        "claim":{"kind":"rank","tone":"good"},
+        "fields":{"x":"orders.region","y":"orders.revenue"},
+        "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}});
+    tiles_mcp::cache::Cache::open(&cards)
+        .unwrap()
+        .write_call("a1b2c3", &serde_json::json!({ "call": call }))
+        .unwrap();
     let said = r#"{"ask":"omni","url":"https://acme.omniapp.co/api","model":null}"#;
     let limited = &said.replace("null", &format!("\"{MODEL}\""));
     let mut cases = vec![
@@ -4111,8 +4280,9 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
         let address = line.address.clone();
         let pane = Pane::start(
             name,
-            &card,
+            Path::new("a1b2c3"),
             &[
+                ("TILES_CACHE_DIR", cards.to_str().unwrap()),
                 ("TILES_TEST_AGENT", &address),
                 ("TILES_RUN_OMNI", run),
                 ("TILES_OMNI_URL", url),
@@ -5447,4 +5617,451 @@ fn no_fetched_label_reaches_terminal_text() {
     }
     // The pictures carry them, as pixels: the cards were drawn.
     assert!(has(&out, b"\x1b_Ga=T,f=32,o=z"));
+}
+
+// ADR-198: a dashboard saved with `--save`, a series hidden on it before
+// `q`, opens again from its file with the same cards and the series still
+// hidden; the file is its owner's alone.
+#[test]
+fn a_saved_dashboard_reopens_to_the_same_cards() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let board = Dashboard::new();
+    let (_, card) = board.card("stacked-bar");
+    let legend = board.painter.engine().legend(&card.scene, board.look.scale);
+    let entry = legend.iter().find(|l| l.label == "Card").unwrap();
+    let (x, y) = on_pane(
+        card,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    );
+    let dir = std::env::temp_dir().join(format!("tiles-pane-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("board.json");
+    let fixture = fixture("dashboard.json");
+    let mut pane = Pane::start_with(
+        "save",
+        &[fixture.as_os_str(), "--save".as_ref(), file.as_os_str()],
+        &[],
+        (ROWS, COLS),
+        None,
+    );
+    pane.first_frame();
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "{mode:o}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 8);
+    assert_eq!(doc.view.hidden.get("c7"), Some(&vec!["Card".to_string()]));
+    let first = updates(&trace, "first")[0].to_string();
+
+    let mut again = Pane::start("reopen", &file, &[]);
+    again.first_frame();
+    again.send(b"q");
+    let (status, out, trace) = again.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(has(&out, b"1 hidden"), "the series is still hidden");
+    let reopened = updates(&trace, "first")[0];
+    assert_eq!(
+        first.rsplit(' ').next(),
+        reopened.rsplit(' ').next(),
+        "the same cards: {first} against {reopened}"
+    );
+}
+
+// ADR-198 with ADR-220: `--save` on a call whose rows are asked for writes
+// its file before the screen is taken, while no card is drawn yet, and the
+// dashboard opens again from that file with nothing asked first, its card
+// waiting for its rows as the call's did.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_is_saved_before_its_rows_are_here() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-waits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    std::fs::write(dir.join("call.json"), call.to_string()).unwrap();
+    let file = dir.join("board.tiles");
+    // What this machine saved is noted in one place for both panes.
+    let state = dir.join("state");
+    let env = [
+        ("TILES_TEST_WAREHOUSE_WAIT", "900"),
+        ("TILES_STATE_DIR", state.to_str().unwrap()),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with("saved-waiting", &args, &env, (ROWS, COLS), Some(&dir));
+    pane.yes();
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    // The warehouse has not answered, and the file is there.
+    assert!(!pane.trace().contains(" loaded "), "{}", pane.trace());
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 1);
+    pane.cards_in_place(frame);
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+
+    let mut again = Pane::start_with(
+        "saved-waiting-again",
+        &["board.tiles".as_ref()],
+        &env,
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let frame = again.first_frame();
+    let waiting = status_line(&again.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    again.cards_in_place(frame);
+    again.send(b"q");
+    let (status, out, trace) = again.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !has(&out, b"Open it and ask"),
+        "its own file is opened unasked"
+    );
+    // Its card took the waiting card's place.
+    let shown = updates(&trace, "show");
+    assert!(shown[0].contains(" cards=1"), "{trace}");
+}
+
+// ADR-198 with ADR-220: a dashboard file that saved a pick opens with its
+// cards waiting, and the pick is made on its card when the rows of the card
+// beside it arrive; a `--save` of it holds the pick before the screen is
+// taken, while no card is drawn, and still as the pane ends.
+#[cfg(debug_assertions)]
+#[test]
+fn a_saved_pick_is_made_once_the_rows_are_here() {
+    use tiles_intent::document::{Document, PlacedView};
+
+    let dir = std::env::temp_dir().join(format!("tiles-pane-pick-waits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // A card that asks a warehouse, and beside it one that holds its rows,
+    // on which a pick is saved: a label of fetched rows is in no file.
+    let call = serde_json::json!({
+        "v": 1, "dashboard": { "title": "Orders and revenue" },
+        "form": "bar", "title": "Orders from the warehouse",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+        "row": [{
+            "form": "bar", "title": "The north leads revenue",
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": "region", "y": "revenue" },
+            "data": { "rows": [
+                { "region": "North", "revenue": 4 },
+                { "region": "South", "revenue": 3 },
+                { "region": "West", "revenue": 2 },
+            ] },
+        }],
+    });
+    let picked = Some((1, "region".to_string(), "South".to_string()));
+    let mut doc =
+        Document::from_call(&call.to_string(), "0123456789abcdef0123456789abcdef").unwrap();
+    doc.set_view(&PlacedView {
+        focus: picked.clone(),
+        ..PlacedView::default()
+    });
+    assert_eq!(doc.placed_view().focus, picked);
+    std::fs::write(dir.join("board.tiles"), doc.to_json()).unwrap();
+    let copy = dir.join("copy.tiles");
+    let held = |file: &Path| {
+        let text = std::fs::read_to_string(file).unwrap();
+        Document::read(&text).unwrap().placed_view().focus
+    };
+    let args = ["board.tiles".as_ref(), "--save".as_ref(), copy.as_os_str()];
+    let env = [("TILES_TEST_WAREHOUSE_WAIT", "900")];
+    let mut pane = Pane::start_with("saved-pick", &args, &env, (ROWS, COLS), Some(&dir));
+    // Another machine's file, as far as this one knows.
+    pane.yes();
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    assert!(!waiting.contains("highlighted"), "{waiting:?}");
+    assert_eq!(held(&copy), picked, "saved before the rows are here");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(said.contains("1 value highlighted"), "{said:?}");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        updates(&trace, "show")[0].contains(" cards=3"),
+        "the heading and both cards in one update: {trace}"
+    );
+    assert_eq!(held(&copy), picked);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// The same of a pane closed before its rows came: the file written before
+// the screen stands, and the pane names it as it ends.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_closed_before_its_rows_names_the_file_it_saved() {
+    let (omni, url, dir) = omni_call("unsaved");
+    let file = dir.join("board.tiles");
+    let env = [
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with("saved-unloaded", &args, &env, (ROWS, COLS), Some(&dir));
+    pane.yes();
+    assert!(
+        pane.sees_within(b" close", FRAME_WITHIN),
+        "no frame while Omni had not answered:\n{}",
+        pane.trace()
+    );
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(!trace.contains(" loaded "), "no row was here: {trace}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 1);
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-198: a card that reads a file names a path, so a dashboard holding
+// one is refused before the screen is taken, and no file is written.
+#[test]
+fn a_dashboard_with_a_file_card_is_refused_on_save() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("orders.csv"),
+        "region,orders\nGermany,5\nFrance,3\n",
+    )
+    .unwrap();
+    let call = dir.join("call.json");
+    std::fs::write(
+        &call,
+        r#"{"v":1,"form":"column","title":"Germany places the most orders",
+        "claim":{"kind":"rank","tone":"good"},"fields":{"x":"region","y":"orders"},
+        "data":{"file":{"path":"orders.csv"}}}"#,
+    )
+    .unwrap();
+    let file = dir.join("board.json");
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "call.json", "--save", "board.json"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let exists = file.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("reads its rows from a file"), "{err}");
+    assert!(err.contains("cannot be saved"), "{err}");
+    assert!(!exists, "nothing is written");
+}
+
+// ADR-198: `w` asks for a name on the status line, Enter writes
+// `<name>.tiles` in the working folder for its owner alone, and
+// `tiles pane <name>` run there opens the same cards again.
+#[test]
+fn a_dashboard_saved_with_w_opens_again_by_its_name() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!("tiles-pane-named-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut pane = Pane::start_in(
+        "name",
+        &fixture("dashboard.json"),
+        &[],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let first_frame = pane.first_frame();
+    assert!(has(&pane.seen, b" w \x1b"), "the status line offers w");
+    pane.send(b"w");
+    let asked = pane.wait_from(first_frame, b"save as ");
+    // `q` in a name is a letter, and the pane goes on.
+    pane.send(b"quarter-4");
+    let typed = pane.wait_from(asked, b"quarter-4");
+    pane.send(b"\r");
+    pane.wait_from(
+        typed,
+        b"saved as quarter-4; open it again with tiles pane quarter-4",
+    );
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let file = dir.join("quarter-4.tiles");
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "{mode:o}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 8);
+    let first = updates(&trace, "first")[0].to_string();
+
+    let mut again = Pane::start_with(
+        "by-name",
+        &["quarter-4".as_ref()],
+        &[],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    again.first_frame();
+    again.send(b"q");
+    let (status, _, trace) = again.finish();
+    assert!(status.success(), "{status:?}");
+    let reopened = updates(&trace, "first")[0];
+    assert_eq!(
+        first.rsplit(' ').next(),
+        reopened.rsplit(' ').next(),
+        "the same cards: {first} against {reopened}"
+    );
+
+    // A name nothing is saved under is refused in plain words.
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "monday"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("no dashboard is saved as monday in this folder"),
+        "{err}"
+    );
+}
+
+/// A saved dashboard with one card whose rows Omni is asked for, as
+/// another machine wrote it.
+fn fetched_dashboard() -> String {
+    let call = r#"{"v":1,"form":"column","title":"July was the busiest month",
+        "claim":{"kind":"rank","tone":"good"},
+        "fields":{"x":"orders.created_at[month]","y":"orders.count"},
+        "data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.count"],"limit":6}}}"#;
+    tiles_intent::document::Document::from_call(call, "0123456789abcdef0123456789abcdef")
+        .unwrap()
+        .to_json()
+}
+
+// ADR-198: a saved dashboard Tiles did not save on this machine is shown
+// and asked about before the screen is taken; a no opens nothing, asks no
+// source for anything and ends well. With no terminal it is refused, and
+// so is a chart call file that holds the same query.
+#[test]
+fn no_means_nothing_fetched_and_exit_0() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-theirs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("theirs.tiles"), fetched_dashboard()).unwrap();
+    // No Omni is set up for this pane: a query would fail, and none is made.
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let env = [
+        ("HOME", home.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", home.to_str().unwrap()),
+    ];
+    for answer in [&b"n\r"[..], b"\r", b"maybe\r"] {
+        let mut pane = Pane::start_with(
+            "ask-first",
+            &["theirs".as_ref()],
+            &env,
+            (ROWS, COLS),
+            Some(&dir),
+        );
+        let asked = pane.wait_from(0, b"Open it and ask for these rows? [y/N] ");
+        let question = String::from_utf8_lossy(&pane.seen).replace("\r\n", "\n");
+        assert!(
+            question.contains("tiles pane: theirs.tiles was not saved by Tiles on this machine."),
+            "{question}"
+        );
+        assert!(
+            question.contains(
+                "  card 1, July was the busiest month: Omni topic orders; fields \
+                 orders.created_at[month], orders.count; at most 6 rows"
+            ),
+            "{question}"
+        );
+        pane.send(answer);
+        pane.wait_from(asked, b"tiles pane: not opened, and nothing was asked for");
+        let (status, out, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        assert!(!has(&out, b"\x1b[?1049h"), "the screen was never taken");
+        assert!(!has(&out, b"\x1b_G"), "no picture was drawn");
+        assert_eq!(trace, "", "no trace was begun");
+    }
+    // With no terminal to ask on it is refused, and the queries are not shown.
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "theirs.tiles"])
+        .current_dir(&dir)
+        .env("TILES_STATE_DIR", dir.join("state"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(out.stdout, b"");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "theirs.tiles was not saved by Tiles on this machine as it is, and opening it \
+             runs 1 query with your login"
+        ),
+        "{err}"
+    );
+    // The same queries as a chart call file are refused the same way.
+    let call = tiles_intent::document::Document::read(&fetched_dashboard())
+        .unwrap()
+        .to_call();
+    std::fs::write(dir.join("theirs.json"), call).unwrap();
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "theirs.json"])
+        .current_dir(&dir)
+        .env("TILES_STATE_DIR", dir.join("state"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    assert_eq!(out.stdout, b"");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "theirs.json is a chart call, and opening it runs 1 query with your login; open \
+             it from a terminal, which shows them and asks first"
+        ),
+        "{err}"
+    );
 }

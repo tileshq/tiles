@@ -14,8 +14,8 @@ use tiles_omni::replay::{ReplayServer, recorded};
 use tiles_term::input::{Event, Key, Parser, Paste};
 
 use super::super::{
-    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, SlowWarehouse, Watch, closes,
-    no_rows, noted, stamp, unwatched,
+    App, Content, Fail, Job, Lost, Not, OnQ, Rows, RowsJob, Saved, SlowWarehouse, Watch, closes,
+    no_rows, noted, saved, stamp, unwatched,
 };
 use super::{
     BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
@@ -357,6 +357,55 @@ fn a_failed_fetch_says_why_on_its_card() {
     });
 }
 
+// ADR-198 with ADR-220: a dashboard opened from its file waits for its
+// rows like any call, and what the file saved as focused is picked on its
+// cards once they are drawn; the pane goes on keeping the dashboard it was
+// opened from, so `w` saves that one again.
+#[test]
+fn the_first_cards_take_the_picks_their_file_saved() {
+    use tiles_intent::document::{Document, PlacedView};
+    const ID: &str = "0123456789abcdef0123456789abcdef";
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    // The second card holds its rows, so a pick on it is saved.
+    let json = board(BY_MONTH, BARS, None);
+    let mut doc = Document::from_call(&json, ID).unwrap();
+    let picked = (1, "day".to_string(), "Tue".to_string());
+    doc.set_view(&PlacedView {
+        focus: Some(picked.clone()),
+        ..PlacedView::default()
+    });
+    assert_eq!(doc.placed_view().focus, Some(picked.clone()));
+    let json = doc.to_call();
+    with_waiting(&json, &tty, &no_source, |app| {
+        app.keeps = saved::Keep::new(json.clone(), Some(doc.clone()), None, tty.folder.clone());
+        first_line(app, &tty);
+        let mut parser = Parser::new();
+        let job = read_at(&json, &client, &gate);
+        assert!(app.ask_first(&json, Some(job), &mut parser).unwrap());
+        // `w` saves no dashboard whose cards are not drawn yet.
+        let w = Event::Key(Key::Char('w'));
+        assert!(app.handle(std::slice::from_ref(&w)).unwrap());
+        assert_eq!(app.keeps.typing(), None);
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(line.contains("saved once its cards are drawn"), "{line}");
+        gate.open();
+        assert!(settle(app).unwrap());
+        let Content::Dashboard { state, .. } = &app.content else {
+            panic!("the cards are drawn");
+        };
+        let focus = state.focus.as_ref();
+        let focus = focus.map(|f| (f.card, f.column.clone(), f.value.clone()));
+        assert_eq!(focus, Some(picked));
+        assert_eq!(app.keeps.doc().map(|d| d.id.as_str()), Some(ID));
+        // Once the terminal answered that the cards are on screen.
+        assert!(app.handle(&[Event::DeviceAttributes, w]).unwrap());
+        assert_eq!(app.keeps.typing(), Some(""));
+    });
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
 // ADR-220: a warehouse is asked on the pane's own thread, after the
 // waiting cards are on screen and while the terminal is watched: what it
 // sent meanwhile is acted on, here a focus report, and the cards are there
@@ -365,7 +414,7 @@ fn a_failed_fetch_says_why_on_its_card() {
 fn a_warehouse_is_asked_on_the_pane_thread() {
     let asked = std::cell::Cell::new(0);
     let watched = std::cell::Cell::new(0);
-    let watch = |_: &mut Parser, ask: &mut dyn FnMut()| {
+    let watch = |_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()| {
         // The warehouse is asked inside the watch, and once.
         assert_eq!(asked.get(), 0);
         ask();
@@ -473,7 +522,7 @@ fn the_watch_ends_at_the_keys_that_close_a_pane() {
 fn a_second_card_is_asked_for_while_the_terminal_is_watched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static WATCHED: AtomicUsize = AtomicUsize::new(0);
-    fn watch(_: &mut Parser, ask: &mut dyn FnMut()) -> Vec<Event> {
+    fn watch(_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()) -> Vec<Event> {
         ask();
         WATCHED.fetch_add(1, Ordering::SeqCst);
         vec![Event::Focus(false), Event::Key(Key::Char('d'))]
@@ -497,6 +546,78 @@ fn a_second_card_is_asked_for_while_the_terminal_is_watched() {
         assert!(app.drilling.is_none() && !app.leaving);
     });
     assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
+// ADR-220 with ADR-197 and ADR-198: while a source holds the pane's thread,
+// `q` closes the pane there only where it would in the pane's own loop. With
+// the keys `?` shows up the first key closes them and nothing else, `q` too,
+// and only a `q` after it closes the pane; in a name being typed `q` is a
+// letter. Control-C and Control-D close it in all three.
+#[test]
+fn q_closes_a_pane_that_waits_only_where_it_would_at_any_time() {
+    let key = |c: char| Event::Key(Key::Char(c));
+    let (q, other) = (key('q'), key('x'));
+    assert_eq!(OnQ::Closes.takes(&q), (true, OnQ::Closes));
+    assert_eq!(OnQ::Closes.takes(&other), (false, OnQ::Closes));
+    assert_eq!(OnQ::ClosesKeys.takes(&q), (false, OnQ::Closes));
+    assert_eq!(OnQ::ClosesKeys.takes(&other), (false, OnQ::Closes));
+    // No key: the keys stay up.
+    for report in [Event::Focus(false), move_to(3, 4)] {
+        assert_eq!(OnQ::ClosesKeys.takes(&report), (false, OnQ::ClosesKeys));
+    }
+    assert_eq!(OnQ::Typed.takes(&q), (false, OnQ::Typed));
+    let enter = Event::Key(Key::Enter);
+    assert_eq!(OnQ::Typed.takes(&enter), (false, OnQ::Typed));
+    // Escape leaves the name, and a `q` after it closes the pane.
+    let escape = Event::Key(Key::Escape);
+    assert_eq!(OnQ::Typed.takes(&escape), (false, OnQ::Closes));
+    for on in [OnQ::Closes, OnQ::ClosesKeys, OnQ::Typed] {
+        for key in [Key::Interrupt, Key::EndOfInput] {
+            assert!(on.takes(&Event::Key(key)).0, "{on:?} {key:?}");
+        }
+    }
+
+    // What the pane tells its watch, and what it does with a `q` the watch
+    // left to it.
+    let told = std::cell::Cell::new(None);
+    let watch = |_: &mut Parser, on: OnQ, ask: &mut dyn FnMut()| {
+        ask();
+        told.set(Some(on));
+        vec![Event::Key(Key::Char('q'))]
+    };
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = OmniClient::new(server.config());
+    let (size, link, fetch) = ((40, 120), no_server(), omni(&client));
+    let shows = |open: &dyn Fn(&mut App<'_>), tty: &Screen| {
+        with_app_watched(BARS, size, &link, tty, &fetch, &no_rows, &watch, |app| {
+            first_line(app, tty);
+            open(app);
+            tty.written.borrow_mut().clear();
+            let stays = app.show(1, "0419a1", &mut Parser::new()).unwrap();
+            (stays, app.card.clone(), app.help, lines_written(tty))
+        })
+    };
+    let tty = Screen::default();
+    let (stays, card, ..) = shows(&|_| {}, &tty);
+    assert_eq!(told.get(), Some(OnQ::Closes));
+    assert!(!stays, "a q the watch read too late still closes the pane");
+    assert_eq!(card, "a1b2c3");
+
+    let keys = |app: &mut App<'_>| assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+    let (stays, card, help, _) = shows(&keys, &tty);
+    assert_eq!(told.get(), Some(OnQ::ClosesKeys));
+    assert!(stays && !help, "q closed the keys and nothing else");
+    assert_eq!(card, "0419a1");
+
+    let name = |app: &mut App<'_>| {
+        assert!(app.handle(&[Event::Key(Key::Char('w'))]).unwrap());
+        assert_eq!(app.keeps.typing(), Some(""));
+    };
+    let (stays, card, _, lines) = shows(&name, &tty);
+    assert_eq!(told.get(), Some(OnQ::Typed));
+    assert!(stays, "q is a letter of the name");
+    assert_eq!(card, "0419a1");
+    assert!(lines.iter().any(|l| l.contains("save as q")), "{lines:?}");
 }
 
 // ADR-220: while a drill's rows are asked for, the card stays as it was

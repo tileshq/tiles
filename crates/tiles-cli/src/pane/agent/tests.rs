@@ -320,7 +320,7 @@ fn a_pane_is_opened_read_and_replaced() {
     assert_eq!(
         said,
         "The pane is open on card a1b2c3, \"Orders\" (1 card). The user picked:\n\
-         - card 1 \"Orders\": focused a mark by region, row 2 of its data.rows, from 1"
+         - card 1 \"Orders\": highlighted a value by region, row 2 of its data.rows, from 1"
     );
     // Inbox 001: read by its card id, the same with the picks as JSON;
     // another card's is refused unasked.
@@ -331,8 +331,8 @@ fn a_pane_is_opened_read_and_replaced() {
     );
     assert_eq!(
         json.unwrap().to_string(),
-        "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\"column\":\"region\",\
-         \"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\"hidden\":[],\"sort\":[],\"title\":\
+        "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"hidden\":[],\"highlight\":{\"card\":1,\
+         \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\"sort\":[],\"title\":\
          \"Orders\"}}"
     );
     assert_eq!(
@@ -540,7 +540,7 @@ fn in_herdr(
 }
 
 const OLD_PICKS: &str = "On card a1b2c3, \"Orders\" (1 card), shown before it, the user picked:\n\
-                         - card 1 \"Orders\": focused a mark by region, row 2 of its data.rows, \
+                         - card 1 \"Orders\": highlighted a value by region, row 2 of its data.rows, \
                          from 1";
 
 #[test]
@@ -578,7 +578,7 @@ fn a_new_session_reads_no_pane_and_its_first_card_takes_the_split_of_the_one_bef
     in_herdr(&[Takes::Shows], std::process::id(), |agent, panes| {
         agent.open(ID, ROWS, &[]).unwrap();
         let said = agent.state(None, &[]).unwrap().0;
-        assert!(said.contains("focused a mark by region"), "{said}");
+        assert!(said.contains("highlighted a value by region"), "{said}");
         agent.forget();
         let none = "This session has opened no pane; pane_open opens one.".to_string();
         for card in [None, Some(ID), Some("d4e5f6")] {
@@ -789,9 +789,9 @@ fn a_card_the_session_before_had_loading_is_named_to_no_new_session() {
 }
 
 /// The JSON the first test reads of card a1b2c3 with [`focus`] picked.
-const OLD_JSON: &str = "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\
-                        \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\
-                        \"hidden\":[],\"sort\":[],\"title\":\"Orders\"}}";
+const OLD_JSON: &str = "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"hidden\":[],\"highlight\":{\
+                        \"card\":1,\"column\":\"region\",\"labels\":[],\"rows\":[2],\
+                        \"title\":\"Orders\"},\"sort\":[],\"title\":\"Orders\"}}";
 
 // ADR-073: the state reads the card the pane shows, or showed just before.
 #[test]
@@ -1057,7 +1057,7 @@ fn a_pane_that_does_not_answer_is_closed_once_the_new_one_is_up() {
             "The open pane could not take card d4e5f6: it did not answer. The pane is open on \
              card d4e5f6, in a split to the right in herdr. The pane on card a1b2c3 was closed.\n\
              On card a1b2c3, \"Orders\" (1 card), shown before it, the user picked:\n\
-             - card 1 \"Orders\": focused a mark by region, row 2 of its data.rows, from 1"
+             - card 1 \"Orders\": highlighted a value by region, row 2 of its data.rows, from 1"
         );
         assert!(start.elapsed() < super::ANSWER_WAIT + Duration::from_secs(2));
         let state = |n| Ask::State {
@@ -1591,7 +1591,7 @@ fn the_pane_on_screen_gives_the_json_of_a_card_both_panes_show() {
         );
         assert_eq!(
             json.unwrap().to_string(),
-            "{\"a1b2c3\":{\"cards\":0,\"drill\":[],\"focus\":null,\"hidden\":[],\"sort\":[],\
+            "{\"a1b2c3\":{\"cards\":0,\"drill\":[],\"hidden\":[],\"highlight\":null,\"sort\":[],\
              \"title\":\"\"}}"
         );
         assert_eq!(first.join().unwrap().last(), Some(&Ask::Close));
@@ -1718,7 +1718,7 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(said.contains("focused a mark by region"), "{said}");
+    assert!(said.contains("highlighted a value by region"), "{said}");
     drop(agent);
     user.join().unwrap();
 }
@@ -1853,7 +1853,7 @@ fn a_split_that_did_not_answer_and_started_no_pane_leaves_the_command() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(said.contains("focused a mark by region"), "{said}");
+    assert!(said.contains("highlighted a value by region"), "{said}");
     drop(agent);
     user.join().unwrap();
 }
@@ -1904,7 +1904,7 @@ fn in_tmux_nothing_is_run_and_the_reason_comes_before_a_linked_command() {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        assert!(said.contains("focused a mark by region"), "{said}");
+        assert!(said.contains("highlighted a value by region"), "{said}");
         // That pane takes another card, with nothing to run.
         let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
         assert!(said.starts_with("The pane now shows card d4e5f6"), "{said}");

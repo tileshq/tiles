@@ -39,7 +39,7 @@ pub use redraw::{
     saved_call, shown,
 };
 pub use request::BARE_TITLE;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub use result::pane_result;
 pub use result::{inline_instead, text_result};
 
@@ -394,6 +394,18 @@ pub fn call_asks(json: &str) -> Result<Asks, IntentError> {
         asks.warehouse |= r.warehouse().is_some();
     }
     Ok(asks)
+}
+
+/// The dashboard title and the cards of call `json` in the order drawn,
+/// read as the chart tool reads it and asking no source anything.
+///
+/// # Errors
+///
+/// The call breaks a rule.
+pub fn call_requests(json: &str) -> Result<(Option<String>, Vec<Request>), IntentError> {
+    let asked = request::requests(json)?;
+    let cards = asked.rows.into_iter().flatten().map(|(_, r)| r).collect();
+    Ok((asked.heading.map(|h| h.title), cards))
 }
 
 impl Call {

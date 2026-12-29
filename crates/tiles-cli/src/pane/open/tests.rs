@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use tiles_term::detect::Terminal;
 
 use super::{
-    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, ITERM2, Opened, PS, Place, Start, ghostty_at_least,
-    open, server_env,
+    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, ITERM2, NOT_SEEN, Opened, PS, Place, Start,
+    ghostty_at_least, open, server_env, split,
 };
 
 const PID: u32 = 400;
@@ -30,7 +30,8 @@ fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
     move |k| map.get(k).cloned()
 }
 
-/// Opens with `pairs` as the environment; `reply` answers each command.
+/// Opens with `pairs` as the environment, by the opener as built whether or
+/// not [`open`] runs it there (ADR-197); `reply` answers each command.
 /// Returns where, how it ended, and the commands run, `ps` left out.
 fn opened(
     pairs: &[(&str, &str)],
@@ -45,7 +46,7 @@ fn opened(
         reply(cmd)
     };
     let place = Place::of(&env).unwrap();
-    let how = open(
+    let how = split(
         place,
         &start(&["/opt/tiles", "pane", "a1b2c3"]),
         &env,
@@ -1330,5 +1331,101 @@ fn the_ported_scripts_carry_their_notice() {
     for script in [GHOSTTY, ITERM2] {
         assert!(script.contains("Copyright 2026 Zenbu Labs, Inc."));
         assert!(script.contains("Permission is hereby granted, free of charge"));
+    }
+}
+
+// ADR-197: Tiles splits only the terminals whose split was seen working
+// live: herdr, kitty, Ghostty and iTerm2. WezTerm and Rex, whose openers
+// split under the same environment, get the command and are asked nothing,
+// `ps` included; every other place runs nothing, as before. Each place is
+// opened under one environment in which every opener splits.
+#[test]
+fn only_the_terminals_seen_splitting_live_are_split() {
+    let pairs = [
+        ("TERM_PROGRAM", "ghostty"),
+        ("TERM_PROGRAM_VERSION", "1.4.0"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("KITTY_WINDOW_ID", "2"),
+        ("KITTY_LISTEN_ON", "unix:/tmp/kitty-9"),
+        ("WEZTERM_PANE", "4"),
+        ("REX_BLOCK", "block:1"),
+    ];
+    let env = env(&pairs);
+    let tree = processes(GHOSTTY_APP);
+    let reply = |cmd: &Cmd| {
+        Ok(tree(cmd).unwrap_or_else(|| match cmd.program.as_str() {
+            "herdr" if cmd.args[1] == "split" => {
+                r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into()
+            }
+            "wezterm" => WEZTERM_LIST.into(),
+            "/usr/bin/osascript" if cmd.args.get(5).map(String::as_str) == Some("list") => {
+                "B\t/dev/ttys001\n".into()
+            }
+            "/usr/bin/osascript" => "ok\n".into(),
+            _ => String::new(),
+        }))
+    };
+    let start = start(&["/opt/tiles", "pane", "a1b2c3"]);
+    let places = [Place::Herdr, Place::Tmux]
+        .into_iter()
+        .chain(Terminal::ALL.into_iter().map(Place::Terminal));
+    let mut seen = Vec::new();
+    for place in places {
+        let ran = RefCell::new(Vec::new());
+        let run = |cmd: &Cmd| {
+            ran.borrow_mut().push(cmd.clone());
+            reply(cmd)
+        };
+        let how = open(place, &start, &env, &run, PID);
+        if how == Opened::Split {
+            assert!(!ran.borrow().is_empty(), "{place:?}");
+            seen.push(place);
+            continue;
+        }
+        assert!(matches!(how, Opened::ByHand(_)), "{place:?}: {how:?}");
+        assert_eq!(*ran.borrow(), [], "{place:?} ran a command");
+        let unseen = matches!(place, Place::Terminal(Terminal::Wezterm | Terminal::Rex));
+        if unseen {
+            assert_eq!(by_hand(how), NOT_SEEN, "{place:?}");
+            assert_eq!(
+                split(place, &start, &env, &run, PID),
+                Opened::Split,
+                "{place:?}: its opener as built splits here"
+            );
+        } else {
+            assert_ne!(by_hand(how), NOT_SEEN, "{place:?}");
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            Place::Herdr,
+            Place::Terminal(Terminal::Kitty),
+            Place::Terminal(Terminal::Ghostty),
+            Place::Terminal(Terminal::Iterm2),
+        ]
+    );
+}
+
+// A long path of the terminal's program or of `tiles run` is listed whole:
+// ps cuts a command at the window's width wherever one of its streams is a
+// terminal or COLUMNS is set, unless it is asked for as many columns as it
+// takes, and a cut command hides the terminal or the wrapper, so the split
+// is refused.
+#[test]
+fn ps_is_asked_for_every_command_whole() {
+    let asked = RefCell::new(Vec::new());
+    let tree = processes(GHOSTTY_APP);
+    let run = |cmd: &Cmd| {
+        assert_eq!(cmd.program, PS);
+        asked.borrow_mut().push(cmd.args.clone());
+        Ok(tree(cmd).unwrap_or_default())
+    };
+    let above = Above::of(&run, PID);
+    assert_eq!(above.failed, None);
+    let asked = asked.into_inner();
+    assert_eq!(asked.len(), 5);
+    for args in asked {
+        assert_eq!(args[..3], ["-ww", "-o", "ppid=,tty=,command="], "{args:?}");
     }
 }

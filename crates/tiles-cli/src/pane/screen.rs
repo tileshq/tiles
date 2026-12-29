@@ -423,18 +423,20 @@ impl Signals {
     /// `parser`: for a source that may take long to answer and cannot be
     /// asked from another thread (ADR-220). A key that closes the pane, the
     /// end of input or a signal that ends it gives the screen back and ends
-    /// the process there, as `q` ends the pane, without waiting for `ask`.
-    /// Returns what else the terminal sent meanwhile, in the order it came,
-    /// for the pane to act on. A resize, a stop and the line to the server
-    /// wait for `ask`. Where no thread can be started `ask` runs unwatched.
-    pub fn watched(&self, parser: &mut Parser, ask: &mut dyn FnMut()) -> Vec<Event> {
+    /// the process there, as `q` ends the pane, without waiting for `ask`;
+    /// `q` itself only as `q` says, since the keys `?` shows and a name
+    /// being typed take it as their own. Returns what else the terminal
+    /// sent meanwhile, in the order it came, for the pane to act on. A
+    /// resize, a stop and the line to the server wait for `ask`. Where no
+    /// thread can be started `ask` runs unwatched.
+    pub fn watched(&self, parser: &mut Parser, q: super::OnQ, ask: &mut dyn FnMut()) -> Vec<Event> {
         let Ok((asked, done)) = std::io::pipe() else {
             ask();
             return Vec::new();
         };
         std::thread::scope(|scope| {
             let watch =
-                std::thread::Builder::new().spawn_scoped(scope, || self.watch(&asked, parser));
+                std::thread::Builder::new().spawn_scoped(scope, || self.watch(&asked, parser, q));
             ask();
             // The thread that watches ends once nothing can write here.
             drop(done);
@@ -447,10 +449,16 @@ impl Signals {
     }
 
     /// Reads the terminal with `parser` until `asked` ends, and returns
-    /// what it sent; ends the process at what closes the pane. An ESC with
-    /// nothing after it is the Escape key after [`super::ESCAPE_WAIT`], as
-    /// in the pane's own loop, so a `q` typed after it is a `q`.
-    fn watch(&self, asked: &std::io::PipeReader, parser: &mut Parser) -> Vec<Event> {
+    /// what it sent; ends the process at what closes the pane, a `q` as `q`
+    /// says. An ESC with nothing after it is the Escape key after
+    /// [`super::ESCAPE_WAIT`], as in the pane's own loop, so a `q` typed
+    /// after it is a `q`.
+    fn watch(
+        &self,
+        asked: &std::io::PipeReader,
+        parser: &mut Parser,
+        mut q: super::OnQ,
+    ) -> Vec<Event> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
         let mut sent = Vec::new();
@@ -485,8 +493,12 @@ impl Signals {
                     Ok(None) => end(),
                     Err(_) => return sent,
                 }
-                if sent.iter().skip(from).any(super::closes) {
-                    end();
+                for event in &sent[from..] {
+                    let (ends, next) = q.takes(event);
+                    if ends {
+                        end();
+                    }
+                    q = next;
                 }
             }
             if done {

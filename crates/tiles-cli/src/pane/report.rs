@@ -212,7 +212,7 @@ impl Report {
     }
 
     /// The report as one small JSON object keyed by card id `id`, the same
-    /// for any reader, the agent's tool or a shell: the focused value, the
+    /// for any reader, the agent's tool or a shell: the highlighted value, the
     /// hidden series, each card's sort and its drill path, each by the card's
     /// number and title as the model gave them, its column, the positions of
     /// rows the model sent, and labels only where the user opted in. Every
@@ -249,7 +249,7 @@ impl Report {
         let mut card = json!({
             "title": text(&self.title),
             "cards": self.cards,
-            "focus": focus,
+            "highlight": focus,
             "hidden": hidden,
             "sort": sort,
             "drill": drill,
@@ -276,7 +276,7 @@ impl Report {
         let s = |n: usize| if n == 1 { "" } else { "s" };
         for p in &self.picks {
             let what = match &p.what {
-                What::Focus { column } => format!("focused a mark by {}", text(column)),
+                What::Focus { column } => format!("highlighted a value by {}", text(column)),
                 What::Hidden { column, series } => {
                     format!("hid {series} series of {}", text(column))
                 }
@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn the_json_read_names_the_focused_value_by_column_and_rows() {
         assert_eq!(
-            json_of(0)["focus"],
+            json_of(0)["highlight"],
             serde_json::json!({
                 "card": 1, "title": "Orders by region", "column": "region",
                 "rows": [2, 3], "labels": [],
@@ -436,7 +436,7 @@ mod tests {
         );
         // On a fetched card, by its column alone.
         assert_eq!(
-            json_of(1)["focus"],
+            json_of(1)["highlight"],
             serde_json::json!({
                 "card": 2, "title": "Revenue by region", "column": "orders.region",
                 "rows": [], "labels": [],
@@ -483,13 +483,35 @@ mod tests {
         );
     }
 
+    // ADR-222: the agent reads a picked value in the status line's words,
+    // highlighted, in the words and as the JSON's key; nothing says focus.
+    #[test]
+    fn a_picked_value_reads_as_highlighted_in_the_words_and_the_json() {
+        let call = call();
+        let r = report(&call, &picked(&call, 0), &[]);
+        let words = r.words("a1b2c3");
+        assert!(
+            words.contains(
+                "- card 1 \"Orders by region\": highlighted a value by region, rows 2, 3"
+            ),
+            "{words}"
+        );
+        let json = r.by_card("a1b2c3");
+        assert_eq!(json["a1b2c3"]["highlight"]["column"], "region", "{json}");
+        let said = format!("{words}{json}");
+        assert!(!said.contains("focus"), "{said}");
+        let nothing = report(&call, &State::default(), &[]).by_card("a1b2c3");
+        assert!(nothing["a1b2c3"]["highlight"].is_null(), "{nothing}");
+        assert!(nothing["a1b2c3"].get("focus").is_none(), "{nothing}");
+    }
+
     #[test]
     fn the_json_read_of_nothing_picked_is_keyed_by_the_card_and_empty() {
         let call = call();
         assert_eq!(
             report(&call, &State::default(), &[]).by_card("a1b2c3"),
             serde_json::json!({ "a1b2c3": {
-                "title": "Orders by region", "cards": 2, "focus": null,
+                "title": "Orders by region", "cards": 2, "highlight": null,
                 "hidden": [], "sort": [], "drill": [],
             } })
         );
@@ -550,7 +572,7 @@ mod tests {
         assert_eq!(
             r.words("a1b2c3"),
             "The pane is open on card a1b2c3, \"Orders by region\" (2 cards). The user picked:\n\
-             - card 1 \"Orders by region\": focused a mark by region, rows 2, 3 of its data.rows, from 1\n\
+             - card 1 \"Orders by region\": highlighted a value by region, rows 2, 3 of its data.rows, from 1\n\
              - card 1 \"Orders by region\": hid 1 series of method, rows 3, 4 of its data.rows, from 1\n\
              - card 2 \"Revenue by region\": sorted smallest first\n\
              - card 2 \"Revenue by region\": drilled 1 level, to orders.created_at[week]\n\

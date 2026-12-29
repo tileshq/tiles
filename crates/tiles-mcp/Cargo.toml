@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The nightly channel's builds, which tiles-cli's `nightly` turns on here:
+# they carry the pane's tools, which a stable release leaves out until the
+# pane launches (ADR-197).
+nightly = []
+
 [dependencies]
 serde_json.workspace = true
 tiles-engine.workspace = true
