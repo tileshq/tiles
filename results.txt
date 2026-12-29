@@ -1,0 +1,92 @@
+VM-A
+A387g Option sent as Alt: Alt-] and then q closes the pane, Ghostty
+plain build, --profile pane
+PR 387 at d710fe0c, PR head now d710fe0c
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after A387g: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  pinned heads match the PR heads
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  start still pixel size 1280x800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse d710fe0c544dd85b94ad0cd776d45cef0c63cf49
+  first cargo build --profile pane wall 47.89 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 4e311452245e4e6e452b6b88f194c382a504802a8476696445fd739a0978c805
+  later heads shared the target folder; their first cargo runs stayed Fresh on the 387 binary, so those heads were rebuilt after touching their sources. A387g uses the 387 binary copied before those rebuilds.
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Tips banner seen on the step 0 still; not clicked
+
+asked 150x39
+size.txt 150 cols, 39 rows
+fits A387g: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+ps row: 38677 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+prompts_now: dialogs none at start, before open, and at the window. No click.
+
+step 1 PASS: window opened at 150x39, size.txt 150 39, fits inside the frame
+step 2 PASS: readback 1b 5d. Still A387g-1-readback shows the pane already drawn, because keys.py returned and the pane started before the still. keys.py printed read 1b 5d.
+step 3 PASS: pane drawn after 1 s. Still A387g-2-pane shows the Payments, Q2 2026 dashboard. start terminal=ghostty pixels=yes cell=8x17 scale=1. size rows=39 cols=150.
+step 4: still A387g-3-alt shows the same dashboard still open after Alt-]. Trace since step 3:
+  3275.199 read bytes=2 reports=0
+  3326.426 alt waited_ms=51.2
+step 5 PASS: exit.txt pane exit 0 within 1 s of q. Still A387g-4-q shows keys.py: read 1b 5d and pane exit 0, with the pane gone.
+PASS lines: read bytes=2 reports=0, alt waited_ms=51.2, read bytes=1 reports=0, pane exit 0.
+trace:
+  290.160 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  290.656 size waited_ms=0.008 rows=39 cols=150
+  290.980 begin update=1 kind=first
+  300.997 rss kb=21920
+  301.096 cpu ms=60.0
+  310.063 draw update=1 kind=first card=0
+  312.988 draw update=1 kind=first card=1
+  315.577 draw update=1 kind=first card=2
+  317.863 draw update=1 kind=first card=3
+  322.829 draw update=1 kind=first card=4
+  325.201 draw update=1 kind=first card=5
+  327.358 draw update=1 kind=first card=6
+  329.512 draw update=1 kind=first card=7
+  331.684 draw update=1 kind=first card=8
+  332.089 writing update=1 kind=first
+  334.393 write update=1 kind=first bytes=232106 cards=9
+  1309.925 rss kb=27408
+  1309.979 cpu ms=100.0
+  2329.434 rss kb=27408
+  2329.619 cpu ms=100.0
+  3275.199 read bytes=2 reports=0
+  3326.426 alt waited_ms=51.2
+  3336.547 rss kb=27408
+  3336.574 cpu ms=100.0
+  4343.619 rss kb=27408
+  4343.654 cpu ms=100.0
+  4480.113 read bytes=1 reports=0
+
+A387g PASS
+
+Timings:
+  build 387 wall 47.89 s
+  pane drawn after 1 s
+  A387g start 2026-12-29T09:23:42Z
+  A387g end 2026-12-29T09:23:54Z
+  A387g job wall 11.65 s
+
+gh auth status before A387g push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 17

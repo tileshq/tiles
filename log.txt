@@ -1,0 +1,9 @@
+09:23:42Z screen 1280x800, visible frame 1280x699 at 0,30
+09:23:42Z whole-screen still A387g-start
+09:23:46Z fits A387g: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:23:48Z still A387g-1-readback (window 636)
+09:23:48Z pane drawn after 1 s
+09:23:50Z still A387g-2-pane (window 636)
+09:23:51Z still A387g-3-alt (window 636)
+09:23:53Z still A387g-4-q (window 636)
+09:23:54Z stopped pid 38677
