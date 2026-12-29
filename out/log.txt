@@ -1,0 +1,19 @@
+09:14:38Z screen 1280x800, visible frame 1280x699 at 0,30
+09:14:41Z fits G224-top: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:14:41Z card line in /Users/lume/b47r/out/G224/G224-top-trace.txt after 1 s
+09:14:42Z still G224-top-1-card (window 602)
+09:14:43Z still G224-top-2-typed (window 602)
+09:14:46Z still G224-top-3-quit (window 602)
+09:14:47Z stopped pid 35564
+09:14:50Z fits G224-mid: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:14:50Z card line in /Users/lume/b47r/out/G224/G224-mid-trace.txt after 1 s
+09:14:51Z still G224-mid-1-card (window 612)
+09:14:52Z still G224-mid-2-typed (window 612)
+09:14:54Z still G224-mid-3-quit (window 612)
+09:14:55Z stopped pid 35681
+09:14:59Z fits G224-last: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:14:59Z card line in /Users/lume/b47r/out/G224/G224-last-trace.txt after 1 s
+09:15:00Z still G224-last-1-card (window 622)
+09:15:01Z still G224-last-2-typed (window 622)
+09:15:03Z still G224-last-3-quit (window 622)
+09:15:04Z stopped pid 35795

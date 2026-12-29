@@ -1,0 +1,112 @@
+VM-A
+G224 R-T1 #203: the start and the quit
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 9.2% (not readable live)
+Grok weekly % after G224: 9.2% (not readable live)
+B48 cleanup: deleted /Users/lume/b48; du before 1164548 KB (1.1G); df avail rose 95056 KB; worktree was already unregistered
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Brief and rig from scratch/grok-b47r-brief at dc10c21382adadb845d9421327fbb2047ba5960a
+  b47r/brief.md sha256 84b3ba700dc807c08f5c9a70be49419075da5e6d651098f26b9c6a494fbcaab5
+  b47r/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b47r/rig/rc1.sh sha256 d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b47r/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b47r/rig/quiet.py sha256 f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  b47r/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b47r/rig/wide5.json sha256 bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  b47r/rig/wide6.json sha256 ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  inline.py and bar.json rechecked before G224; both matched
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Ghostty 1.4.0
+  Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+  no Gatekeeper dialog
+
+GD doctor route used by G224: ghostty, kitty-placeholders, cell 8x17, scale 1
+actual doctor render route: kitty-placeholders
+
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+Open args: the brief's Ghostty args, plus --window-save-state=never.
+prompts_now G224-start: dialogs none. No system prompt clicked.
+CARD_SCALE=0.5. Each answer names a bar card 58x11 cells.
+
+ps rows used:
+  35564 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  35681 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  35795 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  full ps dumps not staged (P7)
+
+Run G224-top
+  asked 100x39; size.txt 100 cols, 39 rows; needs at least 33 rows
+  fits G224-top: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  answer: Tiles drew "Germany leads revenue by region" as a bar card (id 492072, 58x11 cells).
+  status: tiles run exit 0
+  window stayed open for the quit still
+  step 1 PASS: still G224-top-1-card shows the card under stand-in reply, covering the block rows, with after the block 1 to 3 right under the card. Still G224-top-2-typed shows the same card and typed under the three after lines. Still G224-top-3-quit shows no shell seq lines, then stand-in reply, the card rows blank, the three after lines, typed, tiles run exit 0, and bash-3.2$. No picture and no [tile: text.
+  session: tiles session 187f53abc8c3a1f0 on the kitty-placeholders route, 39 rows by 100 columns
+      371.2 492072 whole: its block is on screen with its card
+
+Run G224-mid
+  asked 100x39; size.txt 100 cols, 39 rows; needs at least 33 rows
+  fits G224-mid: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  answer: Tiles drew "Germany leads revenue by region" as a bar card (id 856f66, 58x11 cells).
+  status: tiles run exit 0
+  window stayed open for the quit still
+  step 1 PASS: stills G224-mid-1-card and G224-mid-2-typed show the harness screen from the top: the card under stand-in reply, the three after lines under the card, and typed under them on the typed still. The seq lines are hidden while the session runs. Still G224-mid-3-quit shows 1 to 15 back, then stand-in reply, the card rows blank, the three after lines, typed, tiles run exit 0, and bash-3.2$. A Last login line sits above 1. No picture and no [tile: text.
+  session: tiles session 187edcadc4fb54d0 on the kitty-placeholders route, 39 rows by 100 columns
+      412.5 856f66 whole: its block is on screen with its card
+
+Run G224-last
+  asked 100x39; size.txt 100 cols, 39 rows; needs at least 33 rows
+  fits G224-last: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  answer: Tiles drew "Germany leads revenue by region" as a bar card (id a408fe, 58x11 cells).
+  status: tiles run exit 0
+  window stayed open for the quit still
+  step 1 PASS: stills G224-last-1-card and G224-last-2-typed show the card under stand-in reply, the three after lines under the card, and typed under them on the typed still. Still G224-last-3-quit shows the end of 1 to 200 (184 through 200), then stand-in reply, the card rows blank, the three after lines, typed, tiles run exit 0, and bash-3.2$. No picture and no [tile: text.
+  session: tiles session 187e4aafcff916b8 on the kitty-placeholders route, 39 rows by 100 columns
+      377.4 a408fe whole: its block is on screen with its card
+
+step 2 NOT RUN: split below. B47 passed both PASS lines on scratch/grok-b47-G224, stills G224-split-3-typed and G224-split-4-closed.
+G224 PASS: step 1 PASS in all three runs, with step 2 PASS from B47.
+
+Timings:
+  each card line after 1 s
+  G224 start 2026-12-29T09:14:38Z
+  G224 end 2026-12-29T09:15:25Z
+  G224 job wall 47.27 s
+
+gh auth status before G224 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 31
