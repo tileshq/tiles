@@ -1,0 +1,59 @@
+321.962 start terminal=ghostty pixels=yes cell=8x17 scale=1
+322.118 size waited_ms=0.003 rows=33 cols=23
+322.232 begin update=1 kind=first
+326.672 rss kb=22288
+326.738 cpu ms=20.0
+328.431 writing update=1 kind=first
+328.526 write update=1 kind=first bytes=264 cards=0
+1331.704 rss kb=22848
+1331.730 cpu ms=20.0
+2044.325 read bytes=3 reports=0
+2045.512 read bytes=3 reports=0
+2045.718 winch size=45x83
+2045.765 begin update=2 kind=resize
+2051.726 draw update=2 kind=resize card=0
+2052.707 draw update=2 kind=resize card=1
+2053.447 draw update=2 kind=resize card=2
+2054.275 draw update=2 kind=resize card=3
+2055.813 draw update=2 kind=resize card=4
+2056.877 draw update=2 kind=resize card=5
+2058.157 draw update=2 kind=resize card=6
+2059.737 draw update=2 kind=resize card=7
+2059.960 writing update=2 kind=resize
+2063.247 write update=2 kind=resize bytes=149338 cards=8
+2063.422 read bytes=9 reports=0
+2082.092 winch size=30x23
+2082.154 begin update=3 kind=resize
+2084.192 writing update=3 kind=resize
+2084.247 write update=3 kind=resize bytes=264 cards=0
+2084.294 read bytes=9 reports=0
+2104.017 read bytes=3 reports=0
+2340.144 rss kb=25776
+2340.190 cpu ms=40.0
+2629.338 read bytes=15 reports=0
+2645.310 read bytes=15 reports=0
+2647.847 winch size=45x83
+2647.922 begin update=4 kind=resize
+2652.506 draw update=4 kind=resize card=0
+2653.284 draw update=4 kind=resize card=1
+2653.934 draw update=4 kind=resize card=2
+2654.466 draw update=4 kind=resize card=3
+2655.855 draw update=4 kind=resize card=4
+2656.754 draw update=4 kind=resize card=5
+2657.661 draw update=4 kind=resize card=6
+2659.401 draw update=4 kind=resize card=7
+2659.648 writing update=4 kind=resize
+2662.066 write update=4 kind=resize bytes=149338 cards=8
+2662.121 read bytes=9 reports=0
+3348.809 rss kb=25792
+3348.841 cpu ms=50.0
+4356.238 rss kb=25792
+4356.271 cpu ms=50.0
+5362.873 rss kb=25776
+5362.908 cpu ms=50.0
+6195.381 read bytes=3 reports=0
+6369.813 rss kb=25776
+6369.853 cpu ms=50.0
+7377.297 rss kb=25776
+7377.342 cpu ms=50.0
+7395.445 read bytes=1 reports=0

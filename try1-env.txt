@@ -1,0 +1,7 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b50r/ws/S386-83/cache
+S=/Users/lume/b50r/src/0a9fae63
+T=/Users/lume/b50r/bin/386/tiles
+TILES_SCALE=1

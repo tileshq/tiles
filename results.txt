@@ -1,0 +1,96 @@
+VM-A
+S386 first-screen stills at 83x45, 124x45 and 81x45 on the 1x screen, Ghostty non-native fullscreen
+plain build, --profile pane
+PR 386 at 0a9fae63, PR head now 0a9fae63
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after S386: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  pinned heads match the PR heads
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse 0a9fae6396d3fe9ae9bbd4b534554332926e2309
+  first shared-target cargo build --profile pane wall 0.09 s exit 0, binary sha256 matched the 387 binary
+  sources touched, same cargo build --profile pane rerun, wall 31.82 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 a4b40e5c322aaa6dcceebeb24bb5dda3feb11175b92d9c6368e08883da11b7b9
+  dep-info after the rerun pointed at src/0a9fae63
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  pad.sh b53d2a9a5a7497061e1e6969fdedfc7155de8b288168eb6ee763e92a6474bec0
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Tips banner on the start still and on the fullscreen stills; not clicked
+
+Probe:
+  asked 100x30
+  size.txt 100 cols, 30 rows
+  fits S386-probe: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+  ps row: 41898 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  pane drawn after 1 s
+  start terminal=ghostty pixels=yes cell=8x17 scale=1
+  size rows=30 cols=100
+  CW=8 CH=17
+  echo 1280 800 8 17
+  exit.txt pane exit 0
+  window closed by pid 41898
+
+S386-83 try 1:
+  paddings --window-padding-x=308 --window-padding-y=17
+  ps row: 42049 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  geometry 0, 0, 1280, 800
+  size.txt 23 cols, 33 rows
+  trace size line rows=33 cols=23
+  later winch size=45x83, then winch size=30x23, then winch size=45x83
+  pane drawn after 1 s
+  start terminal=ghostty pixels=yes cell=8x17 scale=1
+  still try1-S386-83-1-first shows Acme Cloud Q4 2026, the heading and seven cards whole, no down count, status click a value to highlight it on every chart. Tips banner at the top right, not clicked.
+  End: trace has no kind=scroll. still try1-S386-83-2-end shows the same screen.
+  size line and size.txt did not read rows=45 cols=83, so the window was closed and opened once more.
+  padding change: x 308 + (23-83)*8/2 = 68; y 17 + (33-45)*17/2 = -85
+
+S386-83 try 2:
+  paddings --window-padding-x=68 --window-padding-y=-85
+  ps row: 42251 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  geometry 400, 130, 480, 302
+  size.txt 83 cols, 35 rows
+  trace size line rows=46 cols=143
+  later winch size=40x143 and winch size=46x143
+  Ghostty Configuration Errors window: 1 error(s) was found while loading the configuration. window-padding-y: invalid value "-85". Buttons Ignore and Reload Configuration. Neither was clicked. The window was closed by pid 42251.
+  still S386-83-1-first and S386-83-2-end show that configuration error over the dashboard. The cards are not the 83x45 first screen.
+  second miss: S386-83 VOID (size)
+  the configuration error also makes every S386 run VOID (rig)
+
+S386-83 VOID (rig)
+S386-124 VOID (rig): not opened after the configuration error
+S386-81 VOID (rig): not opened after the configuration error
+
+prompts_now: dialogs none at start, probe, both 83 opens, and after the configuration window closed. No allowed click was used. The configuration error buttons were not clicked.
+
+S386 VOID
+
+Timings:
+  build 386 wall 31.82 s
+  probe pane drawn after 1 s
+  S386-83 try1 pane drawn after 1 s
+  S386-83 try2 pane drawn after 1 s
+  S386 start 2026-12-29T09:30:40Z
+  S386 end 2026-12-29T09:31:57Z
+  S386 job wall 77.28 s
+
+gh auth status before S386 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 30

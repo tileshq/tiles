@@ -1,0 +1,66 @@
+== prompts_now 09:30:40Z (S386-start)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:30:40Z (S386-probe-before-open)
+dialogs: none
+701 pid 191 layer 2147483630 Window Server: StatusIndicator
+700 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:30:44Z (S386-probe-window)
+dialogs: none
+701 pid 191 layer 2147483630 Window Server: StatusIndicator
+700 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+706 pid 41898 layer 0 Ghostty: /Users/lume/b50r/S386-probe.sh
+== prompts_now 09:30:53Z (S386-83-before-open)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:30:57Z (S386-83-window)
+dialogs: none
+14 pid 728 layer 21 Notification Center: Notification Center
+718 pid 42049 layer 0 Ghostty: 
+716 pid 42049 layer 0 Ghostty: /Users/lume/b50r/S386-83.sh
+== prompts_now 09:31:30Z (S386-83-try2-before-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:31:34Z (S386-83-try2-window)
+dialogs: none
+748 pid 42251 layer 101 Ghostty: Configuration Errors
+14 pid 728 layer 21 Notification Center: Notification Center
+751 pid 42251 layer 0 Ghostty: 
+749 pid 42251 layer 0 Ghostty: /Users/lume/b50r/S386-83.sh
+== prompts_now 09:31:57Z (S386-after-config-error)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
