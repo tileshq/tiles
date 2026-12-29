@@ -1,0 +1,28 @@
+== prompts_now 08:14:40Z (GO-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:14:56Z (GO-before-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:14:59Z (GO-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+65 pid 4277 layer 0 Ghostty: OpenCode

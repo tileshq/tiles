@@ -1,0 +1,37 @@
+GO: OpenCode in Ghostty (R-T1)
+RC v0.4.0 release binary
+Grok weekly % at start: <0.1% (not readable live on this VM)
+Grok weekly % at GO end: <0.1% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+release published 2026-12-28T22:50:08Z, isPrerelease false, all 8 assets present
+RC binary tiles 0.4.0, Design pack 3, sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+file Mach-O 64-bit executable arm64, xattr none, codesign adhoc
+Ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+
+OpenCode installed to /Users/lume/.opencode/bin/opencode, version 2.6.7, no sign-in.
+ocfree in bash: OpenCode free model opencode/flint-v1.1-free answers pong. Readiness wall 2.4s.
+A first ocfree call from zsh did not split the candidate list; the bash call is the one used.
+
+Window asked 120x50. size.txt: 120 cols, 39 rows.
+Asked rows 50, given 39, outside give or take 1 row.
+Window given 964x699 at 0,30. The 800 px screen cannot hold 50 rows of 17 px plus chrome.
+Ghostty window open wall 3.12s
+pid 4277 /Applications/Ghostty.app/Contents/MacOS/ghostty
+frontpid 4277
+
+prompts_now GO-start, GO-before-window, GO-window: dialogs none.
+Still GO-start: desktop, Tips notification, no dialog.
+Still GO-1-ready: OpenCode 2.6.7 input box, Build · Flint 1.1 Free, path /Users/lume/b47/ws/GO. No card yet.
+Still GO-size-void: same OpenCode ready screen.
+
+GO VOID for size. Steps 3, 4, 5, 5b, 6 and 7 NOT RUN because the run is VOID for size.
+gh auth status before GO push: logged at push time
+guard: nothing dropped
+wall: GO start 2026-12-29T08:14:40Z
+GO wall end 2026-12-29T08:15:56Z
+gh auth status before GO push: Logged in to github.com account cursor
