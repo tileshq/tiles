@@ -1,0 +1,145 @@
+S386: PR 386 first-screen stills at 124x45 and 81x45 on the 1x screen
+plain build, --profile pane
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at S386 end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A for RC jobs, TAG=v0.4.0. This job is a plain pane build.
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+PR heads match the pinned shas.
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Build
+PR 386 at 0a9fae6396d3fe9ae9bbd4b534554332926e2309, PR head now 0a9fae63
+git rev-parse HEAD: 0a9fae6396d3fe9ae9bbd4b534554332926e2309
+shared-folder first build finished in 0.11 s and reused the 388 binary, sha256 f7e7d1d9a65df32cb7d36e921852e13d348510d08e8d380eae5edb78d862385c
+touch main.rs and rebuild: 14.33 s, sha256 still f7e7d1d9a65df32cb7d36e921852e13d348510d08e8d380eae5edb78d862385c
+separate rebuild: start 2026-12-29T10:22:09Z end 2026-12-29T10:22:55Z exit 0, wall 46 s
+--version: tiles 0.0.0
+sha256: 125d615751b57ff7eae110d2fb94ecc013692a61eea2d0aa21b56353d8b9a6d0
+plain build, --profile pane
+
+Ghostty 1.4.0. Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+
+Pre-job
+prompts_now S386-start (10:27:26Z): dialogs none. Whole-screen still S386-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Probe
+open Ghostty 100x30. ps: 7600 Ghostty. fits S386-probe: window 804x546 at 0,183, inside the frame.
+size.txt: 100 cols, 30 rows.
+start terminal=ghostty pixels=yes cell=8x17 scale=1
+size waited_ms=0.001 rows=30 cols=100
+pane drawn after 1 s. typ q. pane exit 0. Still S386-probe-quit: pane exit 0.
+SW SH CW CH: 1280 800 8 17
+stopapp 7600.
+
+S386-124
+try 1 paddings --window-padding-x=144 --window-padding-y=17
+ps: 7767 Ghostty. geometry 0, 0, 1280, 800. Fullscreen, fits not applied.
+pane drawn after 1 s.
+size and winch:
+  start terminal=ghostty pixels=yes cell=8x17 scale=1
+  size waited_ms=0.002 rows=33 cols=64
+  winch size=45x124
+  winch size=30x64
+  winch size=45x124
+settled 45 124. Exactly 45 x 124. No retry.
+size.txt at open: 64 cols, 33 rows (written before fullscreen settled; settled line is the judge).
+frontpid 7767. Wait 2 s. whole S386-124-1-first.
+Still: heading Acme Cloud · Q4 2026. Seven cards whole: three scorecards ($412K, 1,284, 2.1%), weekly signups trend, Enterprise bar chart, churn line, Alder Freight table. Nothing overlapping. Status line: click a value to highlight it on every chart. q close. No down count.
+Tips notification sits in the top-right padding and does not cover a card end.
+kc 119 End. whole S386-124-2-end: the same screen. Trace after End: no kind=scroll. read bytes=3.
+typ q. pane exit 0. stopapp 7767.
+
+S386-124 PASS
+Heading and all seven cards whole, no down count, End did not scroll.
+
+S386-81
+try 1 paddings --window-padding-x=316 --window-padding-y=17
+ps: 8076 Ghostty. geometry 0, 0, 1280, 800.
+pane drawn after 1 s.
+start terminal=ghostty pixels=yes cell=8x17 scale=1
+size waited_ms=0.002 rows=39 cols=81
+winch size=45x81
+settled 45 81. Exactly 45 x 81. No retry.
+size.txt at open: 81 cols, 39 rows.
+frontpid 8076. Wait 2 s. whole S386-81-1-first.
+Still: heading and the cards that fit. Status line: click a value, down 3 more cards, scroll, q close. The bar chart and the churn line are cut at the view's bottom edge. Nothing overlapping.
+Tips notification in the top-right padding.
+kc 119 End. Trace: write update=3 kind=scroll bytes=762 cards=0.
+whole S386-81-2-end: page foot, table whole (Alder Freight through Cobalt Works). Status: scroll, q close.
+typ q. pane exit 0. stopapp 8076.
+
+S386-81 PASS
+Down count shown, cards cut only at the view bottom, End scrolled, table whole at the foot.
+
+S386 PASS
+Both runs PASS.
+
+wall: S386 start 2026-12-29T10:27:26Z
+S386 wall end 2026-12-29T10:28:22Z
+S386 wall time: 56 s
+pane appear: probe 1 s, 124 1 s, 81 1 s
+
+Files pushed: 30
+  results.txt
+  S386-probe.sh
+  S386-124.sh
+  S386-81.sh
+  rig/rc1.sh
+  rig/b51.sh
+  S386-probe-trace.txt
+  S386-probe-size.txt
+  S386-probe-env.txt
+  S386-probe-tty.txt
+  S386-probe-exit.txt
+  S386-124-trace.txt
+  S386-124-size.txt
+  S386-124-env.txt
+  S386-124-tty.txt
+  S386-124-exit.txt
+  S386-81-trace.txt
+  S386-81-size.txt
+  S386-81-env.txt
+  S386-81-tty.txt
+  S386-81-exit.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/S386-start.png
+  stills/S386-probe-quit.png
+  stills/S386-124-1-first.png
+  stills/S386-124-2-end.png
+  stills/S386-81-1-first.png
+  stills/S386-81-2-end.png
+
+gh auth status before S386 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

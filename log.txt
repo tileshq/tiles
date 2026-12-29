@@ -1,0 +1,20 @@
+10:27:26Z screen 1280x800, visible frame 1280x699 at 0,30
+10:27:26Z whole-screen still S386-start
+10:27:29Z fits S386-probe: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+10:27:29Z pane drawn after 1 s
+10:27:31Z still S386-probe-quit (window 71)
+10:27:32Z stopped pid 7600
+10:27:36Z S386-124 try 1 paddings --window-padding-x=144 --window-padding-y=17
+10:27:40Z S386-124 geometry 0, 0, 1280, 800
+10:27:41Z pane drawn after 1 s
+10:27:44Z S386-124 settled 45 124
+10:27:49Z whole-screen still S386-124-1-first
+10:27:50Z whole-screen still S386-124-2-end
+10:27:53Z stopped pid 7767
+10:28:01Z S386-81 try 1 paddings --window-padding-x=316 --window-padding-y=17
+10:28:06Z S386-81 geometry 0, 0, 1280, 800
+10:28:06Z pane drawn after 1 s
+10:28:09Z S386-81 settled 45 81
+10:28:11Z whole-screen still S386-81-1-first
+10:28:12Z whole-screen still S386-81-2-end
+10:28:14Z stopped pid 8076
