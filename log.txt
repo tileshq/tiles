@@ -1,0 +1,25 @@
+14:01:52Z screen 1280x800, visible frame 1280x699 at 0,30
+14:01:52Z whole-screen still P4C-start
+14:01:56Z P=22212
+14:01:56Z fits P4C: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:01:56Z frontpid 22212 want 22212
+14:01:56Z still P4C-shell (window 306)
+14:02:03Z frontpid before step 1 22212 want 22212
+14:02:06Z still P4C-0-weekly (window 306)
+14:02:08Z still P4C-0-weekly-shell (window 306)
+14:02:12Z still P4C-0-dash (window 306)
+14:02:14Z still P4C-0-monday (window 306)
+14:02:16Z still P4C-0-monday-shell (window 306)
+14:02:21Z frontpid before step 2 22212 want 22212
+14:02:25Z still P4C-1-open (window 306)
+14:02:26Z still P4C-1-offered (window 306)
+14:02:33Z still P4C-2-cleared (window 306)
+14:02:34Z still P4C-3-paste (window 306)
+14:02:35Z still P4C-4-esc (window 306)
+14:02:40Z still P4C-5-offered (window 306)
+14:02:41Z still P4C-5-cleared (window 306)
+14:02:43Z still P4C-6-first-enter (window 306)
+14:02:44Z still P4C-7-second-enter (window 306)
+14:02:46Z still P4C-8-shell (window 306)
+14:02:47Z still P4C-9-ls (window 306)
+14:02:57Z stopped pid 22212

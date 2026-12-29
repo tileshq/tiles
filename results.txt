@@ -1,0 +1,165 @@
+P4C: #264 C-P4c with the offered name cleared first
+264 release build, nightly
+VM-B
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+Grok weekly % at start: 31.4% (not readable live on this VM)
+Grok weekly % at P4C end: 31.4% (not readable live on this VM)
+
+Step 0
+git ls-remote:
+  d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  6bd08e94798366e69564c93c97aa9543412c93af refs/pull/419/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+419 at 6bd08e94, PR head now 6bd08e94
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6
+sysctl vm.loadavg { 4.63 4.44 4.49 }
+gh auth status: Logged in to github.com account cursor
+auth-check branch: empty orphan, guard exit 0, P7 exit 0, pushed, then deleted.
+brief commit: 614655e0ef22df593411e988f532ffedf221f679
+brief.md sha256: 025475f6b595808904aed1840536d323f0c09fa7d951d49540f4816aab5cd22a
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+SHA256s rechecked before this job: all match.
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build: start 2026-12-29T14:00:05Z end 2026-12-29T14:01:02Z exit 0, wall 57 s
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+file: Mach-O 64-bit executable arm64
+help: 17: tiles pane
+264 release build, nightly
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594 and pid 813, Device Hub pid 581. Device Hub still showed its window and a Tips notification. Neither was clicked.
+
+Pre-job
+prompts_now P4C-start (14:01:52Z): dialogs none. Whole-screen still P4C-start shows leftover Device Hub, the iPhone window, Warp, and the Tips notification.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+pbpaste od: week 1 and a newline.
+
+Open
+snap P4C, open -na Ghostty 150x39, window-save-state=never.
+ps: 22212 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=22212. frontpid 22212.
+prompts_now P4C-open (14:01:56Z): dialogs none. Window 306 pid 22212 Ghostty.
+fits P4C: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1204, 699
+size.txt: 150 cols, 39 rows. Matches 150x39.
+Still P4C-shell: p4$ prompt.
+tty: /dev/ttys002
+env: TILES_SCALE=1, TERM_PROGRAM=ghostty, T=/Users/lume/b57/bin/264n/tiles, S=/Users/lume/b57/src/46ce99ac
+No pane trace on this job. No doctor run. The still after the 3 s wait showed the dashboard drawn. TILES_SCALE=1.
+Pane drawn: P4C-0-weekly at 14:02:06Z, about 3 s after the typed save line.
+
+Step 1
+$T pane dashboard.json --save weekly.tiles. Still P4C-0-weekly: Payments, Q2 2026, status click a value to highlight it on every chart, 3 more cards, w save, ? keys, q close. q.
+Still P4C-0-weekly-shell:
+  tiles pane: saved the dashboard to weekly.tiles
+  the heading and eight card lines
+  78 rows the call typed, in all; no fetched row, no host and no key
+$T pane dashboard.json. w. monday. Return. Still P4C-0-monday: saved as monday; open it again with tiles pane monday. q.
+Still P4C-0-monday-shell: tiles pane: saved the dashboard to ./monday.tiles, then the eight card lines.
+ls -l:
+  -rw------- 1 lume staff 10647 Dec 29 06:02 monday.tiles
+  -rw------- 1 lume staff 10647 Dec 29 06:02 weekly.tiles
+Step 1 PASS
+
+Step 2
+$T pane monday. Still P4C-1-open: dashboard, status w save, ? keys, q close.
+w. Still P4C-1-offered: save as monday, enter save, esc cancel. Offered name: monday.
+Backspace 8 times (6 letters plus 2). Still P4C-2-cleared: save as, with nothing after it. enter save, esc cancel.
+Step 2 PASS
+
+Step 3
+Cmd+V. Still P4C-3-paste status line: save as week1    a name is letters, digits, - and _, 64 at most    enter save    esc cancel
+The paste put week1 in the name. The space was refused. No saved as line.
+Escape. Still P4C-4-esc: dashboard back, status click a value to highlight it on every chart, w save, ? keys, q close.
+Step 3 PASS
+
+Step 4
+w. Still P4C-5-offered: save as monday.
+Backspace 8 times. Still P4C-5-cleared: save as, with nothing after it.
+weekly. Return. Still P4C-6-first-enter: save as weekly, and weekly is another dashboard saved here; Enter again replaces it, Esc keeps it.
+Return again. Still P4C-7-second-enter: saved as weekly; open it again with tiles pane weekly.
+q. Still P4C-8-shell: tiles pane: saved the dashboard to ./weekly.tiles, then the eight card lines.
+Step 4 PASS
+
+Step 5
+ls -l $P. Still P4C-9-ls:
+  -rw------- 1 lume staff 10647 Dec 29 06:02 monday.tiles
+  -rw------- 1 lume staff 10647 Dec 29 06:02 weekly.tiles
+No week1.tiles. weekly.tiles mtime 2026-12-29T06:02:43, mode 600, after the second Enter.
+Step 5 PASS
+
+Fact for the 264 lane: w offered monday. After the offered name was cleared, the paste and the typed weekly replaced the empty field. They did not append to monday.
+
+P4C PASS
+The paste put week1 in the name, the space was refused, and nothing was saved. The first Return on weekly waited with the replace line. The second Return saved as weekly.
+
+Close
+14:02:57Z stopped pid 22212. No Ghostty row after the stop. Warp and Device Hub left running.
+
+Wall
+start 2026-12-29T14:01:52Z
+end 2026-12-29T14:02:57Z
+wall 65 s
+Pane drawn: still after the 3 s wait showed the dashboard.
+
+ps copies: staged, then dropped by P7. The pid row used is logged above.
+
+gh auth status before P4C push: Logged in to github.com account cursor
+
+guard: nothing dropped
+P7 dropped list:
+dropped: ps-P4C-after.txt (P7)
+dropped: ps-P4C-before.txt (P7)
+
+Files pushed: 35
+log.txt
+P4C-env.txt
+P4C-ls-end.txt
+P4C-ls-la.txt
+P4C-ls-step1.txt
+P4C-paste.txt
+P4C-size.txt
+P4C-tty.txt
+P4C.sh
+proj/ls-la.txt
+proj/monday.tiles
+proj/weekly.tiles
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+stills/P4C-0-dash.png
+stills/P4C-0-monday-shell.png
+stills/P4C-0-monday.png
+stills/P4C-0-weekly-shell.png
+stills/P4C-0-weekly.png
+stills/P4C-1-offered.png
+stills/P4C-1-open.png
+stills/P4C-2-cleared.png
+stills/P4C-3-paste.png
+stills/P4C-4-esc.png
+stills/P4C-5-cleared.png
+stills/P4C-5-offered.png
+stills/P4C-6-first-enter.png
+stills/P4C-7-second-enter.png
+stills/P4C-8-shell.png
+stills/P4C-9-ls.png
+stills/P4C-shell.png
+stills/P4C-start.png
+wall.txt
+
+P7 dropped list:
+dropped: ps-P4C-after.txt (P7)
+dropped: ps-P4C-before.txt (P7)
