@@ -1,0 +1,49 @@
+{
+ "v": 1,
+ "form": "line",
+ "title": "Weekly signups climbed to 300 by W8",
+ "claim": {
+  "kind": "trend",
+  "tone": "good"
+ },
+ "fields": {
+  "x": "week",
+  "y": "signups"
+ },
+ "data": {
+  "rows": [
+   {
+    "week": "W1",
+    "signups": 120
+   },
+   {
+    "week": "W2",
+    "signups": 180
+   },
+   {
+    "week": "W3",
+    "signups": 150
+   },
+   {
+    "week": "W4",
+    "signups": 240
+   },
+   {
+    "week": "W5",
+    "signups": 210
+   },
+   {
+    "week": "W6",
+    "signups": 260
+   },
+   {
+    "week": "W7",
+    "signups": 250
+   },
+   {
+    "week": "W8",
+    "signups": 300
+   }
+  ]
+ }
+}
