@@ -476,7 +476,11 @@ fn a_note_a_key_set_while_the_cards_waited_goes_once_they_are_drawn() {
         tty.written.borrow_mut().clear();
         assert!(settle(app).unwrap());
         assert!(matches!(app.content, Content::Dashboard { .. }));
-        let said = app.note.as_ref().map(|n| n.long.clone()).unwrap_or_default();
+        let said = app
+            .note
+            .as_ref()
+            .map(|n| n.long.clone())
+            .unwrap_or_default();
         assert!(said.starts_with(START) && !said.contains(WAITS), "{said}");
         let line = lines_written(&tty).pop().unwrap();
         assert!(line.contains(START) && !line.contains(WAITS), "{line}");
@@ -492,7 +496,7 @@ fn a_note_a_key_set_while_the_cards_waited_goes_once_they_are_drawn() {
 fn a_warehouse_is_asked_on_the_pane_thread() {
     let asked = std::cell::Cell::new(0);
     let watched = std::cell::Cell::new(0);
-    let watch = |_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()| {
+    let watch = |_: &mut Parser, _: OnQ, _: &[String], ask: &mut dyn FnMut()| {
         // The warehouse is asked inside the watch, and once.
         assert_eq!(asked.get(), 0);
         ask();
@@ -600,7 +604,7 @@ fn the_watch_ends_at_the_keys_that_close_a_pane() {
 fn a_second_card_is_asked_for_while_the_terminal_is_watched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static WATCHED: AtomicUsize = AtomicUsize::new(0);
-    fn watch(_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()) -> Vec<Event> {
+    fn watch(_: &mut Parser, _: OnQ, _: &[String], ask: &mut dyn FnMut()) -> Vec<Event> {
         ask();
         WATCHED.fetch_add(1, Ordering::SeqCst);
         vec![Event::Focus(false), Event::Key(Key::Char('d'))]
@@ -635,7 +639,7 @@ fn a_drill_typed_while_another_card_is_asked_for_asks_no_source() {
     let server = ReplayServer::start("replay-key", recorded());
     let client = OmniClient::new(server.config());
     let sent = std::cell::RefCell::new(Vec::new());
-    let watch = |_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()| {
+    let watch = |_: &mut Parser, _: OnQ, _: &[String], ask: &mut dyn FnMut()| {
         ask();
         sent.borrow().clone()
     };
@@ -712,7 +716,7 @@ fn q_closes_a_pane_that_waits_only_where_it_would_at_any_time() {
     // What the pane tells its watch, and what it does with a `q` the watch
     // left to it.
     let told = std::cell::Cell::new(None);
-    let watch = |_: &mut Parser, on: OnQ, ask: &mut dyn FnMut()| {
+    let watch = |_: &mut Parser, on: OnQ, _: &[String], ask: &mut dyn FnMut()| {
         ask();
         told.set(Some(on));
         vec![Event::Key(Key::Char('q'))]

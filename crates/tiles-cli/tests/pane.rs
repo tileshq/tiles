@@ -5856,6 +5856,60 @@ fn a_pane_closed_before_its_rows_names_the_file_it_saved() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// The same of a pane closed while a warehouse holds its own thread: the
+// process ends there, and still names the file `--save` wrote before the
+// screen, and what it holds, once the screen is given back.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_closed_during_a_warehouse_load_names_the_file_it_saved() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-closed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    std::fs::write(dir.join("call.json"), call.to_string()).unwrap();
+    let file = dir.join("board.tiles");
+    let state = dir.join("state");
+    let env = [
+        ("TILES_TEST_WAREHOUSE_WAIT", "6000"),
+        ("TILES_STATE_DIR", state.to_str().unwrap()),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with(
+        "saved-closed-waiting",
+        &args,
+        &env,
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    pane.yes();
+    pane.first_frame();
+    pane.wait_trace_alive(" load what=first", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    let text = std::fs::read_to_string(&file);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !trace.contains(" loaded "),
+        "the warehouse answered: {trace}"
+    );
+    let leave = out.windows(LEAVE.len()).position(|w| w == LEAVE).unwrap();
+    let after = String::from_utf8_lossy(&out[leave + LEAVE.len()..]).into_owned();
+    let named = format!("tiles pane: saved the dashboard to {}", file.display());
+    assert!(after.contains(&named), "{after:?}");
+    assert!(
+        after.contains("(its warehouse query, no rows)"),
+        "{after:?}"
+    );
+    let doc = tiles_intent::document::Document::read(&text.unwrap()).unwrap();
+    assert_eq!(doc.cards.len(), 1);
+}
+
 // ADR-198: a card that reads a file names a path, so a dashboard holding
 // one is refused before the screen is taken, and no file is written.
 #[test]

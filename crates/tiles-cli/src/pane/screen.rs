@@ -423,20 +423,27 @@ impl Signals {
     /// `parser`: for a source that may take long to answer and cannot be
     /// asked from another thread (ADR-220). A key that closes the pane, the
     /// end of input or a signal that ends it gives the screen back and ends
-    /// the process there, as `q` ends the pane, without waiting for `ask`;
-    /// `q` itself only as `q` says, since the keys `?` shows and a name
+    /// the process there, as `q` ends the pane, without waiting for `ask`,
+    /// and prints `ending` once the screen is back, the lines the pane ends
+    /// with; `q` itself only as `q` says, since the keys `?` shows and a name
     /// being typed take it as their own. Returns what else the terminal
     /// sent meanwhile, in the order it came, for the pane to act on. A
     /// resize, a stop and the line to the server wait for `ask`. Where no
     /// thread can be started `ask` runs unwatched.
-    pub fn watched(&self, parser: &mut Parser, q: super::OnQ, ask: &mut dyn FnMut()) -> Vec<Event> {
+    pub fn watched(
+        &self,
+        parser: &mut Parser,
+        q: super::OnQ,
+        ending: &[String],
+        ask: &mut dyn FnMut(),
+    ) -> Vec<Event> {
         let Ok((asked, done)) = std::io::pipe() else {
             ask();
             return Vec::new();
         };
         std::thread::scope(|scope| {
-            let watch =
-                std::thread::Builder::new().spawn_scoped(scope, || self.watch(&asked, parser, q));
+            let watch = std::thread::Builder::new()
+                .spawn_scoped(scope, || self.watch(&asked, parser, q, ending));
             ask();
             // The thread that watches ends once nothing can write here.
             drop(done);
@@ -450,7 +457,7 @@ impl Signals {
 
     /// Reads the terminal with `parser` until `asked` ends, and returns
     /// what it sent; ends the process at what closes the pane, a `q` as `q`
-    /// says. An ESC with nothing after it is the Escape key after
+    /// says, with `ending` printed. An ESC with nothing after it is the Escape key after
     /// [`super::ESCAPE_WAIT`], as in the pane's own loop, so a `q` typed
     /// after it is a `q`.
     fn watch(
@@ -458,6 +465,7 @@ impl Signals {
         asked: &std::io::PipeReader,
         parser: &mut Parser,
         mut q: super::OnQ,
+        ending: &[String],
     ) -> Vec<Event> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
@@ -484,19 +492,19 @@ impl Signals {
             }
             let [quit, input, done] = fds.map(|fd| !fd.revents().is_empty());
             if quit {
-                end();
+                end(ending);
             }
             if input {
                 let from = sent.len();
                 match read() {
                     Ok(Some(bytes)) => parser.feed(&bytes, &mut sent),
-                    Ok(None) => end(),
+                    Ok(None) => end(ending),
                     Err(_) => return sent,
                 }
                 for event in &sent[from..] {
                     let (ends, next) = q.takes(event);
                     if ends {
-                        end();
+                        end(ending);
                     }
                     q = next;
                 }
@@ -531,11 +539,16 @@ impl Signals {
     }
 }
 
-/// Gives the screen back and ends the process with success, as `q` ends the
-/// pane: from the thread that watches the terminal while the pane's own
-/// waits for a source, which cannot be told to stop.
-fn end() -> ! {
+/// Gives the screen back, prints `ending` and ends the process with
+/// success, as `q` ends the pane: from the thread that watches the terminal
+/// while the pane's own waits for a source, which cannot be told to stop.
+fn end(ending: &[String]) -> ! {
     give_back();
+    let mut out = std::io::stdout().lock();
+    for line in ending {
+        let _ = writeln!(out, "{line}");
+    }
+    let _ = out.flush();
     std::process::exit(0)
 }
 

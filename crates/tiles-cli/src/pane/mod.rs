@@ -964,12 +964,13 @@ type Load<'a> = dyn Fn(&str) -> Result<Saved, Not> + 'a;
 /// Runs an ask that holds the pane's own thread until a source answered
 /// and returns what the terminal sent meanwhile, read with the pane's
 /// parser ([`screen::Signals::watched`]): what closes the pane ends it
-/// there, a `q` as [`OnQ`] says.
-type Watch<'a> = dyn Fn(&mut Parser, OnQ, &mut dyn FnMut()) -> Vec<Event> + 'a;
+/// there, a `q` as [`OnQ`] says, with the lines the pane ends with about
+/// the files saved under a name ([`kept_lines`]).
+type Watch<'a> = dyn Fn(&mut Parser, OnQ, &[String], &mut dyn FnMut()) -> Vec<Event> + 'a;
 
 /// A watch that reads no terminal: the ask alone.
 #[cfg(test)]
-fn unwatched(_: &mut Parser, _: OnQ, ask: &mut dyn FnMut()) -> Vec<Event> {
+fn unwatched(_: &mut Parser, _: OnQ, _: &[String], ask: &mut dyn FnMut()) -> Vec<Event> {
     ask();
     Vec::new()
 }
@@ -3637,7 +3638,8 @@ impl App<'_> {
         } else {
             OnQ::Closes
         };
-        let sent = (self.watch)(parser, q, &mut || {
+        let ending = kept_lines(&self.keeps);
+        let sent = (self.watch)(parser, q, &ending, &mut || {
             if let Some(ask) = ask.take() {
                 got = Some(ask(self));
             }
@@ -4566,8 +4568,13 @@ fn show(
         .map(PathBuf::from);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
-    let watch =
-        |parser: &mut Parser, q: OnQ, ask: &mut dyn FnMut()| signals.watched(parser, q, ask);
+    // A pane closed while a source holds its thread ends there, and names
+    // the file `--save` wrote before the screen, which stands, then the
+    // files saved under a name.
+    let ending = saving.as_ref().map(saved_lines).unwrap_or_default();
+    let watch = |parser: &mut Parser, q: OnQ, kept: &[String], ask: &mut dyn FnMut()| {
+        signals.watched(parser, q, &[ending.as_slice(), kept].concat(), ask)
+    };
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
     let probed = screen.probe(PROBE_WAIT, &mut parser);
@@ -4702,32 +4709,45 @@ fn show(
         if let Content::Dashboard { state, .. } = &app.content {
             saving.write(state)?;
         }
-        println!(
-            "tiles pane: saved the dashboard to {}",
-            one_line(&saving.path().display().to_string())
-        );
-        if let Some(dated) = saved::dated(saving.doc()) {
-            println!("tiles pane: {dated}; the rows are asked for again when it opens");
-        }
-        for line in own::holds(saving.doc()) {
+        for line in saved_lines(saving) {
             println!("{line}");
         }
     }
-    // What each file saved under a name holds, which the status line had
-    // no room to say.
-    for path in app.keeps.written() {
+    for line in kept_lines(&app.keeps) {
+        println!("{line}");
+    }
+    lost.map_or(Ok(()), Err)
+}
+
+/// The lines a pane ends with about the dashboard `--save` wrote: its file,
+/// the day its titles date, and what it holds.
+fn saved_lines(saving: &saved::Saving) -> Vec<String> {
+    let path = one_line(&saving.path().display().to_string());
+    let mut lines = vec![format!("tiles pane: saved the dashboard to {path}")];
+    if let Some(dated) = saved::dated(saving.doc()) {
+        lines.push(format!(
+            "tiles pane: {dated}; the rows are asked for again when it opens"
+        ));
+    }
+    lines.extend(own::holds(saving.doc()));
+    lines
+}
+
+/// The lines a pane ends with about each file saved under a name: what it
+/// holds, which the status line had no room to say.
+fn kept_lines(keeps: &saved::Keep) -> Vec<String> {
+    let mut lines = Vec::new();
+    for path in keeps.written() {
         let shown = one_line(&path.display().to_string());
         let doc = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| Document::read(&text).ok());
         if let Some(doc) = doc {
-            println!("tiles pane: saved the dashboard to {shown}");
-            for line in own::holds(&doc) {
-                println!("{line}");
-            }
+            lines.push(format!("tiles pane: saved the dashboard to {shown}"));
+            lines.extend(own::holds(&doc));
         }
     }
-    lost.map_or(Ok(()), Err)
+    lines
 }
 
 /// The mouse modes the pane turns on once it has its size.
