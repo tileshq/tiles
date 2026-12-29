@@ -33,7 +33,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         },
         terminal: Terminal::Ghostty,
         cell,
-        cell_due: false,
+        cell_due: 0,
         size,
         pixels: true,
         moves: Moves::of(Terminal::Ghostty),

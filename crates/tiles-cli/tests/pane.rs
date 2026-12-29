@@ -4595,6 +4595,54 @@ fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
     );
 }
 
+// Two resize signals before the first cell-size answer: the foot stays
+// held until the pane has read an answer to each ask. The first answer here
+// still gives the old cells, at which the page fits the new rows whole; only
+// the second gives the smaller ones. End then has nothing left to scroll,
+// and Home has.
+#[test]
+fn a_foot_is_held_until_every_cell_size_asked_for_is_answered() {
+    // A window of 3200 by 1600 pixels throughout: cells of 16 by 32, then
+    // one font size down, 14 by 28, in 57 rows of 228 columns.
+    let rows = 50;
+    let mut pane = Pane::start_in(
+        "tall-zoom-twice",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (rows, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    let mut asked = from;
+    for (n, (to, cols)) in [(54, 213), (57, 228)].into_iter().enumerate() {
+        pane.pty
+            .resize(pty_process::Size::new_with_pixel(
+                to,
+                cols,
+                COLS * CELL.0,
+                rows * CELL.1,
+            ))
+            .unwrap();
+        asked = pane.wait_from(asked, b"\x1b[16t");
+        pane.wait_trace("kind=resize bytes", n + 1);
+    }
+    let old = format!("\x1b[6;{};{}t", CELL.1, CELL.0);
+    pane.send(old.as_bytes());
+    pane.wait_trace(&format!("read bytes={} reports=0", old.len()), 1);
+    pane.send(b"\x1b[6;28;14t");
+    pane.wait_trace("kind=resize bytes", 3);
+    pane.send(&[END, HOME].concat());
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        2,
+        "End before the zoom and Home after it, no End between: {trace}"
+    );
+}
+
 // A page at its foot is held there only until the terminal answers its cell
 // size. A window that grows at the same cells until the page fits shows the
 // page from its top, and once the answer is read the next window shorter

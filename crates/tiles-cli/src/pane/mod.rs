@@ -567,9 +567,10 @@ struct App<'a> {
     terminal: Terminal,
     /// One cell in device pixels.
     cell: (u16, u16),
-    /// The cell size asked for after a resize, not answered yet: until it
-    /// is, a page at its foot stays held there ([`Page::clamp`]).
-    cell_due: bool,
+    /// How many cell sizes asked for after a resize are not answered
+    /// yet: until each is, a page at its foot stays held there
+    /// ([`Page::clamp`]).
+    cell_due: u32,
     /// The terminal's rows and columns.
     size: (u16, u16),
     /// Whether mouse reports are in pixels (mode 1016).
@@ -789,7 +790,7 @@ impl App<'_> {
     fn clamp_page(&mut self) {
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         if let Content::Dashboard { page, .. } = &mut self.content {
-            page.clamp(rows, view, self.cell_due);
+            page.clamp(rows, view, self.cell_due > 0);
         }
     }
 
@@ -2369,7 +2370,7 @@ impl App<'_> {
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
-                    self.cell_due = false;
+                    self.cell_due = self.cell_due.saturating_sub(1);
                     if cell == self.cell {
                         self.clamp_page();
                     } else {
@@ -2729,7 +2730,7 @@ impl App<'_> {
         self.size = size;
         self.fence = None;
         self.answers_due = 0;
-        self.cell_due = false;
+        self.cell_due = 0;
         self.resize()
     }
 
@@ -3090,7 +3091,7 @@ fn show(
         look,
         terminal,
         cell,
-        cell_due: false,
+        cell_due: 0,
         size,
         pixels: probed.pixels,
         moves: Moves::of(terminal),
@@ -3206,7 +3207,7 @@ fn serve(
             // window in pixels.
             if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
-                app.cell_due = true;
+                app.cell_due = app.cell_due.saturating_add(1);
             } else {
                 app.cell = cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell);
             }
@@ -3475,7 +3476,7 @@ mod tests {
             look: Look::default(),
             terminal: Terminal::Unknown,
             cell: (16, 32),
-            cell_due: false,
+            cell_due: 0,
             size,
             pixels: true,
             moves: super::Moves::of(Terminal::Unknown),
@@ -5493,7 +5494,7 @@ mod tests {
             look: Look::default(),
             terminal: Terminal::Unknown,
             cell: (16, 32),
-            cell_due: false,
+            cell_due: 0,
             size: (24, 80),
             pixels: false,
             moves: super::Moves::of(Terminal::Unknown),
