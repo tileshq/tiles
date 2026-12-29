@@ -1,6 +1,6 @@
 # ADR-141: A notice the room under a card would move makes the card grow with its typed rows, never hold its block blank
 
-- Status: Accepted; amends [ADR-137](ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)
+- Status: Accepted; amends [ADR-137](ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md); applies only with `TILES_COMPOSE_EARLY=1` since [ADR-233](ADR-233-every-block-is-held-to-its-last-row-and-its-whole-card-enters-there-by-default.md)
 - Date: 2026-12-08
 - Decision: Where the room a card with no plan takes for its rows to come would move a full-screen agent's notice, at the card's first frame, at the frame its plan fails or at any frame after, the card grows with its block's typed rows alone from that frame on, over the agent's own screen; the block is never held blank for it
 

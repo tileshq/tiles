@@ -170,7 +170,7 @@ fn faults(s: &Session, rows: u16, redraw_after: Option<Duration>) -> Vec<String>
     let made = sink::make_for(Sink::PlaceholderKitty, 10, 7, &f0);
     let mut pipe = Pipe::new(size, f0, made, None);
     pipe.scene.entrance(Some((10, 50)), 8);
-    // Held to its last row, as with `TILES_COMPOSE_EARLY=0`.
+    // Held to its last row, as `tiles run` holds it by default (ADR-233).
     pipe.scene.early(When::Never);
     let mut deck = Cards::default();
     let mut agent = vt100::Parser::new(size.0, size.1, 0);
