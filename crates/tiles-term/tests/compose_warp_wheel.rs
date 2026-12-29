@@ -605,7 +605,7 @@ impl Lab {
         if let Some(last) = self.states.last_mut().filter(|_| wrote) {
             last.2 = self.want.clone();
             if let Some(sight) = self.sights.last_mut() {
-                sight.1 = self.puts.clone();
+                sight.1.clone_from(&self.puts);
             }
         } else {
             let state = (self.now, self.term.cards(), self.want.clone());
