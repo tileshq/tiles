@@ -1,0 +1,3 @@
+I0 wall start 2026-12-29T13:46:00Z
+Grok weekly % at I0 start: 23% (not readable live on this VM)
+I0 wall end 2026-12-29T13:46:42Z

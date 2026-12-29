@@ -1,0 +1,119 @@
+I0: iTerm2 presets
+264 release build, nightly
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at I0 end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+425 at 0c8a174c, PR head now 0c8a174c
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+SHA256s rechecked before this job's push: all match.
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build: start 2026-12-29T13:28:22Z end 2026-12-29T13:30:07Z exit 0, wall 105 s
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+264 release build, nightly
+
+iTerm2 3.7.10, already installed.
+snap iterm-pre: no iTerm2 row. No iTerm2 of this batch was running.
+Leftover windows not started by this batch, left running: Warp pid 594, Device Hub pid 581. Tips notification left unclicked.
+
+Presets, itermprep:
+  iTerm2 defaults saved to /Users/lume/b54/iterm-before.plist
+  dynamic profile grok-b54.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  Default Bookmark Guid = grok-b51
+  NoSyncTipsDisabled = 1
+  NoSyncPermissionToShowTip = 0
+  SUEnableAutomaticChecks = 0
+  SUAutomaticallyUpdate = 0
+  SUHasLaunchedBefore = 1
+  OpenNoWindowsAtStartup = 1
+  EnableAPIServer: the first read printed only a defaults error line. Read again after the job, with no write: the key is not set.
+  profile "Guid": "grok-b51"
+
+Open
+prompts_now I0-start (13:46:01Z): dialogs none
+prompts_now I0-open (13:46:12Z): dialogs none. The window list at that moment did not yet name iTerm2.
+ps: 14011 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=14011. frontpid 14011.
+Still I0-1-open: an iTerm2 window is on screen, with restored session tabs from earlier work on this VM. No sheet, alert or dialog. Device Hub, the iPhone window, and the Tips notification are also on screen. None was clicked.
+chord n. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits I0-window: window 1000x690 at 0,30
+Still I0-2-window: new window, title ~ -zsh — 139×38, prompt lume@Grok-Build ~ %. No sheet.
+frontpid before doctor 14011.
+Typed bash /Users/lume/b54/I0-doctor.sh. Waited 5 s.
+Still I0-3-doctor:
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ITERM_PROFILE=GROK-B51 TERM_PROGRAM=iTerm.app
+  38 139
+  tiles 0.4.1-nightly.20270103.1
+  terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell size: 7x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+size.txt: 139 cols, 38 rows. stty size: 38 139.
+tty: /dev/ttys002
+Waited to 40 s from open. prompts_now I0-late (13:46:41Z): dialogs none. Window 216 pid 14011 iTerm2: bash.
+Still I0-4-late: the same doctor output, bash-3.2 prompt, no sheet, alert or dialog.
+13:46:42Z stopped pid 14011. No iTerm2 row after the stop.
+
+I0 PASS
+No sheet, alert or dialog in I0-1-open to I0-4-late. Locale line matches. Doctor says terminal: iterm2. Route kitty-placeholders, cell 7x17, scale 1. stty size 38 139.
+
+Wall
+start 2026-12-29T13:46:00Z
+end 2026-12-29T13:46:42Z
+wall 42 s
+Doctor output was on the still after the 5 s wait. No pane trace on this job.
+
+ps copies: staged, then dropped by P7. The pid row used is logged above.
+guard: nothing dropped
+
+Files pushed: 20
+doctor.txt
+I0-doctor.sh
+I0-env.txt
+I0-locale.txt
+I0-run.sh
+I0-size.txt
+I0-stty.txt
+I0-tty.txt
+itermprep.txt
+log.txt
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+stills/I0-1-open.png
+stills/I0-2-window.png
+stills/I0-3-doctor.png
+stills/I0-4-late.png
+stills/I0-start.png
+wall.txt
+
+gh auth status before I0 push: Logged in to github.com account cursor
+
+P7 dropped list:
+dropped: ps-iterm-after.txt (P7)
+dropped: ps-iterm-before.txt (P7)
+dropped: ps-iterm-pre-before.txt (P7)
