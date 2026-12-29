@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-fdd33730465303f6e729c2b7e40a4728b2838c05bba45609214b6a3ac0859fe5
+9c54796fa9985a8e1abe9b552e2cdf6d8ea48b76ca07b1a27935b563de9732fb
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
@@ -211,7 +211,7 @@ tiles update                      # then: the newest nightly, or a release newer
 tiles update --channel stable    # back to the latest release, even when it is older than the nightly
 ```
 
-or install one straight away with `curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh -s nightly`. The track is kept in `update-track` in Tiles' state folder (`$TILES_STATE_DIR`, else `$XDG_STATE_HOME/tiles`, else `~/.local/state/tiles`), and `tiles doctor` says when you are on it. A `tiles` from Homebrew, cargo or the package refuses the nightly track and names the commands that switch it to an `install.sh` install first. A `tiles` or `install.sh` from a release made before nightlies existed knows neither `--channel` nor `nightly`; until a newer release ships, take the first nightly with the `install.sh` on that nightly's own release page, `curl -fsSL https://github.com/tileshq/tiles/releases/download/<tag>/install.sh | sh -s nightly`, where `<tag>` is the nightly's name.
+or install one straight away with `curl -fsSL https://github.com/tileshq/tiles/releases/download/<tag>/install.sh | sh -s nightly`, where `<tag>` is any nightly's name from the [releases page](https://github.com/tileshq/tiles/releases): a nightly's own `install.sh` pins the nightly key, which the latest release's may not yet. The track is kept in `update-track` in Tiles' state folder (`$TILES_STATE_DIR`, else `$XDG_STATE_HOME/tiles`, else `~/.local/state/tiles`), and `tiles doctor` says when you are on it. A `tiles` from Homebrew, cargo or the package refuses the nightly track and names the commands that switch it to an `install.sh` install first, ending with that line. A `tiles` or `install.sh` from a release made before nightlies existed knows neither `--channel` nor `nightly`, and one from a release whose `install.sh` pins no nightly key refuses every nightly, since it cannot check one's signature; until a newer release ships, take a nightly with the `install.sh` on that nightly's own release page, as above. Such a `tiles` on the nightly track says so, with that line for the nightly filled in, `curl -fsSL https://github.com/tileshq/tiles/releases/download/v<nightly>/install.sh | sh -s v<nightly>`, both in its daily notice and when `tiles update` or `install.sh` refuses the nightly; a newer release is still announced with `run tiles update`.
 
 Each nightly's `SHA256SUMS` is signed with the Tiles nightly key under the namespace `tiles-nightly`, a key of its own that `install.sh` pins beside the release key. A nightly signed with the release key, or a release signed with the nightly key, is refused. `tiles update` and `install.sh` check it the same way as a release's; to check one by hand, run the commands [above](#checking-a-download-by-hand) with `tiles-nightly` in place of `tiles-release` and the nightly key's public half from `install.sh`'s `nightly_signing_key` line.
 

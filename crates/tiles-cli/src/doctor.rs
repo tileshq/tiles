@@ -342,7 +342,15 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     out.extend(i.update.and_then(|state| {
         let installed = crate::update::installed_here(i.env);
         let track = crate::update::track(i.env, current, installed);
-        crate::update::notice(current, state, installed, track)
+        let repo = crate::update::repo(i.env).ok()?;
+        crate::update::notice(
+            current,
+            state,
+            installed,
+            track,
+            &repo,
+            crate::update::nightly_key(),
+        )
     }));
     out.extend(terminal_lines(i));
     out.push(format!(

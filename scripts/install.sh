@@ -159,12 +159,13 @@ if [ "$tag" = nightly ]; then
   [ -n "$tag" ] || { echo "tiles: the release list of $repo names no release or nightly build" >&2; exit 1; }
 fi
 # A nightly with no nightly key pinned is refused in one line before any of
-# its files is downloaded: its signature could not be checked.
-no_nightly_key() { # <tag or archive>
-  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed" >&2
+# its files is downloaded: its signature could not be checked. The
+# install.sh on the nightly's own release page pins one.
+no_nightly_key() { # <tag or archive> <tag>
+  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/$repo/releases/download/$2/install.sh | sh -s $2, or wait for the next release" >&2
   exit 1
 }
-case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" ;; esac
+case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" "$tag" ;; esac
 # Whether a tag or an archive names the release, which may be older.
 named="$tag${TILES_ARCHIVE:-}"
 # With no tag and no archive named, the latest release's tag is read first,
@@ -354,7 +355,7 @@ fi
 # nightly, by the archive's name.
 command -v ssh-keygen >/dev/null || { echo "tiles: ssh-keygen is not on PATH, so the signature of SHA256SUMS cannot be checked; not installed" >&2; exit 1; }
 case "$(cd "$work" && ls tiles-*-"$target".tar.gz)" in
-  tiles-v*-nightly.*) [ -n "$nightly_signing_key" ] || no_nightly_key "$(cd "$work" && ls tiles-*-"$target".tar.gz)"
+  tiles-v*-nightly.*) [ -n "$nightly_signing_key" ] || { archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"; no_nightly_key "$archive" "$(basename "${archive#tiles-}" "-$target.tar.gz")"; }
     key="$nightly_signing_key" signer=tiles-nightly which=nightly track=nightly ;;
   *) key="$signing_key" signer=tiles-release which=release ;;
 esac

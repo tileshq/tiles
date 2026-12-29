@@ -206,12 +206,23 @@ impl Track {
     }
 }
 
+/// How a `tiles` or an `install.sh` that pins no nightly key gets nightly
+/// `new`: the `install.sh` on that nightly's own release page, which pins
+/// one, or the next release.
+fn by_its_own_install_sh(repo: &str, new: Version) -> String {
+    format!(
+        "the install.sh on its own release page pins one, so run curl -fsSL https://github.com/{repo}/releases/download/v{new}/install.sh | sh -s v{new}, or wait for the next release"
+    )
+}
+
 /// Why `tiles update` leaves a `tiles` installed as `installed` off the
 /// nightly track, and how to switch it, or `None` for one updated in place.
 /// Homebrew's, cargo's and the package's update only to releases, so a
-/// nightly would be a second copy beside them (ADR-178).
+/// nightly would be a second copy beside them (ADR-178). The switch runs
+/// the `install.sh` on a nightly's own release page, `tag`'s when one is
+/// named, which pins the nightly key whatever the latest release's pins.
 #[must_use]
-pub fn nightly_refused(installed: Installed, repo: &str) -> Option<String> {
+pub fn nightly_refused(installed: Installed, repo: &str, tag: Option<Version>) -> Option<String> {
     let how = match installed {
         Installed::InPlace => return None,
         Installed::Homebrew => "brew uninstall tiles",
@@ -220,8 +231,12 @@ pub fn nightly_refused(installed: Installed, repo: &str) -> Option<String> {
             "sudo rm /usr/local/bin/tiles && sudo rm -r /usr/local/share/tiles && sudo pkgutil --forget io.github.tileshq.tiles"
         }
     };
+    let then = tag.filter(|t| t.is_nightly()).map_or_else(
+        || format!("curl -fsSL https://github.com/{repo}/releases/download/<tag>/install.sh | sh -s nightly, with <tag> a nightly's from https://github.com/{repo}/releases"),
+        |t| format!("curl -fsSL https://github.com/{repo}/releases/download/v{t}/install.sh | sh -s v{t}"),
+    );
     Some(format!(
-        "the nightly track is only for a tiles updated in place, and this one updates another way; to switch, run {how}, then curl -fsSL https://github.com/{repo}/releases/latest/download/install.sh | sh -s nightly"
+        "the nightly track is only for a tiles updated in place, and this one updates another way; to switch, run {how}, then {then}"
     ))
 }
 
@@ -1122,7 +1137,7 @@ fn update_nightly(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> 
         Path::new(PACKAGE_BIN),
         cargo_home(cx.env).as_deref(),
     );
-    if let Some(why) = nightly_refused(installed, &repo) {
+    if let Some(why) = nightly_refused(installed, &repo, args.tag) {
         return Err(why);
     }
     if args.check {
@@ -1219,7 +1234,8 @@ fn install(
     // pinned, so it is refused before any of its files is downloaded.
     if new.is_nightly() && cx.nightly_key.is_empty() {
         return Err(format!(
-            "v{new} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+            "v{new} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; {}",
+            by_its_own_install_sh(repo, new)
         ));
     }
     let work = WorkDir::new(&cx.work)?;
@@ -1822,7 +1838,7 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
     if nightly_asked
         && let Some(why) = repo(&env)
             .ok()
-            .and_then(|repo| nightly_refused(installed, &repo))
+            .and_then(|repo| nightly_refused(installed, &repo, args.tag))
     {
         eprintln!("tiles: {why}");
         return ExitCode::FAILURE;
@@ -2209,13 +2225,27 @@ pub fn refresh(
 /// The launch notice, when the newest release seen is newer than `current`,
 /// for a `tiles` installed as `installed` on `track`. The stable track
 /// never names a nightly, even one the state file kept from the nightly
-/// track.
+/// track. A nightly that `nightly_key`, empty, could not check is named
+/// with the way to it that checks it, not with `tiles update`.
 #[must_use]
-pub fn notice(current: &str, state: &State, installed: Installed, track: Track) -> Option<String> {
+pub fn notice(
+    current: &str,
+    state: &State,
+    installed: Installed,
+    track: Track,
+    repo: &str,
+    nightly_key: &str,
+) -> Option<String> {
     let current = Version::parse_release(current)?;
     let latest = state
         .latest
         .filter(|l| *l > current && (track == Track::Nightly || !l.is_nightly()))?;
+    if latest.is_nightly() && nightly_key.is_empty() {
+        return Some(format!(
+            "Tiles v{latest} is available, a nightly build this tiles pins no key to check; {}",
+            by_its_own_install_sh(repo, latest)
+        ));
+    }
     Some(available(latest, installed))
 }
 
@@ -2243,7 +2273,10 @@ impl Pending {
             let installed = installed_here(&env);
             let track = track(&env, current, installed);
             let state = refresh(&env, current, now(), &|repo| fetch_on(track, repo));
-            let _ = send.send(state.and_then(|s| notice(current, &s, installed, track)));
+            let _ =
+                send.send(state.zip(repo(&env).ok()).and_then(|(s, repo)| {
+                    notice(current, &s, installed, track, &repo, nightly_key())
+                }));
         });
         Self(receive, Instant::now())
     }

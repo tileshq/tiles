@@ -1592,6 +1592,18 @@ fn the_quarantine_flag_is_removed_and_a_file_without_one_is_left() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The launch notice on the stable track, which names no nightly.
+fn stable_notice(current: &str, state: &State, installed: Installed) -> Option<String> {
+    notice(
+        current,
+        state,
+        installed,
+        Track::Stable,
+        "tileshq/tiles",
+        "",
+    )
+}
+
 fn state_env(dir: &Path, extra: &[(&str, &str)]) -> HashMap<String, String> {
     let mut vars: HashMap<String, String> = extra
         .iter()
@@ -1633,17 +1645,17 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     refresh(&env, "0.1.4", t, &fetch).unwrap();
     assert_eq!(asked.borrow().len(), 3, "a clock set back checks again");
     assert_eq!(
-        notice("0.1.4", &state, Installed::InPlace, Track::Stable).as_deref(),
+        stable_notice("0.1.4", &state, Installed::InPlace).as_deref(),
         Some("Tiles v0.1.5 is available; run tiles update")
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Package, Track::Stable).as_deref(),
+        stable_notice("0.1.4", &state, Installed::Package).as_deref(),
         Some(
             "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it"
         )
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Homebrew, Track::Stable).as_deref(),
+        stable_notice("0.1.4", &state, Installed::Homebrew).as_deref(),
         Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
         "never the tiles update that would write a second copy"
     );
@@ -1652,7 +1664,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
         ("0.1.5", Installed::Homebrew),
         ("0.2.0", Installed::Package),
     ] {
-        assert_eq!(notice(current, &state, installed, Track::Stable), None);
+        assert_eq!(stable_notice(current, &state, installed), None);
     }
 
     for off in ["off", "OFF", " off ", "0", "false", "False", "no", "NO"] {
@@ -1721,10 +1733,7 @@ fn a_failed_check_counts_and_is_silent() {
             latest: None
         }
     );
-    assert_eq!(
-        notice("0.1.4", &state, Installed::InPlace, Track::Stable),
-        None
-    );
+    assert_eq!(stable_notice("0.1.4", &state, Installed::InPlace), None);
     assert!(!due(&state, t + 60));
     let ok = refresh(&env, "0.1.4", t + 86_400, &|_| {
         Ok(Version::release(0, 2, 0))
@@ -1835,7 +1844,7 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
         )
         .unwrap();
         let state = read_state(&file);
-        if let Some(n) = notice("0.0.1", &state, Installed::InPlace, Track::Stable) {
+        if let Some(n) = stable_notice("0.0.1", &state, Installed::InPlace) {
             assert!(safe(&n), "{n:?}");
         }
         for vars in [
@@ -2713,7 +2722,7 @@ fn a_nightly_signed_with_the_release_key_or_another_namespace_is_refused() {
         })
         .unwrap_err(),
         format!(
-            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release"
         )
     );
     assert!(
@@ -2837,16 +2846,25 @@ fn the_track_is_nightly_only_by_the_file_or_a_nightly_build_updated_in_place() {
     assert_eq!(track(&env, "0.4.0", Installed::InPlace), Track::Stable);
     assert_eq!(track(&|_| None, "0.4.0", Installed::InPlace), Track::Stable);
     // Only a tiles updated in place takes the track; the others say how to
-    // switch, with a line install.sh runs.
-    assert_eq!(nightly_refused(Installed::InPlace, "tileshq/tiles"), None);
+    // switch, with the install.sh on a nightly's own release page, which
+    // pins the nightly key even while the latest release's pins none.
+    let nightly = Version::parse_release(NIGHTLY);
+    assert_eq!(
+        nightly_refused(Installed::InPlace, "tileshq/tiles", nightly),
+        None
+    );
     for (installed, first) in [
         (Installed::Homebrew, "brew uninstall tiles"),
         (Installed::Cargo, "cargo uninstall tiles-cli"),
         (Installed::Package, "sudo rm /usr/local/bin/tiles"),
     ] {
-        let why = nightly_refused(installed, "tileshq/tiles").unwrap();
-        assert!(why.contains(&format!("run {first}")), "{why}");
-        assert!(why.ends_with("then curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh -s nightly"), "{why}");
+        for tag in [None, Some(Version::release(9, 9, 10))] {
+            let why = nightly_refused(installed, "tileshq/tiles", tag).unwrap();
+            assert!(why.contains(&format!("run {first}")), "{why}");
+            assert!(why.ends_with("then curl -fsSL https://github.com/tileshq/tiles/releases/download/<tag>/install.sh | sh -s nightly, with <tag> a nightly's from https://github.com/tileshq/tiles/releases"), "{why}");
+        }
+        let why = nightly_refused(installed, "tileshq/tiles", nightly).unwrap();
+        assert!(why.ends_with(&format!("then curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}")), "{why}");
     }
 }
 
@@ -2856,25 +2874,48 @@ fn the_notice_names_a_nightly_only_on_the_nightly_track() {
         checked: Some(1),
         latest: Version::parse_release(NIGHTLY),
     };
+    assert_eq!(stable_notice("9.9.9", &state, Installed::InPlace), None);
     assert_eq!(
-        notice("9.9.9", &state, Installed::InPlace, Track::Stable),
-        None
-    );
-    assert_eq!(
-        notice("9.9.9", &state, Installed::InPlace, Track::Nightly).as_deref(),
+        notice(
+            "9.9.9",
+            &state,
+            Installed::InPlace,
+            Track::Nightly,
+            "tileshq/tiles",
+            &test_key()
+        )
+        .as_deref(),
         Some(format!("Tiles v{NIGHTLY} is available; run tiles update").as_str())
     );
+    // A tiles that pins no nightly key never sends a nightly to the tiles
+    // update that would refuse it, but to the install.sh on the nightly's
+    // own release page, as the nightly's release notes do.
+    assert_eq!(
+        notice("9.9.9", &state, Installed::InPlace, Track::Nightly, "tileshq/tiles", "").as_deref(),
+        Some(format!("Tiles v{NIGHTLY} is available, a nightly build this tiles pins no key to check; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release").as_str())
+    );
     // A nightly build gets the daily check, and a newer release is named
-    // on either track.
+    // on either track, with a nightly key pinned or not.
     let newer = State {
         checked: Some(1),
         latest: Some(Version::release(9, 9, 10)),
     };
     for t in [Track::Stable, Track::Nightly] {
-        assert!(
-            notice(NIGHTLY, &newer, Installed::InPlace, t).is_some(),
-            "{t:?}"
-        );
+        for key in [String::new(), test_key()] {
+            assert_eq!(
+                notice(
+                    NIGHTLY,
+                    &newer,
+                    Installed::InPlace,
+                    t,
+                    "tileshq/tiles",
+                    &key
+                )
+                .as_deref(),
+                Some("Tiles v9.9.10 is available; run tiles update"),
+                "{t:?}"
+            );
+        }
     }
     let root = scratch("nightly-state");
     let vars: HashMap<String, String> =
@@ -2910,7 +2951,7 @@ fn the_shipped_nightly_key_takes_no_other_signature() {
     // still are, by the signature.
     let refused = if nightly_key().is_empty() {
         format!(
-            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release"
         )
     } else {
         "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced".to_string()

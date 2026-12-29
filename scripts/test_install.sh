@@ -610,12 +610,12 @@ sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_
 for how in "v$nv" nightly; do
   : > "$work/curl.log"
   if PATH="$work/fakebin:$PATH" HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_BIN_DIR="$work/binnk" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$nokey" "$how" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly installed with no nightly key pinned ($how)"; exit 1; fi
-  [ "$(cat "$work/outnk.txt")" = "tiles: v$nv is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly was not refused in one line ($how)"; exit 1; }
+  [ "$(cat "$work/outnk.txt")" = "tiles: v$nv is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or wait for the next release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly was not refused in one line ($how)"; exit 1; }
   ! grep -q "/releases/download/" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: with no nightly key a nightly's files were downloaded ($how)"; exit 1; }
   [ ! -e "$work/binnk/tiles" ] && [ ! -e "$work/nkstate/update-track" ] || { echo "FAIL: a refused nightly left a tiles or the track ($how)"; exit 1; }
 done
 if HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_ARCHIVE="$work/release/v$nv/$nname.tar.gz" TILES_SUMS="$work/release/v$nv/SHA256SUMS" TILES_BIN_DIR="$work/binnk" sh "$nokey" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly archive installed with no nightly key pinned"; exit 1; fi
-[ "$(cat "$work/outnk.txt")" = "tiles: $nname.tar.gz is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly archive was not refused in one line"; exit 1; }
+[ "$(cat "$work/outnk.txt")" = "tiles: $nname.tar.gz is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or wait for the next release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly archive was not refused in one line"; exit 1; }
 printf '[]' > "$work/release/releases?per_page=30"
 if nightly_install "$work/bine" "$work/oute.txt" nightly; then echo "FAIL: an empty list installed"; exit 1; fi
 grep -qx "tiles: the release list of tileshq/tiles names no release or nightly build" "$work/oute.txt" || { cat "$work/oute.txt"; echo "FAIL: an empty list was not refused in one line"; exit 1; }
