@@ -1,0 +1,5 @@
+08:47:44Z whole-screen still IO-start
+08:47:53Z whole-screen still IO-iterm-open
+08:48:06Z still IO-dialogs (window 142)
+08:48:06Z whole-screen still IO-dialogs-whole
+08:48:24Z stopped pid 23784
