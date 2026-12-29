@@ -1,0 +1,91 @@
+VM-A
+BM7i #413 B-M7i B-M7 full-window part in iTerm2
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM7i: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM7i-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  stable build wall 27.50 s exit 0
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  this job ran /Users/lume/b53/bin/413n/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+iTerm2 3.7.10, already installed
+I0 presets left in place:
+  Default Bookmark Guid = grok-b51
+  NoSyncTipsDisabled = 1
+  NoSyncPermissionToShowTip = 0
+  SUEnableAutomaticChecks = 0
+  SUAutomaticallyUpdate = 0
+  SUHasLaunchedBefore = 1
+  OpenNoWindowsAtStartup = 1
+  profile Guid grok-b51
+
+prompts_now BM7i-start: dialogs none. No click.
+prompts_now BM7i-before-open: dialogs none. No click.
+prompts_now BM7i-window: dialogs none. No click.
+No password prompt. No sheet. No Automation prompt.
+
+BM7i
+  ps row: 10307 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  frontpid 10307
+  place 1000x690
+  fits BM7i: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1000, 690
+  size.txt: 139 cols, 38 rows
+  tty /dev/ttys014
+  env: TERM_PROGRAM=iTerm.app ITERM_PROFILE=GROK-B51 TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+  pane drawn after 2 s
+  trace start: 42.777 start terminal=iterm2 pixels=no cell=7x17 scale=1
+  trace size: 42.917 size waited_ms=0.001 rows=38 cols=139
+  no winch line
+
+  step 1 PASS: BM7i-1-cards shows Payments, Q2 2026 and the dashboard cards. Status line: click a value to highlight it on every chart; right end reads ?  keys   q  close. Also ↓ 3 more cards.
+  bar point: still pixel 825,389; window 0,30; screen 825,419.
+  step 2 PASS: BM7i-2-tooltip shows tooltip Germany, revenue 2.29M, click to highlight Germany.
+  step 2 PASS: BM7i-3-keys: cards and tooltip gone; Keys on the second row; 11 key lines; keys as key caps in one column; last row reads press any key to go back to the cards.
+  click point: still pixel 200,200; screen 200,230.
+  step 3 PASS: BM7i-4-moved is the same keys page as BM7i-3-keys.
+  step 4 PASS: BM7i-5-s shows the cards back, nothing sorted, same as BM7i-1-cards, no tooltip.
+  step 5 PASS: BM7i-6-keys shows the keys page again. BM7i-7-q shows the keys closed and the cards. exit.txt was absent after the first q.
+  step 6 PASS: after the second q, exit.txt reads pane exit 0. BM7i-8-quit shows pane exit 0.
+  stopped pid 10307
+
+BM7i PASS
+
+Timings:
+  nightly build wall 66.46 s
+  BM7i pane drawn after 2 s
+  BM7i start 2026-12-29T13:26:26Z
+  BM7i end 2026-12-29T13:27:17Z
+  BM7i job wall 50.75 s
+
+gh auth status before BM7i push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM7i-after.txt (P7)
+dropped: ps-BM7i-before.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 21

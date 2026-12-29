@@ -1,0 +1,15 @@
+13:26:26Z screen 1280x800, visible frame 1280x699 at 0,30
+13:26:26Z whole-screen still BM7i-start
+13:26:38Z asked size 1000x690 pt of pid 10307
+13:26:38Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:26:38Z fits BM7i: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:26:39Z pane drawn after 2 s
+13:26:41Z still BM7i-1-cards (window 159)
+13:26:50Z still BM7i-2-tooltip (window 159)
+13:26:51Z still BM7i-3-keys (window 159)
+13:26:52Z still BM7i-4-moved (window 159)
+13:26:54Z still BM7i-5-s (window 159)
+13:26:55Z still BM7i-6-keys (window 159)
+13:26:56Z still BM7i-7-q (window 159)
+13:26:58Z still BM7i-8-quit (window 159)
+13:26:59Z stopped pid 10307
