@@ -455,9 +455,10 @@ pub struct Plan {
     /// How to put [`Plan::path`] on `PATH` by hand, for the startup file of
     /// the login shell, when the scripts do not.
     pub hint: Option<String>,
-    /// The login shell, the one a new terminal tab starts, when `$SHELL`
-    /// names zsh, bash or fish.
-    pub login: Option<Kind>,
+    /// Whether a new terminal tab starts one of [`Plan::reached`], so reads
+    /// what the edits put on `PATH`: not for a tcsh or other login shell,
+    /// nor one with a startup file that holds changed Tiles lines.
+    pub reaches_login: bool,
     /// The shells with a startup file in [`Plan::files`], so whose new
     /// terminal tab reads what the edits put on `PATH`.
     pub reached: Vec<Kind>,
@@ -494,14 +495,6 @@ impl Plan {
         } else {
             pending
         }
-    }
-
-    /// Whether a new terminal tab starts one of [`Plan::reached`], so reads
-    /// what the edits put on `PATH`: not for a tcsh or other login shell,
-    /// nor one whose startup file holds changed Tiles lines.
-    #[must_use]
-    pub fn reaches_login(&self) -> bool {
-        self.login.is_some_and(|k| self.reached.contains(&k))
     }
 }
 
@@ -693,6 +686,18 @@ fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
     out
 }
 
+/// Whether a new tab of the `login` shell reads what the edits put on
+/// `PATH`: it is one of `reached` and none of its startup files holds
+/// changed Tiles lines.
+fn reaches(login: Option<Kind>, reached: &[Kind], held_by: &[(Kind, PathBuf, Held)]) -> bool {
+    login.is_some_and(|k| {
+        reached.contains(&k)
+            && !held_by
+                .iter()
+                .any(|(hk, _, h)| *hk == k && *h == Held::Changed)
+    })
+}
+
 /// The plan on this machine for scripts that run `tiles` for each of
 /// the harnesses `found` names; `None` when no zsh, bash or fish is found.
 #[must_use]
@@ -723,7 +728,6 @@ pub fn plan(
                 &d.display().to_string(),
             )
         }),
-        login,
         ..Plan::default()
     };
     let mut held_by = Vec::new();
@@ -795,6 +799,7 @@ pub fn plan(
             }
         }
     }
+    out.reaches_login = reaches(login, &out.reached, &held_by);
     let ours = [written, fished]
         .into_iter()
         .flatten()
