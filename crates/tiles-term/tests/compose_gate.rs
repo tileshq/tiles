@@ -1,8 +1,9 @@
 //! The gate for the early card: in each log, where the card stands in the
 //! last frame before its block's last row, against where the agent then has
-//! it, whether it is ever away, and whether in every frame from its first it
-//! stood where the agent's screen had the block and moved only with it. The
-//! logs are not in the repository.
+//! it, whether it is ever away, whether in every frame from its first it
+//! stood where the agent's screen had the block and moved only with it, and
+//! whether from the last row on it went onto the agent's rows of the block
+//! and stayed with them. The logs are not in the repository.
 #![allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -90,6 +91,9 @@ struct Judged {
     /// What each screen this reader read said of the block: the agent's
     /// after each of its outputs, and its own at each resize.
     screens: Vec<Screen>,
+    /// The block's top on the agent's screen after its last row, to
+    /// [`AFTER`] past it, when it changed; `None` where it shows none.
+    after: Vec<(Duration, Option<i32>)>,
 }
 
 /// What one screen says of a block not yet whole.
@@ -350,6 +354,68 @@ fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
     None
 }
 
+/// How long after the block's last row its card is judged; the replay
+/// keeps its frames that long.
+const AFTER: Duration = Duration::from_secs(2);
+
+/// How long after its last row the product may hold the block's screen as
+/// it stood, the card with it, while the agent shows that its turn goes on
+/// (scene.rs `TURN`): the end of the reply comes in the reveal's frame.
+const HELD: Duration = Duration::from_secs(1);
+
+/// How long the card may still stand where the agent had the block, once
+/// the agent moved it: a frame late.
+const LATE: Duration = Duration::from_millis(100);
+
+/// The first moment, from the block's last row to [`AFTER`] after it,
+/// where the card is not on the agent's rows of the block, nor where they
+/// stood [`LATE`] before, nor, while the product may still hold the screen
+/// ([`HELD`]), where it stood in the last frame before the last row
+/// (`top`) or where the agent had the block since: away where the agent
+/// shows rows of it, or on another row. Only to the first resize after the
+/// last row: the agent's screen is not read at a new size once its block
+/// is whole.
+fn left(j: &Judged, last: Duration, top: Option<i32>) -> Option<String> {
+    let end = j
+        .resized
+        .iter()
+        .find(|r| **r > last)
+        .map_or(last + AFTER, |r| (*r).min(last + AFTER));
+    // The agent's top at `t`, from the last row's own update on.
+    let agent = |t: Duration| {
+        j.after
+            .iter()
+            .rev()
+            .find(|a| a.0 <= t)
+            .map_or_else(|| j.agent.last().map(|a| a.1), |a| a.1)
+    };
+    // The card's top at `t`: as its latest frame drew it.
+    let card = |t: Duration| j.frames.iter().rev().find(|f| f.0 <= t).and_then(|f| f.1);
+    let mut times: Vec<Duration> = j
+        .frames
+        .iter()
+        .map(|f| f.0)
+        .chain(j.after.iter().map(|a| a.0 + LATE))
+        .chain([last, last + HELD + LATE])
+        .filter(|t| last <= *t && *t < end)
+        .collect();
+    times.sort();
+    times.into_iter().find_map(|t| {
+        let c = card(t);
+        // Held: as the screen stood at the last row or since.
+        let kept = t < last + HELD + LATE
+            && (c == top || c == agent(last) || j.after.iter().any(|a| a.0 <= t && a.1 == c));
+        (!kept && c != agent(t) && c != agent(t.saturating_sub(LATE))).then(|| {
+            format!(
+                "{} ms, {} ms after the last row: card {c:?}, the agent's rows at {:?}",
+                t.as_millis(),
+                t.saturating_sub(last).as_millis(),
+                agent(t)
+            )
+        })
+    })
+}
+
 fn review(path: &Path, when: When, panel: bool) -> BTreeMap<String, Judged> {
     let read = std::fs::read(path).unwrap();
     let bytes = log::from_text(&read).unwrap_or(read);
@@ -473,6 +539,12 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
                         {
                             j.screens.push(s);
                         }
+                        if j.last.is_some_and(|l| l < *now && *now <= l + AFTER) {
+                            let top = read_end(&lines, id, *now).and_then(|s| s.top);
+                            if j.after.last().map(|a| a.1) != Some(top) {
+                                j.after.push((*now, top));
+                            }
+                        }
                     }
                 }
             }
@@ -488,7 +560,7 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
             let notes = pipe.scene.notes();
             let f = pipe.shown().unwrap();
             for (id, j) in &mut out {
-                if j.first.is_none() || j.last.is_some_and(|l| due > l + Duration::from_secs(1)) {
+                if j.first.is_none() || j.last.is_some_and(|l| due > l + AFTER) {
                     continue;
                 }
                 j.notes.extend(notes.iter().map(ToString::to_string));
@@ -570,6 +642,9 @@ struct Verdict {
     /// The first frame where the card was not where the block is, or
     /// moved other than with it ([`moved`]).
     moved: Option<String>,
+    /// The first moment after the last row where the card was not on the
+    /// agent's rows of the block ([`left`]).
+    left: Option<String>,
 }
 
 /// The verdict on a block, `None` where its card was not shown before its
@@ -602,6 +677,7 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
             i32::try_from(*a).unwrap() - i32::try_from(*b).unwrap()
         });
     let moved = moved(j, Some(last));
+    let left = left(j, last, top);
     // The last row's own update is the agent's first screen since the
     // window last changed size: till then the card rightly kept to the cut
     // screen, so it is judged in the frame at that update.
@@ -624,7 +700,7 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         .iter()
         .any(|s| s.held && s.at < last && shown_at.is_some_and(|f| f < s.at));
     let class = match top {
-        _ if moved.is_some() => Class::Wrong,
+        _ if moved.is_some() || left.is_some() => Class::Wrong,
         _ if landed && !gone => Class::Exact,
         Some(top) if top != agent && !gone && grew > 0 && top - agent == grew => Class::Pushed,
         Some(top) if top == agent && !gone => Class::Exact,
@@ -643,6 +719,7 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         gone,
         grew,
         moved,
+        left,
     })
 }
 
@@ -657,7 +734,7 @@ fn the_early_card_at_every_last_row() {
     };
     let (mut blocks, mut early, mut exact, mut away, mut pushed, mut never, mut covered) =
         (0, 0, 0, 0, 0, 0, 0);
-    let (mut typed, mut moves, mut followed) = (0, 0, 0);
+    let (mut typed, mut moves, mut followed, mut lefts) = (0, 0, 0, 0);
     for path in std::env::var("TILES_GATE").unwrap().split(':') {
         for (id, j) in review(Path::new(path), when, true) {
             blocks += 1;
@@ -742,6 +819,10 @@ fn the_early_card_at_every_last_row() {
                 moves += 1;
                 println!("MOVED {path} {id}: {m}");
             }
+            if let Some(m) = &v.left {
+                lefts += 1;
+                println!("LEFT {path} {id}, after its last row: {m}");
+            }
             println!(
                 "{} {path} {id} of {}: card {top}, agent {agent} at the last row, rows to the status line {:?}{}",
                 if v.top == Some(agent) {
@@ -770,7 +851,7 @@ fn the_early_card_at_every_last_row() {
         }
     }
     println!(
-        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {followed} at the agent's own place in a scrolled view, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall, {moves} moved other than with the block"
+        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {followed} at the agent's own place in a scrolled view, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall, {moves} moved other than with the block, {lefts} left off the agent's rows after the last row"
     );
     if std::env::var("TILES_GATE_HOLDS").is_ok() {
         assert_eq!(
@@ -778,7 +859,7 @@ fn the_early_card_at_every_last_row() {
             early,
             "a plan was wrong"
         );
-        assert_eq!((away, covered, moves), (0, 0, 0));
+        assert_eq!((away, covered, moves, lefts), (0, 0, 0, 0));
     }
 }
 
@@ -1337,15 +1418,21 @@ fn recast(j: &Judged, to: impl Fn(u64, Option<i32>) -> Option<i32>) -> Judged {
         typed: j.typed,
         frames,
         screens: j.screens.clone(),
+        after: j.after.clone(),
         ..Judged::default()
     }
 }
 
-/// `j` with the card at its plan in every frame it is shown, as Tiles drew
-/// it under the wheel before it kept the card in the agent's scrolled
-/// view: the frames the cases under the wheel are made from.
+/// `j` with the card at its plan in every frame it is shown before the
+/// block's last row, as Tiles drew it under the wheel before it kept the
+/// card in the agent's scrolled view: the frames the cases under the wheel
+/// are made from. From the last row on the block is whole, with no plan:
+/// the product's own frames.
 fn planned(j: &Judged) -> Judged {
     recast(j, |t, top| {
+        if j.last.is_some_and(|l| ms(t) >= l) {
+            return top;
+        }
         let n = j.screens.iter().rposition(|s| s.at <= ms(t));
         top.and(n.and_then(|n| plans(j, n).first().copied()))
             .or(top)
@@ -1529,12 +1616,13 @@ fn a_card_right_in_every_frame_is_exact() {
 /// row, which that update moves: the view the person's wheel scrolled,
 /// the card kept in it, as in three recorded sessions. With no screen
 /// held off its foot before the last row, nothing scrolled the view: the
-/// same card is wrong.
+/// same card is wrong. So is one the update did not move, left where it
+/// stood after the last row.
 #[test]
 fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
     let mut j = judged(
         &[(0, 12), (400, 12), (500, 9)],
-        &[(1, Some(12)), (401, Some(12))],
+        &[(1, Some(12)), (401, Some(12)), (501, Some(9))],
         &[],
     );
     let v = verdict(&j, ms(500)).expect("shown early");
@@ -1542,6 +1630,10 @@ fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
     j.screens[1].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
     assert_eq!(v.class, Class::Followed, "{v:?}");
+    let kept = recast(&j, |t, top| if t == 501 { Some(12) } else { top });
+    let v = verdict(&kept, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Wrong, "left after the last row: {v:?}");
+    assert!(v.left.is_some(), "{v:?}");
     // Held only at the last row's own update: not scrolled before it.
     j.screens[1].held = false;
     j.screens[2].held = true;
@@ -1631,6 +1723,72 @@ fn a_card_left_on_its_rows_after_a_stall_and_a_wheel_before_the_card_is_wrong() 
     assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
+/// The card left off the agent's rows after the block's last row is wrong,
+/// whatever it was by the last row: exact, pushed by the reply in the last
+/// row's own update, or followed in the view the wheel scrolled. Three rows
+/// lower, or away while the agent shows the block, from the last row's own
+/// frame for 400 ms; or left where it stood in the last frame before the
+/// last row, past the agent's update that moved the block after it (the
+/// two lines the agent writes under it, or the wheel's view back at its
+/// foot). Frames are put in from the last row on, the card where it stood,
+/// which alone change nothing.
+#[test]
+fn a_card_left_off_its_rows_after_the_last_row_is_wrong() {
+    let talks = right_talks();
+    let talk = |name: &str| &talks.iter().find(|t| t.0 == name).unwrap().1;
+    let pushed = Talk {
+        under: Some(1360),
+        ..Talk::default()
+    };
+    for when in [When::ByDefault, When::Always] {
+        let put_in = |j: &Judged| {
+            let l = u64::try_from(j.last.unwrap().as_millis()).unwrap();
+            framed(j, &[l + 100, l + 200, l + 300, l + 500, l + 1200])
+        };
+        let exact = put_in(&replayed(talk("none"), when));
+        let followed = put_in(&replayed(talk("the wheel"), when));
+        let j = put_in(&replayed(&pushed, when));
+        let last = j.last.unwrap();
+        let before = j.frames.iter().rev().find(|f| f.0 < last).unwrap().1;
+        let pushed = recast(&j, |t, top| if ms(t) == last { before } else { top });
+        for (name, j, class) in [
+            ("exact", exact, Class::Exact),
+            ("pushed", pushed, Class::Pushed),
+            ("followed", followed, Class::Followed),
+        ] {
+            let last = j.last.unwrap();
+            let v = verdict(&j, last).expect("shown early");
+            assert_eq!(v.class, class, "{name} {when:?}: {v:?}");
+            let l = u64::try_from(last.as_millis()).unwrap();
+            let off = recast(&j, |t, top| {
+                if (l..l + 400).contains(&t) {
+                    top.map(|top| top + 3)
+                } else {
+                    top
+                }
+            });
+            let away = recast(
+                &j,
+                |t, top| if (l..l + 400).contains(&t) { None } else { top },
+            );
+            let stood = recast(&j, |t, top| if t >= l { v.top } else { top });
+            for (how, k) in [
+                ("three rows off", off),
+                ("away", away),
+                ("where it stood", stood),
+            ] {
+                assert!(
+                    k.frames.iter().filter(|f| f.0 >= last).count() >= 4,
+                    "{name} {how} {when:?}: {:?}",
+                    k.frames
+                );
+                let v = verdict(&k, last).expect("shown early");
+                assert_eq!(v.class, Class::Wrong, "{name} {how} {when:?}: {v:?}");
+            }
+        }
+    }
+}
+
 /// The card three rows off in some frames, and right in its last before
 /// the last row: wrong, whatever puts it right, a resize that changes
 /// nothing or a size, the wheel, or nothing at all (read6's t1 to t8 and
@@ -1660,8 +1818,12 @@ fn a_card_off_in_any_frame_is_wrong_whatever_puts_it_right() {
 }
 
 /// The agent's own rows of the block at `t` (ms), as the latest screen
-/// the reader read then has them.
+/// the reader read then has them; after the last row, as the agent's
+/// latest update since has them.
 fn rows_at(j: &Judged, t: u64) -> Option<i32> {
+    if let Some(a) = j.after.iter().rev().find(|a| a.0 <= ms(t)) {
+        return a.1;
+    }
     let s = j.screens.iter().rev().find(|s| s.at <= ms(t))?;
     s.top
 }

@@ -135,13 +135,15 @@ fn settled(at: SystemTime) -> Duration {
 /// behind the wall clock waits no longer and no less. A wall clock set back
 /// takes the file system's clock back with it, so it can stamp the folder's
 /// time again however long that was waited on, once the wall clock reads
-/// that time and until it reads [`settled`] past it. After a look that finds
-/// the wall clock set back, by any step, the folder is therefore listed at
-/// every look that finds the wall clock in that window, and at the first
-/// past it: one listing a frame for at most about [`settled`] (2.1 s, or
-/// 100 ms for a time with a part of a second) per set back. While the wall
-/// clock reads earlier, a card renamed in stamps an earlier time, which is a
-/// change and listed as one.
+/// that time and until it reads [`settled`] past it. A look that finds the
+/// wall clock set back, by any step, therefore lists the folder: it may
+/// have been stamped so since the last look, by a clock set back more than
+/// once between them. After it, the folder is listed at every look that
+/// finds the wall clock in that window, and at the first past it: one
+/// listing a frame for at most about [`settled`] (2.1 s, or 100 ms for a
+/// time with a part of a second) per set back. While the wall clock reads
+/// earlier, a card renamed in stamps an earlier time, which is a change and
+/// listed as one.
 #[derive(Default)]
 pub(crate) struct Gate {
     at: Option<SystemTime>,
@@ -151,12 +153,15 @@ pub(crate) struct Gate {
     wall: Option<(SystemTime, Instant)>,
     /// Since the wall clock was set back, until it reads past `at` settled.
     behind: bool,
+    /// Since a look found the wall clock set back, until the folder is
+    /// listed.
+    jumped: bool,
 }
 
 impl Gate {
     /// Tells the gate the wall clock reads `wall` at `now`, before a look.
-    /// One set back since the last reading has the folder listed while the
-    /// wall clock reads from its time until that time settled.
+    /// A set back since the last reading has the folder listed at this look,
+    /// and while the wall clock reads from its time until that time settled.
     pub(crate) fn clock(&mut self, wall: SystemTime, now: Instant) {
         let Some((last, then)) = self.wall.replace((wall, now)) else {
             return;
@@ -164,6 +169,7 @@ impl Gate {
         let expected = last.checked_add(now.saturating_duration_since(then));
         if expected.is_some_and(|e| e.duration_since(wall).is_ok_and(|back| back > SET_BACK)) {
             self.behind = true;
+            self.jumped = true;
         }
     }
 
@@ -173,13 +179,14 @@ impl Gate {
         let Some(at) = changed else {
             return false;
         };
+        let jumped = std::mem::take(&mut self.jumped);
         if self.at != changed {
             self.at = changed;
             self.first = Some(now);
             return true;
         }
         let wall = self.wall.map(|(wall, _)| wall);
-        let stamped = self.behind && wall.is_some_and(|wall| wall >= at);
+        let stamped = jumped || (self.behind && wall.is_some_and(|wall| wall >= at));
         let end = at.checked_add(settled(at));
         self.behind &= wall.is_some_and(|wall| end.is_some_and(|end| wall < end));
         let Some(first) = self.first else {
@@ -1664,11 +1671,41 @@ mod tests {
         }
     }
 
-    // A folder on a server whose clock is an hour ahead: a look held up
-    // between its two readings seems a set back, but the server's clock
-    // stays where it was, so nothing more is listed.
+    // On whole seconds, two set backs with no look between: the first
+    // brought the file system's clock back to the folder's second, where a
+    // card renamed in stamped it again, and the second took the wall clock
+    // before that second. The card waited until the wall clock reached the
+    // second again, as long as the second set back.
     #[test]
-    fn a_folder_time_ahead_of_the_wall_clock_costs_no_listing_more_after_a_set_back() {
+    fn a_change_between_two_set_backs_is_listed_at_the_next_look() {
+        let ms = Duration::from_millis;
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        let mut look = |t: u64, wall: SystemTime| {
+            gate.clock(wall, start + ms(t));
+            gate.due(Some(at), start + ms(t))
+        };
+        assert!(look(0, at), "started");
+        // Looks every frame while both clocks move 2.5 s: the folder's time
+        // is listed under for 2.1 s, then trusted.
+        let listed = (1..=50).filter(|n| look(n * 50, at + ms(n * 50))).count();
+        assert_eq!(listed, 42);
+        // Set back 1 s, the geometry renamed in, set back 5 s more: the next
+        // look lists it.
+        let back = ms(6000);
+        assert!(look(2550, at + ms(2550) - back), "listed at the next look");
+        // While the wall clock reads before the folder's second, a card
+        // renamed in stamps an earlier time: nothing more is listed.
+        let listed = (52..=100).filter(|n| look(n * 50, at + ms(n * 50) - back));
+        assert_eq!(listed.count(), 0);
+    }
+
+    // A folder on a server whose clock is an hour ahead: a look held up
+    // between its two readings seems a set back, and lists the folder, but
+    // the server's clock stays where it was, so nothing more is listed.
+    #[test]
+    fn a_folder_time_ahead_of_the_wall_clock_costs_one_listing_after_a_set_back() {
         let ms = Duration::from_millis;
         let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let at = wall + Duration::from_secs(3600);
@@ -1684,7 +1721,7 @@ mod tests {
         assert!(!look(2150, 0));
         // One look held up 20 ms, then a minute of frames.
         let listed = (44..1244).filter(|n| look(n * 50, 20)).count();
-        assert_eq!(listed, 0);
+        assert_eq!(listed, 1);
     }
 
     // A wall clock that moves on, or seems to fall back by less than a look
@@ -1781,6 +1818,40 @@ mod tests {
         std::fs::rename(&tmp, cards.join("a1b2c3.json")).unwrap();
         set_time(&cards, second);
         assert_eq!(pictures.fresh(), ["a1b2c3"], "{back:?} back");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The second set back of two with no look between left the wall clock
+    // before the folder's time, stamped again in between: the card waited
+    // till the wall clock read that time again. Here the folder's time is
+    // put seconds ahead of the wall clock, as the second set back leaves it.
+    #[test]
+    fn a_card_saved_between_two_set_backs_is_listed_at_the_next_look() {
+        let (dir, mut pictures) = folder("two-set-backs");
+        let cards = dir.join("cards");
+        let ahead = this_second() + Duration::from_secs(5);
+        set_time(&cards, ahead);
+        // The folder's time read, waited on and trusted.
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        pictures.folder.settle();
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        std::fs::write(cards.join("a1b2c3.png"), png(64, 32)).unwrap();
+        let tmp = cards.join(".a1b2c3.1-0.tmp");
+        std::fs::write(
+            &tmp,
+            r#"{"cols": 4, "rows": 1, "frames": 1, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        std::fs::rename(&tmp, cards.join("a1b2c3.json")).unwrap();
+        set_time(&cards, ahead);
+        // The last look read the wall clock 3 s or more past the folder's
+        // time; this one, 50 ms on, finds it some 4 s before it.
+        set_back(
+            &mut pictures,
+            Duration::from_millis(50),
+            Duration::from_millis(8100),
+        );
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

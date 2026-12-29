@@ -287,7 +287,7 @@ fn omni_line(i: &Inputs<'_>) -> (String, bool, Option<String>) {
 }
 
 /// The Omni line with no Omni URL anywhere Tiles reads one.
-const NOT_CONNECTED: &str = "omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)";
+const NOT_CONNECTED: &str = "omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (tiles omni --help)";
 
 /// What Tiles reaches over the network on its own: the daily update check
 /// while it runs (ADR-032), Omni queries to its host while there is a login
@@ -1509,6 +1509,26 @@ network: only Omni queries to acme.omniapp.co",
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A user who installed with the curl line has no copy of the repository,
+    /// so the Omni line points at the guide every install carries: the
+    /// `tiles omni --help` page, not a path in the repository.
+    #[test]
+    fn the_omni_line_points_at_a_guide_every_install_has() {
+        assert!(
+            super::NOT_CONNECTED.ends_with("(tiles omni --help)"),
+            "{}",
+            super::NOT_CONNECTED
+        );
+        let typed = ["omni", "--help"].map(String::from);
+        assert_eq!(
+            crate::parse_args(&typed),
+            Ok(crate::Command::HelpFor("omni".into()))
+        );
+        let page = crate::help::command("omni", &[]).expect("tiles omni --help");
+        assert!(page.contains("tiles omni set-key"), "{page}");
+        assert!(!page.contains("docs/"), "{page}");
+    }
+
     #[test]
     fn snapshot_with_omni_not_connected() {
         use crate::harness::Harness;
@@ -1524,7 +1544,7 @@ network: only Omni queries to acme.omniapp.co",
   codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
-omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (tiles omni --help)
 update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
 network: none",
                 snapshot_head(),
