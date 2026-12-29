@@ -1,0 +1,44 @@
+Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card (id b1c960, 54x22 cells).
+`tiles open b1c960` shows it in a window of its own.
+
+Values on the card:
+  endpoint: checkout · p95: 2.38 s
+  endpoint: search · p95: 0.64 s
+  endpoint: cart · p95: 0.41 s
+  endpoint: login · p95: 0.22 s
+  endpoint: profile · p95: 95 ms
+  PNG: /Users/lume/b47r/ws/GF-ms/cache/cards/b1c960.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:b1c960 01/22]
+[tile:b1c960 02/22]
+[tile:b1c960 03/22]
+[tile:b1c960 04/22]
+[tile:b1c960 05/22]
+[tile:b1c960 06/22]
+[tile:b1c960 07/22]
+[tile:b1c960 08/22]
+[tile:b1c960 09/22]
+[tile:b1c960 10/22]
+[tile:b1c960 11/22]
+[tile:b1c960 12/22]
+[tile:b1c960 13/22]
+[tile:b1c960 14/22]
+[tile:b1c960 15/22]
+[tile:b1c960 16/22]
+[tile:b1c960 17/22]
+[tile:b1c960 18/22]
+[tile:b1c960 19/22]
+[tile:b1c960 20/22]
+[tile:b1c960 21/22]
+[tile:b1c960 22/22]
+```
+The user can open this card in a window of its own by running `tiles open b1c960`.
+If the user asks to copy or save this chart, run `tiles copy b1c960` or `tiles save b1c960` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card.
+`tiles open b1c960` shows it in a window of its own.

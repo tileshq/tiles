@@ -1,0 +1,51 @@
+Tiles drew "checkout-api is the one service both slow and failing" as a scatter card (id 2e4f58, 62x23 cells).
+`tiles open 2e4f58` shows it in a window of its own.
+
+Values on the card:
+  p95 ms: 90.00 · error rate: 0.20% · service: cart · requests a minute: 2,800
+  p95 ms: 415.00 · error rate: 0.40% · service: search · requests a minute: 2,600
+  p95 ms: 120.00 · error rate: 0.30% · service: catalog · requests a minute: 1,600
+  p95 ms: 150.00 · error rate: 0.35% · service: prices · requests a minute: 1,500
+  p95 ms: 215.00 · error rate: 0.10% · service: orders · requests a minute: 1,400
+  p95 ms: 180.00 · error rate: 0.40% · service: inventory · requests a minute: 1,000
+  p95 ms: 60.00 · error rate: 0.10% · service: auth · requests a minute: 900
+  p95 ms: 265.00 · error rate: 0.40% · service: reviews · requests a minute: 900
+  p95 ms: 75.00 · error rate: 0.40% · service: profile · requests a minute: 600
+  p95 ms: 240.00 · error rate: 1.80% · service: emails · requests a minute: 150
+  p95 ms: 640.00 · error rate: 3.10% · service: checkout-api · requests a minute: 900
+  PNG: /Users/lume/b47r/ws/GF-bubble/cache/cards/2e4f58.png
+
+Put all 23 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:2e4f58 01/23]
+[tile:2e4f58 02/23]
+[tile:2e4f58 03/23]
+[tile:2e4f58 04/23]
+[tile:2e4f58 05/23]
+[tile:2e4f58 06/23]
+[tile:2e4f58 07/23]
+[tile:2e4f58 08/23]
+[tile:2e4f58 09/23]
+[tile:2e4f58 10/23]
+[tile:2e4f58 11/23]
+[tile:2e4f58 12/23]
+[tile:2e4f58 13/23]
+[tile:2e4f58 14/23]
+[tile:2e4f58 15/23]
+[tile:2e4f58 16/23]
+[tile:2e4f58 17/23]
+[tile:2e4f58 18/23]
+[tile:2e4f58 19/23]
+[tile:2e4f58 20/23]
+[tile:2e4f58 21/23]
+[tile:2e4f58 22/23]
+[tile:2e4f58 23/23]
+```
+The user can open this card in a window of its own by running `tiles open 2e4f58`.
+If the user asks to copy or save this chart, run `tiles copy 2e4f58` or `tiles save 2e4f58` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "checkout-api is the one service both slow and failing" as a scatter card.
+`tiles open 2e4f58` shows it in a window of its own.

@@ -1,0 +1,24 @@
+tiles session 18825c2de9839fe0 on the kitty-placeholders route, 39 rows by 59 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    631.0 342276 whole: its block is on screen with its card
+tiles session 188e4e46fca90038 on the kitty-placeholders route, 39 rows by 59 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    240.8 8f11a6 whole: its block is on screen with its card
+tiles session 1888824eb4482be0 on the kitty-placeholders route, 35 rows by 99 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    275.8 7c306b whole: its block is on screen with its card
+tiles session 188bc6558e11f968 on the kitty-placeholders route, 39 rows by 120 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    320.8 5f2eca whole: its block is on screen with its card
+tiles session 18742a6470213400 on the kitty-placeholders route, 39 rows by 120 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    265.2 7bd1c5 whole: its block is on screen with its card
+tiles session 1870b2799a635c60 on the kitty-placeholders route, 39 rows by 120 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    268.3 a3c82a whole: its block is on screen with its card

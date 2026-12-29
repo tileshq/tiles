@@ -1,0 +1,16 @@
+GF-band-line size 99 x 35 need 28 fits-checked
+GF-matrix size 120 x 39 need 24 fits-checked
+GF-timeline size 120 x 39 need 27 fits-checked
+GF-table size 120 x 39 need 25 fits-checked
+GF-table-worst size 120 x 39 need 36 fits-checked
+GF-flow size 120 x 39 need 27 fits-checked
+GF-donut size 120 x 39 need 22 fits-checked
+GF-six size 120 x 39 need 5 fits-checked
+GF-step size 120 x 39 need 27
+GF-log size 120 x 39 need 29
+GF-bubble size 120 x 39 need 28
+GF-stack5 size 120 x 39 need 29
+GF-ms size 120 x 39 need 27
+GF-csv size 120 x 39 need 26
+GF-pie size 120 x 39 need 5
+GF-dash size 120 x 39 need 39

@@ -1,0 +1,49 @@
+Tiles drew "212 of 310 failed CI runs passed on retry, so they are flaky and not broken" as a flow card (id 8f61bb, 68x22 cells).
+`tiles open 8f61bb` shows it in a window of its own.
+
+Values on the card:
+  from: Failed first try · to: Merged green · runs: 212 · path: passed on retry
+  from: CI runs · to: Passed first try · runs: 930 · path: passed first
+  from: Passed first try · to: Merged green · runs: 930 · path: merged
+  from: CI runs · to: Failed first try · runs: 310 · path: failed first
+  from: Failed first try · to: Stayed red · runs: 98 · path: stayed red
+  CI runs: 1,240 · of CI runs: 100%
+  Passed first try: 930 · of CI runs: 75%
+  Failed first try: 310 · of CI runs: 25%
+  Merged green: 1,142 · of CI runs: 92%
+  Stayed red: 98 · of CI runs: 8%
+  PNG: /Users/lume/b47r/ws/GF-flow/cache/cards/8f61bb.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:8f61bb 01/22]
+[tile:8f61bb 02/22]
+[tile:8f61bb 03/22]
+[tile:8f61bb 04/22]
+[tile:8f61bb 05/22]
+[tile:8f61bb 06/22]
+[tile:8f61bb 07/22]
+[tile:8f61bb 08/22]
+[tile:8f61bb 09/22]
+[tile:8f61bb 10/22]
+[tile:8f61bb 11/22]
+[tile:8f61bb 12/22]
+[tile:8f61bb 13/22]
+[tile:8f61bb 14/22]
+[tile:8f61bb 15/22]
+[tile:8f61bb 16/22]
+[tile:8f61bb 17/22]
+[tile:8f61bb 18/22]
+[tile:8f61bb 19/22]
+[tile:8f61bb 20/22]
+[tile:8f61bb 21/22]
+[tile:8f61bb 22/22]
+```
+The user can open this card in a window of its own by running `tiles open 8f61bb`.
+If the user asks to copy or save this chart, run `tiles copy 8f61bb` or `tiles save 8f61bb` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "212 of 310 failed CI runs passed on retry, so they are flaky and not broken" as a flow card.
+`tiles open 8f61bb` shows it in a window of its own.

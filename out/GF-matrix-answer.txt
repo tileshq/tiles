@@ -1,0 +1,49 @@
+Tiles drew "The Oct cohort keeps 58% at month 2, the best this half" as a matrix card (id a53a7f, 72x19 cells).
+`tiles open a53a7f` shows it in a window of its own.
+
+Values on the card:
+  month: Month 0 · cohort: Jul · active: 100%
+  month: Month 1 · cohort: Jul · active: 61%
+  month: Month 2 · cohort: Jul · active: 48%
+  month: Month 3 · cohort: Jul · active: 41%
+  month: Month 4 · cohort: Jul · active: 37%
+  month: Month 5 · cohort: Jul · active: 35%
+  month: Month 0 · cohort: Aug · active: 100%
+  month: Month 1 · cohort: Aug · active: 63%
+  month: Month 2 · cohort: Aug · active: 50%
+  month: Month 3 · cohort: Aug · active: 43%
+  month: Month 4 · cohort: Aug · active: 39%
+  month: Month 0 · cohort: Sep · active: 100%
+  … 9 more
+  PNG: /Users/lume/b47r/ws/GF-matrix/cache/cards/a53a7f.png
+
+Put all 19 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:a53a7f 01/19]
+[tile:a53a7f 02/19]
+[tile:a53a7f 03/19]
+[tile:a53a7f 04/19]
+[tile:a53a7f 05/19]
+[tile:a53a7f 06/19]
+[tile:a53a7f 07/19]
+[tile:a53a7f 08/19]
+[tile:a53a7f 09/19]
+[tile:a53a7f 10/19]
+[tile:a53a7f 11/19]
+[tile:a53a7f 12/19]
+[tile:a53a7f 13/19]
+[tile:a53a7f 14/19]
+[tile:a53a7f 15/19]
+[tile:a53a7f 16/19]
+[tile:a53a7f 17/19]
+[tile:a53a7f 18/19]
+[tile:a53a7f 19/19]
+```
+The user can open this card in a window of its own by running `tiles open a53a7f`.
+If the user asks to copy or save this chart, run `tiles copy a53a7f` or `tiles save a53a7f` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "The Oct cohort keeps 58% at month 2, the best this half" as a matrix card.
+`tiles open a53a7f` shows it in a window of its own.

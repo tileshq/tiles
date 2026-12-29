@@ -1,0 +1,61 @@
+Tiles drew "Benachrichtigungseinstellungen leads every team on spend in 2026, by a very wide margin" as a table card (id 8fc919, 72x31 cells).
+`tiles open 8fc919` shows it in a window of its own.
+
+Values on the card:
+  name: Benachrichtigungseinstellungen · value: $12.35M · change %: −66.85 · owner: Infrastructure an…
+  name: Aleksandra Wiśniewska-Kowalczyk · value: $1.28M · change %: −53.48 · owner: Ops · m1–m12: −15…
+  name: Platform Infrastructure Reliability Engineering · value: $1.00M · change %: −40.11 · owner: G…
+  name: Zoë · value: $99,999.99 · change %: −26.74 · owner: — · m1–m12: –, −7,500, 0, 7,500, 15,000, …
+  name: Q · value: $1,284 · change %: −13.37 · owner: Finance · m1–m12: −4.5, 3.0, 10.5, 18.0, −9.0, …
+  name: Østfold · value: $512.25 · change %: 66.85 · owner: Nordics · m1–m12: –, −300, 450, 1,200, 1,…
+  name: Développement durable · value: $77 · change %: 80.22 · owner: CSR · m1–m12: 0, 7,500, 15,000,…
+  name: Customer Success, Enterprise EMEA North · value: $1 · change %: 0.00 · owner: Customer Succes…
+  name: Senior Product Design Engineer · value: $0 · change %: 13.37 · owner: Design · m1–m12: 1,650,…
+  name: São Paulo · value: −$1 · change %: 26.74 · owner: Sales LATAM · m1–m12: −7,500, 0, 7,500, –, …
+  name: Müller-Lüdenscheidt GmbH & Co. KG · value: −$42.5 · change %: 40.11 · owner: Partnerships · m…
+  name: Data · value: −$1,284 · change %: 53.48 · owner: Data · m1–m12: 135, –, −60, 15, 90, 165, −10…
+  … 1 more
+  PNG: /Users/lume/b47r/ws/GF-table-worst/cache/cards/8fc919.png
+
+Put all 31 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:8fc919 01/31]
+[tile:8fc919 02/31]
+[tile:8fc919 03/31]
+[tile:8fc919 04/31]
+[tile:8fc919 05/31]
+[tile:8fc919 06/31]
+[tile:8fc919 07/31]
+[tile:8fc919 08/31]
+[tile:8fc919 09/31]
+[tile:8fc919 10/31]
+[tile:8fc919 11/31]
+[tile:8fc919 12/31]
+[tile:8fc919 13/31]
+[tile:8fc919 14/31]
+[tile:8fc919 15/31]
+[tile:8fc919 16/31]
+[tile:8fc919 17/31]
+[tile:8fc919 18/31]
+[tile:8fc919 19/31]
+[tile:8fc919 20/31]
+[tile:8fc919 21/31]
+[tile:8fc919 22/31]
+[tile:8fc919 23/31]
+[tile:8fc919 24/31]
+[tile:8fc919 25/31]
+[tile:8fc919 26/31]
+[tile:8fc919 27/31]
+[tile:8fc919 28/31]
+[tile:8fc919 29/31]
+[tile:8fc919 30/31]
+[tile:8fc919 31/31]
+```
+The user can open this card in a window of its own by running `tiles open 8fc919`.
+If the user asks to copy or save this chart, run `tiles copy 8fc919` or `tiles save 8fc919` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Benachrichtigungseinstellungen leads every team on spend in 2026, by a very wide margin" as a table card.
+`tiles open 8fc919` shows it in a window of its own.

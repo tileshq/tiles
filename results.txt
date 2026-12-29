@@ -1,0 +1,264 @@
+VM-A
+GF R-F1 to R-F7, inline half: each new form and addition as a live card
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 9.2% (not readable live)
+Grok weekly % after GF: 9.2% (not readable live)
+B48 cleanup: deleted /Users/lume/b48; du before 1164548 KB (1.1G); df avail rose 95056 KB; worktree was already unregistered
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Brief and rig from scratch/grok-b47r-brief at dc10c21382adadb845d9421327fbb2047ba5960a
+  b47r/brief.md sha256 84b3ba700dc807c08f5c9a70be49419075da5e6d651098f26b9c6a494fbcaab5
+  b47r/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b47r/rig/rc1.sh sha256 d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b47r/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b47r/rig/quiet.py sha256 f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  b47r/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b47r/rig/wide5.json sha256 bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  b47r/rig/wide6.json sha256 ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  b47r/rig/dash3.json sha256 7d523987f46f282e72f1670d76e110ab11b3c708df440b319e55840a9b871f0f
+  b47r/rig/pie.json sha256 8766060f29d828bf47694d49e6f1b4c0d3cd42c1f6c0fc83be9d43d9a498fdd6
+  b47r/rig/stack5.json sha256 43de766c68c288fb03724fab11720485b8b8f76f497dea1852ed2478ad405665
+  b47r/rig/csvbar.json sha256 4a5223d9818de79d3911519b8acaee4dbc701d2e88b621cdca18653d5cfe172c
+  b47r/rig/cities.csv sha256 0651fa119a286cbdb096ff5e9d9cfe54fb31c80e681dc8878c10ab873f89d18e
+  hashes rechecked before GF; all matched
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Ghostty 1.4.0
+  Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+  no Gatekeeper dialog
+
+GD doctor route used by GF: ghostty, kitty-placeholders, cell 8x17, scale 1
+actual doctor render route: kitty-placeholders
+GF traces: each judged session line names the kitty-placeholders route
+
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+Open args: the brief's Ghostty args, plus --window-save-state=never. Without that flag, Ghostty restored GO's Cmd+D split and the first GF windows were not 120 columns. The judged runs used the extra flag. Logged as a rig note.
+First GF attempt, before the flag, opened split windows. Those stills stay on the VM and are not the judged set.
+band-line was rerun after a settle window. size.txt stayed 99x35. The judged still is the last rerun.
+
+fits lines from the judged runs:
+  09:05:37Z screen 1280x800, visible frame 1280x699 at 0,30
+  09:05:40Z fits GF-band-line: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:05:46Z fits GF-matrix: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:05:51Z fits GF-timeline: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:05:57Z fits GF-table: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:06:03Z fits GF-table-worst: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:06:39Z fits GF-flow: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:06:44Z fits GF-donut: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:06:50Z fits GF-six: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:07:29Z fits GF-probe: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:02Z fits GF-band-line-r2: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:31Z fits GF-band-line: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:37Z fits GF-matrix: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:42Z fits GF-timeline: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:48Z fits GF-table: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:54Z fits GF-table-worst: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:08:59Z fits GF-flow: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:05Z fits GF-donut: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:10Z fits GF-six: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:35Z fits GF-band-line-r3: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:41Z fits GF-step: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:46Z fits GF-log: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:51Z fits GF-bubble: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:09:57Z fits GF-stack5: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:10:02Z fits GF-ms: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:10:08Z fits GF-csv: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:10:13Z fits GF-pie: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:10:24Z fits GF-dash: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  09:11:06Z fits GF-band-line-r4: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+
+ps rows used (Ghostty pids of the judged runs):
+  32343 band-line earlier judged attempt; 34059 band-line last rerun
+  32442 matrix; 32532 timeline; 32621 table; 32716 table-worst
+  32805 flow; 32895 donut; 32984 six; 33229 step; 33313 log
+  33396 bubble; 33476 stack5; 33555 ms; 33635 csv; 33712 pie; 33798 dash
+  each row: <pid> 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  full ps dumps not staged (P7)
+
+prompts_now: dialogs none at GF-start. No system prompt clicked.
+
+Run GF-band-line
+  asked 120x39; size.txt 99 cols, 35 rows; needs at least 28 rows
+  answer: Tiles drew "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy" as a band-line card (id a3c82a, 72x23 cells).
+  card a3c82a 72x23 cells
+  status: tiles run exit 0
+  last session: tiles session 1870b2799a635c60 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 268.3 a3c82a whole: its block is on screen with its card
+  VOID (size): size.txt 99x35, asked 120x39 give or take 2. Still GF-band-line shows a whole band-line card: the band, the p50 line, end labels clear, and the SLO 300 ms rule with its label. Last session line is 39 rows by 120 columns and the window was 964x699. The size.txt gate still voids the run.
+
+Run GF-matrix
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 24 rows
+  answer: Tiles drew "The Oct cohort keeps 58% at month 2, the best this half" as a matrix card (id a53a7f, 72x19 cells).
+  card a53a7f 72x19 cells
+  status: tiles run exit 0
+  last session: tiles session 188b6556e4b5cf50 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 242.2 a53a7f whole: its block is on screen with its card
+  PASS: Still GF-matrix shows every cell value, empty cells empty, and the Oct / Month 2 cell at 58% ringed. Whole card, no [tile: text.
+
+Run GF-timeline
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 27 rows
+  answer: Tiles drew "Pane tests take 9m 40s, more than half of a 16-minute CI run" as a timeline card (id 3488e7, 68x22 cells).
+  card 3488e7 68x22 cells
+  status: tiles run exit 0
+  last session: tiles session 188a8b5830718fc8 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 241.7 3488e7 whole: its block is on screen with its card
+  PASS: Still GF-timeline shows one bar per row with its length written, and pane tests in the accent. Whole card, no [tile: text.
+
+Run GF-table
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 25 rows
+  answer: Tiles drew "test_pane_resize fails most, and it is getting worse" as a table card (id 5ee003, 72x20 cells).
+  card 5ee003 72x20 cells
+  status: tiles run exit 0
+  last session: tiles session 188ad0597c06ec20 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 231.3 5ee003 whole: its block is on screen with its card
+  PASS: Still GF-table shows rows sorted by fails, test_pane_resize first and in the accent, and the total row last. Whole card, no [tile: text.
+
+Run GF-table-worst
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 36 rows
+  answer: Tiles drew "Benachrichtigungseinstellungen leads every team on spend in 2026, by a very wide margin" as a table card (id 8fc919, 72x31 cells).
+  card 8fc919 72x31 cells
+  status: tiles run exit 0
+  last session: tiles session 188a735acbb5dfc8 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 265.3 8fc919 whole: its block is on screen with its card
+  PASS: Still GF-table-worst shows 12 rows and the total row, the card border whole, and the after lines under it. Long names are shortened inside the table cells; the card itself is not cut. No [tile: text.
+
+Run GF-flow
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 27 rows
+  answer: Tiles drew "212 of 310 failed CI runs passed on retry, so they are flaky and not broken" as a flow card (id 8f61bb, 68x22 cells).
+  card 8f61bb 68x22 cells
+  status: tiles run exit 0
+  last session: tiles session 1875985c16e4a668 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 303.5 8f61bb whole: its block is on screen with its card
+  PASS: Still GF-flow shows passed on retry in the accent, with node counts and shares written. Whole card, no [tile: text.
+
+Run GF-donut
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 22 rows
+  answer: Tiles drew "EC2 is two thirds of the December AWS bill" as a donut card (id 48b323, 58x17 cells).
+  card 48b323 58x17 cells
+  status: tiles run exit 0
+  last session: tiles session 18753e5d62405138 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 221.7 48b323 whole: its block is on screen with its card
+  PASS: Still GF-donut shows $10.2K in the hole and every share listed. Whole card, no [tile: text.
+
+Run GF-six
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 5 rows
+  answer: Tiles' chart refused: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+  no card
+  status: tiles run exit 0
+  last session: tiles session 1875475eaeb1a610 on the kitty-placeholders route, 39 rows by 120 columns
+  PASS: Still GF-six shows no card. answer.txt holds the refusal: keep the 4 largest and group the rest as Other.
+
+Run GF-step
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 27 rows
+  answer: Tiles drew "The autoscaler went from 4 to 9 replicas at 12:30 during the spike" as a area-labelled card (id 635e56, 72x22 cells).
+  card 635e56 72x22 cells
+  status: tiles run exit 0
+  last session: tiles session 18747065be2ad830 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 353.1 635e56 whole: its block is on screen with its card
+  PASS: Still GF-step shows steps, not a sloped line, and 12:30 named. The answer line calls it an area-labelled card. Whole card, no [tile: text.
+
+Run GF-log
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 29 rows
+  answer: Tiles drew "Intermediate results grow twenty orders of magnitude from the first stage to the last…" as a line card (id 1a18b7, 68x24 cells).
+  card 1a18b7 68x24 cells
+  status: tiles run exit 0
+  last session: tiles session 18779c6701606420 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 439.9 1a18b7 whole: its block is on screen with its card
+  PASS: Still GF-log shows a log axis whose labels step by powers of ten. Whole card, no [tile: text.
+
+Run GF-bubble
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 28 rows
+  answer: Tiles drew "checkout-api is the one service both slow and failing" as a scatter card (id 2e4f58, 62x23 cells).
+  card 2e4f58 62x23 cells
+  status: tiles run exit 0
+  last session: tiles session 18772b6844271528 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 352.3 2e4f58 whole: its block is on screen with its card
+  PASS: Still GF-bubble shows dots sized by requests and the named quadrants written, with checkout-api marked. Whole card, no [tile: text.
+
+Run GF-stack5
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 29 rows
+  answer: Tiles drew "Enterprise accounts grew every quarter" as a stacked-bar card (id 4bd86c, 60x24 cells).
+  card 4bd86c 60x24 cells
+  status: tiles run exit 0
+  last session: tiles session 18777b69840995e8 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 349.3 4bd86c whole: its block is on screen with its card
+  PASS: Still GF-stack5 shows 5 segments in each column, told apart, with totals on top. Whole card, no [tile: text.
+
+Run GF-ms
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 27 rows
+  answer: Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card (id b1c960, 54x22 cells).
+  card b1c960 54x22 cells
+  status: tiles run exit 0
+  last session: tiles session 1876886ac87a2278 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 345.4 b1c960 whole: its block is on screen with its card
+  PASS: Still GF-ms shows values written in ms and s. Whole card, no [tile: text.
+
+Run GF-csv
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 26 rows
+  answer: Tiles drew "Lisbon leads visitors" as a bar card (id 29aebf, 53x21 cells).
+  card 29aebf 53x21 cells
+  status: tiles run exit 0
+  last session: tiles session 1876da6c0da8ea40 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 357.0 29aebf whole: its block is on screen with its card
+  PASS: Still GF-csv shows 6 cities from cities.csv, Lisbon first. Whole card, no [tile: text.
+
+Run GF-pie
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 5 rows
+  answer: Tiles' chart refused: form: "pie" is not a form; use donut, the nearest form: it splits a whole into two to five parts
+  no card
+  status: tiles run exit 0
+  last session: tiles session 18766d6d51999488 on the kitty-placeholders route, 39 rows by 120 columns
+  PASS: Still GF-pie shows no card. answer.txt holds form: "pie" is not a form; use donut, the nearest form.
+
+Run GF-dash
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 39 rows
+  answer: Tiles drew a dashboard "Shop, Q2 2026" of 3 cards in 2 rows as one picture (id cdb14b, 112x37 cells): "Revenue reached 1.30M in Q2" (big-number), "Germany leads orders by region" (bar), "Weekly signups more than tripled since W1" (line).
+  card cdb14b 112x37 cells
+  status: tiles run exit 0
+  last session: tiles session 1871b96fc0a1c3f8 on the kitty-placeholders route, 39 rows by 120 columns
+  last whole: 751.4 cdb14b whole: its block is on screen with its card
+  PASS: Still GF-dash shows dashboard Shop, Q2 2026 of 3 cards in one picture: the big number, the bar with Germany in the accent, and the line. Card 112x37. Whole picture, no [tile: text.
+
+GF VOID: band-line is VOID (size) because size.txt is 99x35. The other 13 cards match their PASS lines, and both refusals match their one line. GF PASS needs every card.
+
+Timings:
+  each card line arrived in about 1 s after the window opened
+  GF start 2026-12-29T09:05:37Z
+  GF end 2026-12-29T09:12:38Z
+  GF job wall 421.12 s
+
+gh auth status before GF push: Logged in to github.com account cursor
+guard: see push log
+pushed file count: 114

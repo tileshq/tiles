@@ -1,0 +1,117 @@
+09:05:37Z screen 1280x800, visible frame 1280x699 at 0,30
+09:05:37Z whole-screen still GF-start
+09:05:40Z screen 1280x800, visible frame 1280x699 at 0,30
+09:05:40Z fits GF-band-line: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:05:40Z card line in /Users/lume/b47r/out/GF/GF-band-line-trace.txt after 1 s
+09:05:40Z still GF-band-line (window 262)
+09:05:43Z stopped pid 30684
+09:05:46Z fits GF-matrix: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:05:46Z card line in /Users/lume/b47r/out/GF/GF-matrix-trace.txt after 1 s
+09:05:46Z still GF-matrix (window 271)
+09:05:48Z stopped pid 30782
+09:05:51Z fits GF-timeline: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:05:51Z card line in /Users/lume/b47r/out/GF/GF-timeline-trace.txt after 1 s
+09:05:52Z still GF-timeline (window 282)
+09:05:54Z stopped pid 30880
+09:05:57Z fits GF-table: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:05:57Z card line in /Users/lume/b47r/out/GF/GF-table-trace.txt after 1 s
+09:05:57Z still GF-table (window 293)
+09:05:59Z stopped pid 30970
+09:06:03Z fits GF-table-worst: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:06:33Z no card line in /Users/lume/b47r/out/GF/GF-table-worst-trace.txt after 30 s
+09:06:33Z still GF-table-worst (window 304)
+09:06:36Z stopped pid 31073
+09:06:39Z fits GF-flow: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:06:39Z card line in /Users/lume/b47r/out/GF/GF-flow-trace.txt after 1 s
+09:06:39Z still GF-flow (window 315)
+09:06:41Z stopped pid 31270
+09:06:44Z fits GF-donut: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:06:44Z card line in /Users/lume/b47r/out/GF/GF-donut-trace.txt after 1 s
+09:06:44Z still GF-donut (window 326)
+09:06:47Z stopped pid 31362
+09:06:50Z fits GF-six: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:06:55Z still GF-six (window 337)
+09:06:57Z stopped pid 31454
+09:07:28Z screen 1280x800, visible frame 1280x699 at 0,30
+09:07:29Z fits GF-probe: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:07:29Z still GF-band-line-probe (window 348)
+09:07:55Z still GF-unsplit-before (window 359)
+09:07:57Z still GF-unsplit-after (window 359)
+09:07:58Z stopped pid 31964
+09:08:02Z screen 1280x800, visible frame 1280x699 at 0,30
+09:08:02Z fits GF-band-line-r2: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:02Z still GF-band-line (window 371)
+09:08:31Z screen 1280x800, visible frame 1280x699 at 0,30
+09:08:31Z fits GF-band-line: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:31Z card line in /Users/lume/b47r/out/GF/GF-band-line-trace.txt after 1 s
+09:08:31Z still GF-band-line (window 382)
+09:08:34Z stopped pid 32343
+09:08:37Z fits GF-matrix: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:37Z card line in /Users/lume/b47r/out/GF/GF-matrix-trace.txt after 1 s
+09:08:37Z still GF-matrix (window 392)
+09:08:39Z stopped pid 32442
+09:08:42Z fits GF-timeline: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:42Z card line in /Users/lume/b47r/out/GF/GF-timeline-trace.txt after 1 s
+09:08:42Z still GF-timeline (window 402)
+09:08:45Z stopped pid 32532
+09:08:48Z fits GF-table: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:48Z card line in /Users/lume/b47r/out/GF/GF-table-trace.txt after 1 s
+09:08:48Z still GF-table (window 412)
+09:08:50Z stopped pid 32621
+09:08:54Z fits GF-table-worst: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:54Z card line in /Users/lume/b47r/out/GF/GF-table-worst-trace.txt after 1 s
+09:08:54Z still GF-table-worst (window 422)
+09:08:56Z stopped pid 32716
+09:08:59Z fits GF-flow: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:08:59Z card line in /Users/lume/b47r/out/GF/GF-flow-trace.txt after 1 s
+09:08:59Z still GF-flow (window 432)
+09:09:01Z stopped pid 32805
+09:09:05Z fits GF-donut: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:05Z card line in /Users/lume/b47r/out/GF/GF-donut-trace.txt after 1 s
+09:09:05Z still GF-donut (window 442)
+09:09:07Z stopped pid 32895
+09:09:10Z fits GF-six: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:15Z still GF-six (window 452)
+09:09:18Z stopped pid 32984
+09:09:35Z screen 1280x800, visible frame 1280x699 at 0,30
+09:09:35Z fits GF-band-line-r3: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:35Z card line in /Users/lume/b47r/out/GF/GF-band-line-trace.txt after 1 s
+09:09:35Z still GF-band-line (window 462)
+09:09:37Z stopped pid 33139
+09:09:41Z fits GF-step: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:41Z card line in /Users/lume/b47r/out/GF/GF-step-trace.txt after 1 s
+09:09:41Z still GF-step (window 472)
+09:09:43Z stopped pid 33229
+09:09:46Z fits GF-log: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:46Z card line in /Users/lume/b47r/out/GF/GF-log-trace.txt after 1 s
+09:09:46Z still GF-log (window 482)
+09:09:48Z stopped pid 33313
+09:09:51Z fits GF-bubble: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:51Z card line in /Users/lume/b47r/out/GF/GF-bubble-trace.txt after 1 s
+09:09:51Z still GF-bubble (window 492)
+09:09:54Z stopped pid 33396
+09:09:57Z fits GF-stack5: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:09:57Z card line in /Users/lume/b47r/out/GF/GF-stack5-trace.txt after 1 s
+09:09:57Z still GF-stack5 (window 502)
+09:09:59Z stopped pid 33476
+09:10:02Z fits GF-ms: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:10:02Z card line in /Users/lume/b47r/out/GF/GF-ms-trace.txt after 1 s
+09:10:02Z still GF-ms (window 512)
+09:10:04Z stopped pid 33555
+09:10:08Z fits GF-csv: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:10:08Z card line in /Users/lume/b47r/out/GF/GF-csv-trace.txt after 1 s
+09:10:08Z still GF-csv (window 522)
+09:10:10Z stopped pid 33635
+09:10:13Z fits GF-pie: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:10:18Z still GF-pie (window 532)
+09:10:20Z stopped pid 33712
+09:10:24Z fits GF-dash: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:10:24Z card line in /Users/lume/b47r/out/GF/GF-dash-trace.txt after 1 s
+09:10:24Z still GF-dash (window 542)
+09:10:26Z stopped pid 33798
+09:11:02Z stopped pid 34036
+09:11:06Z screen 1280x800, visible frame 1280x699 at 0,30
+09:11:06Z fits GF-band-line-r4: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:11:06Z card line in /Users/lume/b47r/out/GF/GF-band-line-trace.txt after 1 s
+09:11:06Z still GF-band-line (window 560)
+09:11:08Z stopped pid 34059

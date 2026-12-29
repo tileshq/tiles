@@ -1,0 +1,77 @@
+Tiles drew a dashboard "Shop, Q2 2026" of 3 cards in 2 rows as one picture (id cdb14b, 112x37 cells): "Revenue reached 1.30M in Q2" (big-number), "Germany leads orders by region" (bar), "Weekly signups more than tripled since W1" (line).
+`tiles open cdb14b` shows it in a window of its own.
+
+Values on "Revenue reached 1.30M in Q2":
+  revenue: $0.88M · quarter: Q1 25
+  revenue: $0.94M · quarter: Q2 25
+  revenue: $1.01M · quarter: Q3 25
+  revenue: $1.09M · quarter: Q4 25
+  revenue: $1.18M · quarter: Q1 26
+  revenue: $1.3M · quarter: Q2 26
+
+Values on "Germany leads orders by region":
+  region: Germany · orders: 6,900
+  region: France · orders: 5,100
+  region: Spain · orders: 3,200
+  region: Italy · orders: 2,800
+  region: Netherlands · orders: 2,100
+
+Values on "Weekly signups more than tripled since W1":
+  week: W1 · signups: 120
+  week: W2 · signups: 180
+  week: W3 · signups: 150
+  week: W4 · signups: 240
+  week: W5 · signups: 310
+  week: W6 · signups: 290
+  week: W7 · signups: 360
+  week: W8 · signups: 410
+  PNG: /Users/lume/b47r/ws/GF-dash/cache/cards/cdb14b.png
+
+Tiles put the scorecards in a row of their own above the charts, so each card keeps its own height. Put all 37 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:cdb14b 01/37]
+[tile:cdb14b 02/37]
+[tile:cdb14b 03/37]
+[tile:cdb14b 04/37]
+[tile:cdb14b 05/37]
+[tile:cdb14b 06/37]
+[tile:cdb14b 07/37]
+[tile:cdb14b 08/37]
+[tile:cdb14b 09/37]
+[tile:cdb14b 10/37]
+[tile:cdb14b 11/37]
+[tile:cdb14b 12/37]
+[tile:cdb14b 13/37]
+[tile:cdb14b 14/37]
+[tile:cdb14b 15/37]
+[tile:cdb14b 16/37]
+[tile:cdb14b 17/37]
+[tile:cdb14b 18/37]
+[tile:cdb14b 19/37]
+[tile:cdb14b 20/37]
+[tile:cdb14b 21/37]
+[tile:cdb14b 22/37]
+[tile:cdb14b 23/37]
+[tile:cdb14b 24/37]
+[tile:cdb14b 25/37]
+[tile:cdb14b 26/37]
+[tile:cdb14b 27/37]
+[tile:cdb14b 28/37]
+[tile:cdb14b 29/37]
+[tile:cdb14b 30/37]
+[tile:cdb14b 31/37]
+[tile:cdb14b 32/37]
+[tile:cdb14b 33/37]
+[tile:cdb14b 34/37]
+[tile:cdb14b 35/37]
+[tile:cdb14b 36/37]
+[tile:cdb14b 37/37]
+```
+The user can open this card in a window of its own by running `tiles open cdb14b`. Tell them so in a few words.
+If the user asks to copy or save this chart, run `tiles copy cdb14b` or `tiles save cdb14b` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew the dashboard "Shop, Q2 2026", 3 cards.
+`tiles open cdb14b` shows it in a window of its own.

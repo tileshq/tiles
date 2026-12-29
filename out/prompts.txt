@@ -1,0 +1,280 @@
+== prompts_now 09:05:37Z (GF-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:05:37Z (GF-band-line-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+257 pid 191 layer 2147483630 Window Server: StatusIndicator
+256 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:05:43Z (GF-matrix-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+257 pid 191 layer 2147483630 Window Server: StatusIndicator
+256 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:05:48Z (GF-timeline-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+276 pid 191 layer 2147483630 Window Server: StatusIndicator
+275 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:05:54Z (GF-table-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+287 pid 191 layer 2147483630 Window Server: StatusIndicator
+286 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:05:59Z (GF-table-worst-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+298 pid 191 layer 2147483630 Window Server: StatusIndicator
+297 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:06:36Z (GF-flow-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+309 pid 191 layer 2147483630 Window Server: StatusIndicator
+308 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:06:41Z (GF-donut-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+320 pid 191 layer 2147483630 Window Server: StatusIndicator
+319 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:06:47Z (GF-six-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+331 pid 191 layer 2147483630 Window Server: StatusIndicator
+330 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:28Z (GF-band-line-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:34Z (GF-matrix-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+386 pid 191 layer 2147483630 Window Server: StatusIndicator
+385 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:39Z (GF-timeline-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+396 pid 191 layer 2147483630 Window Server: StatusIndicator
+395 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:45Z (GF-table-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+406 pid 191 layer 2147483630 Window Server: StatusIndicator
+405 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:50Z (GF-table-worst-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+416 pid 191 layer 2147483630 Window Server: StatusIndicator
+415 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:08:56Z (GF-flow-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+426 pid 191 layer 2147483630 Window Server: StatusIndicator
+425 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:01Z (GF-donut-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+436 pid 191 layer 2147483630 Window Server: StatusIndicator
+435 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:07Z (GF-six-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+446 pid 191 layer 2147483630 Window Server: StatusIndicator
+445 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:32Z (GF-band-line-r3-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:37Z (GF-step-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+466 pid 191 layer 2147483630 Window Server: StatusIndicator
+465 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:43Z (GF-log-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+476 pid 191 layer 2147483630 Window Server: StatusIndicator
+475 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:48Z (GF-bubble-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+486 pid 191 layer 2147483630 Window Server: StatusIndicator
+485 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:54Z (GF-stack5-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+496 pid 191 layer 2147483630 Window Server: StatusIndicator
+495 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:09:59Z (GF-ms-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+506 pid 191 layer 2147483630 Window Server: StatusIndicator
+505 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:10:04Z (GF-csv-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+516 pid 191 layer 2147483630 Window Server: StatusIndicator
+515 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:10:10Z (GF-pie-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+526 pid 191 layer 2147483630 Window Server: StatusIndicator
+525 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:10:20Z (GF-dash-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+536 pid 191 layer 2147483630 Window Server: StatusIndicator
+535 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock

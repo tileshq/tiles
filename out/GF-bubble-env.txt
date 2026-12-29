@@ -1,0 +1,8 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b47r/ws/GF-bubble/cache
+T=/Users/lume/b47r/bin/tiles
+W=/Users/lume/b47r/ws/GF-bubble
+TILES_TRACE=/Users/lume/b47r/out/GF/GF-bubble-trace.txt
+TILES_SCALE=1

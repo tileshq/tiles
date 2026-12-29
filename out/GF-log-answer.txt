@@ -1,0 +1,51 @@
+Tiles drew "Intermediate results grow twenty orders of magnitude from the first stage to the last…" as a line card (id 1a18b7, 68x24 cells).
+`tiles open 1a18b7` shows it in a window of its own.
+
+Values on the card:
+  stage: Stage 1 of the pipeline with a very long name · bytes: 0.000001 B
+  stage: Stage 2 of the pipeline with a very long name · bytes: 0.0003 B
+  stage: Stage 3 of the pipeline with a very long name · bytes: 0.02 B
+  stage: Stage 4 of the pipeline with a very long name · bytes: 1.5 B
+  stage: Stage 5 of the pipeline with a very long name · bytes: 47 B
+  stage: Stage 6 of the pipeline with a very long name · bytes: 3.2 KB
+  stage: Stage 7 of the pipeline with a very long name · bytes: 810 KB
+  stage: Stage 8 of the pipeline with a very long name · bytes: 220 MB
+  stage: Stage 9 of the pipeline with a very long name · bytes: 0.99 TB
+  stage: Stage 10 of the pipeline with a very long name · bytes: 100 TB
+  PNG: /Users/lume/b47r/ws/GF-log/cache/cards/1a18b7.png
+
+Tiles cut title to 90 characters. Put all 24 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:1a18b7 01/24]
+[tile:1a18b7 02/24]
+[tile:1a18b7 03/24]
+[tile:1a18b7 04/24]
+[tile:1a18b7 05/24]
+[tile:1a18b7 06/24]
+[tile:1a18b7 07/24]
+[tile:1a18b7 08/24]
+[tile:1a18b7 09/24]
+[tile:1a18b7 10/24]
+[tile:1a18b7 11/24]
+[tile:1a18b7 12/24]
+[tile:1a18b7 13/24]
+[tile:1a18b7 14/24]
+[tile:1a18b7 15/24]
+[tile:1a18b7 16/24]
+[tile:1a18b7 17/24]
+[tile:1a18b7 18/24]
+[tile:1a18b7 19/24]
+[tile:1a18b7 20/24]
+[tile:1a18b7 21/24]
+[tile:1a18b7 22/24]
+[tile:1a18b7 23/24]
+[tile:1a18b7 24/24]
+```
+The user can open this card in a window of its own by running `tiles open 1a18b7`.
+If the user asks to copy or save this chart, run `tiles copy 1a18b7` or `tiles save 1a18b7` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Intermediate results grow twenty orders of magnitude from the first stage to the last…" as a line card.
+`tiles open 1a18b7` shows it in a window of its own.
