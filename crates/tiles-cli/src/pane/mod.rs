@@ -5065,6 +5065,40 @@ mod tests {
         );
     }
 
+    // The half-window split a dashboard is opened in, 83 columns by 45 rows:
+    // the demo's seven cards are all on its first screen, each whole over
+    // the status line, which counts no card below and has no scroll to
+    // offer.
+    #[test]
+    fn half_a_window_opens_on_the_whole_dashboard() {
+        let tty = Screen::default();
+        with_app(&seven_cards(), (45, 83), &no_server(), &tty, |app| {
+            let screen = first_line(app, &tty);
+            let cards = app.slots.iter().filter(|s| s.intent.is_some()).count();
+            assert_eq!(cards, 7);
+            let rows = super::scroll::page_rows(&app.slots);
+            assert!(
+                rows <= app.card_rows(),
+                "the page is {rows} rows in a view of {}",
+                app.card_rows()
+            );
+            for i in 0..app.slots.len() {
+                let shown = app.shown(i).expect("every card is in view");
+                assert_eq!(
+                    (shown.skip, shown.rows),
+                    (0, app.slots[i].cells.1),
+                    "slot {i} is cut"
+                );
+            }
+            assert_eq!((app.below(), ends_below(app)), (0, 0), "{screen}");
+            assert_eq!(more(&screen), None, "{screen}");
+            assert!(
+                app.scroll_page(1).unwrap().is_none(),
+                "a page that is whole on its screen has no scroll"
+            );
+        });
+    }
+
     // ADR-204: the pane the split gave is laid out again as it is resized,
     // by the same app with no reopen: three tiles in a line in half a
     // window, the trend beside a chart once it is wide, one chart a line
@@ -5125,7 +5159,8 @@ mod tests {
             assert_eq!(lines(app), half);
             // A pane with rows to spare shows the page whole; one four
             // rows short of it shortens the plots to fit, and scrolls
-            // nowhere; one far shorter leaves the page as it was.
+            // nowhere; one too short for its plots to make up leaves the
+            // page as it was (ADR-221).
             resize(app, (200, 124));
             let whole = super::scroll::page_rows(&app.slots);
             resize(app, (whole - 4 + 1, 124));

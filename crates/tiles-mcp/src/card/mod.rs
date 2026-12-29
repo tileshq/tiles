@@ -462,9 +462,10 @@ impl Call {
     /// [`PANE_MARGIN`] columns each side, arranged as the pane arranges a
     /// page ([`crate::board::plan_pane`]): by kind, on the grid's tracks,
     /// every line the whole width. The heading is laid out as the pane
-    /// draws it, each card is moved right by the margin, and a page within
-    /// a quarter of fitting `view` rows has its plots shortened until it
-    /// fits ([`EnginePainter::lay_out_pane`]).
+    /// draws it, each card is moved right by the margin, a page of several
+    /// cards is set dense, and a page too tall for `view` rows has its
+    /// plots shortened until it fits ([`EnginePainter::lay_out_pane`],
+    /// ADR-221).
     ///
     /// # Errors
     ///
