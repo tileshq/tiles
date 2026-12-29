@@ -1224,14 +1224,12 @@ fn a_composed_run_writes_the_short_block_unless_turned_off() {
     let long: Vec<String> = (1..=22)
         .map(|n| format!("[tile:a1b2c3 {n:02}/22]"))
         .collect();
-    let short = tiles_term::block::short_lines("a1b2c3", 22, "", 60)
-        .into_iter()
-        .map(|l| {
-            l.chars()
-                .take(tiles_term::block::TOKEN_LEN)
-                .collect::<String>()
+    let short: Vec<String> = (1..=22)
+        .map(|n| match n {
+            1 | 9 | 17 | 22 => format!("[tile:a1b2c3 {n:02}/22]"),
+            _ => format!("[t{n:02}]"),
         })
-        .collect::<Vec<_>>();
+        .collect();
     assert_eq!(short[1], "[t02]");
     assert_eq!(block_in_run(true, &[]), short, "unset");
     assert_eq!(block_in_run(true, &[("TILES_COMPOSE_SHORT", "1")]), short);
