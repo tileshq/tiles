@@ -309,6 +309,18 @@ fn network_line(update: bool, omni: Option<&str>, sources: &[String]) -> String 
     }
 }
 
+/// The update check's line, cut at 600 characters rather than the 200 of
+/// the others: on the nightly track it runs past 200 and must keep the way
+/// back to releases at its end.
+fn update_line(
+    env: &dyn Fn(&str) -> Option<String>,
+    current: &str,
+    state: Option<&crate::update::State>,
+    now: u64,
+) -> String {
+    tiles_term::sanitize::line(&crate::update::doctor_line(env, current, state, now), 600)
+}
+
 /// The report, line by line.
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
@@ -363,12 +375,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     }
     out.push(line);
     out.extend(stale_lines(i, &data_tools));
-    out.push(clean(&crate::update::doctor_line(
-        i.env,
-        current,
-        i.update,
-        crate::update::now(),
-    )));
+    out.push(update_line(i.env, current, i.update, crate::update::now()));
     let sources: Vec<String> = i.network.iter().map(|h| clean(h)).collect();
     out.push(network_line(
         i.update.is_some(),
@@ -584,6 +591,28 @@ mod tests {
         assert_eq!(
             text[network],
             "network: only the daily update check (api.github.com)"
+        );
+    }
+
+    /// On the nightly track the update-check line runs past the 200
+    /// characters other lines are cut at, and still ends with the track
+    /// and the way back to releases.
+    #[test]
+    fn the_nightly_update_line_keeps_its_track_whole() {
+        use crate::update::{State, Version};
+        let env = |_: &str| None;
+        let t = 1_792_436_886;
+        let state = State {
+            checked: Some(t),
+            latest: Version::parse_release("9.9.9-nightly.20260102.7"),
+        };
+        let line = super::update_line(&env, "0.4.1-nightly.20260101.6", Some(&state), t + 60);
+        assert!(line.chars().count() > 200, "{line}");
+        assert!(
+            line.ends_with(
+                "seen v9.9.9-nightly.20260102.7; on the nightly track (tiles update --channel stable leaves it)"
+            ),
+            "{line}"
         );
     }
 
