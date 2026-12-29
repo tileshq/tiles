@@ -1,0 +1,44 @@
+Tiles drew "test_pane_resize fails most, and it is getting worse" as a table card (id 60ee7a, 72x20 cells).
+`tiles open 60ee7a` shows it in a window of its own.
+
+Values on the card:
+  test: test_pane_resize · fails: 14 · fail rate %: 7.0 · p95 s: 9.6 · w1–w8: 1, 1, 2, 1, 3, 2, 4, 5 …
+  test: test_kitty_reflow · fails: 9 · fail rate %: 4.5 · p95 s: 2.1 · w1–w8: 1, 2, 1, 2, 1, 1, 1, 1 …
+  test: test_update_sig · fails: 6 · fail rate %: 3.0 · p95 s: 0.8 · w1–w8: 0, 1, 1, 0, 1, 1, 1, 1 · …
+  test: test_omni_replay · fails: 4 · fail rate %: 2.0 · p95 s: 1.4 · w1–w8: 0, 0, 0, 0, 0, 1, 1, 2 ·…
+  test: test_setup_dry_run · fails: 3 · fail rate %: 1.5 · p95 s: 0.3 · w1–w8: 1, 0, 1, 0, 0, 1, 0, 0…
+  test: test_theme_switch · fails: 2 · fail rate %: 1.0 · p95 s: 0.2 · w1–w8: 0, 1, 0, 0, 0, 0, 1, 0 …
+  test: All 6 flaky tests · fails: 38 · fail rate %: 3.2
+  PNG: /Users/lume/b47/ws/GF-table/cache/cards/60ee7a.png
+
+Put all 20 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:60ee7a 01/20]
+[tile:60ee7a 02/20]
+[tile:60ee7a 03/20]
+[tile:60ee7a 04/20]
+[tile:60ee7a 05/20]
+[tile:60ee7a 06/20]
+[tile:60ee7a 07/20]
+[tile:60ee7a 08/20]
+[tile:60ee7a 09/20]
+[tile:60ee7a 10/20]
+[tile:60ee7a 11/20]
+[tile:60ee7a 12/20]
+[tile:60ee7a 13/20]
+[tile:60ee7a 14/20]
+[tile:60ee7a 15/20]
+[tile:60ee7a 16/20]
+[tile:60ee7a 17/20]
+[tile:60ee7a 18/20]
+[tile:60ee7a 19/20]
+[tile:60ee7a 20/20]
+```
+The user can open this card in a window of its own by running `tiles open 60ee7a`.
+If the user asks to copy or save this chart, run `tiles copy 60ee7a` or `tiles save 60ee7a` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "test_pane_resize fails most, and it is getting worse" as a table card.
+`tiles open 60ee7a` shows it in a window of its own.

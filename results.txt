@@ -1,0 +1,85 @@
+GF: every new form and addition as a live card (R-F1 to R-F7, inline half)
+RC v0.4.0 release binary
+Grok weekly % at start: <0.1% (not readable live on this VM)
+Grok weekly % at GF end: <0.1% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+
+brief.md sha256: e6ced8d1d8f36ab43da2a51834cf8ba5380005e5b98b7a133928f6729e881a23
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  inline.py e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  quiet.py f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  wide5.json bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  wide6.json ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  dash3.json 7d523987f46f282e72f1670d76e110ab11b3c708df440b319e55840a9b871f0f
+  pie.json 8766060f29d828bf47694d49e6f1b4c0d3cd42c1f6c0fc83be9d43d9a498fdd6
+  stack5.json 43de766c68c288fb03724fab11720485b8b8f76f497dea1852ed2478ad405665
+  csvbar.json 4a5223d9818de79d3911519b8acaee4dbc701d2e88b621cdca18653d5cfe172c
+  cities.csv 0651fa119a286cbdb096ff5e9d9cfe54fb31c80e681dc8878c10ab873f89d18e
+
+Ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Doctor render route from GD: ghostty, kitty-placeholders, cell 8x17, scale 1 from the Mac's displays.
+
+prompts_now GF-start: dialogs none. Whole-screen still GF-start: desktop, Tips notification, no dialog.
+Every GF window: asked 120x50, size.txt 120 cols and 39 rows, geom 0,30 964x699. Rows 39 vs asked 50 is outside give or take 1 row. Each run is VOID for size. The 800 px screen cannot hold 50 rows of 17 px plus chrome.
+Every window frontpid matched the Ghostty pid. No Gatekeeper prompt. No password prompt. prompts_now before each window and at each window: dialogs none.
+Each card trace: tiles session on the kitty-placeholders route, 39 rows by 120 columns; compose: drawn by the placeholder-steps sink.
+
+GF-band-line VOID for size. Open 3.13s pid 5239. Trace: tiles session 18e1d18aa6a3e6a8 on the kitty-placeholders route, 39 rows by 120 columns; compose: drawn by the placeholder-steps sink; 719.9 cd8d1f whole: its block is on screen with its card. Still GF-band-line: whole band-line card, band, p50 line, SLO 300 ms rule with its label, end labels p5-p95 / p50 / p25-p75 clear of each other. answer: band-line card id cd8d1f, 72x23 cells. No [tile: text.
+
+GF-matrix VOID for size. Open 3.1s pid 5377. Still GF-matrix: every filled cell writes its percent, empty cells empty, Oct / Month 2 cell 58% ringed. answer: matrix card id ed6541, 72x19 cells.
+
+GF-timeline VOID for size. Open 3.11s pid 5559. Still GF-timeline: one bar per row with its length written; pane tests bar in the accent, 580 s. answer: timeline card id a266ed, 68x22 cells.
+
+GF-table VOID for size. Open 3.12s pid 5685. Still GF-table: rows sorted by fails, test_pane_resize first and in the accent, total row All 6 flaky tests last. answer: table card id 60ee7a, 72x20 cells.
+
+GF-table-worst VOID for size. Open 3.11s pid 5815. Still GF-table-worst: 12 data rows and the total row fit in the card; several name, owner and status cells are written with an ellipsis. answer: table card id 18b101, 72x31 cells.
+
+GF-flow VOID for size. Open 3.13s pid 5943. Still GF-flow: 212 passed on retry in the accent, node counts and shares written. answer: flow card id 1170fa, 68x22 cells.
+
+GF-donut VOID for size. Open 3.14s pid 6065. Still GF-donut: total $10.2K in the hole, every share listed. answer: donut card id 547e42, 58x17 cells.
+
+GF-six VOID for size. Open 3.12s pid 6196. Waited 5 s. Still GF-six: no card; stand-in reply, after the block 1-3, prompt. answer.txt: Tiles' chart refused: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+
+GF-step VOID for size. Open 3.13s pid 6326. Still GF-step: steps, not a sloped line; 12:30 named on the axis and in the title. answer line names an area-labelled card id d0aa5e, 72x22 cells.
+
+GF-log VOID for size. Open 3.13s pid 6452. Still GF-log: log axis with powers of ten from 0.000001 B to 100 TB. answer: line card id 6e6f87, 68x24 cells.
+
+GF-bubble VOID for size. Open 3.13s pid 6577. Still GF-bubble: dots sized by requests, quadrants failing / slow and failing / fast and healthy / slow written, checkout-api named. answer: scatter card id 243a9d, 62x23 cells.
+
+GF-stack5 VOID for size. Open 3.1s pid 6703. Still GF-stack5: 5 segments a column, each told apart, totals 330, 346, 370, 394 on top. answer: stacked-bar card id a4460f, 60x24 cells.
+
+GF-ms VOID for size. Open 3.1s pid 6836. Still GF-ms: values written in s and ms (2.38 s, 0.64 s, 0.41 s, 0.22 s, 95 ms). answer: bar card id adbd4b, 54x22 cells.
+
+GF-csv VOID for size. Open 3.1s pid 6969. Still GF-csv: 6 cities from cities.csv, Lisbon first at 410. answer: bar card id b50538, 53x21 cells.
+
+GF-pie VOID for size. Open 3.14s pid 7103. Waited 5 s. Still GF-pie: no card. answer.txt: Tiles' chart refused: form: "pie" is not a form; use donut, the nearest form: it splits a whole into two to five parts
+
+GF-dash VOID for size. Open 3.2s pid 7234. Still GF-dash: dashboard of 3 cards, big number $1.3M, bar with Germany in the accent, line of weekly signups. The dashboard title Shop, Q2 2026 is cut at the top of the 39-row window. answer: dashboard Shop, Q2 2026 of 3 cards, id f9cd81, 112x37 cells. Trace: 433.4 f9cd81 whole: its block is on screen with its card
+
+GF VOID for size. Every run asked 120x50 and got 39 rows.
+wall: GF start 2026-12-29T08:17:17Z
+GF wall end 2026-12-29T08:19:13Z
+guard: nothing dropped
+gh auth status before GF push: Logged in to github.com account cursor

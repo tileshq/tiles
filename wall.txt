@@ -1,0 +1,3 @@
+GF wall start 2026-12-29T08:17:17Z
+Grok weekly % at GF start: <0.1% (not readable live on this VM)
+GF wall end 2026-12-29T08:19:13Z

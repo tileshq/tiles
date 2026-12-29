@@ -1,0 +1,347 @@
+== prompts_now 08:17:17Z (GF-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:17Z (GF-band-line-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+74 pid 191 layer 2147483630 Window Server: StatusIndicator
+73 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:20Z (GF-band-line-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+74 pid 191 layer 2147483630 Window Server: StatusIndicator
+73 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+79 pid 5239 layer 0 Ghostty: /Users/lume/b47/GF-band-line.sh
+== prompts_now 08:17:24Z (GF-matrix-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+83 pid 191 layer 2147483630 Window Server: StatusIndicator
+82 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:27Z (GF-matrix-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+89 pid 5377 layer 0 Ghostty: /Users/lume/b47/GF-matrix.sh
+== prompts_now 08:17:30Z (GF-timeline-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+93 pid 191 layer 2147483630 Window Server: StatusIndicator
+92 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:34Z (GF-timeline-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+99 pid 5559 layer 0 Ghostty: /Users/lume/b47/GF-timeline.sh
+== prompts_now 08:17:37Z (GF-table-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+103 pid 191 layer 2147483630 Window Server: StatusIndicator
+102 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:40Z (GF-table-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+109 pid 5685 layer 0 Ghostty: /Users/lume/b47/GF-table.sh
+== prompts_now 08:17:44Z (GF-table-worst-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+113 pid 191 layer 2147483630 Window Server: StatusIndicator
+112 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:47Z (GF-table-worst-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+119 pid 5815 layer 0 Ghostty: /Users/lume/b47/GF-table-worst.sh
+== prompts_now 08:17:51Z (GF-flow-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+123 pid 191 layer 2147483630 Window Server: StatusIndicator
+122 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:17:54Z (GF-flow-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+129 pid 5943 layer 0 Ghostty: /Users/lume/b47/GF-flow.sh
+== prompts_now 08:17:57Z (GF-donut-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+133 pid 191 layer 2147483630 Window Server: StatusIndicator
+132 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:01Z (GF-donut-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+139 pid 6065 layer 0 Ghostty: /Users/lume/b47/GF-donut.sh
+== prompts_now 08:18:04Z (GF-six-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+143 pid 191 layer 2147483630 Window Server: StatusIndicator
+142 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:08Z (GF-six-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+149 pid 6196 layer 0 Ghostty: /Users/lume/b47/GF-six.sh
+== prompts_now 08:18:15Z (GF-step-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+153 pid 191 layer 2147483630 Window Server: StatusIndicator
+152 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:18Z (GF-step-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+159 pid 6326 layer 0 Ghostty: /Users/lume/b47/GF-step.sh
+== prompts_now 08:18:22Z (GF-log-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+163 pid 191 layer 2147483630 Window Server: StatusIndicator
+162 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:25Z (GF-log-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+169 pid 6452 layer 0 Ghostty: /Users/lume/b47/GF-log.sh
+== prompts_now 08:18:29Z (GF-bubble-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+173 pid 191 layer 2147483630 Window Server: StatusIndicator
+172 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:32Z (GF-bubble-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+179 pid 6577 layer 0 Ghostty: /Users/lume/b47/GF-bubble.sh
+== prompts_now 08:18:35Z (GF-stack5-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+183 pid 191 layer 2147483630 Window Server: StatusIndicator
+182 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:39Z (GF-stack5-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+189 pid 6703 layer 0 Ghostty: /Users/lume/b47/GF-stack5.sh
+== prompts_now 08:18:42Z (GF-ms-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+193 pid 191 layer 2147483630 Window Server: StatusIndicator
+192 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:45Z (GF-ms-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+199 pid 6836 layer 0 Ghostty: /Users/lume/b47/GF-ms.sh
+== prompts_now 08:18:49Z (GF-csv-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+203 pid 191 layer 2147483630 Window Server: StatusIndicator
+202 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:52Z (GF-csv-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+209 pid 6969 layer 0 Ghostty: /Users/lume/b47/GF-csv.sh
+== prompts_now 08:18:56Z (GF-pie-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+213 pid 191 layer 2147483630 Window Server: StatusIndicator
+212 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:18:59Z (GF-pie-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+219 pid 7103 layer 0 Ghostty: /Users/lume/b47/GF-pie.sh
+== prompts_now 08:19:06Z (GF-dash-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+223 pid 191 layer 2147483630 Window Server: StatusIndicator
+222 pid 191 layer 2147483630 Window Server: StatusIndicator
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+== prompts_now 08:19:10Z (GF-dash-window)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+32 pid 567 layer 25 Control Center: Item-0
+30 pid 567 layer 25 Control Center: BentoBox-0
+29 pid 567 layer 25 Control Center: Clock
+22 pid 191 layer 24 Window Server: Menubar
+14 pid 794 layer 21 Notification Center: Notification Center
+7 pid 764 layer 20 Dock: Dock
+229 pid 7234 layer 0 Ghostty: /Users/lume/b47/GF-dash.sh

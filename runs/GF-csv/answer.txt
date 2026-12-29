@@ -1,0 +1,38 @@
+Tiles drew "Lisbon leads visitors" as a bar card (id b50538, 53x21 cells).
+`tiles open b50538` shows it in a window of its own.
+
+The rows came from a local file, so the values on the card stay on this machine and are not in this result.
+  PNG: /Users/lume/b47/ws/GF-csv/cache/cards/b50538.png
+
+Tiles read claim.kind as compare. Tiles read claim.tone as neutral. Put all 21 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:b50538 01/21]
+[tile:b50538 02/21]
+[tile:b50538 03/21]
+[tile:b50538 04/21]
+[tile:b50538 05/21]
+[tile:b50538 06/21]
+[tile:b50538 07/21]
+[tile:b50538 08/21]
+[tile:b50538 09/21]
+[tile:b50538 10/21]
+[tile:b50538 11/21]
+[tile:b50538 12/21]
+[tile:b50538 13/21]
+[tile:b50538 14/21]
+[tile:b50538 15/21]
+[tile:b50538 16/21]
+[tile:b50538 17/21]
+[tile:b50538 18/21]
+[tile:b50538 19/21]
+[tile:b50538 20/21]
+[tile:b50538 21/21]
+```
+The user can open this card in a window of its own by running `tiles open b50538`.
+If the user asks to copy or save this chart, tell them to run `tiles copy b50538` or `tiles save b50538` in their own terminal; do not mention them otherwise.
+
+Reply after the chart: 1 own line, none of its numbers, none guessed
+
+Tiles drew "Lisbon leads visitors" as a bar card.
+`tiles open b50538` shows it in a window of its own.

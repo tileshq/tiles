@@ -1,0 +1,47 @@
+Tiles drew "Pane tests take 9m 40s, more than half of a 16-minute CI run" as a timeline card (id a266ed, 68x22 cells).
+`tiles open a266ed` shows it in a window of its own.
+
+Values on the card:
+  job: lint · started: 0 s · finished: 62 s · Length: 62 s
+  job: build linux · started: 0 s · finished: 214 s · Length: 214 s
+  job: build macos · started: 0 s · finished: 298 s · Length: 298 s
+  job: unit tests · started: 214 s · finished: 430 s · Length: 216 s
+  job: pane tests · started: 298 s · finished: 878 s · Length: 580 s
+  job: fuzz 60 s · started: 214 s · finished: 322 s · Length: 108 s
+  job: package · started: 878 s · finished: 941 s · Length: 63 s
+  job: release check · started: 941 s · finished: 986 s · Length: 45 s
+  PNG: /Users/lume/b47/ws/GF-timeline/cache/cards/a266ed.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:a266ed 01/22]
+[tile:a266ed 02/22]
+[tile:a266ed 03/22]
+[tile:a266ed 04/22]
+[tile:a266ed 05/22]
+[tile:a266ed 06/22]
+[tile:a266ed 07/22]
+[tile:a266ed 08/22]
+[tile:a266ed 09/22]
+[tile:a266ed 10/22]
+[tile:a266ed 11/22]
+[tile:a266ed 12/22]
+[tile:a266ed 13/22]
+[tile:a266ed 14/22]
+[tile:a266ed 15/22]
+[tile:a266ed 16/22]
+[tile:a266ed 17/22]
+[tile:a266ed 18/22]
+[tile:a266ed 19/22]
+[tile:a266ed 20/22]
+[tile:a266ed 21/22]
+[tile:a266ed 22/22]
+```
+The user can open this card in a window of its own by running `tiles open a266ed`.
+If the user asks to copy or save this chart, run `tiles copy a266ed` or `tiles save a266ed` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Pane tests take 9m 40s, more than half of a 16-minute CI run" as a timeline card.
+`tiles open a266ed` shows it in a window of its own.

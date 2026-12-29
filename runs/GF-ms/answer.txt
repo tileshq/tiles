@@ -1,0 +1,44 @@
+Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card (id adbd4b, 54x22 cells).
+`tiles open adbd4b` shows it in a window of its own.
+
+Values on the card:
+  endpoint: checkout · p95: 2.38 s
+  endpoint: search · p95: 0.64 s
+  endpoint: cart · p95: 0.41 s
+  endpoint: login · p95: 0.22 s
+  endpoint: profile · p95: 95 ms
+  PNG: /Users/lume/b47/ws/GF-ms/cache/cards/adbd4b.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:adbd4b 01/22]
+[tile:adbd4b 02/22]
+[tile:adbd4b 03/22]
+[tile:adbd4b 04/22]
+[tile:adbd4b 05/22]
+[tile:adbd4b 06/22]
+[tile:adbd4b 07/22]
+[tile:adbd4b 08/22]
+[tile:adbd4b 09/22]
+[tile:adbd4b 10/22]
+[tile:adbd4b 11/22]
+[tile:adbd4b 12/22]
+[tile:adbd4b 13/22]
+[tile:adbd4b 14/22]
+[tile:adbd4b 15/22]
+[tile:adbd4b 16/22]
+[tile:adbd4b 17/22]
+[tile:adbd4b 18/22]
+[tile:adbd4b 19/22]
+[tile:adbd4b 20/22]
+[tile:adbd4b 21/22]
+[tile:adbd4b 22/22]
+```
+The user can open this card in a window of its own by running `tiles open adbd4b`.
+If the user asks to copy or save this chart, run `tiles copy adbd4b` or `tiles save adbd4b` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card.
+`tiles open adbd4b` shows it in a window of its own.

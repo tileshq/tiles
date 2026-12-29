@@ -1,0 +1,179 @@
+08:16:57Z stopped pid 4030
+08:17:17Z whole-screen still GF-start
+08:17:17Z === GF-band-line start ===
+08:17:20Z GF-band-line Ghostty window open wall 3.13s pid 5239
+08:17:20Z GF-band-line size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:20Z GF-band-line frontpid 5239 want 5239
+08:17:20Z card line in /Users/lume/b47/out/GF/GF-band-line-trace.txt after 1 s
+08:17:21Z still GF-band-line (window 79)
+08:17:21Z GF-band-line answer: Tiles drew "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy" as a band-line card (id cd8d1f, 72x23 cells).
+08:17:21Z GF-band-line cards: cd8d1f.call.json cols=None rows=None; cd8d1f.json cols=72 rows=23
+08:17:21Z GF-band-line VOID for size
+08:17:23Z pid 5239 already gone
+08:17:24Z === GF-band-line end ===
+08:17:24Z === GF-matrix start ===
+08:17:27Z GF-matrix Ghostty window open wall 3.1s pid 5377
+08:17:27Z GF-matrix size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:27Z GF-matrix frontpid 5377 want 5377
+08:17:27Z card line in /Users/lume/b47/out/GF/GF-matrix-trace.txt after 1 s
+08:17:28Z still GF-matrix (window 89)
+08:17:28Z GF-matrix answer: Tiles drew "The Oct cohort keeps 58% at month 2, the best this half" as a matrix card (id ed6541, 72x19 cells).
+08:17:28Z GF-matrix cards: ed6541.call.json cols=None rows=None; ed6541.json cols=72 rows=19
+08:17:28Z GF-matrix VOID for size
+08:17:29Z pid 5377 already gone
+08:17:30Z === GF-matrix end ===
+08:17:30Z === GF-timeline start ===
+08:17:34Z GF-timeline Ghostty window open wall 3.11s pid 5559
+08:17:34Z GF-timeline size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:34Z GF-timeline frontpid 5559 want 5559
+08:17:34Z card line in /Users/lume/b47/out/GF/GF-timeline-trace.txt after 1 s
+08:17:35Z still GF-timeline (window 99)
+08:17:35Z GF-timeline answer: Tiles drew "Pane tests take 9m 40s, more than half of a 16-minute CI run" as a timeline card (id a266ed, 68x22 cells).
+08:17:35Z GF-timeline cards: a266ed.call.json cols=None rows=None; a266ed.json cols=68 rows=22
+08:17:35Z GF-timeline VOID for size
+08:17:36Z pid 5559 already gone
+08:17:37Z === GF-timeline end ===
+08:17:37Z === GF-table start ===
+08:17:40Z GF-table Ghostty window open wall 3.12s pid 5685
+08:17:40Z GF-table size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:41Z GF-table frontpid 5685 want 5685
+08:17:41Z card line in /Users/lume/b47/out/GF/GF-table-trace.txt after 1 s
+08:17:42Z still GF-table (window 109)
+08:17:42Z GF-table answer: Tiles drew "test_pane_resize fails most, and it is getting worse" as a table card (id 60ee7a, 72x20 cells).
+08:17:42Z GF-table cards: 60ee7a.call.json cols=None rows=None; 60ee7a.json cols=72 rows=20
+08:17:42Z GF-table VOID for size
+08:17:43Z pid 5685 already gone
+08:17:44Z === GF-table end ===
+08:17:44Z === GF-table-worst start ===
+08:17:47Z GF-table-worst Ghostty window open wall 3.11s pid 5815
+08:17:47Z GF-table-worst size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:47Z GF-table-worst frontpid 5815 want 5815
+08:17:47Z card line in /Users/lume/b47/out/GF/GF-table-worst-trace.txt after 1 s
+08:17:48Z still GF-table-worst (window 119)
+08:17:48Z GF-table-worst answer: Tiles drew "Benachrichtigungseinstellungen leads every team on spend in 2026, by a very wide margin" as a table card (id 18b101, 72x31 cells).
+08:17:48Z GF-table-worst cards: 18b101.call.json cols=None rows=None; 18b101.json cols=72 rows=31
+08:17:48Z GF-table-worst VOID for size
+08:17:50Z pid 5815 already gone
+08:17:51Z === GF-table-worst end ===
+08:17:51Z === GF-flow start ===
+08:17:54Z GF-flow Ghostty window open wall 3.13s pid 5943
+08:17:54Z GF-flow size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:17:54Z GF-flow frontpid 5943 want 5943
+08:17:54Z card line in /Users/lume/b47/out/GF/GF-flow-trace.txt after 1 s
+08:17:55Z still GF-flow (window 129)
+08:17:55Z GF-flow answer: Tiles drew "212 of 310 failed CI runs passed on retry, so they are flaky and not broken" as a flow card (id 1170fa, 68x22 cells).
+08:17:55Z GF-flow cards: 1170fa.call.json cols=None rows=None; 1170fa.json cols=68 rows=22
+08:17:55Z GF-flow VOID for size
+08:17:56Z pid 5943 already gone
+08:17:57Z === GF-flow end ===
+08:17:57Z === GF-donut start ===
+08:18:01Z GF-donut Ghostty window open wall 3.14s pid 6065
+08:18:01Z GF-donut size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:01Z GF-donut frontpid 6065 want 6065
+08:18:01Z card line in /Users/lume/b47/out/GF/GF-donut-trace.txt after 1 s
+08:18:02Z still GF-donut (window 139)
+08:18:02Z GF-donut answer: Tiles drew "EC2 is two thirds of the December AWS bill" as a donut card (id 547e42, 58x17 cells).
+08:18:02Z GF-donut cards: 547e42.call.json cols=None rows=None; 547e42.json cols=58 rows=17
+08:18:02Z GF-donut VOID for size
+08:18:03Z pid 6065 already gone
+08:18:04Z === GF-donut end ===
+08:18:04Z === GF-six start ===
+08:18:07Z GF-six Ghostty window open wall 3.12s pid 6196
+08:18:08Z GF-six size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:08Z GF-six frontpid 6196 want 6196
+08:18:13Z GF-six refusal wait 5s
+08:18:13Z still GF-six (window 149)
+08:18:13Z GF-six answer: Tiles' chart refused: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+08:18:13Z GF-six cards: no card json
+08:18:13Z GF-six VOID for size
+08:18:14Z pid 6196 already gone
+08:18:15Z === GF-six end ===
+08:18:15Z === GF-step start ===
+08:18:18Z GF-step Ghostty window open wall 3.13s pid 6326
+08:18:18Z GF-step size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:18Z GF-step frontpid 6326 want 6326
+08:18:18Z card line in /Users/lume/b47/out/GF/GF-step-trace.txt after 1 s
+08:18:20Z still GF-step (window 159)
+08:18:20Z GF-step answer: Tiles drew "The autoscaler went from 4 to 9 replicas at 12:30 during the spike" as a area-labelled card (id d0aa5e, 72x22 cells).
+08:18:20Z GF-step cards: d0aa5e.call.json cols=None rows=None; d0aa5e.json cols=72 rows=22
+08:18:20Z GF-step VOID for size
+08:18:21Z pid 6326 already gone
+08:18:22Z === GF-step end ===
+08:18:22Z === GF-log start ===
+08:18:25Z GF-log Ghostty window open wall 3.13s pid 6452
+08:18:25Z GF-log size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:25Z GF-log frontpid 6452 want 6452
+08:18:25Z card line in /Users/lume/b47/out/GF/GF-log-trace.txt after 1 s
+08:18:26Z still GF-log (window 169)
+08:18:26Z GF-log answer: Tiles drew "Intermediate results grow twenty orders of magnitude from the first stage to the last…" as a line card (id 6e6f87, 68x24 cells).
+08:18:26Z GF-log cards: 6e6f87.call.json cols=None rows=None; 6e6f87.json cols=68 rows=24
+08:18:26Z GF-log VOID for size
+08:18:28Z pid 6452 already gone
+08:18:29Z === GF-log end ===
+08:18:29Z === GF-bubble start ===
+08:18:32Z GF-bubble Ghostty window open wall 3.13s pid 6577
+08:18:32Z GF-bubble size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:32Z GF-bubble frontpid 6577 want 6577
+08:18:32Z card line in /Users/lume/b47/out/GF/GF-bubble-trace.txt after 1 s
+08:18:33Z still GF-bubble (window 179)
+08:18:33Z GF-bubble answer: Tiles drew "checkout-api is the one service both slow and failing" as a scatter card (id 243a9d, 62x23 cells).
+08:18:33Z GF-bubble cards: 243a9d.call.json cols=None rows=None; 243a9d.json cols=62 rows=23
+08:18:33Z GF-bubble VOID for size
+08:18:34Z pid 6577 already gone
+08:18:35Z === GF-bubble end ===
+08:18:35Z === GF-stack5 start ===
+08:18:38Z GF-stack5 Ghostty window open wall 3.1s pid 6703
+08:18:39Z GF-stack5 size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:39Z GF-stack5 frontpid 6703 want 6703
+08:18:39Z card line in /Users/lume/b47/out/GF/GF-stack5-trace.txt after 1 s
+08:18:40Z still GF-stack5 (window 189)
+08:18:40Z GF-stack5 answer: Tiles drew "Enterprise accounts grew every quarter" as a stacked-bar card (id a4460f, 60x24 cells).
+08:18:40Z GF-stack5 cards: a4460f.call.json cols=None rows=None; a4460f.json cols=60 rows=24
+08:18:40Z GF-stack5 VOID for size
+08:18:41Z pid 6703 already gone
+08:18:42Z === GF-stack5 end ===
+08:18:42Z === GF-ms start ===
+08:18:45Z GF-ms Ghostty window open wall 3.1s pid 6836
+08:18:45Z GF-ms size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:45Z GF-ms frontpid 6836 want 6836
+08:18:45Z card line in /Users/lume/b47/out/GF/GF-ms-trace.txt after 1 s
+08:18:47Z still GF-ms (window 199)
+08:18:47Z GF-ms answer: Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card (id adbd4b, 54x22 cells).
+08:18:47Z GF-ms cards: adbd4b.call.json cols=None rows=None; adbd4b.json cols=54 rows=22
+08:18:47Z GF-ms VOID for size
+08:18:48Z pid 6836 already gone
+08:18:49Z === GF-ms end ===
+08:18:49Z === GF-csv start ===
+08:18:52Z GF-csv Ghostty window open wall 3.1s pid 6969
+08:18:52Z GF-csv size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:52Z GF-csv frontpid 6969 want 6969
+08:18:52Z card line in /Users/lume/b47/out/GF/GF-csv-trace.txt after 1 s
+08:18:53Z still GF-csv (window 209)
+08:18:53Z GF-csv answer: Tiles drew "Lisbon leads visitors" as a bar card (id b50538, 53x21 cells).
+08:18:53Z GF-csv cards: b50538.call.json cols=None rows=None; b50538.json cols=53 rows=21
+08:18:53Z GF-csv VOID for size
+08:18:55Z pid 6969 already gone
+08:18:56Z === GF-csv end ===
+08:18:56Z === GF-pie start ===
+08:18:59Z GF-pie Ghostty window open wall 3.14s pid 7103
+08:18:59Z GF-pie size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:18:59Z GF-pie frontpid 7103 want 7103
+08:19:04Z GF-pie refusal wait 5s
+08:19:04Z still GF-pie (window 219)
+08:19:04Z GF-pie answer: Tiles' chart refused: form: "pie" is not a form; use donut, the nearest form: it splits a whole into two to five parts
+08:19:04Z GF-pie cards: no card json
+08:19:04Z GF-pie VOID for size
+08:19:05Z pid 7103 already gone
+08:19:06Z === GF-pie end ===
+08:19:06Z === GF-dash start ===
+08:19:10Z GF-dash Ghostty window open wall 3.2s pid 7234
+08:19:10Z GF-dash size asked 120x50 given 120x39 geom 0, 30, 964, 699
+08:19:10Z GF-dash frontpid 7234 want 7234
+08:19:10Z card line in /Users/lume/b47/out/GF/GF-dash-trace.txt after 1 s
+08:19:11Z still GF-dash (window 229)
+08:19:11Z GF-dash answer: Tiles drew a dashboard "Shop, Q2 2026" of 3 cards in 2 rows as one picture (id f9cd81, 112x37 cells): "Revenue reached 1.30M in Q2" (big-number), "Germany leads orders by region" (bar), "Weekly signups more than tripled since W1" (line).
+08:19:11Z GF-dash cards: f9cd81.call.json cols=None rows=None; f9cd81.json cols=112 rows=37
+08:19:11Z GF-dash VOID for size
+08:19:12Z pid 7234 already gone
+08:19:13Z === GF-dash end ===
+08:19:13Z GF driver finished

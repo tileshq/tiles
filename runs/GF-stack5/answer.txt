@@ -1,0 +1,54 @@
+Tiles drew "Enterprise accounts grew every quarter" as a stacked-bar card (id a4460f, 60x24 cells).
+`tiles open a4460f` shows it in a window of its own.
+
+Values on the card:
+  quarter: Q1 · accounts: 40 · plan: Enterprise
+  quarter: Q1 · accounts: 80 · plan: Business
+  quarter: Q1 · accounts: 120 · plan: Team
+  quarter: Q1 · accounts: 60 · plan: Starter
+  quarter: Q1 · accounts: 30 · plan: Free
+  quarter: Q2 · accounts: 44 · plan: Enterprise
+  quarter: Q2 · accounts: 84 · plan: Business
+  quarter: Q2 · accounts: 118 · plan: Team
+  quarter: Q2 · accounts: 66 · plan: Starter
+  quarter: Q2 · accounts: 34 · plan: Free
+  quarter: Q3 · accounts: 49 · plan: Enterprise
+  quarter: Q3 · accounts: 90 · plan: Business
+  … 8 more
+  PNG: /Users/lume/b47/ws/GF-stack5/cache/cards/a4460f.png
+
+Tiles read claim.kind as compare. Tiles read claim.tone as neutral. Put all 24 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:a4460f 01/24]
+[tile:a4460f 02/24]
+[tile:a4460f 03/24]
+[tile:a4460f 04/24]
+[tile:a4460f 05/24]
+[tile:a4460f 06/24]
+[tile:a4460f 07/24]
+[tile:a4460f 08/24]
+[tile:a4460f 09/24]
+[tile:a4460f 10/24]
+[tile:a4460f 11/24]
+[tile:a4460f 12/24]
+[tile:a4460f 13/24]
+[tile:a4460f 14/24]
+[tile:a4460f 15/24]
+[tile:a4460f 16/24]
+[tile:a4460f 17/24]
+[tile:a4460f 18/24]
+[tile:a4460f 19/24]
+[tile:a4460f 20/24]
+[tile:a4460f 21/24]
+[tile:a4460f 22/24]
+[tile:a4460f 23/24]
+[tile:a4460f 24/24]
+```
+The user can open this card in a window of its own by running `tiles open a4460f`.
+If the user asks to copy or save this chart, run `tiles copy a4460f` or `tiles save a4460f` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Enterprise accounts grew every quarter" as a stacked-bar card.
+`tiles open a4460f` shows it in a window of its own.

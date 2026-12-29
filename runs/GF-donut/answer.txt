@@ -1,0 +1,39 @@
+Tiles drew "EC2 is two thirds of the December AWS bill" as a donut card (id 547e42, 58x17 cells).
+`tiles open 547e42` shows it in a window of its own.
+
+Values on the card:
+  service: EC2 · spend: $6,900 · share: 68%
+  service: RDS · spend: $1,950 · share: 19%
+  service: S3 · spend: $800 · share: 8%
+  service: CloudFront · spend: $350 · share: 3%
+  service: Lambda · spend: $160 · share: 2%
+  PNG: /Users/lume/b47/ws/GF-donut/cache/cards/547e42.png
+
+Put all 17 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:547e42 01/17]
+[tile:547e42 02/17]
+[tile:547e42 03/17]
+[tile:547e42 04/17]
+[tile:547e42 05/17]
+[tile:547e42 06/17]
+[tile:547e42 07/17]
+[tile:547e42 08/17]
+[tile:547e42 09/17]
+[tile:547e42 10/17]
+[tile:547e42 11/17]
+[tile:547e42 12/17]
+[tile:547e42 13/17]
+[tile:547e42 14/17]
+[tile:547e42 15/17]
+[tile:547e42 16/17]
+[tile:547e42 17/17]
+```
+The user can open this card in a window of its own by running `tiles open 547e42`.
+If the user asks to copy or save this chart, run `tiles copy 547e42` or `tiles save 547e42` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "EC2 is two thirds of the December AWS bill" as a donut card.
+`tiles open 547e42` shows it in a window of its own.

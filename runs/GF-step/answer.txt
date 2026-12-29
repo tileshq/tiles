@@ -1,0 +1,52 @@
+Tiles drew "The autoscaler went from 4 to 9 replicas at 12:30 during the spike" as a area-labelled card (id d0aa5e, 72x22 cells).
+`tiles open d0aa5e` shows it in a window of its own.
+
+Values on the card:
+  time: 12:00 · replicas: 4
+  time: 12:05 · replicas: 4
+  time: 12:10 · replicas: 4
+  time: 12:15 · replicas: 4
+  time: 12:20 · replicas: 4
+  time: 12:25 · replicas: 6
+  time: 12:30 · replicas: 9
+  time: 12:35 · replicas: 9
+  time: 12:40 · replicas: 9
+  time: 12:45 · replicas: 9
+  time: 12:50 · replicas: 9
+  time: 12:55 · replicas: 7
+  … 5 more
+  PNG: /Users/lume/b47/ws/GF-step/cache/cards/d0aa5e.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:d0aa5e 01/22]
+[tile:d0aa5e 02/22]
+[tile:d0aa5e 03/22]
+[tile:d0aa5e 04/22]
+[tile:d0aa5e 05/22]
+[tile:d0aa5e 06/22]
+[tile:d0aa5e 07/22]
+[tile:d0aa5e 08/22]
+[tile:d0aa5e 09/22]
+[tile:d0aa5e 10/22]
+[tile:d0aa5e 11/22]
+[tile:d0aa5e 12/22]
+[tile:d0aa5e 13/22]
+[tile:d0aa5e 14/22]
+[tile:d0aa5e 15/22]
+[tile:d0aa5e 16/22]
+[tile:d0aa5e 17/22]
+[tile:d0aa5e 18/22]
+[tile:d0aa5e 19/22]
+[tile:d0aa5e 20/22]
+[tile:d0aa5e 21/22]
+[tile:d0aa5e 22/22]
+```
+The user can open this card in a window of its own by running `tiles open d0aa5e`.
+If the user asks to copy or save this chart, run `tiles copy d0aa5e` or `tiles save d0aa5e` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "The autoscaler went from 4 to 9 replicas at 12:30 during the spike" as a area-labelled card.
+`tiles open d0aa5e` shows it in a window of its own.

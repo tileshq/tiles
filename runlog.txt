@@ -1,0 +1,112 @@
+GF-band-line open 3.13s pid 5239
+  PID  PPID TTY      COMM
+ 5239     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-band-line size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-band-line answer: Tiles drew "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy" as a band-line card (id cd8d1f, 72x23 cells).
+GF-band-line cards: cd8d1f.call.json cols=None rows=None; cd8d1f.json cols=72 rows=23 cardwait 0.02s size_ok 0
+GF-band-line VOID for size
+GF-matrix open 3.1s pid 5377
+  PID  PPID TTY      COMM
+ 5377     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-matrix size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-matrix answer: Tiles drew "The Oct cohort keeps 58% at month 2, the best this half" as a matrix card (id ed6541, 72x19 cells).
+GF-matrix cards: ed6541.call.json cols=None rows=None; ed6541.json cols=72 rows=19 cardwait 0.02s size_ok 0
+GF-matrix VOID for size
+GF-timeline open 3.11s pid 5559
+  PID  PPID TTY      COMM
+ 5559     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-timeline size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-timeline answer: Tiles drew "Pane tests take 9m 40s, more than half of a 16-minute CI run" as a timeline card (id a266ed, 68x22 cells).
+GF-timeline cards: a266ed.call.json cols=None rows=None; a266ed.json cols=68 rows=22 cardwait 0.02s size_ok 0
+GF-timeline VOID for size
+GF-table open 3.12s pid 5685
+  PID  PPID TTY      COMM
+ 5685     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-table size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-table answer: Tiles drew "test_pane_resize fails most, and it is getting worse" as a table card (id 60ee7a, 72x20 cells).
+GF-table cards: 60ee7a.call.json cols=None rows=None; 60ee7a.json cols=72 rows=20 cardwait 0.06s size_ok 0
+GF-table VOID for size
+GF-table-worst open 3.11s pid 5815
+  PID  PPID TTY      COMM
+ 5815     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-table-worst size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-table-worst answer: Tiles drew "Benachrichtigungseinstellungen leads every team on spend in 2026, by a very wide margin" as a table card (id 18b101, 72x31 cells).
+GF-table-worst cards: 18b101.call.json cols=None rows=None; 18b101.json cols=72 rows=31 cardwait 0.02s size_ok 0
+GF-table-worst VOID for size
+GF-flow open 3.13s pid 5943
+  PID  PPID TTY      COMM
+ 5943     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-flow size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-flow answer: Tiles drew "212 of 310 failed CI runs passed on retry, so they are flaky and not broken" as a flow card (id 1170fa, 68x22 cells).
+GF-flow cards: 1170fa.call.json cols=None rows=None; 1170fa.json cols=68 rows=22 cardwait 0.02s size_ok 0
+GF-flow VOID for size
+GF-donut open 3.14s pid 6065
+  PID  PPID TTY      COMM
+ 6065     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-donut size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-donut answer: Tiles drew "EC2 is two thirds of the December AWS bill" as a donut card (id 547e42, 58x17 cells).
+GF-donut cards: 547e42.call.json cols=None rows=None; 547e42.json cols=58 rows=17 cardwait 0.02s size_ok 0
+GF-donut VOID for size
+GF-six open 3.12s pid 6196
+  PID  PPID TTY      COMM
+ 6196     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-six size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-six answer: Tiles' chart refused: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+GF-six cards: no card json cardwait 5s size_ok 0
+GF-six VOID for size
+GF-step open 3.13s pid 6326
+  PID  PPID TTY      COMM
+ 6326     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-step size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-step answer: Tiles drew "The autoscaler went from 4 to 9 replicas at 12:30 during the spike" as a area-labelled card (id d0aa5e, 72x22 cells).
+GF-step cards: d0aa5e.call.json cols=None rows=None; d0aa5e.json cols=72 rows=22 cardwait 0.02s size_ok 0
+GF-step VOID for size
+GF-log open 3.13s pid 6452
+  PID  PPID TTY      COMM
+ 6452     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-log size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-log answer: Tiles drew "Intermediate results grow twenty orders of magnitude from the first stage to the last…" as a line card (id 6e6f87, 68x24 cells).
+GF-log cards: 6e6f87.call.json cols=None rows=None; 6e6f87.json cols=68 rows=24 cardwait 0.02s size_ok 0
+GF-log VOID for size
+GF-bubble open 3.13s pid 6577
+  PID  PPID TTY      COMM
+ 6577     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-bubble size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-bubble answer: Tiles drew "checkout-api is the one service both slow and failing" as a scatter card (id 243a9d, 62x23 cells).
+GF-bubble cards: 243a9d.call.json cols=None rows=None; 243a9d.json cols=62 rows=23 cardwait 0.02s size_ok 0
+GF-bubble VOID for size
+GF-stack5 open 3.1s pid 6703
+  PID  PPID TTY      COMM
+ 6703     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-stack5 size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-stack5 answer: Tiles drew "Enterprise accounts grew every quarter" as a stacked-bar card (id a4460f, 60x24 cells).
+GF-stack5 cards: a4460f.call.json cols=None rows=None; a4460f.json cols=60 rows=24 cardwait 0.02s size_ok 0
+GF-stack5 VOID for size
+GF-ms open 3.1s pid 6836
+  PID  PPID TTY      COMM
+ 6836     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-ms size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-ms answer: Tiles drew "Checkout's p95 is 2.38 s, almost four times the next endpoint" as a bar card (id adbd4b, 54x22 cells).
+GF-ms cards: adbd4b.call.json cols=None rows=None; adbd4b.json cols=54 rows=22 cardwait 0.02s size_ok 0
+GF-ms VOID for size
+GF-csv open 3.1s pid 6969
+  PID  PPID TTY      COMM
+ 6969     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-csv size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-csv answer: Tiles drew "Lisbon leads visitors" as a bar card (id b50538, 53x21 cells).
+GF-csv cards: b50538.call.json cols=None rows=None; b50538.json cols=53 rows=21 cardwait 0.02s size_ok 0
+GF-csv VOID for size
+GF-pie open 3.14s pid 7103
+  PID  PPID TTY      COMM
+ 7103     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-pie size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-pie answer: Tiles' chart refused: form: "pie" is not a form; use donut, the nearest form: it splits a whole into two to five parts
+GF-pie cards: no card json cardwait 5s size_ok 0
+GF-pie VOID for size
+GF-dash open 3.2s pid 7234
+  PID  PPID TTY      COMM
+ 7234     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+GF-dash size asked 120x50 given 120x39 geom 0, 30, 964, 699
+GF-dash answer: Tiles drew a dashboard "Shop, Q2 2026" of 3 cards in 2 rows as one picture (id f9cd81, 112x37 cells): "Revenue reached 1.30M in Q2" (big-number), "Germany leads orders by region" (bar), "Weekly signups more than tripled since W1" (line).
+GF-dash cards: f9cd81.call.json cols=None rows=None; f9cd81.json cols=112 rows=37 cardwait 0.02s size_ok 0
+GF-dash VOID for size

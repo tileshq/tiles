@@ -1,0 +1,1 @@
+{"call":{"data":{"file":{"path":"cities.csv"}},"fields":{"x":"city","y":"visitors"},"form":"bar","title":"Lisbon leads visitors","v":1},"fetched":["a local file"],"labels":[null],"look":{"beside":true,"cell_px":[8.0,17.0],"scale":1.0,"term_cols":120,"term_rows":null},"omni":[false]}

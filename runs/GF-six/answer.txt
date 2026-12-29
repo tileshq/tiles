@@ -1,0 +1,1 @@
+Tiles' chart refused: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
