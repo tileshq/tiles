@@ -216,7 +216,7 @@ pub fn session(
     match draw {
         Draw::Block => {
             text.push_str(
-                " The tool returns a block of [tile:] lines inside a ```tiles code fence: put the \
+                " The tool returns a block of lines inside a ```tiles code fence: put the \
                  fenced block in your reply exactly as written, fence lines included. The chart \
                  shows in place of the block, so do not tell the user it might not appear.",
             );
@@ -657,7 +657,7 @@ mod tests {
     #[test]
     fn the_block_instruction_asks_for_the_block() {
         let t = session(Draw::Block, &Reach::default());
-        assert!(t.contains("Tiles' chart tool") && t.contains("block of [tile:] lines"));
+        assert!(t.contains("Tiles' chart tool") && t.contains("returns a block of lines inside"));
         // OpenCode draws a bare [tile:] line as a link without its brackets,
         // so the block must reach every harness inside a fence (ADR-052).
         assert!(

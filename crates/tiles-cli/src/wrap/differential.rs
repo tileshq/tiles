@@ -597,7 +597,7 @@ fn named(chunk: &[u8], told: &mut BTreeSet<String>) -> Vec<String> {
         .collect()
 }
 
-/// Rows of `screen` a block's token stands on, with the row over and under
+/// Rows of `screen` a block's token or short row stands on, with the row over and under
 /// each block, where a fence goes.
 fn block_rows(screen: &vt100::Screen) -> BTreeSet<u16> {
     let (rows, cols) = screen.size();
@@ -611,7 +611,12 @@ fn block_rows(screen: &vt100::Screen) -> BTreeSet<u16> {
                     .unwrap_or(' ')
             })
             .collect();
-        if !block::find(&line).is_empty() {
+        let word: String = line
+            .iter()
+            .skip_while(|c| matches!(c, ' ' | '│' | '┃' | '▎' | '┆'))
+            .take_while(|c| **c != ' ')
+            .collect();
+        if !block::find(&line).is_empty() || block::short_row(&word).is_some() {
             out.extend([y.saturating_sub(1), y, y.saturating_add(1)]);
         }
     }

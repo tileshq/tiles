@@ -296,10 +296,7 @@ impl Play {
                     .is_none_or(|b| b.row(*y) != shown.row(*y) || under(b, *y) != under(&shown, *y))
             })
             .collect();
-        let bare = rows_of(self.terminal.screen())
-            .iter()
-            .filter(|row| row.iter().collect::<String>().contains("[tile:"))
-            .count();
+        let bare = bare(self.terminal.screen());
         let cards = (0..shown.rows).filter(|y| !under(&shown, *y).is_empty());
         self.out.sent.push(Sent {
             at: now,
@@ -320,6 +317,20 @@ fn process(parser: &mut vt100::Parser, bytes: &[u8]) {
         let (rows, cols) = parser.screen().size();
         *parser = vt100::Parser::new(rows, cols, 0);
     }
+}
+
+/// Rows of `screen` that show a block's mark, whole or short.
+fn bare(screen: &vt100::Screen) -> usize {
+    rows_of(screen)
+        .iter()
+        .map(|row| row.iter().collect::<String>())
+        .filter(|text| {
+            text.contains("[tile:")
+                || text
+                    .split_whitespace()
+                    .any(|w| block::short_row(w).is_some() || block::short_typed(w))
+        })
+        .count()
 }
 
 /// A screen's rows, one character a column.
@@ -501,4 +512,23 @@ fn run(args: &Args<'_>) -> Result<String, String> {
     }
     let list = if list { played.frames() } else { String::new() };
     Ok(list + &played.report())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bare;
+
+    fn screen(text: &str) -> vt100::Parser {
+        let mut parser = vt100::Parser::new(6, 40, 0);
+        parser.process(text.as_bytes());
+        parser
+    }
+
+    #[test]
+    fn a_leaked_row_of_either_block_is_counted() {
+        let leaked = screen("[tile:a1b2c3 01/22]\r\n[t02]\r\n  [t03]\r\n[t0");
+        assert_eq!(bare(leaked.screen()), 4);
+        let clean = screen("Signups dipped in W3\r\nsee [t] and t02");
+        assert_eq!(bare(clean.screen()), 0);
+    }
 }
