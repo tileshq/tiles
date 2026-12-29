@@ -624,8 +624,8 @@ pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
 
 /// What was typed, out of everything read while the terminal answered
 /// Tiles' own questions: the same bytes in the same order without the
-/// answers. An answer cut by the end of the wait is left in, as its rest
-/// comes with the keys.
+/// answers. An answer cut by the end of the wait is left in, as the first
+/// wait leaves one: its rest comes with the keys.
 pub fn typed(read: &[u8]) -> Vec<u8> {
     tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
 }
