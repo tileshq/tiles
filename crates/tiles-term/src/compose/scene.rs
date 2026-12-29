@@ -281,14 +281,15 @@ struct Still {
 /// while a block is held ([`Scene::redrawn`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Drawing {
-    /// The hold has not looked since the window changed size.
-    Sized,
+    /// The hold has not looked since the window changed size: how wide it
+    /// was before, where that is known.
+    Sized(Option<u16>),
     /// The block as the last look had it: its rows, half a row and its last
     /// row's text (a width alone changes none of it); [`REDRAW`] after the
     /// first look at the new size, before which its growth may be the
-    /// agent's old screen's; and whether the agent was on its alternate
-    /// screen at that first look.
-    As((u16, bool, u64), Duration, bool),
+    /// agent's old screen's; whether the agent was on its alternate screen
+    /// at that first look; and whether the window's width changed.
+    As((u16, bool, u64), Duration, bool, bool),
     /// The block has changed since, or the window never changed size.
     Done,
 }
@@ -1519,8 +1520,10 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         self.sized = Some(Sized::Told);
+        // How wide the window was: the last grid shown, or arranged live.
+        let wide = (self.before.as_ref().map(|b| b.cols)).or(self.size.map(|(_, cols)| cols));
         if let Some(s) = &mut self.still {
-            (s.resized, s.drawing) = (true, Drawing::Sized);
+            (s.resized, s.drawing) = (true, Drawing::Sized(wide));
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
@@ -2799,7 +2802,11 @@ impl Scene {
                 fewer: None,
                 wheeled: false,
                 resized: sized,
-                drawing: if sized { Drawing::Sized } else { Drawing::Done },
+                drawing: if sized {
+                    Drawing::Sized(None)
+                } else {
+                    Drawing::Done
+                },
                 card: None,
                 under: None,
                 asked: None,
@@ -2895,34 +2902,41 @@ impl Scene {
     /// screen is the block's growth the hold keeps still, and so is a row
     /// that turns by itself over the box. On the main screen a box that
     /// follows the conversation moves with the block's growth, and what is
-    /// kept stays as it would without a resize. A width alone moves no box
-    /// either: the harness's new wrap shows, but lines it pushed off its
-    /// screen stay at the top until the hold ends. Rows the block pushed off
-    /// the screen are not in it to make again: a place that would open blank
-    /// over half of the view or more is given up as typed ([`Scene::hold`]).
+    /// kept stays as it would without a resize. On the alternate screen a
+    /// width alone moves no box: after one, what is kept is made again from
+    /// each screen that has a line over the box higher than what is kept has
+    /// it, where the agent's new wrap pushed it up, so the lines that wrap
+    /// pushed off its screen go with the old one ([`rewrapped`]). Rows the
+    /// block pushed off the screen are not in it to make again: a place that
+    /// would open blank over half of the view or more is given up as typed
+    /// ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
         let Some(still) = self.still.as_mut() else {
             return;
         };
         let mark = (g.typed, g.half, g.text);
-        let (drawing, alternate) = match still.drawing {
+        let (drawing, alternate, wide) = match still.drawing {
             Drawing::Done => return,
-            Drawing::Sized => (
-                Drawing::As(mark, now + REDRAW, grid.alternate),
-                grid.alternate,
-            ),
-            Drawing::As(m, bound, alt) if m == mark || now < bound => {
-                (Drawing::As(mark, bound, alt), alt)
+            Drawing::Sized(was) => {
+                let wide = was.is_some_and(|cols| cols != grid.cols);
+                let alt = grid.alternate;
+                (Drawing::As(mark, now + REDRAW, alt, wide), alt, wide)
             }
-            Drawing::As(.., alt) => (Drawing::Done, alt),
+            Drawing::As(m, bound, alt, wide) if m == mark || now < bound => {
+                (Drawing::As(mark, bound, alt, wide), alt, wide)
+            }
+            Drawing::As(.., alt, wide) => (Drawing::Done, alt, wide),
         };
         still.drawing = drawing;
         if !alternate {
             return;
         }
         let made = without(grid, g, edge, None);
-        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
-        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
+        let at = boxed(&made, g.from, edge);
+        let remake = self.before.as_ref().is_none_or(|kept| {
+            boxed(kept, g.from, edge) != at || (wide && rewrapped(kept, &made, at, edge))
+        });
+        if remake {
             self.before = Some(made);
             self.keys = None;
         }
@@ -3210,6 +3224,32 @@ fn boxed_rows(grid: &Grid, from: u16, edge: usize) -> Option<(u16, u16)> {
         _ => first,
     };
     Some((top, first))
+}
+
+/// Whether the agent's screen `made`, its block taken out, has a line over
+/// its box at `at` (over its foot with none) higher than the screen `kept`
+/// has it: after a width alone, its drawing for the new width, where lines
+/// wrapped anew push those over them up. The block's growth leaves every
+/// line with text where it stood, the blank rows of the block's place over
+/// it, or moves it down with the rows pinned at the top, and a row that
+/// turns by itself stays on its row.
+fn rewrapped(kept: &Grid, made: &Grid, at: Option<u16>, edge: usize) -> bool {
+    fn text(g: &Grid, y: u16, edge: usize) -> Option<&[Cell]> {
+        g.row(y).get(..edge).filter(|r| !blank(r))
+    }
+    let over = at.unwrap_or(made.rows).min(kept.rows);
+    let text = |g, y| text(g, y, edge);
+    (0..over).any(|y| {
+        text(made, y).is_some_and(|row| {
+            let lower = |k: u16| text(kept, k).is_some_and(|k| same_text(row, k));
+            text(kept, y).is_none_or(|k| !same_text(row, k)) && (y + 1..over).any(lower)
+        })
+    })
+}
+
+/// Whether two rows have the same text, whatever its style.
+fn same_text(a: &[Cell], b: &[Cell]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.text == b.text)
 }
 
 /// The screen row a layout of `order` shows the agent's box under a block

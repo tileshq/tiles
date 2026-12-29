@@ -1878,21 +1878,22 @@ fn a_conversation_drawn_again_shows_its_cards_settled() {
 }
 
 /// On the main screen and on the alternate screen, where a held screen is
-/// made again from the agent's redraw only when its box moves
-/// ([`Scene::redrawn`]): no row here moves it.
+/// made again from the agent's redraw only when its box moves, or after a
+/// width alone when its lines over the box are wrapped anew
+/// ([`Scene::redrawn`]): no row here moves it, and none is wider than the
+/// window.
 #[test]
 fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for said in [4, 80] {
-            let what = format!("alternate {alternate}, said {said}");
+            let what = format!("alternate {alternate}, narrow {narrow}, said {said}");
             let l = Layout { said, ..FULL };
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
             assert_eq!(lab.scene.notes(), ["hold: resized"], "{what}");
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held && first.bands.is_empty(), "{what}");
@@ -1911,12 +1912,23 @@ fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
     }
 }
 
+/// The window 36 rows high, or 50 columns wide as high as it was, and the
+/// layout the agent draws for it.
+fn resize_to(lab: &mut Lab, l: Layout, narrow: bool) -> Layout {
+    if narrow {
+        (lab.cols, lab.edge) = (50, 50);
+        return l;
+    }
+    lab.rows = 36;
+    Layout { rows: 36, ..l }
+}
+
 /// The same with a row over the agent's box that turns by itself: Pi's
 /// working line, a blank row and its editor under it; a status line under
 /// the conversation; a clock pinned at the top; `OpenCode`'s own. The agent
 /// draws for the new size at once and then only types its block, so every
 /// held frame keeps the conversation's lines from the top, as the first did,
-/// on either screen.
+/// on either screen, after fewer rows or fewer columns.
 #[test]
 fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
     let ticks = |row: &str| row.contains("spin ") || turns(row);
@@ -1938,15 +1950,14 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
             },
         ),
     ];
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for (name, l) in layouts {
-            let name = format!("{name}, alternate {alternate}");
+            let name = format!("{name}, alternate {alternate}, narrow {narrow}");
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held, "{name}: held");
@@ -10183,7 +10194,6 @@ fn a_hold_of_a_block_that_took_the_blank_rows_shows_the_agent_s_redraw() {
 /// on shows, over the box, only lines the agent's new screen has, in its
 /// order, not the old screen's lines it pushed off.
 #[test]
-#[ignore = "a width alone moves no box, so the held screen is not made again from the new wrap; follow-up"]
 fn a_hold_after_a_narrower_window_shows_the_agent_s_new_wrap() {
     const LONG: &str = "  The numbers for the whole quarter are in the chart";
     let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
