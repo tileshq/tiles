@@ -5013,7 +5013,7 @@ fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
 
 /// Cloud spend by seven services in a stacked bar, one named: the model's
 /// route draws it with the tail summed as Other and says so in the result,
-/// naming no service it grouped (ADR-171, ADR-239).
+/// naming no service it grouped (ADR-171, ADR-240).
 #[test]
 fn seven_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
     let note = "Form stacked-bar tells at most 6 series apart, so Tiles kept the named series \

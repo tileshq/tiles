@@ -506,7 +506,7 @@ fn a_card_that_refused_a_focus_keeps_its_colours_when_laid_out_again() {
 fn a_focus_keeps_every_series_of_a_six_series_card_apart() {
     // Six stacked series fill the palette's six slots; a focus on one draws
     // all six apart, and hiding one leaves the five apart with their own
-    // colours (ADR-239).
+    // colours (ADR-240).
     let mut call = unnamed(fixture("stacked-bar"));
     let plans = ["Free", "Starter", "Growth", "Scale", "Enterprise", "Team"];
     let rows: Vec<serde_json::Value> = ["Q1", "Q2", "Q3"]

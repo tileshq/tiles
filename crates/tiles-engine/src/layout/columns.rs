@@ -111,18 +111,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let mut tops = Vec::new();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
-        let k = if any_named {
-            if hl {
-                0
-            } else {
-                let k = unnamed;
-                unnamed += 1;
-                k
-            }
-        } else {
-            i
-        };
-        let (e, col) = c.bar_color(hl, any_named, k);
+        let (e, col) = c.bar_color(hl, any_named, i, &mut unnamed);
         let (x0, w) = (band.at(i), band.width);
         let yv = y.map(p.value);
         let (rect, corners) = if p.value >= 0.0 {

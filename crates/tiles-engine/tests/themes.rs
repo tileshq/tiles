@@ -147,6 +147,21 @@ fn tokens_refuse_a_list_of_colours_under_three_to_one() {
 }
 
 #[test]
+fn a_theme_with_one_category_is_refused() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/plain/tokens.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let first = json["themes"]["list"][0].as_object_mut().unwrap();
+    let name = first["name"].as_str().unwrap().to_string();
+    first["categorical"].as_array_mut().unwrap().truncate(1);
+    let err = Tokens::from_json(&json.to_string()).unwrap_err();
+    assert_eq!(
+        err,
+        format!("tokens.json: theme {name} needs at least 2 categorical colours")
+    );
+}
+
+#[test]
 fn every_themes_categories_stay_apart_for_colour_blind_readers() {
     let e = Engine::new().unwrap();
     for p in e.tokens().themes.all() {
