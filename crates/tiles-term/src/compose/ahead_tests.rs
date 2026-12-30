@@ -1677,3 +1677,151 @@ fn the_rows_over_a_block_are_not_learned_from_the_screen_s_top_row() {
         .expect("made");
     assert_eq!(gap_over(&made), 1, "{:#?}", text(&made, 50));
 }
+
+/// Back at the bottom by `OpenCode` 2's mark, the person's wheel runs on
+/// past the end, notch after notch, as a mouse wheel or a trackpad's
+/// inertia does: the view does not move, and the card that stands at the
+/// end stays there on every frame, the agent writing under it or not.
+#[test]
+fn notches_past_the_end_keep_the_card_standing() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let before = more(0);
+    let written = more(20);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&before, None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode2(&written, Some(8), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.wheel_over(&up, 50, at(2900));
+    let back = opencode2(&written, None, "", &[], 16);
+    let made = scene
+        .make_ahead(&back, 50, &mut card, at(3050))
+        .expect("back");
+    stands_under(&made, "     more 20");
+    scene.wheel_over(&back, 50, at(3100));
+    for ms in [3150, 3300] {
+        let made = scene.make_ahead(&back, 50, &mut card, at(ms));
+        stands_under(&made.expect("past the end"), "     more 20");
+    }
+    let on = more(21);
+    let on = opencode2(&on, None, "", &[], 16);
+    scene.wheel_over(&back, 50, at(3400));
+    for ms in [3450, 3700, 4000] {
+        let made = scene.make_ahead(&on, 50, &mut card, at(ms));
+        stands_under(&made.expect("past the end, written"), "     more 21");
+    }
+}
+
+/// `OpenCode` 1, which draws no mark: the person wheels up and the window
+/// is resized, then the view comes back to the end with no wheel (Enter on
+/// a new prompt) once the agent has drawn for the new size, more than a
+/// screen written in between. The view's end moving there is the agent's
+/// writing: the wheel is over, and the card stands at the end.
+#[test]
+fn after_the_redraw_for_a_resize_the_agent_s_writing_ends_the_wheel() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let mut frame = |scene: &mut Scene, grid: &Grid, ms: u64| {
+        let made = scene.make_ahead(grid, 50, &mut card, at(ms));
+        let shown = made.as_ref().unwrap_or(grid);
+        scene.arrange(shown, &look(shown, 50, 4), 50, at(ms));
+        made
+    };
+    let before = more(0);
+    let end = opencode1(&before, None, &[], 16);
+    stands_under(
+        &frame(&mut scene, &end, 0).expect("made"),
+        "     Here it is.",
+    );
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode1(&before, Some(6), &[], 16);
+    assert_eq!(frame(&mut scene, &up, 250), None);
+    scene.resized();
+    let up = opencode1(&before, Some(6), &[], 14);
+    for ms in [1200, 1500, 1900, 2600] {
+        assert_eq!(frame(&mut scene, &up, ms), None, "{ms}");
+    }
+    let written = more(20);
+    let back = opencode1(&written, None, &[], 14);
+    let made = frame(&mut scene, &back, 3000).expect("back at the end");
+    stands_under(&made, "     more 20");
+}
+
+/// `OpenCode` 2 with prompts queued: its queued-prompt dock stands between
+/// the row of its mark and its box, and the mark over it still tells the
+/// view is up. With that row blank, the dock right over the box tells
+/// nothing.
+#[test]
+fn opencode_s_mark_over_its_queued_prompts_tells_the_view_is_up() {
+    let all = talk(&["", "     Here it is."]);
+    for queued in [2_usize, 3] {
+        for (mark, told) in [(UP, Some(true)), ("", None)] {
+            let mut lines: Vec<String> = all[..15 - queued].to_vec();
+            lines.push(if mark.is_empty() {
+                String::new()
+            } else {
+                format!("{mark:>48}")
+            });
+            lines.push("   Queued".into());
+            lines.extend((1..queued).map(|k| format!("   › queued prompt {k}")));
+            lines.push("  ┃".into());
+            lines.push("  ┃  Build · scripted loop".into());
+            lines.push(format!("  ╹{}", "▀".repeat(29)));
+            lines.push("   ⬝⬝⬝■■■  esc interrupt".into());
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let grid = screen(50, &lines, 16);
+            assert_eq!(view_mark(&grid, 50), told, "{queued} queued, {mark:?}");
+        }
+    }
+}
+
+/// `OpenCode` 2 loads older messages while its view is up, its row reading
+/// "Loading session history…" in place of its mark: the card stays off
+/// the view on every such frame, and stands at the end once the row is
+/// blank, the view back there.
+#[test]
+fn loading_the_history_above_keeps_the_card_off_the_view() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&all, None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode2(&all, Some(3), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.wheel_over(&up, 50, at(400));
+    let loading = opencode2(&all, Some(0), "Loading session history…", &[], 16);
+    for ms in [550, 900, 2000, 3000] {
+        assert_eq!(
+            scene.make_ahead(&loading, 50, &mut card, at(ms)),
+            None,
+            "{ms}"
+        );
+    }
+    let made = scene
+        .make_ahead(&end, 50, &mut card, at(3500))
+        .expect("back at the end");
+    stands_under(&made, "     Here it is.");
+}

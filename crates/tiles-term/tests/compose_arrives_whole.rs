@@ -201,6 +201,8 @@ struct Arrival {
     /// agent's screen no more: a card away from its block.
     away: usize,
     first_away: Option<String>,
+    /// Frames, after its first, with none of it.
+    gone: Vec<Duration>,
 }
 
 impl Arrival {
@@ -358,6 +360,7 @@ impl Arrival {
             typed_seen: false,
             away: 0,
             first_away: None,
+            gone: Vec::new(),
             astray: 0,
             first_astray: None,
         }
@@ -641,6 +644,7 @@ impl Lab {
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
+                a.gone.extend(a.first.map(|_| now));
                 continue;
             }
             a.away(on_agent, &bands, now);
@@ -1507,9 +1511,10 @@ fn scroll_keys_before_block() -> Vec<u8> {
 
 /// `OpenCode` 2: the tool returns, the person wheels up, the model writes
 /// more than a screen under the view and then thinks for 3 s, and the
-/// person wheels back down to the end in that time, no notch more. With the
-/// time the view was back at the end, in ms.
-fn long_output_while_up() -> (Vec<u8>, u64) {
+/// person wheels back down to the end in that time, no notch more, or two
+/// notches past the end (`overshoot`), as a wheel or a trackpad's inertia
+/// runs on. With the time the view was back at the end, in ms.
+fn long_output_while_up(overshoot: bool) -> (Vec<u8>, u64) {
     let mut s = Script::marked();
     s.ask("chart it");
     s.say("Here it is.");
@@ -1522,6 +1527,9 @@ fn long_output_while_up() -> (Vec<u8>, u64) {
     s.wait(500);
     s.wheel_to_end();
     let back = s.back.expect("back at the end");
+    if overshoot {
+        s.wheel(-2);
+    }
     s.wait(3000);
     s.say("The chart:");
     s.block(0x00f1_0001, 12);
@@ -1598,6 +1606,7 @@ fn fixture(path: &str) -> Vec<u8> {
 }
 
 /// Every session measured: its harness, its name and its log.
+#[allow(clippy::too_many_lines)] // One entry per session.
 fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     let mut out: Vec<(Harness, String, Vec<u8>)> = [
         (Harness::OpenCode, "opencode"),
@@ -1652,7 +1661,12 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
         (
             Harness::OpenCode,
             "scripted/long-output-while-up".to_string(),
-            long_output_while_up().0,
+            long_output_while_up(false).0,
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/wheeled-past-the-end".to_string(),
+            long_output_while_up(true).0,
         ),
         (
             Harness::OpenCode,
@@ -1968,7 +1982,8 @@ fn a_box_grown_or_a_resize_while_the_view_is_up_puts_no_card_under_an_old_messag
         .collect();
     let mut said: Vec<&str> = lines.iter().map(String::as_str).collect();
     said.extend(["Here it is.", "The chart:"]);
-    stands_under_no_old_message("long output", &long_output_while_up().0, &said);
+    stands_under_no_old_message("long output", &long_output_while_up(false).0, &said);
+    stands_under_no_old_message("past the end", &long_output_while_up(true).0, &said);
 }
 
 /// Every card of `OpenCode` session `bytes` stands under none but the
@@ -1989,12 +2004,13 @@ fn stands_under_no_old_message(name: &str, bytes: &[u8], said: &[&str]) {
 /// written and more than a screen written while the view was up, the card
 /// due stands whole within [`WHOLE`] of the frame the view is back, by the
 /// wheel or by a click on the mark, not at the model's next line seconds
-/// later.
+/// later, and is on every frame from then on, notches past the end or not.
 #[test]
 fn back_at_the_end_the_card_due_stands_whole_at_once() {
     let h = Harness::OpenCode;
     for (name, (bytes, back)) in [
-        ("long output", long_output_while_up()),
+        ("long output", long_output_while_up(false)),
+        ("wheeled past the end", long_output_while_up(true)),
         ("clicked back", clicked_back()),
     ] {
         let back = Duration::from_millis(back);
@@ -2012,6 +2028,17 @@ fn back_at_the_end_the_card_due_stands_whole_at_once() {
             back.as_millis(),
             a.card,
             whole.map(|w| w.as_millis())
+        );
+        let gone: Vec<u128> = a
+            .gone
+            .iter()
+            .filter(|at| whole.is_some_and(|w| **at > w))
+            .map(Duration::as_millis)
+            .collect();
+        assert!(
+            gone.is_empty(),
+            "{name}: card {:06x} off at {gone:?} ms",
+            a.card
         );
     }
 }

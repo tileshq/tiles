@@ -1015,9 +1015,6 @@ pub struct Scene {
     /// before: a view's end that moves with its box, as the person's text
     /// wraps, is not one the agent wrote at.
     view_box: Option<(Option<u16>, u16, u16)>,
-    /// The window was resized since the person's last wheel: the view's
-    /// end moved with the agent's drawing for the new size.
-    view_resized: bool,
     /// The agent marks its view off the conversation's end on its own
     /// screen (`OpenCode`'s "Jump to latest ↓", [`made_ahead::view_mark`]):
     /// seen once, the mark alone tells whether the view is off the end.
@@ -1141,7 +1138,6 @@ impl Default for Scene {
             ahead_wheeled: false,
             view_end: None,
             view_box: None,
-            view_resized: false,
             view_marks: false,
             view_marked: false,
             view_wake: None,
@@ -1425,7 +1421,6 @@ impl Scene {
     pub fn wheel(&mut self, now: Duration) {
         self.wheel = Some(now);
         self.ahead_wheeled = true;
-        self.view_resized = false;
     }
 
     /// The person wheeled the agent's view at `now`, its `grid` as it stood
@@ -1797,23 +1792,23 @@ impl Scene {
     /// says so itself. With no such mark seen, after the person's wheel the
     /// view's last line is not the conversation's end until the line the
     /// conversation ended with is on the view again, or the agent writes at
-    /// the view's end: its end moves with no wheel, no resize since the
-    /// last wheel, and the agent's box on its row.
+    /// the view's end: its end moves with no wheel, the agent not drawing
+    /// for a new size, and its box on its row.
     fn follow_end(&mut self, grid: &Grid, edge: u16, now: Duration) -> bool {
         let end = made_ahead::end_of(grid, edge);
         let boxed = (made_ahead::box_row(grid, edge), grid.rows, grid.cols);
         let mark = made_ahead::view_mark(grid, edge);
         self.view_marks |= mark == Some(true);
+        let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
+        let back = !self.ahead_wheeled
+            || self
+                .at_end
+                .as_ref()
+                .is_none_or(|end| made_ahead::shows(grid, edge, end));
         let off = if self.view_marks {
-            self.follow_mark(mark, now)
+            self.follow_mark(mark, back, drawing, now)
         } else {
-            let back = !self.ahead_wheeled
-                || self
-                    .at_end
-                    .as_ref()
-                    .is_none_or(|end| made_ahead::shows(grid, edge, end));
-            let written =
-                end != self.view_end && self.view_box == Some(boxed) && !self.view_resized;
+            let written = end != self.view_end && self.view_box == Some(boxed) && !drawing;
             if (back || written) && !follows(self.wheel, now) {
                 self.ahead_wheeled = false;
             }
@@ -1834,12 +1829,20 @@ impl Scene {
     /// before, as the person's wheel takes the view back down; where no
     /// mark came yet for a wheel, or the person's key or click went in
     /// [`FOLLOWS`] before (`OpenCode` takes its mark off at a click on it,
-    /// or at Enter, and moves its view after), once that is past. No frame
-    /// tells it while the agent may still be drawing for a new size, or its
-    /// list or a dialog stands over that row.
-    fn follow_mark(&mut self, mark: Option<bool>, now: Duration) -> bool {
+    /// or at Enter, and moves its view after), once that is past. Until
+    /// then the view is off the end after a key, and after a wheel once the
+    /// line the conversation ended with at the wheel is off the view (not
+    /// `back`): a notch past the end moves nothing. No frame tells it while
+    /// the agent may still be `drawing` for a new size, or its list or a
+    /// dialog stands over that row.
+    fn follow_mark(
+        &mut self,
+        mark: Option<bool>,
+        back: bool,
+        drawing: bool,
+        now: Duration,
+    ) -> bool {
         self.view_wake = None;
-        let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
         match mark {
             Some(true) => {
                 self.ahead_wheeled = true;
@@ -1852,9 +1855,9 @@ impl Scene {
                     .filter(|w| !self.view_marked && follows(Some(*w), now));
                 if let Some(t) = key.into_iter().chain(wheel).max() {
                     self.view_wake = Some(t + FOLLOWS + Duration::from_millis(1));
-                } else {
-                    (self.ahead_wheeled, self.view_marked) = (false, false);
+                    return key.is_some() || !back;
                 }
+                (self.ahead_wheeled, self.view_marked) = (false, false);
             }
             _ => {}
         }
@@ -2209,7 +2212,6 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         self.sized = Some(Sized::Told);
-        self.view_resized = true;
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized);
             self.note("hold: resized");

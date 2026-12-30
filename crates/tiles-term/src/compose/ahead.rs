@@ -233,13 +233,16 @@ const VIEW_MARKS: [&str; 2] = ["Jump to latest ↓", "Loading session history…
 /// What the agent's own row for the state of its view says on `grid`, its
 /// conversation left of `edge`: `OpenCode` from 2.0 on keeps a row over its
 /// input box for "Jump to latest ↓", shown at its right whenever the view is
-/// off the conversation's end and blank once it is back there. `Some(true)`
-/// for the mark at the right of a row near over the box; `Some(false)` where the row
-/// right over the box's own first row (`┃` alone) is blank and on the
-/// screen's background, as at the end; `None` where neither can be told: no
-/// box, or the agent's list or queued prompts over that row, or a dialog's
-/// rows on it. An agent that keeps no such row (`OpenCode` before 2.0) never
-/// shows the mark.
+/// off the conversation's end and blank once it is back there; while it
+/// loads older messages that row reads "Loading session history…" in its
+/// place, the same signal. `Some(true)` for either at the right of one of
+/// the rows over the box, not only the row right over it: while prompts
+/// are queued, `OpenCode`'s queued-prompt dock stands between the mark's
+/// row and the box. `Some(false)` where the row right over the box's own
+/// first row (`┃` alone) is blank and on the screen's background, as at the
+/// end; `None` where neither can be told: no box, or the agent's list or
+/// queued prompts over that row, or a dialog's rows on it. An agent that
+/// keeps no such row (`OpenCode` before 2.0) never shows the mark.
 #[must_use]
 pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
     if !fits(grid) {
