@@ -3425,9 +3425,11 @@ impl Ctx<'_> {
     /// bar takes the highlight and the `k`-th unnamed bar, counted from
     /// zero in drawing order, takes the categorical slot after the accent,
     /// wrapping past the last slot and never returning to the accent; with
-    /// nothing named, the `k`-th bar takes its categorical slot in drawing
-    /// order, wrapping. `i` is its position and `unnamed` counts the
-    /// unnamed bars seen before it.
+    /// nothing named, the first bar takes the accent, `Series(0)`, and the
+    /// `k`-th bar after it takes `Series(1 + (k - 1) % (pal.series - 1))`,
+    /// wrapping round the slots after the accent and never taking the
+    /// accent again. `i` is its position and `unnamed` counts the unnamed
+    /// bars seen before it.
     fn bar_color(
         &self,
         highlighted: bool,
@@ -3454,7 +3456,11 @@ impl Ctx<'_> {
                 (Emphasis::Series(i), self.pal.categorical[i])
             }
         } else {
-            let i = k % self.pal.series;
+            let i = if k == 0 {
+                0
+            } else {
+                1 + (k - 1) % (self.pal.series - 1)
+            };
             (Emphasis::Series(i), self.pal.categorical[i])
         }
     }

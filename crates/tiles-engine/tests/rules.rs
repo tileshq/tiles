@@ -3540,6 +3540,46 @@ fn legend_swatches(s: &Scene) -> Vec<(Emphasis, Rgba)> {
         .collect()
 }
 
+/// The categorical slot an unnamed bar `k`, counted from zero, takes: the
+/// accent first, then the slots after it, wrapping and never the accent.
+fn wrapped_bar_slot(k: usize, pal: &Palette) -> usize {
+    if k == 0 {
+        0
+    } else {
+        1 + (k - 1) % (pal.series - 1)
+    }
+}
+
+/// A nine-bar card wraps through the slots after the accent and never back
+/// to it: bar 6 is not the accent slot or colour, and only bar 0 is slot 0.
+fn assert_nine_bars_wrap(form: &str, s: &Scene, pal: &Palette) {
+    let theme = s.theme.name();
+    for (k, m) in s.marks().enumerate() {
+        let slot = wrapped_bar_slot(k, pal);
+        assert_eq!(
+            (m.emphasis, m.color),
+            (Emphasis::Series(slot), pal.categorical[slot]),
+            "ADR-240 {form} {theme}: bar {k} wraps past the last slot"
+        );
+        if k == 6 {
+            assert_ne!(
+                m.emphasis,
+                Emphasis::Series(0),
+                "ADR-240 {form} {theme}: bar 6 never takes the accent slot"
+            );
+            assert_ne!(
+                m.color, pal.accent,
+                "ADR-240 {form} {theme}: bar 6 is not the accent's colour"
+            );
+        }
+        assert_eq!(
+            m.emphasis == Emphasis::Series(0),
+            k == 0,
+            "ADR-240 {form} {theme}: only the first bar takes Series(0)"
+        );
+    }
+}
+
 #[test]
 fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     let e = engine();
@@ -3581,7 +3621,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
         for (s, pal) in in_every_theme(&v) {
             let theme = s.theme.name();
             for (k, m) in s.marks().enumerate() {
-                let slot = k % pal.series;
+                let slot = wrapped_bar_slot(k, &pal);
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(slot), pal.categorical[slot]),
@@ -3599,15 +3639,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     for form in ["bar", "column"] {
         let v = intent(form, &fields, &rows);
         for (s, pal) in in_every_theme(&v) {
-            let theme = s.theme.name();
-            for (k, m) in s.marks().enumerate() {
-                let slot = k % pal.series;
-                assert_eq!(
-                    (m.emphasis, m.color),
-                    (Emphasis::Series(slot), pal.categorical[slot]),
-                    "ADR-240 {form} {theme}: bar {k} wraps past the last slot"
-                );
-            }
+            assert_nine_bars_wrap(form, &s, &pal);
         }
         let mut named = v.clone();
         named["highlight"] = serde_json::json!(["C4"]);
