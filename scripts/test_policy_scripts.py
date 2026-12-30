@@ -5386,8 +5386,9 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(job["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}")
         self.assertEqual(job["timeout-minutes"], "${{ github.event_name == 'pull_request' && 90 || 75 }}")
         # Evaluated as GitHub reads it, for a ready pull request and for main:
-        # it runs when PUBLIC is true and the plan ran and skips nothing, and
-        # each of those turned off skips it. The evaluator knows no main gate
+        # it runs when PUBLIC is true and the plan ran and skips nothing, even
+        # with success() false as on a pull request, whose main gate is
+        # skipped, and each of those turned off skips it. The evaluator knows no main gate
         # context, so main's push runs it whatever the main gate finds (the
         # pull request's leg ran on Intel). CiDraftWorkflow covers a draft.
         offs = {
@@ -6018,6 +6019,7 @@ class SteeringFiles(unittest.TestCase):
         self.assertEqual(branch.returncode, 0, branch.stdout)
 
 
+STATUS_FUNCTIONS = ("always", "cancelled", "success", "failure")
 GITHUB_TOKEN_RE = re.compile(r"\s*(?:(&&|\|\||==|!=|!|\(|\))|'((?:[^']|'')*)'|([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)(\(\))?)")
 
 
@@ -6025,10 +6027,14 @@ def github_if(expression: str, context: dict[str, str]) -> bool:
     """Evaluate a job's `if` as GitHub Actions does, for the subset ci.yml uses.
 
     The subset is `||`, `&&`, `!`, `==`, `!=`, parentheses, string literals,
-    context names given in `context`, and `always()` and `cancelled()` for a
-    run that was not cancelled. Strings compare ignoring case, as GitHub's
-    expression docs say. Anything else, an unknown name or function, or a
-    value of the wrong type for its operator, raises ValueError.
+    context names given in `context`, and the status functions for a run that
+    was not cancelled: `always()` is true, `cancelled()` false, and
+    `success()` and `failure()` read the booleans `context["success()"]` and
+    `context["failure()"]`. An expression that calls no status function gets
+    GitHub's implicit `success() &&` in front. Strings compare ignoring case,
+    as GitHub's expression docs say. Anything else, an unknown name or
+    function, a status function without its context entry, or a value of the
+    wrong type for its operator, raises ValueError.
     """
     whole = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", expression, re.S)
     text = whole[1] if whole else expression
@@ -6109,10 +6115,7 @@ def github_if(expression: str, context: dict[str, str]) -> bool:
         if token is not None and token[0] == "str":
             return take("str")
         if token is not None and token[0] == "call":
-            name = take("call")
-            if name not in ("always", "cancelled"):
-                raise ValueError(f"unknown function {name}() in {text!r}")
-            return name == "always"
+            return status(take("call"))
         if token is not None and token[0] == "name":
             name = take("name")
             if name not in context:
@@ -6120,9 +6123,20 @@ def github_if(expression: str, context: dict[str, str]) -> bool:
             return context[name]
         raise ValueError(f"unexpected {token!r} in {text!r}")
 
+    def status(name: str) -> bool:
+        if name not in STATUS_FUNCTIONS:
+            raise ValueError(f"unknown function {name}() in {text!r}")
+        if name in ("always", "cancelled"):
+            return name == "always"
+        if f"{name}()" not in context:
+            raise ValueError(f"no value for {name}() in {text!r}")
+        return boolean(context[f"{name}()"])
+
     value = boolean(disjunction())
     if position != len(tokens):
         raise ValueError(f"unread {tokens[position:]!r} in {text!r}")
+    if not any(kind == "call" and name in STATUS_FUNCTIONS for kind, name in tokens):
+        value = status("success") and value
     return value
 
 
@@ -6137,8 +6151,10 @@ class CiDraftWorkflow(unittest.TestCase):
         self.assertEqual(set(types), {"opened", "synchronize", "reopened", "labeled", "ready_for_review"})
 
     # A run in which the macOS job would run: the plan succeeded and skips
-    # nothing, PUBLIC is true.
+    # nothing, PUBLIC is true. success() is false, as on every pull request,
+    # where the main gate the job needs is skipped.
     RUN_ALL = {
+        "success()": False,
         "vars.PUBLIC": "true",
         "needs.plan.result": "success",
         "needs.plan.outputs.skip-build": "false",
@@ -6155,16 +6171,30 @@ class CiDraftWorkflow(unittest.TestCase):
     )
 
     def test_the_evaluator_reads_github_expressions(self):
-        context = {"a": "x", "b": "Y", "t": True, "n": None}
+        context = {"a": "x", "b": "Y", "t": True, "n": None, "success()": True, "failure()": False}
         self.assertTrue(github_if("${{ a == 'X' && b != 'z' }}", context))
         self.assertFalse(github_if("!(a == 'x' && b == 'y')", context))
         self.assertTrue(github_if("a == 'q' || !cancelled() && always()", context))
         self.assertTrue(github_if("a == 'it''s' || b == 'y'", context))
         self.assertFalse(github_if("!(a == 'x' && t)", context))
         self.assertTrue(github_if("!(a == 'q' && n)", context))
-        for wrong in ("a", "!a == 'x'", "c == 'x'", "success()", "a == 'x' &&", "a == 'x' & b == 'y'", "contains(a, 'x')", "a == 'x')", "!(a == 'x' && n)"):
+        self.assertTrue(github_if("success() || failure()", context))
+        self.assertFalse(github_if("failure() && a == 'x'", context))
+        for wrong in ("a", "!a == 'x'", "c == 'x'", "a == 'x' &&", "a == 'x' & b == 'y'", "contains(a, 'x')", "a == 'x')", "!(a == 'x' && n)"):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 github_if(wrong, context)
+        for wrong in ("success()", "failure() || a == 'x'", "a == 'x'"):
+            with self.subTest(wrong=wrong, status="missing"), self.assertRaises(ValueError):
+                github_if(wrong, {"a": "x"})
+
+    def test_the_evaluator_adds_githubs_implicit_success(self):
+        # GitHub: an `if` with no status function runs as `success() && ...`.
+        failed = {"a": "x", "success()": False, "failure()": True}
+        self.assertFalse(github_if("a == 'x'", failed))
+        self.assertTrue(github_if("a == 'x'", {**failed, "success()": True}))
+        self.assertTrue(github_if("!cancelled() && a == 'x'", failed))
+        self.assertTrue(github_if("always() && a == 'x'", failed))
+        self.assertTrue(github_if("failure() && a == 'x'", failed))
 
     def test_the_macos_job_skips_on_a_draft_pull_request_alone(self):
         macos = self.doc()["jobs"]["rust-macos"]["if"]
