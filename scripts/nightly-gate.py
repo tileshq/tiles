@@ -27,7 +27,7 @@ and says why:
   - main's head has a CI run on push whose jobs in NIGHTLY_CHECKS all
     passed, every leg of a matrix job, and none of whose jobs in
     AFTER_CHECKS failed; those may still be running, so the macOS tests
-    and the frame model do not hold a nightly back;
+    do not hold a nightly back;
   - main's head is ahead of the newest nightly's commit;
   - the newest nightly and the newest failed nightly run are at least
     GAP_HOURS old, unless the run was dispatched by hand.
@@ -74,9 +74,9 @@ PASSED = {"success", "skipped"}
 # The jobs of ci.yml's run on a push to main that a nightly waits for, by the
 # name the jobs API lists them by; a name ending in " (" stands for every leg
 # of a matrix job, whose skipped job is listed unexpanded, as
-# "fuzz (${{ matrix.target }})". These are the Linux checks but the frame
-# model; ci.yml's nightly job needs the same jobs, and test_policy_scripts.py
-# keeps the two lists one.
+# "fuzz (${{ matrix.target }})". These are the Linux checks; ci.yml's
+# nightly job needs the same jobs, and test_policy_scripts.py keeps the two
+# lists one.
 NIGHTLY_CHECKS = (
     "lint (",
     "test (",
@@ -88,11 +88,11 @@ NIGHTLY_CHECKS = (
     "fuzz (",
     "model tests",
     "proofs",
+    "frame model",
 )
-# The jobs a nightly does not wait for, the two longest: the macOS lint and
-# tests, on the one macOS runner, and the frame model's TLC run, 30 to 40
-# minutes. When one fails, the nightly of that commit is bad.
-AFTER_CHECKS = ("lint and test (macOS)", "frame model")
+# The job a nightly does not wait for: the macOS lint and tests, on the one
+# macOS runner. When it fails, the nightly of that commit is bad.
+AFTER_CHECKS = ("lint and test (macOS)",)
 PIN = re.compile(r"^nightly_signing_key='(.*)'$", re.M)
 
 

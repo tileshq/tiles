@@ -796,15 +796,15 @@ jobs:
           exit "$status"
 
   # On a push to main, dispatches release.yml's nightly of this commit once
-  # its Linux checks passed, without waiting for the macOS job or the frame
-  # model (ADR-229, amended 2026-12-30). The release workflow's gate reads
-  # those checks again from the API, every matrix leg, so this job only saves
-  # the wait for the schedule. Its token can start a workflow and nothing
+  # its Linux checks passed, the frame model among them, without waiting for
+  # the macOS job (ADR-229, amended 2026-12-30). The release workflow's gate
+  # reads those checks again from the API, every matrix leg, so this job only
+  # saves the wait for the schedule. Its token can start a workflow and nothing
   # else; it checks out and runs no code. PAUSE_NIGHTLY stops it as it stops
   # the schedule, and a dispatch by hand still builds.
   nightly:
     name: dispatch a nightly
-    needs: [main-gate, plan, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, secrets]
+    needs: [main-gate, plan, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && vars.PUBLIC == 'true' && vars.PAUSE_NIGHTLY != 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -817,17 +817,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f channel=nightly
 
-  # A nightly does not wait for the macOS job or the frame model, so when
-  # either fails on a push to main, the nightly of that commit is bad: this
-  # job turns it back into a draft whose notes say BAD, which no install
-  # reads and no release can promote; the next nightly supersedes it. A
-  # nightly published after this job looked is caught by release.yml's
-  # prune-nightly job, which runs the same step after its publish. It runs
-  # no dependency code, only scripts/nightly-gate.py and gh.
+  # A nightly does not wait for the macOS job, so when it fails on a push to
+  # main, the nightly of that commit is bad: this job turns it back into a
+  # draft whose notes say BAD, which no install reads and no release can
+  # promote; the next nightly supersedes it. A nightly published after this
+  # job looked is caught by release.yml's prune-nightly job, which runs the
+  # same step after its publish. It runs no dependency code, only
+  # scripts/nightly-gate.py and gh.
   nightly-bad:
     name: mark a failed nightly
-    needs: [rust-macos, frame-model]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && (needs.rust-macos.result == 'failure' || needs.frame-model.result == 'failure') }}
+    needs: [rust-macos]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && needs.rust-macos.result == 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

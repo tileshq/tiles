@@ -9,8 +9,8 @@ Both wait on the nightly key. Until `scripts/install.sh` on `main` pins its publ
 Each merge to `main` dispatches a nightly: once the push's CI run passed its Linux checks, its `dispatch a nightly` job starts the release workflow with `channel=nightly`. Every 30 minutes the schedule also starts a run, as a fallback. Either way the run's first job, `gate` (`scripts/nightly-gate.py`), holds no secret and decides whether there is a nightly to build. It makes one only when:
 
 - `main`'s head is the commit the run started at;
-- that commit's CI run on `main` passed its Linux checks: lint, the Linux tests, the release build, no network, add-ons, licences and advisories, secrets, every fuzz target, the model tests and the proofs, each passed or skipped;
-- the macOS job and the frame model have not failed on it; they may still be running, and are not waited for;
+- that commit's CI run on `main` passed its Linux checks: lint, the Linux tests, the release build, no network, add-ons, licences and advisories, secrets, every fuzz target, the model tests, the proofs and the frame model, each passed or skipped;
+- the macOS job has not failed on it; it may still be running, and is not waited for;
 - it is ahead of the newest nightly;
 - on the schedule only, the newest nightly and the newest failed nightly run are at least 6 hours old;
 - `install.sh` on `main` pins a nightly key.
@@ -27,7 +27,7 @@ gh workflow run release.yml -f channel=nightly
 
 Dispatched nightlies, by hand or by a merge, have a concurrency group of their own, apart from scheduled ones, so a schedule tick never replaces a dispatch that waits behind a running nightly. Within a group GitHub keeps one running and one pending run, and a newer pending run replaces an older one; a running nightly is never cancelled.
 
-When the macOS job or the frame model fails on a commit after its nightly was built, that nightly is turned back into a draft whose notes start `BAD:` and name the failed job: CI's `mark a failed nightly` job does it, or the release workflow's `prune-nightly` job when the failure came before the nightly was published. No install reads a draft and none can be promoted; the next nightly supersedes it.
+When the macOS job fails on a commit after its nightly was built, that nightly is turned back into a draft whose notes start `BAD:` and name the failed job: CI's `mark a failed nightly` job does it, or the release workflow's `prune-nightly` job when the failure came before the nightly was published. No install reads a draft and none can be promoted; the next nightly supersedes it.
 
 ## Pausing nightlies and pulling a bad one
 

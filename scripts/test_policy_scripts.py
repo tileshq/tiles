@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -1466,6 +1467,32 @@ def github_job_runs(condition: str, variables: dict[str, str], context: dict[str
     return bool(github_expression(condition, variables, context))
 
 
+def github_job_can_run(jobs: dict, key: str, event: str) -> bool:
+    """Whether some run on `event` can start the workflow job `key` of `jobs`:
+    whether its `if` is true for some value of each variable, context name and
+    function call in it, with github.event_name `event`. A comparison tells a
+    literal from anything else, so each name takes each literal in the `if`,
+    '' or another string. Unless the `if` calls a status function, GitHub
+    skips the job when a job it needs did not succeed, so every one of those
+    must be able to run too."""
+    job = jobs[key]
+    calls = iter(range(1000))
+    condition = re.sub(r"!?[A-Za-z]+\([^()]*\)", lambda m: f"call{next(calls)}", str(job.get("if", "true")))
+    status = re.search(r"\b(always|cancelled|success|failure)\(", str(job.get("if", "")))
+    needs = job.get("needs", [])
+    if not status and not all(github_job_can_run(jobs, need, event) for need in ([needs] if isinstance(needs, str) else needs)):
+        return False
+    literals = {m.replace("''", "'") for m in re.findall(r"'((?:[^']|'')*)'", condition)}
+    names = sorted({n for n in re.findall(r"(?<!')\b[A-Za-z_][\w.-]*", re.sub(r"'(?:[^']|'')*'", "''", condition)) if n not in ("true", "false", "github.event_name")})
+    domains = [[True, False] if re.fullmatch(r"call\d+", n) else sorted(literals | {"", "another"}) for n in names]
+    for values in itertools.product(*domains):
+        chosen = dict(zip(names, values))
+        variables = {n[len("vars."):]: v for n, v in chosen.items() if n.startswith("vars.")}
+        if github_job_runs(condition, variables, {**chosen, "github.event_name": event}):
+            return True
+    return False
+
+
 # GitHub's hosted runner labels and the architecture each runs, from GitHub's
 # list of standard runners: macos-15 is Apple silicon, macos-15-intel Intel.
 RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": "x86_64"}
@@ -1993,9 +2020,9 @@ class NightlyChannel(unittest.TestCase):
 
     NOW = datetime.datetime(2026, 1, 2, 18, 0, tzinfo=datetime.timezone.utc)
     HEAD = "a" * 40
-    # A push run on main whose Linux checks passed, with the macOS job, the
-    # frame model and the jobs after them still running, as the jobs API
-    # lists them.
+    # A push run on main whose Linux checks passed, the frame model among
+    # them, with the macOS job and the job after them still running, as the
+    # jobs API lists them.
     GREEN = [
         ("main gate", "success"),
         ("plan", "success"),
@@ -2011,8 +2038,8 @@ class NightlyChannel(unittest.TestCase):
         ("model tests", "success"),
         ("proofs", "success"),
         ("no network", "success"),
+        ("frame model", "success"),
         ("lint and test (macOS)", "in_progress"),
-        ("frame model", "in_progress"),
         ("dispatch a nightly", "in_progress"),
     ]
 
@@ -2071,7 +2098,8 @@ class NightlyChannel(unittest.TestCase):
             "no network not listed yet": dict(head_jobs=self.jobs_with(**{"no network": None})),
             "no fuzz leg listed": dict(head_jobs=self.jobs_with(**{"fuzz (intent)": None, "fuzz (block)": None})),
             "the macOS tests already failed": dict(head_jobs=self.jobs_with(**{"lint and test (macOS)": "failure"})),
-            "the frame model already failed": dict(head_jobs=self.jobs_with(**{"frame model": "failure"})),
+            "the frame model still running": dict(head_jobs=self.jobs_with(**{"frame model": "in_progress"})),
+            "the frame model failed": dict(head_jobs=self.jobs_with(**{"frame model": "failure"})),
             "nothing new": dict(ahead_of_newest="identical"),
             "behind": dict(ahead_of_newest="behind"),
             "a nightly under 6 h old": dict(releases=recent),
@@ -2094,7 +2122,7 @@ class NightlyChannel(unittest.TestCase):
         drafted = self.facts().releases[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1479", "draft": True, "prerelease": True, "published_at": hours(1).isoformat()}]
         self.assertEqual(nightly_gate.decide(self.facts(releases=drafted, ahead_of_newest=None))[0]["previous"], "")
 
-    def test_a_nightly_waits_for_the_linux_checks_not_the_macos_job_or_the_frame_model(self):
+    def test_a_nightly_waits_for_the_linux_checks_not_the_macos_job(self):
         # A job skipped whole, as the main gate skips them on a tree its pull request passed,
         # is listed by its name unexpanded.
         skipped = [
@@ -2105,8 +2133,8 @@ class NightlyChannel(unittest.TestCase):
             )
         ]
         builds = {
-            "the macOS job and the frame model still running": self.GREEN,
-            "both passed": self.jobs_with(**{"lint and test (macOS)": "success", "frame model": "success"}),
+            "the macOS job still running": self.GREEN,
+            "the macOS job passed": self.jobs_with(**{"lint and test (macOS)": "success"}),
             "the macOS job cancelled for want of a runner": self.jobs_with(**{"lint and test (macOS)": "cancelled"}),
             "the heavy jobs skipped by the main gate": [("main gate", "success"), ("plan", "success"), ("licences and advisories", "success"), *skipped],
         }
@@ -2119,12 +2147,14 @@ class NightlyChannel(unittest.TestCase):
             self.assertTrue([name for name, _ in self.GREEN if nightly_gate.named(name, check)], check)
         self.assertFalse(nightly_gate.named("lint and test (macOS)", "lint ("))
 
-    def test_a_nightly_whose_macos_job_or_frame_model_failed_is_named_bad(self):
+    def test_a_nightly_whose_macos_job_failed_is_named_bad(self):
         self.assertEqual(nightly_gate.failed_after(self.GREEN), [])
-        jobs = self.jobs_with(**{"lint and test (macOS)": "failure", "test (Linux)": "failure", "frame model": "cancelled"})
+        jobs = self.jobs_with(**{"lint and test (macOS)": "failure", "test (Linux)": "failure", "frame model": "failure"})
         failed = nightly_gate.failed_after(jobs)
         self.assertEqual(failed, ["lint and test (macOS)"])
-        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"frame model": "failure"})), ["frame model"])
+        # A failed Linux check holds the nightly back instead, so it never makes one bad.
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"frame model": "failure"})), [])
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"lint and test (macOS)": "cancelled"})), [])
         releases = [
             {"tag_name": "v0.4.1-nightly.20260102.1480", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
             {"tag_name": "v0.4.1-nightly.20260102.1481", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
@@ -2537,8 +2567,26 @@ class NightlyChannel(unittest.TestCase):
             context = {"needs.gate.outputs.channel": channel, "github.ref": ref}
             self.assertEqual(github_job_runs(step["if"], {}, context), restores, (channel, ref))
             self.assertEqual(github_job_runs(test["if"], {}, context), tests, (channel, ref))
-        # A release still runs the whole suite there, as before.
-        self.assertIn("cargo test --workspace --locked\n", test["run"])
+        # A release still runs the whole suite there, as before: on its own runner's target, and
+        # for a target the runner cannot run, it builds the tests without running them.
+        for target, invocation in (
+            ("x86_64-apple-darwin", ["test", "--workspace", "--locked"]),
+            ("aarch64-apple-darwin", ["test", "--workspace", "--locked", "--target", "aarch64-apple-darwin", "--no-run"]),
+        ):
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            stubs = tool_stubs(root, "x86_64-apple-darwin")
+            (stubs / "cargo").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / 'cargo.args'}\n")
+            (stubs / "cargo").chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-e", "-c", test["run"]],
+                cwd=root,
+                env={"PATH": f"{stubs}:/usr/bin:/bin", "TARGET": target},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((root / "cargo.args").read_text().splitlines(), invocation, target)
         # Main's cache scope holds only what runs on main wrote: no workflow runs a pull
         # request's code in main's context, and those an event on a pull request starts in
         # that context write no cache.
@@ -2556,19 +2604,35 @@ class NightlyChannel(unittest.TestCase):
         named = lambda checks: {key for key, job in ci.items() if any(nightly_gate.named(job.get("name", key), c) for c in checks)}  # noqa: E731
         linux, after = named(nightly_gate.NIGHTLY_CHECKS), named(nightly_gate.AFTER_CHECKS)
         self.assertEqual(len(linux), len(nightly_gate.NIGHTLY_CHECKS))
-        self.assertEqual(after, {"rust-macos", "frame-model"})
+        self.assertEqual(after, {"rust-macos"})
         # Every job of ci.yml is one the nightly waits for, one it does not, one that runs only
         # for a pull request, or the bookkeeping, so a new job takes a side here.
-        pull_request_only = {key for key, job in ci.items() if "github.event_name == 'pull_request'" in str(job.get("if", ""))}
+        pull_request_only = {key for key in ci if not github_job_can_run(ci, key, "push")}
         self.assertEqual(pull_request_only, {"pull-request-text", "bench", "differential"})
+        self.assertTrue(all(github_job_can_run(ci, key, "pull_request") for key in pull_request_only))
         bookkeeping = {"main-gate", "plan", "checks-passed", "budget", "nightly", "nightly-bad"}
         self.assertEqual(set(ci), linux | after | pull_request_only | bookkeeping)
         self.assertFalse(linux & after)
         dispatch = ci["nightly"]
         self.assertEqual(set(dispatch["needs"]), linux | {"main-gate", "plan"})
         self.assertEqual(dispatch["permissions"], {"contents": "read", "actions": "write"})
-        self.assertEqual([step["run"] for step in dispatch["steps"]], ['gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f channel=nightly'])
+        self.assertEqual(len(dispatch["steps"]), 1)
         self.assertEqual(dispatch["steps"][0]["env"], {"GH_TOKEN": "${{ github.token }}"})
+        # Its step, run against a stand-in gh, dispatches release.yml's nightly of main.
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "bin/gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" >> {root / 'gh.args'}\n")
+        (root / "bin/gh").chmod(0o755)
+        result = subprocess.run(
+            ["bash", "-e", "-c", dispatch["steps"][0]["run"]],
+            cwd=root,
+            env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "GITHUB_REPOSITORY": "tileshq/tiles", "GH_TOKEN": "x"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((root / "gh.args").read_text().splitlines(), ["workflow", "run", "release.yml", "--repo", "tileshq/tiles", "--ref", "main", "-f", "channel=nightly"])
         condition = (
             dispatch["if"]
             .replace("!cancelled()", "true")
@@ -2599,14 +2663,14 @@ class NightlyChannel(unittest.TestCase):
         ci = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
         release = self.jobs()["jobs"]
         marker = ci["nightly-bad"]
-        self.assertEqual(set(marker["needs"]), {"rust-macos", "frame-model"})
+        self.assertEqual(set(marker["needs"]), {"rust-macos"})
         self.assertEqual(marker["permissions"], {"contents": "write", "actions": "read"})
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
         condition = marker["if"].replace("!cancelled()", "true")
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
-        for macos, frame, runs in (("failure", "success", True), ("success", "failure", True), ("success", "success", False), ("cancelled", "skipped", False)):
-            context = {**push, "needs.rust-macos.result": macos, "needs.frame-model.result": frame}
-            self.assertEqual(github_job_runs(condition, {}, context), runs, (macos, frame))
+        for macos, runs in (("failure", True), ("success", False), ("cancelled", False), ("skipped", False)):
+            context = {**push, "needs.rust-macos.result": macos}
+            self.assertEqual(github_job_runs(condition, {}, context), runs, macos)
             self.assertFalse(github_job_runs(condition, {}, {**context, "github.event_name": "pull_request"}))
         title = "Mark each nightly of this commit bad when a job it did not wait for failed"
         ours = next(step for step in marker["steps"] if step.get("name") == title)
@@ -4094,6 +4158,13 @@ class CiMainGate(unittest.TestCase):
         skip, line = self.edited(add_gate)
         self.assertTrue(skip, line)
         self.assertIn("passed all 9 of its jobs", line)
+
+    def test_leaves_out_exactly_the_jobs_no_pull_request_run_starts(self):
+        # A job no pull_request run can start is always listed skipped there, so the gate must
+        # leave it out, or no merge would ever skip; every job a pull request runs it reads.
+        jobs = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        never = {job.get("name", key) for key, job in jobs.items() if not github_job_can_run(jobs, key, "pull_request")}
+        self.assertEqual(never, ci_main_gate.PUSH_ONLY_JOBS | {ci_main_gate.GATE_JOB})
 
     def test_runs_everything_when_another_job_takes_the_gate_jobs_key(self):
         def add_job(r):
