@@ -35,9 +35,11 @@ fn log_text(path: &str) -> Vec<u8> {
 const TICK: Duration = Duration::from_millis(50);
 
 /// The longest the terminal may show a card where an earlier frame had it:
-/// a picture sent ahead is placed once it has been in the terminal a tick,
-/// and a card whose cut keeps changing waits for one at most 150 ms
-/// (ADR-123).
+/// a copy replaced at its place with the same card rows stays under its
+/// replacement until that has been in the terminal a tick, counted from
+/// when a slow terminal took it in (ADR-122). A card that moves goes up in
+/// the frame that moves it, under a new id: nothing waits for a picture
+/// sent ahead.
 const LAG: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
@@ -95,13 +97,18 @@ struct Layout {
     rows: Rows,
 }
 
-/// The terminal's pictures as the bytes leave them.
+/// Warp's pictures as the bytes leave them. Warp keeps the old copy of an
+/// image placed again (ADR-004, ADR-011, ADR-030): a placement adds one,
+/// `d=i` takes none away, and only `d=I` or the image sent again under its
+/// id does.
 #[derive(Default)]
 struct Term {
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
-    /// Each image's placements by placement id.
+    /// Each image's placements by the order they came in.
     placed: BTreeMap<u32, BTreeMap<u32, Spot>>,
+    /// Placements made so far.
+    count: u32,
     /// The card each image shows, read from its bytes.
     card_of: BTreeMap<u32, CardId>,
     /// When each image was first placed.
@@ -179,7 +186,9 @@ impl Term {
         let Some(id) = num("i") else { return };
         let action = keys.get("a").map_or("t", String::as_str);
         if matches!(action, "t" | "T") {
-            self.sent.entry(id).or_insert(self.now);
+            self.sent.insert(id, self.now);
+            self.placed.remove(&id);
+            self.born.remove(&id);
         }
         if matches!(action, "T" | "p") {
             let spot = (
@@ -188,22 +197,16 @@ impl Term {
                 u16::try_from(num("r").unwrap_or(0)).unwrap_or(0),
                 u16::try_from(num("c").unwrap_or(0)).unwrap_or(0),
             );
-            self.placed
-                .entry(id)
-                .or_default()
-                .insert(num("p").unwrap_or(0), spot);
+            self.count += 1;
+            self.placed.entry(id).or_default().insert(self.count, spot);
             let z = keys.get("z").and_then(|v| v.parse::<i32>().ok());
-            self.z.insert((id, num("p").unwrap_or(0)), z.unwrap_or(0));
+            self.z.insert((id, self.count), z.unwrap_or(0));
             self.born.entry(id).or_insert(self.now);
         }
         if action == "d" {
-            match (keys.get("d").map(String::as_str), num("p")) {
-                (Some("i" | "I"), Some(p)) => {
-                    if let Some(all) = self.placed.get_mut(&id) {
-                        all.remove(&p);
-                    }
-                }
-                (Some("i" | "I"), None) => {
+            match keys.get("d").map(String::as_str) {
+                Some("i") => {}
+                Some("I") => {
                     self.placed.remove(&id);
                 }
                 _ => panic!("a delete this test does not read: {keys:?}"),
@@ -333,6 +336,13 @@ impl Term {
         out
     }
 
+    /// Each placement on screen, by its image.
+    fn pics(&self) -> Vec<(u32, Spot)> {
+        let all = self.placed.iter();
+        all.flat_map(|(i, p)| p.values().map(|s| (*i, *s)))
+            .collect()
+    }
+
     /// The images placed somewhere, with the row and column of each
     /// placement.
     fn shown(&self) -> BTreeMap<u32, BTreeSet<(u16, u16)>> {
@@ -344,6 +354,51 @@ impl Term {
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The bytes of `bytes`' picture commands.
+fn picture_bytes(bytes: &[u8]) -> usize {
+    let mut total = 0;
+    let mut rest = bytes;
+    while let Some(at) = find(rest, b"\x1b_G") {
+        let end = find(&rest[at..], b"\x1b\\").map_or(rest.len(), |e| at + e + 2);
+        total += end - at;
+        rest = &rest[end..];
+    }
+    total
+}
+
+/// The median and the 95th percentile of `all`.
+fn spread<T: Ord + Copy + Default>(mut all: Vec<T>) -> (T, T) {
+    all.sort_unstable();
+    let at = |p: usize| {
+        let n = all.len().saturating_sub(1) * p / 100;
+        all.get(n).copied().unwrap_or_default()
+    };
+    (at(50), at(95))
+}
+
+/// What a wheel step costs: the steps, the blank of a card's rows a step
+/// with a decode of 33 and of 100 ms, and the picture bytes a step, each
+/// as its median and 95th percentile.
+struct Cost {
+    steps: usize,
+    blank_33: (Duration, Duration),
+    blank_100: (Duration, Duration),
+    bytes: (usize, usize),
+}
+
+impl Cost {
+    fn of(lab: &Lab, until: Duration) -> Self {
+        let (blank_33, bytes) = lab.steps(Duration::from_millis(33), until);
+        let (blank_100, _) = lab.steps(Duration::from_millis(100), until);
+        Self {
+            steps: bytes.len(),
+            blank_33: spread(blank_33),
+            blank_100: spread(blank_100),
+            bytes: spread(bytes),
+        }
+    }
 }
 
 /// The first bytes of a base64 payload, decoded.
@@ -410,6 +465,11 @@ struct Lab {
     sights: Vec<(Vec<Seg>, Vec<Put>)>,
     /// Where the last frame written shows each card.
     puts: Vec<Put>,
+    /// After each write, as [`Lab::states`]: each placement on screen.
+    pics: Vec<Vec<(u32, Spot)>>,
+    /// Each frame written, as [`Lab::layouts`]: the bytes of its picture
+    /// commands.
+    frame_pics: Vec<usize>,
 }
 
 /// Each card's images on screen, and when each was first placed.
@@ -522,6 +582,7 @@ impl Lab {
             let mark = self.states.len();
             self.write(&bytes);
             self.shown(mark);
+            self.frame_pics.push(picture_bytes(&bytes));
             self.pipe.landed(self.now);
             if self.pipe.due() == Some(due) {
                 break;
@@ -576,6 +637,7 @@ impl Lab {
             .push((now, self.term.cards(), self.want.clone()));
         self.twice.push((self.term.twice(), self.term.since()));
         self.sights.push((self.term.visible(), self.puts.clone()));
+        self.pics.push(self.term.pics());
     }
 
     /// After a frame written from state `mark` on: where it shows each
@@ -612,6 +674,7 @@ impl Lab {
             self.states.push(state);
             self.twice.push((self.term.twice(), self.term.since()));
             self.sights.push((self.term.visible(), self.puts.clone()));
+            self.pics.push(self.term.pics());
         }
     }
 
@@ -742,6 +805,88 @@ impl Lab {
         worst
     }
 
+    /// When picture `image` shows on a terminal that shows one only once it
+    /// has decoded it, `decode` after its bytes came, and never before it
+    /// is placed.
+    fn decoded(&self, image: u32, decode: Duration) -> Duration {
+        let born = self.term.born.get(&image).copied().unwrap_or_default();
+        let sent = self.term.sent.get(&image).copied().unwrap_or_default();
+        born.max(sent + decode)
+    }
+
+    /// How long from `t`, when a frame moved card `card`'s rows to `want`,
+    /// before every one of them is in sight at its screen row from a
+    /// picture shown by then, pictures shown as [`Lab::decoded`] says; at
+    /// most until `next`, when the card's rows change again.
+    fn blank_from(
+        &self,
+        (t, next): (Duration, Duration),
+        card: CardId,
+        want: &Rows,
+        decode: Duration,
+    ) -> Duration {
+        let card_of = |i: &u32| self.term.card_of.get(i).copied().unwrap_or(0);
+        let first = |i: &u32| self.term.first.get(i).copied().unwrap_or(0);
+        let from = self.states.partition_point(|s| s.0 < t);
+        for k in from..self.states.len() {
+            let start = self.states[k].0.max(t);
+            if start >= next {
+                break;
+            }
+            let end = self.states.get(k + 1).map_or(next, |s| s.0).min(next);
+            let rows = want
+                .iter()
+                .flat_map(|(row, ys)| ys.iter().map(|y| (*row, *y)));
+            let ready = rows
+                .map(|(row, y)| {
+                    self.pics[k]
+                        .iter()
+                        .filter(|(i, (r, _, n, _))| {
+                            card_of(i) == card
+                                && (*r..r + n).contains(&y)
+                                && first(i) + (y - r) == row
+                        })
+                        .map(|(i, _)| self.decoded(*i, decode))
+                        .min()
+                })
+                .try_fold(Duration::ZERO, |all, one| one.map(|one| all.max(one)));
+            if let Some(at) = ready.map(|r| r.max(start)).filter(|at| *at < end) {
+                return at.saturating_sub(t);
+            }
+        }
+        next.saturating_sub(t)
+    }
+
+    /// Each wheel step, a frame that moves a card's rows: how long each
+    /// card it moves has rows not in sight, its pictures shown as
+    /// [`Lab::decoded`] says, and the bytes of the frame's picture
+    /// commands.
+    fn steps(&self, decode: Duration, until: Duration) -> (Vec<Duration>, Vec<usize>) {
+        let (mut blank, mut bytes) = (Vec::new(), Vec::new());
+        for i in 1..self.layouts.len() {
+            let (t, now) = &self.layouts[i];
+            let was = &self.layouts[i - 1].1;
+            let moved: Vec<CardId> = now
+                .iter()
+                .filter(|(c, l)| was.get(c).is_some_and(|w| w.rows != l.rows))
+                .map(|(c, _)| *c)
+                .collect();
+            if moved.is_empty() {
+                continue;
+            }
+            bytes.push(self.frame_pics[i]);
+            for card in moved {
+                let want = &now[&card].rows;
+                let next = self.layouts[i + 1..]
+                    .iter()
+                    .find(|(_, l)| l.get(&card).map(|c| &c.rows) != Some(want))
+                    .map_or(until, |l| l.0);
+                blank.push(self.blank_from((*t, next), card, want, decode));
+            }
+        }
+        (blank, bytes)
+    }
+
     /// The longest `wrong` held for one card without a break, from the
     /// state it started at to the next state where it does not, and when.
     fn longest(
@@ -819,6 +964,8 @@ fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64)
         layouts: Vec::new(),
         sights: Vec::new(),
         puts: Vec::new(),
+        pics: Vec::new(),
+        frame_pics: Vec::new(),
     };
     for (at, rec) in &recs {
         lab.run(*at);
@@ -910,6 +1057,7 @@ struct Seen {
     /// At the end: each card's placements, and where the last frame shows
     /// it.
     ends: (BTreeMap<CardId, Vec<Spot>>, BTreeMap<CardId, Vec<Spot>>),
+    cost: Cost,
 }
 
 impl Seen {
@@ -940,6 +1088,7 @@ impl Seen {
             swaps: lab.swaps,
             cold: lab.cold,
             ends: (have, want),
+            cost: Cost::of(lab, until),
         }
     }
 }
@@ -1137,7 +1286,7 @@ fn a_card_ends_on_its_rows_after_the_wheel() {
 fn zz_report() {
     for s in seen() {
         println!(
-            "{} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {})",
+            "{} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
             s.name,
             s.two_places.0,
             s.doubled.0,
@@ -1148,7 +1297,14 @@ fn zz_report() {
             s.early.iter().map(|e| e.1).min(),
             s.loose.len(),
             s.swaps,
-            s.cold
+            s.cold,
+            s.cost.steps,
+            s.cost.blank_33.0,
+            s.cost.blank_33.1,
+            s.cost.blank_100.0,
+            s.cost.blank_100.1,
+            s.cost.bytes.0,
+            s.cost.bytes.1
         );
     }
 }

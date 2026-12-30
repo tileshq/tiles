@@ -455,23 +455,28 @@ fn a_cut_picture_goes_up_at_its_cell_under_an_id_of_the_sessions() {
 }
 
 /// A card is never left over text that moved: a moved card whose picture
-/// shows just what it showed is placed again at its new cell in the draw
-/// that moves its text, the picture the terminal has, and nothing is sent.
+/// shows just what it showed goes up at its new cell under a new id in the
+/// draw that moves its text, the picture it had sent again and never cut
+/// again, and its old id goes in that update. Warp keeps the old copy of
+/// a picture placed again (ADR-004).
 #[test]
-fn a_moved_cut_picture_moves_in_its_own_draw_and_sends_nothing() {
+fn a_moved_cut_picture_goes_up_under_a_new_id_in_its_own_draw() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
     let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
     assert!(!sink.pending());
     let out = draw_at(&mut sink, 1100, &[settled(2)], &mut art);
-    assert_eq!(keys(&out, "a"), ["d", "p"], "its one placement moved");
-    assert_eq!(keys(&out, "i"), [first.clone(), first]);
+    assert_eq!(keys(&out, "a"), ["T", "d"], "sent anew, the old one freed");
+    let ids = keys(&out, "i");
+    assert_ne!(ids[0], first, "a new id");
+    assert_eq!(ids[1], first);
     assert_eq!(keys(&out, "z"), ["2"]);
     let text = String::from_utf8(out).unwrap();
     assert!(
-        text.contains("\x1b[3;3H\x1b_Ga=p"),
+        text.contains("\x1b[3;3H\x1b_Ga=T"),
         "at its new cell: {text:?}"
     );
+    assert!(text.contains(&crate::b64::encode(b"f255r0n4")));
     assert!(!sink.pending(), "nothing waits");
     assert_eq!(art.asked, 1, "a moved card's picture is not cut again");
     // A slow terminal that takes the move in long after changes nothing.
@@ -480,7 +485,8 @@ fn a_moved_cut_picture_moves_in_its_own_draw_and_sends_nothing() {
     sink.expired(&mut slow);
     sink.draw(&[], &[settled(1)], &mut art, &mut slow);
     sink.landed(Duration::from_millis(1450));
-    assert_eq!(keys(&slow, "a"), ["d", "p"]);
+    assert_eq!(keys(&slow, "a"), ["T", "d"]);
+    assert_eq!(keys(&slow, "i")[1], ids[0]);
 }
 
 /// A card cut shorter where it stands, as it leaves past the top edge, is
@@ -554,20 +560,24 @@ fn a_card_in_two_bands_changes_them_in_one_draw() {
     );
     assert_eq!(keys(&out, "i")[2], first);
     assert!(!sink.pending());
-    // Both bands moved down a row with their text: each moves its picture.
+    // Both bands moved down a row with their text: each goes up under a
+    // new id, and both copies go in that update.
     let down = [Band { row: 1, ..top }, Band { row: 4, ..rest }];
     let ids = keys(&out, "i");
     let next = draw_at(&mut sink, 1120, &down, &mut art);
-    assert_eq!(keys(&next, "a"), ["d", "p", "d", "p"]);
-    assert_eq!(
-        keys(&next, "i"),
-        [
-            ids[0].clone(),
-            ids[0].clone(),
-            ids[1].clone(),
-            ids[1].clone()
-        ]
-    );
+    let sent: Vec<(String, String)> = keys(&next, "a").into_iter().zip(keys(&next, "i")).collect();
+    let of = |a: &str| -> BTreeSet<String> {
+        sent.iter()
+            .filter(|s| s.0 == a)
+            .map(|s| s.1.clone())
+            .collect()
+    };
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert_eq!(of("d"), BTreeSet::from([ids[0].clone(), ids[1].clone()]));
+    let new = of("T");
+    assert_eq!(new.len(), 2);
+    assert!(new.iter().all(|i| !ids.contains(i)), "{sent:?}");
+    assert!(!sink.pending());
 }
 
 /// A card whose cut changes at every frame, as it moves past the screen's
@@ -594,21 +604,25 @@ fn a_cut_that_changes_at_every_frame_goes_up_in_that_frame() {
     assert_ne!(gone[0], first);
 }
 
-/// A card that moves and comes back keeps its one picture: it is placed
-/// again at each cell, and none is cut or sent for the move.
+/// A card that moves and comes back keeps one picture in the terminal: at
+/// each cell it goes up under a new id and the one before goes, and none
+/// is cut again for the move.
 #[test]
-fn a_card_that_moves_and_comes_back_keeps_its_one_picture() {
+fn a_card_that_moves_and_comes_back_keeps_one_picture() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
     let mut alive = Alive::default();
     let out = draw_at(&mut sink, 1000, &[settled(10)], &mut art);
     alive.read(&out);
-    let first = keys(&out, "i")[0].clone();
+    let mut was = keys(&out, "i")[0].clone();
     for (ms, row) in [(1100, 12), (1120, 10), (1140, 11)] {
         let out = draw_at(&mut sink, ms, &[settled(row)], &mut art);
         alive.read(&out);
-        assert_eq!(keys(&out, "a"), ["d", "p"], "at {ms} ms");
-        assert_eq!(keys(&out, "i"), [first.clone(), first.clone()]);
+        assert_eq!(keys(&out, "a"), ["T", "d"], "at {ms} ms");
+        let ids = keys(&out, "i");
+        assert_ne!(ids[0], was);
+        assert_eq!(ids[1], was);
+        was.clone_from(&ids[0]);
         assert!(
             String::from_utf8(out)
                 .unwrap()
@@ -944,20 +958,27 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     // Frame 1 goes a tick after frame 2 is over it.
     let next = draw_at(&mut sink, 100, &[band(3, 2)], &mut art);
     assert_eq!(next, kitty::delete(images[0].parse().unwrap()));
-    // Moved mid-entrance: frame 2 moves with its text, the picture the
-    // terminal has placed again, in the draw that moves it: never at two
-    // places, and nothing sent.
+    // Moved mid-entrance: frame 2 was placed, so it goes up with its rows
+    // under a new id in the draw that moves its text, and frame 2 goes in
+    // that update: never at two places, nor placed again.
     let moved = draw_at(&mut sink, 120, &[band(5, 2)], &mut art);
-    assert_eq!(keys(&moved, "a"), ["d", "p"]);
-    assert_eq!(keys(&moved, "i"), [images[1].clone(), images[1].clone()]);
+    assert_eq!(keys(&moved, "a"), ["T", "d"]);
+    let new = keys(&moved, "i");
+    assert!(!images.contains(&new[0]), "a new id: {new:?}");
+    assert_eq!(new[1], images[1]);
+    assert!(
+        String::from_utf8(moved)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f2r0n4"))
+    );
     // A late tick skips to frame 5: frames 3 and 4 are never placed, and
-    // the settled card deletes them with the frames not yet placed, and
-    // frame 2, which waited a tick under frame 5.
+    // the settled card deletes them with the frames not yet placed. Frame
+    // 2 went with the move: nothing waits to be deleted here.
     let five = draw_at(&mut sink, 260, &[band(5, 5)], &mut art);
     assert_eq!(keys(&five, "a"), ["p"]);
     let end = draw_at(&mut sink, 400, &[settled(5)], &mut art);
     let gone = keys(&end, "i");
-    for at in [1, 2, 3, 5, 6, 7] {
+    for at in [2, 3, 5, 6, 7] {
         assert!(gone.contains(&images[at]), "frame {} deleted", at + 1);
     }
     let actions = keys(&end, "a");

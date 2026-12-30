@@ -2,15 +2,18 @@
 //! Warp, `WezTerm`, VS Code and Rex.
 //!
 //! The rules Warp needs:
-//! - a band that clips or steps goes up as a new picture under a new image
-//!   id, since Warp ignores crop rectangles and keeps old copies;
+//! - a band that moves, clips or steps goes up as a new picture under a new
+//!   image id, since Warp ignores crop rectangles and keeps old copies
+//!   (ADR-004, ADR-011, ADR-030);
 //! - a card stands only where the frame it goes with shows it: a redraw
 //!   that moves the agent's text moves or replaces each copy of the card in
 //!   the same update, so no copy is left over text that is no longer its
 //!   own, not even for a frame (ADR-237);
 //! - a copy whose picture shows just what the band shows, its card's rows
-//!   cut alike, moves with its band: the picture already in the terminal is
-//!   placed again at the band's cell, and no picture is sent;
+//!   cut alike, moves with its band: the picture kept of that cut goes up
+//!   at the band's cell under a new id, nothing made, and the old id goes
+//!   after it in that update; Warp shows the band blank until it has
+//!   decoded it;
 //! - at its own place, showing the same card rows, a band's new picture
 //!   goes up above the copy it replaces, and that one is deleted once a copy
 //!   of its card at that row and column has been in the terminal a tick,
@@ -28,8 +31,10 @@
 //! The entrance is main's (ADR-030): its frames go to the terminal ahead,
 //! each a picture of its own sent without a place, and each frame the clock
 //! picks is placed over the whole card once; a frame placed once is never
-//! placed again, so a card moved or clipped mid-entrance gets its frame's
-//! rows cut fresh, and the settled card ends it.
+//! placed again, so a card moved or clipped mid-entrance goes up with its
+//! frame's rows under a new id in the draw that moves it, its frame gone in
+//! that update, and the settled card ends it. Nothing waits for a picture
+//! sent ahead.
 //!
 //! A band that is not the whole card, as a card standing in its block from
 //! the block's second row (ADR-137), is a picture of its own, decoded, cut
@@ -39,7 +44,9 @@
 //! steps of an entrance under way ahead of their frames, and a band shown
 //! in place whose picture is not made yet has its text written at once and
 //! its picture placed by the frame after it was made, the copy at its spot
-//! standing meanwhile.
+//! standing meanwhile. A band whose cut changed as its card moved is owed
+//! alike, its old copy gone in the update that moves its text: blank until
+//! its picture is made, never over text that moved.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -81,9 +88,6 @@ struct Placed {
     /// Its picture; `None` when none could be made, so it is not asked for
     /// again in every frame.
     image: Option<u32>,
-    /// The part of the picture it is placed over, where the band is another
-    /// width than its card: placed again with it where the band moves.
-    crop: Option<kitty::Crop>,
     /// The card was drawn anew since.
     stale: bool,
     /// When the terminal had its picture: the clock of the draw that placed
@@ -103,7 +107,6 @@ impl Placed {
         Self {
             band,
             image,
-            crop: None,
             stale: false,
             up: now,
             landed: false,
@@ -408,14 +411,8 @@ impl Precut {
         Some(png)
     }
 
-    /// Sends `band`'s picture at its cell: its image id, and the part of
-    /// it placed.
-    fn place(
-        &mut self,
-        band: &Band,
-        art: &mut dyn Art,
-        out: &mut Vec<u8>,
-    ) -> Option<(u32, Option<kitty::Crop>)> {
+    /// Sends `band`'s picture at its cell, and its image id.
+    fn place(&mut self, band: &Band, art: &mut dyn Art, out: &mut Vec<u8>) -> Option<u32> {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
@@ -424,7 +421,7 @@ impl Precut {
             self.z = z.saturating_add(1);
             cup(out, band.row, band.col);
             out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
-            return Some((image, None));
+            return Some(image);
         }
         let png = self.png(band, art)?;
         let cut = crop(band, &png);
@@ -435,34 +432,15 @@ impl Precut {
         out.extend(kitty::show_png_over(
             image, &png, band.cols, band.rows, cut, z,
         ));
-        Some((image, cut))
-    }
-
-    /// Places `was`'s picture again at `band`'s cell, above every one
-    /// before it, in the update that writes the text `band` goes with: its
-    /// card moved and shows just what it showed. Nothing is sent, so the
-    /// terminal has nothing to decode. Its placement where it was goes
-    /// first, whatever its id: a picture sent and placed at once (`a=T`)
-    /// has none of its own.
-    fn replace(&mut self, band: Band, was: Placed, out: &mut Vec<u8>) -> Placed {
-        let Some(image) = was.image else {
-            return was;
-        };
-        let z = self.z;
-        self.z = z.saturating_add(1);
-        out.extend(kitty::unplace(image));
-        cup(out, band.row, band.col);
-        out.extend(kitty::place(image, 1, band.cols, band.rows, z, was.crop));
-        Placed {
-            crop: was.crop,
-            ..Placed::new(band, Some(image), self.now)
-        }
+        Some(image)
     }
 
     /// Shows each of a card's changed `bands` in this draw: a copy of it in
-    /// `gone` whose picture shows just what a band shows moves to it, and
-    /// every other band goes up over the copy at its spot, or the nearest,
-    /// which goes in this update unless the new one covers it (ADR-237).
+    /// `gone` whose picture shows just what a band shows, that picture
+    /// kept, moves to it as a new picture under a new id, the copy gone in
+    /// this update; every other band goes up over the copy at its spot, or
+    /// the nearest, which goes in this update unless the new one covers it,
+    /// or is owed with that copy gone, unless it stands for it (ADR-237).
     fn each(
         &mut self,
         bands: &[Band],
@@ -472,21 +450,30 @@ impl Precut {
     ) {
         let now = self.now;
         // Each copy that shows just a band, the one at its spot first, else
-        // the nearest, is placed again where the band is, before any band
-        // takes a copy to go up over.
+        // the nearest, goes up where the band is from the picture kept of
+        // that cut, under a new id since Warp keeps the old copy of a
+        // picture placed again (ADR-004), and goes after it in this update,
+        // before any band takes a copy to go up over. Nothing is made.
         let mut rest = Vec::new();
         for band in bands.iter().copied() {
+            let kept = self
+                .cuts
+                .get(&band.card)
+                .is_some_and(|(cut, _)| *cut == cut_of(&band));
             let same = gone
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.moves_to(&band))
+                .filter(|(_, p)| kept && p.moves_to(&band))
                 .min_by_key(|(_, p)| (!p.at(&band), p.band.row.abs_diff(band.row)))
                 .map(|(at, _)| at);
             match same {
                 Some(at) => {
                     let was = gone.remove(at);
-                    let moved = self.replace(band, was, out);
-                    self.placed.push(moved);
+                    let image = self.place(&band, art, out);
+                    if let Some(old) = was.image {
+                        out.extend(kitty::delete(old));
+                    }
+                    self.placed.push(Placed::new(band, image, now));
                 }
                 None => rest.push(band),
             }
@@ -515,15 +502,24 @@ impl Precut {
             // a picture, and the replaced one would go with nothing over
             // it, the card blank for a make (ADR-199).
             let bare = old.is_none() && self.doomed.iter().any(|d| d.card == band.card);
-            if !bare && (old.is_none() || stands_in) && self.owes(&band) {
+            if !bare && self.owes(&band) {
                 // Its text goes now, its picture once made (ADR-199): the
                 // copy at its spot, a step before or a shorter cut, stands
-                // meanwhile, and none is made on the loop.
+                // meanwhile; any other goes in this update, its band blank
+                // until then rather than over text that moved; and none is
+                // made on the loop.
                 let stands = match old {
-                    Some(at) => {
+                    Some(at) if stands_in => {
                         let mut copy = gone.remove(at);
                         copy.want = Some(band);
                         copy
+                    }
+                    Some(at) => {
+                        let was = gone.remove(at);
+                        if let Some(image) = was.image {
+                            out.extend(kitty::delete(image));
+                        }
+                        Placed::owed(band, now)
                     }
                     None => Placed::owed(band, now),
                 };
@@ -538,11 +534,7 @@ impl Precut {
                 let old = gone.remove(at);
                 self.doomed.extend(Doomed::of(&old));
             }
-            let (image, crop) = put.map_or((None, None), |(i, c)| (Some(i), c));
-            self.placed.push(Placed {
-                crop,
-                ..Placed::new(band, image, now)
-            });
+            self.placed.push(Placed::new(band, put, now));
         }
     }
 

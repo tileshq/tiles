@@ -1,7 +1,8 @@
 //! The bounds of the pictures the cut-picture sink has made away from the
 //! loop (ADR-199): one band ahead a card not shown yet, a few such cards,
 //! a card's own dropped with the card, none past the bytes held. And that
-//! no frame leaves a card over text that moved (ADR-237).
+//! no frame leaves a card over text that moved on a terminal that keeps
+//! the old copy of a picture placed again, as Warp does (ADR-237).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -152,17 +153,22 @@ fn none_is_made_ahead_past_the_bytes_held() {
 /// stacking order.
 type Put = (u16, u16, u16, u16, i32);
 
-/// What the terminal shows of the cut-picture sink's bytes: each image's
+/// What Warp shows of the cut-picture sink's bytes: each image's
 /// placements, their stacking order, and the card and first card row each
-/// picture is of, read from its bytes as [`Cards`] writes them.
+/// picture is of, read from its bytes as [`Cards`] writes them. Warp keeps
+/// the old copy of an image placed again (ADR-004, ADR-011, ADR-030): a
+/// placement adds one, `d=i` takes none away, and only `d=I` or the image
+/// sent again under its id does.
 #[derive(Default)]
 struct Screen {
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
-    /// Each placement by image and placement id.
+    /// Each placement by image and the order it came in.
     placed: BTreeMap<(u32, u32), Put>,
     /// The card and first card row each image shows.
     of: BTreeMap<u32, (CardId, u16)>,
+    /// Placements made so far.
+    count: u32,
 }
 
 impl Screen {
@@ -215,20 +221,19 @@ impl Screen {
             self.of.insert(id, (card, first));
         }
         let small = |k: &str| u16::try_from(num(k).unwrap_or(0)).unwrap_or(0);
+        if matches!(action, "t" | "T") {
+            self.placed.retain(|(i, _), _| *i != id);
+        }
         if matches!(action, "T" | "p") {
             let z = keys.get("z").and_then(|v| v.parse().ok()).unwrap_or(0);
             let spot = (self.at.0, self.at.1, small("r"), small("c"), z);
-            self.placed.insert((id, num("p").unwrap_or(0)), spot);
+            self.count += 1;
+            self.placed.insert((id, self.count), spot);
         }
         if action == "d" {
             assert!(matches!(keys.get("d"), Some(&("i" | "I"))), "{head}");
-            match num("p") {
-                Some(p) => {
-                    self.placed.remove(&(id, p));
-                }
-                None => self.placed.retain(|(i, _), _| *i != id),
-            }
             if keys.get("d") == Some(&"I") {
+                self.placed.retain(|(i, _), _| *i != id);
                 self.of.remove(&id);
             }
         }
@@ -289,6 +294,68 @@ fn unbase64(data: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+/// On Warp, which keeps the old copy of a picture placed again, a card
+/// moved with its text leaves no copy where it was: its old placement is
+/// gone in the update that moves it.
+#[test]
+fn a_moved_card_leaves_no_copy_where_it_was() {
+    let mut art = Cards { size: 10 };
+    let mut sink = Precut::new(0);
+    let mut screen = Screen::default();
+    let at = band(7);
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    screen.feed(&out);
+    let moved = Band { row: 5, ..at };
+    sink.at(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[at], &[moved], &mut art, &mut out);
+    screen.feed(&out);
+    assert_eq!(screen.astray(&[moved]), Vec::<String>::new());
+    assert_eq!(screen.placed.len(), 1, "one copy, at its new cell");
+}
+
+/// A card moved with its cut changed, as it leaves past the top edge, has
+/// its picture made away from the loop (ADR-199): its old copy goes in the
+/// update that moves its text, the band blank until the picture is made,
+/// never over text that moved.
+#[test]
+fn a_card_moved_with_its_cut_changed_is_owed_and_its_copy_goes_at_once() {
+    let mut art = Cards { size: 10 };
+    let mut sink = sink();
+    let mut screen = Screen::default();
+    let mut out = Vec::new();
+    sink.prepare(7, &mut art, &mut out);
+    make_all(&mut sink, &mut art);
+    let at = band(7);
+    sink.draw(&[], &[at], &mut art, &mut out);
+    screen.feed(&out);
+    assert_eq!(screen.placed.len(), 1, "made ahead, placed");
+    let clipped = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..at
+    };
+    sink.at(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[at], &[clipped], &mut art, &mut out);
+    screen.feed(&out);
+    assert_eq!(sink.owed(), [7], "made away, not in this frame");
+    assert!(screen.placed.is_empty(), "no copy over text that moved");
+    make_all(&mut sink, &mut art);
+    sink.at(Duration::from_millis(32));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[clipped], &[clipped], &mut art, &mut out);
+    screen.feed(&out);
+    assert_eq!(screen.astray(&[clipped]), Vec::<String>::new());
+    assert_eq!(screen.placed.len(), 1, "placed once made");
+    assert_eq!(sink.owed(), Vec::<CardId>::new());
 }
 
 /// Screen rows of the property's terminal.
