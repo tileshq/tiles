@@ -1,0 +1,6 @@
+job P489 sha 46201f3bb63d6a7ab57b45720fb3ce7dd54a87da host arm64 26.6.2 start 2026-12-30T19:40:21Z
+VOID: checkout 46201f3bb63d6a7ab57b45720fb3ce7dd54a87da failed
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0
