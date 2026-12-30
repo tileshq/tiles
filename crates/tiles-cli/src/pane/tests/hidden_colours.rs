@@ -503,12 +503,12 @@ fn a_card_that_refused_a_focus_keeps_its_colours_when_laid_out_again() {
 }
 
 #[test]
-fn a_focus_the_card_with_every_series_refuses_keeps_the_series_left_apart() {
-    // Five stacked series draw apart with none named, and four beside a
-    // focused one do not: only once a series is hidden does the card take
-    // the focus, and then no card with them all has colours to keep.
+fn a_focus_keeps_every_series_of_a_six_series_card_apart() {
+    // Six stacked series fill the palette's six slots; a focus on one draws
+    // all six apart, and hiding one leaves the five apart with their own
+    // colours (ADR-239).
     let mut call = unnamed(fixture("stacked-bar"));
-    let plans = ["Free", "Starter", "Growth", "Scale", "Enterprise"];
+    let plans = ["Free", "Starter", "Growth", "Scale", "Enterprise", "Team"];
     let rows: Vec<serde_json::Value> = ["Q1", "Q2", "Q3"]
         .iter()
         .flat_map(|q| {
@@ -520,9 +520,21 @@ fn a_focus_the_card_with_every_series_refuses_keeps_the_series_left_apart() {
     call["data"] = serde_json::json!({ "rows": rows });
     on_pane(&call.to_string(), (60, 120), |app| {
         let focus = on("plan", "Growth");
-        assert_eq!(show(app, &[], Some(&focus)), None, "five refuse the focus");
-        for gone in ["Free", "Starter", "Scale", "Enterprise"] {
-            let shown = show(app, &[gone], Some(&focus)).expect("four take it");
+        let focused = show(app, &[], Some(&focus)).expect("six take the focus");
+        for (scene, intent) in [focused, relaid(app)] {
+            assert_eq!(intent.highlight, ["Growth"]);
+            let colours = colours(&scene, &intent);
+            let mut seen = BTreeSet::new();
+            for (name, colour) in &colours {
+                assert!(
+                    seen.insert(colour.clone()),
+                    "{name} is drawn as another: {colours:?}"
+                );
+            }
+            assert_eq!(colours.len(), 6, "{colours:?}");
+        }
+        for gone in ["Free", "Starter", "Scale", "Enterprise", "Team"] {
+            let shown = show(app, &[gone], Some(&focus)).expect("five take it");
             for (scene, intent) in [shown, relaid(app)] {
                 assert_eq!(intent.highlight, ["Growth"]);
                 let colours = colours(&scene, &intent);
@@ -533,7 +545,7 @@ fn a_focus_the_card_with_every_series_refuses_keeps_the_series_left_apart() {
                         "without {gone}, {name} is drawn as another: {colours:?}"
                     );
                 }
-                assert_eq!(colours.len(), 4, "without {gone}: {colours:?}");
+                assert_eq!(colours.len(), 5, "without {gone}: {colours:?}");
             }
         }
     });

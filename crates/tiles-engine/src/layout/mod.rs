@@ -1614,7 +1614,6 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     if let Some(sc) = intent.column("series") {
         let seen = series_labels(form, intent, sc);
         let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
-        let beside = names_line(form, intent);
         // Small multiples part their series by panel, not by colour.
         let told_apart = if form.layout == Layout::Multiples {
             multiples::check(&seen)
@@ -1623,12 +1622,12 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 form.layout,
                 Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
-            distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone)
+            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
         };
         if let Err(e) = told_apart {
             let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
             return Err(if listed {
-                too_many_measures(form, intent.y_measures.len(), &named, beside, pal)
+                too_many_measures(form, intent.y_measures.len(), pal)
             } else {
                 e
             });
@@ -1942,8 +1941,7 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
         }
     };
     let named: Vec<bool> = series.iter().map(|s| s == name).collect();
-    let beside = !named.contains(&true);
-    distinct_series_colours(form, &named, beside, true, pal, intent.claim.tone)
+    distinct_series_colours(form, &named, true, pal, intent.claim.tone)
         .is_ok()
         .then(|| name.clone())
 }
@@ -2271,10 +2269,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
             form.layout,
             Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
-        let beside = names_line(form, intent);
         let named = series.iter().filter(|s| intent.highlight.contains(s));
         let only = vec![true; named.count()];
-        let crowded = distinct_series_colours(form, &only, beside, filled, pal, intent.claim.tone)
+        let crowded = distinct_series_colours(form, &only, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
             let first = first.clone();
@@ -2394,7 +2391,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         .iter()
         .map(|s| intent.highlight.contains(s))
         .collect();
-    if !distinct_series_colours(form, &named, false, filled, pal, tone)
+    if !distinct_series_colours(form, &named, filled, pal, tone)
         .is_err_and(|e| e.key == "fields.series")
     {
         return;
@@ -2428,7 +2425,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         if sums {
             marks.push(false);
         }
-        distinct_series_colours(form, &marks, false, filled, pal, tone).is_ok()
+        distinct_series_colours(form, &marks, filled, pal, tone).is_ok()
     }) else {
         return;
     };
@@ -3411,7 +3408,9 @@ impl Ctx<'_> {
         }
     }
 
-    /// A single-series mark's colour (playbook K1 to K3).
+    /// A single-series mark's colour (playbook K1 to K3). Bar and column
+    /// charts take their own category colours through [`Ctx::bar_color`]
+    /// instead (ADR-239).
     fn mark_color(&self, highlighted: bool) -> (Emphasis, Rgba) {
         if !self.any_highlight() {
             (Emphasis::Accent, self.pal.accent)
@@ -3419,6 +3418,26 @@ impl Ctx<'_> {
             self.named()
         } else {
             (Emphasis::Grey, self.pal.grey)
+        }
+    }
+
+    /// A bar's or column's colour (ADR-239): with a highlight, each named
+    /// bar takes the highlight and the `k`-th unnamed bar, counted from
+    /// zero in drawing order, takes the categorical slot after the accent,
+    /// wrapping past the last slot and never returning to the accent; with
+    /// nothing named, the `k`-th bar takes its categorical slot in drawing
+    /// order, wrapping.
+    fn bar_color(&self, highlighted: bool, any_named: bool, k: usize) -> (Emphasis, Rgba) {
+        if any_named {
+            if highlighted {
+                self.named()
+            } else {
+                let i = 1 + k % (self.pal.series - 1);
+                (Emphasis::Series(i), self.pal.categorical[i])
+            }
+        } else {
+            let i = k % self.pal.series;
+            (Emphasis::Series(i), self.pal.categorical[i])
         }
     }
 
@@ -4872,17 +4891,17 @@ enum Under {
     Values,
 }
 
-/// How one series is coloured.
+/// How one series is coloured (ADR-239).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeriesColor {
     /// Named by the highlight: the accent, or red for a bad tone.
     Named,
-    /// Beside a named line: the k-th context grey, the last for every line
-    /// past the list (K1, ADR-047).
+    /// A line beside a named line: the k-th context grey, the last for
+    /// every line past the list (K1, ADR-047).
     Rest(usize),
-    /// Beside a named stack or group: the k-th neutral.
-    Neutral(usize),
-    /// No series named: the i-th categorical colour (K6).
+    /// The i-th categorical colour (K6): with nothing named, a series takes
+    /// its place in order; beside a named series, the k-th unnamed series
+    /// takes the slot after the accent, `Series(k)` (ADR-239).
     Series(usize),
 }
 
@@ -4897,10 +4916,6 @@ impl SeriesColor {
                 let k = k.min(pal.context.len() - 1);
                 (Emphasis::Context(k), pal.context[k])
             }
-            SeriesColor::Neutral(k) => {
-                let k = k % pal.neutrals.len();
-                (Emphasis::Neutral(k), pal.neutrals[k])
-            }
             SeriesColor::Series(i) => {
                 let i = i % pal.series;
                 (Emphasis::Series(i), pal.categorical[i])
@@ -4909,26 +4924,30 @@ impl SeriesColor {
     }
 }
 
-/// Each series' colour, given which the highlight names. A named series
-/// takes the highlight and the rest take ordered greys: lines the context
-/// greys, each at least 3:1 on the card, and `filled` series, which sit side
-/// by side as areas (stacks, groups), the neutrals. Either way they stay
-/// separable without competing with the accent. With no series named, the
-/// categorical order, unless `beside` says another mark (a bar-line chart's
-/// line) takes the accent, when every series is grey.
-fn series_scheme(named: &[bool], beside: bool, filled: bool) -> Vec<SeriesColor> {
-    let any = beside || named.iter().any(|b| *b);
-    (0..named.len())
-        .map(|i| {
-            let unnamed = named[..i].iter().filter(|n| !**n).count();
+/// Each series' colour, given which the highlight names (ADR-239). Side-by-
+/// side series, filled as areas (stacks, groups, shares, a bar-line's
+/// columns), keep their categorical order when nothing is named; beside a
+/// named series the k-th unnamed series takes `Series(k)`, the slot after
+/// the accent. Lines beside a named line keep the ordered context greys
+/// (ADR-047), and with nothing named the categorical order.
+fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
+    let any = named.iter().any(|b| *b);
+    let mut unnamed = 0usize;
+    named
+        .iter()
+        .enumerate()
+        .map(|(i, is_named)| {
             if !any {
                 SeriesColor::Series(i)
-            } else if named[i] {
+            } else if *is_named {
                 SeriesColor::Named
-            } else if filled {
-                SeriesColor::Neutral(unnamed)
             } else {
-                SeriesColor::Rest(unnamed)
+                unnamed += 1;
+                if filled {
+                    SeriesColor::Series(unnamed)
+                } else {
+                    SeriesColor::Rest(unnamed - 1)
+                }
             }
         })
         .collect()
@@ -4936,33 +4955,42 @@ fn series_scheme(named: &[bool], beside: bool, filled: bool) -> Vec<SeriesColor>
 
 /// Refuses a series colouring in which two series draw alike, unless both
 /// are lines beside a named line, which share the last context grey past
-/// the list (ADR-003: never a silently wrong chart).
+/// the list (ADR-003: never a silently wrong chart). A bar-line's line
+/// always takes one categorical slot after its columns, named or not
+/// (ADR-239), so its columns tell one fewer apart than `pal.series`.
 fn distinct_series_colours(
     form: &Form,
     named: &[bool],
-    beside: bool,
     filled: bool,
     pal: &Palette,
     tone: Tone,
 ) -> Result<(), IntentError> {
-    // Bar-line's line takes a series colour of its own after the series',
-    // or the accent where the highlight names it (`beside`): then only the
-    // series need telling apart, among the neutrals.
     let line = line_colours(form);
-    let grey_line = line * usize::from(!beside);
-    let mut marks = named.to_vec();
-    marks.resize(named.len() + line, beside);
-    let scheme = series_scheme(&marks, beside, filled);
+    let mut scheme = series_scheme(named, filled);
+    for k in 0..line {
+        scheme.push(SeriesColor::Series(named.len() + k));
+    }
     let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
         .collect();
+    let slot = |c: &SeriesColor| match *c {
+        SeriesColor::Named => 0,
+        SeriesColor::Series(i) => i % pal.series,
+        SeriesColor::Rest(_) => usize::MAX,
+    };
     let mut kept: Vec<usize> = Vec::new();
     for (j, colour) in scheme.iter().enumerate() {
         if matches!(colour, SeriesColor::Rest(_)) {
             continue;
         }
-        let shared = kept.iter().chain(&rest).any(|&i| drawn[i] == drawn[j]);
+        // Side-by-side series count categorical slots: the named series
+        // holds the accent's slot even when a bad finding paints it red.
+        let shared = if filled {
+            kept.iter().any(|&i| slot(&scheme[i]) == slot(colour))
+        } else {
+            kept.iter().chain(&rest).any(|&i| drawn[i] == drawn[j])
+        };
         kept.push(j);
         if !shared {
             continue;
@@ -4977,19 +5005,6 @@ fn distinct_series_colours(
                     form.name
                 ),
                 "name one, or drop highlight to give each series its own colour",
-            ),
-            SeriesColor::Neutral(_) => IntentError::new(
-                "fields.series",
-                format!(
-                    "{} series outside the highlight, at most {} can be told apart",
-                    count(|s| matches!(s, SeriesColor::Neutral(_))) - grey_line,
-                    pal.neutrals.len() - grey_line
-                ),
-                format!(
-                    "keep the top {} beside the highlight and group the rest as Other, or pick \
-                     another form",
-                    pal.neutrals.len() - 1 - grey_line
-                ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
                 "fields.series",
@@ -5010,7 +5025,7 @@ fn distinct_series_colours(
 
 /// The series colours a form's own line takes after its series': bar-line's
 /// line is drawn in the next one, so its columns tell one fewer apart
-/// (ADR-159).
+/// (ADR-159, ADR-239).
 fn line_colours(form: &Form) -> usize {
     usize::from(form.layout == Layout::BarLine)
 }
@@ -5020,15 +5035,9 @@ fn line_colours(form: &Form) -> usize {
 /// what to keep there: the model sent no `fields.series`, cannot add one
 /// beside a list, and cannot group measure columns as Other. `n` is the
 /// list as sent: a measure with no numbers is one the model listed, though
-/// bar-line draws no column for it. `beside` says the highlight names a
-/// bar-line chart's line, so every measure takes a neutral.
-fn too_many_measures(
-    form: &Form,
-    n: usize,
-    named: &[bool],
-    beside: bool,
-    pal: &Palette,
-) -> IntentError {
+/// bar-line draws no column for it. A highlight no longer changes the
+/// count: a bar-line's line always uses one slot (ADR-239).
+fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
     let (problem, fix) = if form.layout == Layout::Multiples {
         let most = multiples::MAX_PANELS;
         (
@@ -5037,23 +5046,6 @@ fn too_many_measures(
                 form.name
             ),
             format!("keep at most {most} measure columns in the list, or use multi-line"),
-        )
-    } else if beside {
-        let most = pal.neutrals.len();
-        (
-            format!("lists {n} measure columns, at most {most} can be told apart beside the line"),
-            format!("keep at most {most} measure columns in the list, or pick another form"),
-        )
-    } else if named.contains(&true) {
-        let most = pal.neutrals.len() + 1 - line_colours(form);
-        (
-            format!(
-                "lists {n} measure columns, at most {most} can be told apart beside a highlight"
-            ),
-            format!(
-                "keep at most {most} measure columns in the list, the highlighted one among \
-                 them, or pick another form"
-            ),
         )
     } else {
         let most = pal.series - line_colours(form);
@@ -5074,7 +5066,7 @@ fn too_many_measures(
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
     let Some(all) = c.all else {
-        let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
+        let colors = series_scheme(&hl, filled)
             .into_iter()
             .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
             .collect();
@@ -5100,7 +5092,7 @@ fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rg
         }
     }
     let named: Vec<bool> = every.iter().map(|s| all.highlight.contains(s)).collect();
-    let scheme = series_scheme(&named, names_line(c.form, all), filled);
+    let scheme = series_scheme(&named, filled);
     let colors = series
         .iter()
         .map(|s| {
