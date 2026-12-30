@@ -1391,7 +1391,7 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     """A workflow value as GitHub Actions resolves it, for the part of its
     expression language the release workflows use: `vars.<name>` (an unset
     variable is ''), the other context names given in `context` (such as
-    `github.repository`), string literals, `!`, `==` and `!=` (strings compare
+    `github.repository`), string and whole-number literals, `!`, `==` and `!=` (strings compare
     without case), `&&` and `||` (each gives one of its operands, as GitHub's
     do), parentheses and `contains()`. `needs.*.<field>` is the list of each
     `needs.<job>.<field>` in `context`. The status functions read the run as
@@ -1405,7 +1405,7 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
     if not whole:
         return value
-    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.*-]*|\S", whole[1])
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.*-]*|\d+|\S", whole[1])
     cancelled = context.get("run") == "cancelled"
     results = [v for k, v in context.items() if re.fullmatch(r"needs\.[\w-]+\.result", k)]
     status = {
@@ -1454,6 +1454,8 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
             raise ValueError(f"not in the subset: {token}() in {value}")
         if token.startswith("'"):
             return token[1:-1].replace("''", "'")
+        if token.isdigit():
+            return int(token)
         field = re.fullmatch(r"needs\.\*\.(\w+)", token)
         if field:
             return [v for k, v in context.items() if re.fullmatch(rf"needs\.[\w-]+\.{field[1]}", k)]
@@ -2783,8 +2785,8 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
         # nightly-gate.py bad tells a timeout by the macOS job having run its full time limit,
         # the push leg's timeout-minutes.
-        self.assertEqual(int(re.search(r"(\d+) }}$", str(ci["rust-macos"]["timeout-minutes"])).group(1)), nightly_gate.AFTER_TIMEOUT_MINUTES)
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
+        self.assertEqual(int(github_expression(ci["rust-macos"]["timeout-minutes"], {}, push)), nightly_gate.AFTER_TIMEOUT_MINUTES)
         # A macOS timeout cancels the whole run (run 51273277105), so the job runs in a cancelled run;
         # nightly-gate.py bad tells a timeout from a cancel for want of a runner.
         cases = (
