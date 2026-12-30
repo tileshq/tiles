@@ -20,6 +20,7 @@
 use std::path::PathBuf;
 
 use tiles_omni::{Login, OmniConfig, SecretStore};
+use tiles_term::compose::route::Choice;
 use tiles_term::detect::{self, Replies};
 
 use crate::harness::Harness;
@@ -116,32 +117,39 @@ pub(crate) fn graphics_answer(r: &Replies, env: &dyn Fn(&str) -> Option<String>)
 }
 
 /// Which way a chart goes under the multiplexer between Tiles and the
-/// terminal, and why (ADR-236): its picture passes through to the terminal,
-/// or it opens in the window beside it, or it is drawn as text. `None`
-/// where no multiplexer is between.
+/// terminal, and why, by the `choice` `tiles run` draws `d` with (ADR-236):
+/// its picture passes through to the terminal, or it opens in the window
+/// beside it, or it is drawn as text. `None` where no multiplexer is
+/// between.
 pub(crate) fn multiplexer_line(
     d: &detect::Detected,
+    choice: Choice,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<String> {
     use detect::Multiplexer;
     let between = d.multiplexer?;
     let name = between.name();
-    if d.route.draws_images() {
-        let to = match d.terminal {
-            detect::Terminal::Unknown => "the terminal",
-            t => t.name(),
-        };
-        return Some(format!("{name}: pictures pass through to {to}"));
-    }
-    let why = match between {
-        Multiplexer::Tmux => {
+    let why = match (between, choice) {
+        (_, Choice::Compose(_)) if d.terminal == detect::Terminal::Unknown => {
+            return Some(format!(
+                "{name}: pictures pass through to the terminal (nothing names it, so Tiles \
+                 sends cut pictures; if charts stay blank, set TILES_TERMINAL or \
+                 TILES_ROUTE=text)"
+            ));
+        }
+        (_, Choice::Compose(_)) => {
+            return Some(format!(
+                "{name}: pictures pass through to {}",
+                d.terminal.name()
+            ));
+        }
+        (Multiplexer::Tmux, Choice::Text(_)) => {
             "Tiles sends no pictures through tmux, which passes them only with allow-passthrough"
         }
-        Multiplexer::Screen => "GNU screen passes no pictures",
-        Multiplexer::Herdr => tiles_term::compose::route::held(d)
-            .unwrap_or("the terminal herdr runs in shows no pictures"),
+        (Multiplexer::Screen, Choice::Text(_)) => "GNU screen passes no pictures",
+        (Multiplexer::Herdr, Choice::Text(why)) => why,
     };
-    let goes = if crate::companion::wanted(d.route, env) {
+    let goes = if crate::companion::wanted(detect::Route::Text, env) {
         "charts open in the window beside the terminal"
     } else {
         "charts are drawn as text in the terminal"
@@ -156,9 +164,9 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let mut cards = None;
     let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
     let terminal = match detect::detect(i.env, i.replies).map(drawn) {
-        Ok(d) => {
+        Ok((d, choice)) => {
             out.push(format!("terminal: {d}"));
-            out.extend(multiplexer_line(&d, i.env).map(|l| format!("  {l}")));
+            out.extend(multiplexer_line(&d, choice, i.env).map(|l| format!("  {l}")));
             cards = crate::companion::text_route_line(&d, i.env);
             d.terminal
         }
@@ -946,7 +954,9 @@ mod tests {
         };
         let (got, text) = line(&pane, herdr);
         assert_eq!(
-            got, "  herdr: pictures pass through to the terminal",
+            got,
+            "  herdr: pictures pass through to the terminal (nothing names it, so Tiles sends \
+             cut pictures; if charts stay blank, set TILES_TERMINAL or TILES_ROUTE=text)",
             "{text}"
         );
         let apple = [
@@ -986,6 +996,99 @@ mod tests {
         for name in ["herdr: ", "tmux: ", "screen: "] {
             assert!(!plain.contains(&format!("  {name}")), "{plain}");
         }
+    }
+
+    /// The multiplexer line gives the reason `tiles run` draws as text by,
+    /// the one the terminal line gives: a first round cut short by the
+    /// time-out in a herdr pane is not herdr's kitty graphics being off.
+    #[test]
+    fn doctor_says_why_a_multiplexer_pane_is_drawn_as_text_as_tiles_run_does() {
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        let cut = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\";
+        let text = run_answered(&pane, &Store(None), None, cut, (8, 16));
+        assert!(
+            text.contains("drawn as text: the terminal did not answer in time"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "\n  herdr: {window}, because the terminal did not answer in time\n"
+            )),
+            "{text}"
+        );
+    }
+
+    /// A route the person forces is still held back by a multiplexer that
+    /// passes no pictures, so the line never says they pass, though no
+    /// terminal was asked.
+    #[test]
+    fn doctor_does_not_pass_a_forced_route_a_multiplexer_holds_back() {
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let unasked = |vars: &[(&str, &str)]| {
+            let map: HashMap<String, String> = vars
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect();
+            let env = move |k: &str| map.get(k).cloned();
+            report(&Inputs {
+                env: &env,
+                set: &|k| env(k).is_some_and(|v| !v.trim().is_empty()),
+                replies: None,
+                not_asked: Some("not a terminal"),
+                window: None,
+                displays: crate::displays::none,
+                which: &|_| None,
+                secrets: &Store(None),
+                cache: Ok(PathBuf::from("/c")),
+                dirs: None,
+                opencode: None,
+                reduce_motion: None,
+                versions: &[],
+                update: None,
+                data_tools: Vec::new(),
+                codex_timeout: None,
+                network: Vec::new(),
+                setup: Vec::new(),
+                copies: Vec::new(),
+            })
+            .join("\n")
+        };
+        let tmux = unasked(&[
+            ("TERM", "tmux-256color"),
+            ("TERM_PROGRAM", "tmux"),
+            ("TMUX", "/t,1,0"),
+            ("TILES_ROUTE", "kitty-precut"),
+        ]);
+        assert!(
+            tmux.contains(&format!(
+                "\n  tmux: {window}, because Tiles sends no pictures through tmux, which passes \
+                 them only with allow-passthrough\n"
+            )),
+            "{tmux}"
+        );
+        let herdr = unasked(&[
+            ("TERM", "xterm-256color"),
+            ("TERM_PROGRAM", "herdr"),
+            ("REX_BLOCK", "b1"),
+            ("TILES_ROUTE", "sixel"),
+        ]);
+        assert!(
+            herdr.contains(&format!(
+                "\n  herdr: {window}, because herdr passes no sixel\n"
+            )),
+            "{herdr}"
+        );
+        assert!(!tmux.contains("pictures pass through"), "{tmux}");
+        assert!(!herdr.contains("pictures pass through"), "{herdr}");
     }
 
     #[test]

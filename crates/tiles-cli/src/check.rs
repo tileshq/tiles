@@ -70,7 +70,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
     // Another tiles on PATH: which one a terminal runs (ADR-178).
     out.extend(i.copies.as_deref().map(|fact| line(false, fact)));
-    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
+    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies).0;
     let detected = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);

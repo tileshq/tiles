@@ -243,23 +243,24 @@ impl Screen {
 /// `detected` with the route `tiles run` draws `harness` with before the
 /// second round of questions, where `replies` is the first round's in a
 /// terminal: the text route, and why, where the composed screen draws each
-/// card of another route as text ([`route::route`]). With no terminal it is
-/// `detected`.
+/// card of another route as text. With no terminal it is `detected`. The
+/// [`route::route`] choice it is drawn by comes with it.
 #[must_use]
 pub(crate) fn drawn(
     harness: Harness,
     mut detected: detect::Detected,
     replies: Option<&Replies>,
-) -> detect::Detected {
-    let Some(r) = replies.filter(|_| detected.route != detect::Route::Text) else {
-        return detected;
-    };
-    if let Choice::Text(why) = route::route(harness.name(), &detected, &Facts::from_replies(r)) {
+) -> (detect::Detected, Choice) {
+    let facts = replies.map(Facts::from_replies).unwrap_or_default();
+    let choice = route::route(harness.name(), &detected, &facts);
+    if let (Some(_), Choice::Text(why)) = (replies, choice)
+        && detected.route != detect::Route::Text
+    {
         detected.route = detect::Route::Text;
         detected.reason.push_str("; drawn as text: ");
         detected.reason.push_str(why);
     }
-    detected
+    (detected, choice)
 }
 
 /// The geometry and theme variables `tiles run` gives the MCP server.
@@ -775,7 +776,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             ..detected
         },
         Some(_) => detected,
-        None => drawn(args.harness, detected, replies.as_ref()),
+        None => drawn(args.harness, detected, replies.as_ref()).0,
     };
     let look_env = look_env(
         replies.as_ref(),
@@ -1079,7 +1080,7 @@ mod tests {
         let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
         pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
         let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let detected = super::drawn(
+        let (detected, _) = super::drawn(
             Harness::Claude,
             tiles_term::detect::detect(&env, Some(&replies)).unwrap(),
             Some(&replies),
