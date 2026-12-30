@@ -4521,6 +4521,10 @@ class CiMacosRerun(unittest.TestCase):
     def reruns(self, calls: list[str]) -> list[str]:
         return [call for call in calls if call.startswith("POST ")]
 
+    @staticmethod
+    def job_reads(calls: list[str]) -> list[str]:
+        return [call for call in calls if "/jobs?" in call]
+
     def test_re_runs_the_failed_jobs_of_a_refused_run_at_its_branchs_head(self):
         lines, calls = self.sweep([self.run_record()], self.jobs())
         self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"])
@@ -4582,6 +4586,7 @@ class CiMacosRerun(unittest.TestCase):
                 jobs = [self.passed("plan"), self.passed("test (Linux)"), self.refused(), self.passed("checks passed", judge)]
                 lines, calls = self.sweep([self.run_record(conclusion="cancelled")], jobs)
                 self.assertEqual(self.reruns(calls), [])
+                self.assertEqual(self.job_reads(calls), [])
                 self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): left alone, it concluded cancelled, as a person's or a newer push's cancel leaves it."])
 
     def test_leaves_a_fork_an_unfinished_run_and_a_run_re_run_three_times(self):
@@ -4594,6 +4599,8 @@ class CiMacosRerun(unittest.TestCase):
             with self.subTest(why):
                 lines, calls = self.sweep([run], self.jobs())
                 self.assertEqual(self.reruns(calls), [])
+                # The run record settles it: no call reads its jobs.
+                self.assertEqual(self.job_reads(calls), [])
                 self.assertIn(why, lines[0])
         lines, calls = self.sweep([self.run_record(run_attempt=3, run_started_at="2026-12-29T08:00:00Z")], self.jobs())
         self.assertEqual(len(self.reruns(calls)), 1, lines)
@@ -4602,6 +4609,7 @@ class CiMacosRerun(unittest.TestCase):
         young = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=19)))
         lines, calls = self.sweep([young], self.jobs())
         self.assertEqual(self.reruns(calls), [])
+        self.assertEqual(self.job_reads(calls), [])
         self.assertIn("started 19 min ago, under 20", lines[0])
         old = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=20)))
         lines, calls = self.sweep([old], self.jobs())

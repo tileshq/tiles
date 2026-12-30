@@ -82,19 +82,24 @@ def is_refused(job: dict) -> bool:
     return queued is not None and ended is not None and ended - queued >= REFUSED_AFTER
 
 
-def refusals(run: dict, jobs: list[dict], ignored: set[str], repo: str) -> tuple[list[dict], str | None]:
-    """The refused macOS jobs of a run's newest attempt, or the reason it is left alone.
+def unqualified(run: dict, repo: str) -> str | None:
+    """None when the run itself may be re-run, else why not (conditions 1 and 2).
 
-    Conditions 1 to 4 of the module's list; they need no API call but the jobs.
+    They need the run alone, so a run they leave alone costs no call for its jobs.
     """
     if run.get("status") != "completed":
-        return [], "it has not finished"
+        return "it has not finished"
     if run.get("conclusion") != "failure":
-        return [], f"it concluded {run.get('conclusion')}, as a person's or a newer push's cancel leaves it"
+        return f"it concluded {run.get('conclusion')}, as a person's or a newer push's cancel leaves it"
     if (run.get("head_repository") or {}).get("full_name") != repo:
-        return [], "it is not from a branch of this repository"
+        return "it is not from a branch of this repository"
     if int(run.get("run_attempt") or 1) > MAX_RERUNS:
-        return [], f"it was re-run {MAX_RERUNS} times already"
+        return f"it was re-run {MAX_RERUNS} times already"
+    return None
+
+
+def refusals(jobs: list[dict], ignored: set[str]) -> tuple[list[dict], str | None]:
+    """The refused macOS jobs of a run's newest attempt, or the reason it is left alone (conditions 3 and 4)."""
     refused = [job for job in jobs if is_macos(job) and is_refused(job)]
     if not refused:
         return [], "no macOS job was refused a runner"
@@ -172,8 +177,11 @@ def sweep(api: Api, repo: str, workflow: str, ignored: set[str], now: datetime.d
     for run in finished_runs(api, repo, workflow, now - WINDOW):
         name = f"run {run.get('id')} ({run.get('event')}, {run.get('head_branch')}, attempt {run.get('run_attempt')})"
         try:
-            refused, why = refusals(run, jobs_of(api, repo, run), ignored, repo)
-            why = why or spaced(run, now) or head(api, repo, run)
+            why = unqualified(run, repo) or spaced(run, now)
+            refused: list[dict] = []
+            if not why:
+                refused, why = refusals(jobs_of(api, repo, run), ignored)
+            why = why or head(api, repo, run)
             if why:
                 lines.append(f"{name}: left alone, {why}.")
                 continue
