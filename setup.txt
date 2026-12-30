@@ -1,0 +1,16 @@
+VM-B
+uname -m: arm64
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+cargo: cargo 1.98.1 (797e8a9bc 2026-08-05)
+sysctl.proc_translated: 0
+ncpu: 6
+memsize: 10737418240
+brief commit: 3bd59e424e319bf5e9d9b4a07f44ce55d11c031f
+brief.md sha256: b82ef42aafe23604e6d913ffc8da2e05911598aaaf8f3658807977e311051dba
+legs.sh sha256: c161b192481c9a712b08ea57a41ea0ed4f5bd6262a1f8a777c58354d80734cc4
+build.sh sha256: 1166e307b3d3d8f360db1513f858ddf52265425ad008b139844679e5ffa50292
+guard.sh sha256: 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+Grok weekly % at launch: 50.9% (not readable live on this VM)
+job MAIN wall: start 2026-12-30T22:55:07Z end 2026-12-30T23:19:39Z wall 1472 s
+pinned 898c44dd46f246aab259aa8c45341430562803d4
+main head now bdb388add936ad9f2a8a71e783c53608efacfc24

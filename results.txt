@@ -1,0 +1,16 @@
+job MAIN sha 898c44dd46f246aab259aa8c45341430562803d4 host arm64 26.6.2 start 2026-12-30T22:55:08Z
+checked out 898c44dd46f246aab259aa8c45341430562803d4
+STEP toolchain rc=0 secs=2 tail: info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed info: it's active because: overridden by '/Users/lume/b64/ws/MAIN/rust-toolchain.toml' info: checking for self-update (current version: 1.29.4) 
+STEP clippy rc=0 secs=65 tail:     Checking tiles-mcp v0.0.0 (/Users/lume/b64/ws/MAIN/crates/tiles-mcp)     Checking tiles-cli v0.0.0 (/Users/lume/b64/ws/MAIN/crates/tiles-cli)     Finished `dev` profile [unoptimized + debuginfo] target(s) in 51.77s 
+STEP tests rc=101 secs=1240 tail:  error: 1 target failed:     `-p tiles-cli --lib` 
+STEP installer rc=0 secs=23 tail: skip: no built tiles at /Users/lume/b64/ws/MAIN/scripts/../target/debug/tiles, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file
+STEP package rc=0 secs=3 tail: bottle codename from Homebrew: big_sur package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step 
+test totals: passed 3309, failed 1
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... FAILED
+failures:
+failures:
+end 2026-12-30T23:19:39Z
+
+P7 line removal on the push copy:
+tests.log: 45 lines removed as P7
+P7 hits remaining: 0
