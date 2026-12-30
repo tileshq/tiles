@@ -1555,6 +1555,45 @@ mod tests {
         assert!(s.card_shown(), "the card whole on its block");
     }
 
+    /// `OpenCode`'s card placed at its tool's return, the reply's sentence
+    /// and the first character of its fence typed, then a second with no
+    /// sign of work, and the rest of the fence with the block's first
+    /// character typed in one look: the agent's turn went on, the card
+    /// follows the block where it is typed and shows once, then and as the
+    /// block is typed whole. tear found it (seed 20261231, trial 210): the
+    /// card stood under the fence, taken for its line written on, while its
+    /// block was typed under it.
+    #[test]
+    fn a_fence_written_on_a_second_after_its_card_was_placed_shows_the_card_once() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 1,
+                intro: 2,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 1 },
+            ScreenAction::Type { ms: 0, chars: 22 },
+            ScreenAction::Type {
+                ms: 1000,
+                chars: 10,
+            },
+        ]);
+        assert!(s.card_shown(), "the card stays at its place");
+        for a in [
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Look { ms: 5000 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert!(s.card_shown(), "the card whole on its block");
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its

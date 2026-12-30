@@ -617,14 +617,15 @@ fn a_card_whose_line_went_off_the_top_is_gone() {
 }
 
 /// The agent writes on the line its card stands under after a second with
-/// no sign of work, so that the turn was taken for ended: the line is the
-/// one the card stood under, written on, and the card stays under it. Were
-/// it dropped there, a hold begun with the block's first row on that frame
-/// laid the agent's rows against the card's grid and showed a line twice.
-/// Found by the tear model (`composed-screen`, `OpenCode`, a second's pause
-/// after the first letter of the line over the block).
+/// no sign of work, so that the turn was taken for ended: its turn went on,
+/// the line is written on, not as it was, and the card follows the
+/// conversation's end, its rows from the block's first row as it is typed.
+/// Were it dropped there, a hold begun with the block's first row on that
+/// frame laid the agent's rows against the card's grid and showed a line
+/// twice. Found by the tear model (`composed-screen`, `OpenCode`, a
+/// second's pause after the first letter of the line over the block).
 #[test]
-fn a_card_stays_under_its_line_written_on_after_its_turn_seemed_to_end() {
+fn a_card_follows_the_end_once_its_line_is_written_on_after_its_turn_seemed_to_end() {
     let foot = ["", "  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"];
     let opencode = |talk: &[String]| {
         let mut lines: Vec<&str> = talk.iter().map(String::as_str).collect();
@@ -642,18 +643,17 @@ fn a_card_stays_under_its_line_written_on_after_its_turn_seemed_to_end() {
         .ended
         .expect("no sign of work: the turn taken for ended");
     assert_eq!(anchor, (String::from("line 10"), String::from("H")));
+    assert!(!written_on(&quiet, 58, &anchor), "the line as it was");
     let mut talk: Vec<String> = said(3).collect();
     talk.extend(["  Here is the chart.", "  [t"].map(String::from));
     let written = opencode(&talk);
+    assert!(written_on(&written, 58, &anchor), "the line written on");
     let made = make(
         &written,
         &look(&written, 58, 6),
         58,
         &due(6),
-        Near {
-            anchor: Some(&anchor),
-            ..Near::default()
-        },
+        Near::default(),
     )
     .expect("made")
     .expect("a place");

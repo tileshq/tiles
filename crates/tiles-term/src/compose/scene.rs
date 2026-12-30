@@ -1317,7 +1317,7 @@ impl Scene {
         let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
         let mut after = None;
         let mut i = 0;
-        while let Some((due, kept, _)) = self.dues.get(i).cloned() {
+        while let Some((due, mut kept, _)) = self.dues.get(i).cloned() {
             let id = format!("{due:06x}");
             let Some(found) = card(&id) else {
                 self.dues.remove(i);
@@ -1340,6 +1340,22 @@ impl Scene {
                 Some(false) => continue,
                 None => {}
             }
+            let made_look;
+            let (on, on_look) = match &made {
+                Some((g, _)) => {
+                    made_look = super::frame::read(g, edge, card);
+                    (g, &made_look)
+                }
+                None => (grid, &look),
+            };
+            // The agent wrote on the line the card stood under: its turn
+            // went on, and the card follows the conversation's end again.
+            if kept
+                .as_ref()
+                .is_some_and(|(a, _)| made_ahead::written_on(on, edge, a))
+            {
+                kept = None;
+            }
             let anchor = kept
                 .as_ref()
                 .filter(|(_, since)| now >= *since + TURN_IDLE)
@@ -1350,14 +1366,6 @@ impl Scene {
                 anchor,
                 after,
                 wheeled,
-            };
-            let made_look;
-            let (on, on_look) = match &made {
-                Some((g, _)) => {
-                    made_look = super::frame::read(g, edge, card);
-                    (g, &made_look)
-                }
-                None => (grid, &look),
             };
             match made_ahead::make(on, on_look, edge, &due, near) {
                 Ok(Some(m)) => {

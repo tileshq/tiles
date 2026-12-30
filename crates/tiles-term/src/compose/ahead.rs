@@ -227,15 +227,11 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 }
 
 /// The lowest row over `top` whose line and the line over it are
-/// `anchor`'s, its line as it was or written on since: an agent that
-/// shows no sign of work for a second and then writes on that line goes
-/// on with it, and the card stays under it.
+/// `anchor`'s.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
-    let (over, line) = anchor;
-    (0..top).rev().find(|y| {
-        let (o, l) = anchor_of(grid, *y, edge);
-        !blank(grid, *y, edge) && o == *over && l.starts_with(line.as_str())
-    })
+    (0..top)
+        .rev()
+        .find(|y| anchor_of(grid, *y, edge) == *anchor && !blank(grid, *y, edge))
 }
 
 /// Row `y` left of `edge` as text, a space for each blank cell.
@@ -381,6 +377,19 @@ pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
             !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
         })
     })
+}
+
+/// Whether the agent wrote on `anchor`'s last line since: it stands over
+/// the agent's box on `grid` written on, and nowhere as it was. An agent
+/// that showed no sign of work for a second and then writes on that line
+/// goes on with its turn: the card follows the conversation's end again.
+#[must_use]
+pub fn written_on(grid: &Grid, edge: u16, anchor: &Anchor) -> bool {
+    if !shows(grid, edge, anchor) {
+        return false;
+    }
+    let edge = edge.min(grid.cols);
+    box_of(grid, edge).is_some_and(|top| anchored(grid, top, edge, anchor).is_none())
 }
 
 /// The row of a `tiles` fence the model opened with nothing in it yet,
