@@ -192,6 +192,37 @@ class CheckDocs(unittest.TestCase):
         root = repo("1. **Point.**\n   Checked by: maintainer review\n", GOOD_PLAYBOOK, readme)
         self.assertEqual(check_docs.run(root), ["README.md:1: link `docs/missing.md` does not resolve"])
 
+    def test_this_repository_fails_when_any_lint_the_clippy_point_claims_leaves_cargo_toml(self):
+        """The point that cites ADR-152 names, in its Checked by line, every lint that record turns on."""
+        root = HERE.parent
+        dod = (root / "docs/definition-of-done.md").read_text()
+        cites = re.findall(r"^(\d+)\. .*\(adr/ADR-152-", dod, re.M)
+        self.assertEqual(len(cites), 1, "one definition-of-done point cites ADR-152")
+        record = next((root / "docs/adr").glob("ADR-152-*.md")).read_text()
+        table = record.split("### Lints", 1)[1].split("\n\n|", 1)[1].split("\n\n", 1)[0]
+        claimed = ["all", "pedantic"]
+        for row in table.split("\n")[2:]:
+            claimed += re.findall(r"`(\w+)`", row.split(" | ", 1)[0])
+        self.assertGreater(len(claimed), 30, "cannot read ADR-152's table of lints; has the format changed?")
+        manifest = (root / "Cargo.toml").read_text()
+        tables = tomllib.loads(manifest)["workspace"]["lints"]
+        known = {"ci": check_docs.ci_jobs(root), "lint": check_docs.lints(root), "deny": check_docs.deny_sections(root)}
+        problems: list[str] = []
+        check_docs.check_definition_of_done(root, known, problems)
+        self.assertEqual(problems, [])
+        for lint in claimed:
+            with self.subTest(lint=lint):
+                tool = next((tool for tool, table in tables.items() if lint in table), None)
+                self.assertIsNotNone(tool, f"ADR-152 turns on `{lint}` but Cargo.toml does not configure it")
+                cut, count = re.subn(rf"^{lint} = .*\n", "", manifest, flags=re.M)
+                self.assertEqual(count, 1)
+                with tempfile.TemporaryDirectory() as folder:
+                    (Path(folder) / "Cargo.toml").write_text(cut)
+                    problems = []
+                    check_docs.check_definition_of_done(root, {**known, "lint": check_docs.lints(Path(folder))}, problems)
+                name = lint if tool == "rust" else f"{tool}::{lint}"
+                self.assertEqual(problems, [f"definition-of-done point {cites[0]}: lint `{name}` does not exist"])
+
     def pin_problems(self, jobs: str, rows: str) -> list[str]:
         root = repo(DOD, GOOD_PLAYBOOK)
         (root / ".github/workflows/ci.yml").write_text(f"name: CI\non: push\njobs:\n{jobs}")
