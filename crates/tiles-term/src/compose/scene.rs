@@ -1501,7 +1501,7 @@ impl Scene {
         let mut made_look = None;
         let mut after = None;
         let mut i = 0;
-        while let Some((due, kept, _)) = self.dues.get(i).cloned() {
+        while let Some((due, mut kept, _)) = self.dues.get(i).cloned() {
             let id = format!("{due:06x}");
             let Some(found) = card(&id) else {
                 self.dues.remove(i);
@@ -1524,17 +1524,6 @@ impl Scene {
                 Some(false) => continue,
                 None => {}
             }
-            let anchor = kept
-                .as_ref()
-                .filter(|(_, since)| now >= *since + TURN_IDLE)
-                .map(|(a, _)| a);
-            let anchored = anchor.is_some();
-            let near = Near {
-                lay: self.lay,
-                anchor,
-                after,
-                wheeled,
-            };
             // A row made ahead says nothing; the agent's say what they did.
             let made_said: Vec<Says>;
             let (on, on_read, on_look, on_said) = match (chain.last(), &made_look) {
@@ -1544,8 +1533,15 @@ impl Scene {
                 }
                 _ => (grid, &read, &look, said.as_slice()),
             };
-            let into = self.spare.pop().unwrap_or_default();
-            match made_ahead::make_in(on, (on_look, on_said), edge, &due, near, into) {
+            let near = Near {
+                lay: self.lay,
+                anchor: None,
+                after,
+                wheeled,
+            };
+            let (placed, anchored) =
+                self.place_due(&mut kept, (on, on_look, on_said), edge, &due, near, now);
+            match placed {
                 Ok(Some(mut m)) => {
                     self.dues[i].1 = still_kept(m.ended.take(), kept, anchored, now);
                     after = m.end;
@@ -1680,6 +1676,41 @@ impl Scene {
         if self.spare.len() < SPARE {
             self.spare.push(grid);
         }
+    }
+
+    /// The place made for `due` on `on`, read as `look` and `said`, and
+    /// whether it stands under the line it is kept under (`kept`), as it
+    /// does once it has stood so for [`TURN_IDLE`]. That line not found as
+    /// it was but written on, the agent's turn went on: `kept` is dropped
+    /// and the card follows the conversation's end again. Looked for only
+    /// then, so a frame whose card stands under its line costs no more.
+    fn place_due(
+        &mut self,
+        kept: &mut Option<(Anchor, Duration)>,
+        (on, look, said): (&Grid, &Look, &[Says]),
+        edge: u16,
+        due: &Due,
+        near: Near<'_>,
+        now: Duration,
+    ) -> (Result<Option<made_ahead::Made>, Refuse>, bool) {
+        if let Some((anchor, _)) = kept.as_ref().filter(|(_, since)| now >= *since + TURN_IDLE) {
+            let into = self.spare.pop().unwrap_or_default();
+            let near = Near {
+                anchor: Some(anchor),
+                ..near
+            };
+            let made = made_ahead::make_in(on, (look, said), edge, due, near, into);
+            let lost = matches!(made, Err(Refuse::Gone | Refuse::Away));
+            if !lost || !made_ahead::written_on(on, edge, anchor) {
+                return (made, true);
+            }
+            *kept = None;
+        }
+        let into = self.spare.pop().unwrap_or_default();
+        (
+            made_ahead::make_in(on, (look, said), edge, due, near, into),
+            false,
+        )
     }
 
     /// Due card `i`, its block's rows on the agent's screen or not (`on`):

@@ -424,6 +424,19 @@ pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
     })
 }
 
+/// Whether the agent wrote on `anchor`'s last line since: it stands over
+/// the agent's box on `grid` written on, and nowhere as it was. An agent
+/// that showed no sign of work for a second and then writes on that line
+/// goes on with its turn: the card follows the conversation's end again.
+#[must_use]
+pub fn written_on(grid: &Grid, edge: u16, anchor: &Anchor) -> bool {
+    if !shows(grid, edge, anchor) {
+        return false;
+    }
+    let edge = edge.min(grid.cols);
+    box_of(grid, edge).is_some_and(|top| anchored(grid, top, edge, anchor).is_none())
+}
+
 /// The row of a `tiles` fence the model opened with nothing in it yet,
 /// when row `end` shuts it: at most a blank row between them.
 fn own_fence(grid: &Grid, end: u16, edge: u16) -> Option<u16> {
