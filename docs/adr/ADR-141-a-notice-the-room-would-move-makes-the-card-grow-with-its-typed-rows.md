@@ -1,6 +1,6 @@
 # ADR-141: A notice the room under a card would move makes the card grow with its typed rows, never hold its block blank
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`, as [ADR-100](ADR-100-the-invisible-screen.md) is; amends [ADR-137](ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)
+- Status: Accepted; amends [ADR-137](ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md); amended by [ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md): a card shown from its tool's return never grows with its typed rows
 - Date: 2026-12-08
 - Decision: Where the room a card with no plan takes for its rows to come would move a full-screen agent's notice, at the card's first frame, at the frame its plan fails or at any frame after, the card grows with its block's typed rows alone from that frame on, over the agent's own screen; the block is never held blank for it
 

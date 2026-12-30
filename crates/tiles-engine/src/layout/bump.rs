@@ -72,13 +72,18 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let ls = c.label_style();
     let n = rank.iter().flatten().flatten().copied().max().unwrap_or(1);
     let (colors, hl) = series_colors(c, &series, false);
-    let spotlight = hl.iter().any(|h| *h);
+    let spotlight = hl.iter().any(|h| *h) || c.highlight_hidden();
     let rank_labels: Vec<String> = (1..=n).map(|r| format!("#{r}")).collect();
     let rank_w = rank_labels
         .iter()
         .map(|l| c.width_of(l, ls))
         .fold(0.0, f32::max);
-    let names = c.fit_all(&series, ls.with_weight(600), LABEL_SHARE / 2.0);
+    // The end names set the width of their column, so the plot narrows to
+    // name each line in full. They may take up to the share a bar chart's
+    // name column takes, not the half share a line's end names keep beside a
+    // plot that must stay wide, and are cut past it; all in the semibold a
+    // focus may draw any of them in, so a focus moves no mark.
+    let names = c.fit_all(&series, ls.with_weight(600), LABEL_SHARE);
     let end = (0..xs.len())
         .rev()
         .find(|&xi| rank.iter().any(|r| r[xi].is_some()))
@@ -94,11 +99,23 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + rank_w + c.t.marks.label_padding;
     let right = (c.left + c.width - PAD - name_room).max(left + 1.0);
     let top = c.top + PAD + (ls.size * 0.5).ceil();
-    let h = HEIGHT
-        .max(RANK_STEP * f(n))
-        .max((ls.size + 2.0) * f(column.len()));
+    // Two ranks, and two names at the lines' ends, stand no closer at any
+    // height.
+    let least = (RANK_STEP * f(n)).max((ls.size + 2.0) * f(column.len()));
+    let h = c.plot_height_over(HEIGHT.max(least), least);
     let ys = points(n, top, top + h, 0.5);
     let xpos = points(xs.len(), left, right, 0.3);
+    // The names start a gap past the last point, which sits inside the plot's
+    // right edge, so their room to the view's padding can be wider than the
+    // share they were first cut to: cut them again to that room, still in the
+    // weight a focus may draw any of them in, so no name is cut while card
+    // room beside it goes unused.
+    let room = c.left + c.width - PAD - (xpos[end] + END_LABEL_GAP);
+    let names = if room > c.width * LABEL_SHARE {
+        c.fit_all(&series, ls.with_weight(600), room / c.width)
+    } else {
+        names
+    };
     let muted = (Emphasis::Muted, c.pal.muted);
     for (r, label) in rank_labels.iter().enumerate() {
         c.text(
@@ -112,7 +129,10 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         );
     }
     let mut order: Vec<usize> = (0..series.len()).collect();
-    order.sort_by_key(|&i| hl[i]);
+    // Stacked as the call named them, so a focus changes no target.
+    let leads: Vec<bool> = series.iter().map(|s| c.leads(s)).collect();
+    let lead_any = leads.iter().any(|l| *l) || c.named_hidden();
+    order.sort_by_key(|&i| leads[i]);
     let x_name = c.column_name("x");
     let s_name = c.column_name("series");
     let y_name = c.column_name("y");
@@ -120,11 +140,15 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         let (e, col) = colors[si];
         // A spotlight draws the named line firm and the rest thin with
         // small points, as a named multi-line does (playbook M4, M8).
-        let (width, point) = match (spotlight, hl[si]) {
+        let look = |any: bool, named: bool| match (any, named) {
             (true, true) => (c.t.marks.line_width_named, c.t.marks.point_radius_highlight),
             (true, false) => (c.t.marks.line_width_rest, c.t.marks.point_radius),
             _ => (c.t.marks.line_width, c.t.marks.point_radius_highlight),
         };
+        let (width, point) = look(spotlight, hl[si]);
+        // A focus changes the points drawn and not their targets.
+        let (_, target) = look(lead_any, leads[si]);
+        let lift = c.lifts(hl[si]);
         // A gap in a series breaks its line rather than bridging it.
         let mut runs: Vec<Vec<(f32, f32)>> = Vec::new();
         let mut run = Vec::new();
@@ -144,6 +168,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         for run in runs.into_iter().filter(|r| r.len() > 1) {
             let mut item = Item::new(Part::Mark, Shape::Line { points: run, width }, e, col)
                 .highlighted(hl[si])
+                .lifted(lift)
                 .grow(Grow::Wipe);
             item.datum = first_row;
             c.items.push(item);
@@ -176,6 +201,8 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
                 Item::new(Part::Mark, shape, e, col)
                     .datum(rows[0], tip)
                     .highlighted(hl[si])
+                    .reaching(target)
+                    .lifted(lift)
                     .grow(Grow::Wipe),
             );
         }

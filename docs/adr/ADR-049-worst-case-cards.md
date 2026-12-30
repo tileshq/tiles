@@ -27,4 +27,4 @@ Others need more than a local fix and are listed as follow-ups: Inter carries no
 
 - No existing golden changes: no fixture holds a value under a tenth of its chart's step, a label past the card's edge, or a right-to-left name.
 - A chart can mix steps (`1.28M` beside `1,284`). Each value then reads at its true size, which a person comparing them needs more than one shared suffix.
-- An owner can open the worst-case goldens to see the hardest cards Tiles draws today, empty boxes included, and a fix to glyph coverage or title wrapping shows up as a diff in them.
+- A maintainer can open the worst-case goldens to see the hardest cards Tiles draws today, empty boxes included, and a fix to glyph coverage or title wrapping shows up as a diff in them.

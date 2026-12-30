@@ -14,7 +14,7 @@ The pane ([ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md), [ADR-065](A
 
 ### Lints
 
-Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error, in both of its clippy runs: the default build and the one with the invisible screen's `compose` feature. `Cargo.toml` names the fault each one finds.
+Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error, in both of its clippy runs: the default build and the one with the invisible screen's `compose` feature. (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the feature is gone, and the one clippy run builds the invisible screen.) `Cargo.toml` names the fault each one finds.
 
 | Lint | Group | Fault it finds | Hits fixed |
 |---|---|---|---|
@@ -52,7 +52,7 @@ A lint with no hits today stays on so the fault cannot come in later. Left off, 
 | `needless_collect` | three of its six hits were wrong: dropping the collect would join a test's sessions one at a time, or hold a borrow across a call that needs it |
 | `or_fun_call` | most hits are `Path::new("")`, which costs nothing; one suggested fix does not compile |
 | `trivial_casts` | the casts to `&dyn` it flags are needed for the coercion inside `then_some` and `vec!` |
-| `iter_over_hash_type` | its hits in the wrapper's paint pass need a fix of their own, which then turns it on |
+| `iter_over_hash_type` | its hits in the wrapper's paint pass need a fix of their own, which then turns it on (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the paint pass is removed with the painter, and its hits with it; the lint stays off until a run over the workspace shows what is left) |
 | `while_float` | the dashed guide loops are bounded; counting dashes instead would move their coordinates and every golden |
 | `filetype_is_file`, `create_dir` | the cache wants a plain file and an exclusive directory on purpose |
 | `unwrap_used`, `expect_used`, `indexing_slicing`, `panic_in_result_fn`, `unwrap_in_result`, `string_slice` | thousands of hits, nearly all in tests or on values checked a line above; untrusted input is covered by the fuzz targets and property tests instead |
@@ -77,4 +77,4 @@ Each check reads a few small maps or one short list of fields. The `pane` profil
 - A new hit of any lint above fails CI. A deliberate exception takes `#[allow]` on the narrowest item, with the reason, as before.
 - The lints' fixes change no behaviour: a lock released at the end of its statement instead of its `match`, `Arc::clone` spelled out, copies dropped, bit shifts parenthesised, a thread's never-ending closure typed `-> !`, one method that changed nothing takes `&self`, and the precut sink's private `ahead` is renamed `sent_ahead` so it no longer shadows `BandSink::ahead`.
 - A broken pane state now panics in a debug build or a test at the transition that made it, not later as a wrong picture. A release build compiles the checks out.
-- The survey found one real fault, in the wrapper's paint pass: a card shown twice can be drawn at either copy, picked by hash order. That fault gets a fix of its own.
+- The survey found one real fault, in the wrapper's paint pass: a card shown twice can be drawn at either copy, picked by hash order. That fault gets a fix of its own. (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the paint pass is removed with the painter, and the fault with it; the composed screen draws each copy of a card as a band of its own, as `the_same_card_twice_gives_two_bands` in `crates/tiles-term/src/compose/frame_tests.rs` holds.)

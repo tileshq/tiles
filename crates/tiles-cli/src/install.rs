@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tiles_intent::schema::FormEntry;
-use tiles_mcp::instructions::Draw;
+use tiles_mcp::instructions::{Draw, Pane};
 use tiles_mcp::source::Reach;
 use tiles_mcp::{THEME_TOOL, TOOL_NAME};
 
@@ -363,20 +363,51 @@ fn parse_opencode_jsonc(existing: &[u8]) -> Result<serde_json::Value, String> {
     serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 
+/// The tools every Tiles server offers, data source or none, then the data
+/// tools `tools`.
+fn every_tool<'a>(tools: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+    [TOOL_NAME, THEME_TOOL]
+        .iter()
+        .chain(tiles_mcp::PANE_TOOLS)
+        .chain(tools)
+        .copied()
+}
+
 /// Whether the `OpenCode` config holding `existing` (read as JSONC, as
-/// `OpenCode` allows) has a tiles server and leaves `tiles_chart`,
-/// `tiles_theme` or a data tool of `tools` at `allow` or unlisted.
+/// `OpenCode` allows) has a tiles server and leaves a tool of [`every_tool`]
+/// at `allow` or unlisted.
 fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |_, value| {
+        value.is_null() || *value == "allow"
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// leaves a tool of [`every_tool`] at a value [`opencode_ask`] takes for
+/// Tiles' own: unlisted, or `chart` or `theme` at `allow`.
+fn opencode_leaves_tiles_own(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |tool, value| {
+        value.is_null() || ((tool == TOOL_NAME || tool == THEME_TOOL) && *value == "allow")
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// a tool of [`every_tool`] whose permission `matches`.
+fn opencode_any_tool(
+    existing: &[u8],
+    tools: &[&str],
+    matches: impl Fn(&str, &serde_json::Value) -> bool,
+) -> Result<bool, String> {
     let config = parse_opencode_jsonc(existing)?;
     let permission = &config["permission"];
     Ok(!config["mcp"]["tiles"].is_null()
-        && [TOOL_NAME, THEME_TOOL].iter().chain(tools).any(|tool| {
+        && every_tool(tools).any(|tool| {
             let value = if permission.is_object() {
                 &permission[addons::opencode_permission(tool).as_str()]
             } else {
                 permission
             };
-            value.is_null() || *value == "allow"
+            matches(tool, value)
         }))
 }
 
@@ -737,12 +768,13 @@ fn codex_tiles_set(
 }
 
 /// A Tiles-owned `OpenCode` config with every Tiles tool set to `ask`, for a
-/// machine where Omni or a warehouse is now configured: `tiles_chart` at the
-/// `allow` an install without either wrote, and a data tool of `tools` (the
-/// configured sources' own, such as `tiles_omni_topics`) the file does not
-/// list, become `ask`. An old `tiles_<tool>` key moves to the tool's
-/// name first ([`opencode_moved`]). Any other value is the user's and stays.
-/// `None` when the file is not Tiles' own or already asks.
+/// machine where Omni or a warehouse is now configured: `chart` and `theme`
+/// at the `allow` an install without either wrote, and any tool of
+/// [`every_tool`] the file does not list, become `ask`; `tools` are the
+/// configured sources' own, such as `omni_topics`. An old `tiles_<tool>` key
+/// moves to the tool's name first ([`opencode_moved`]). Any other value is
+/// the user's and stays. `None` when the file is not Tiles' own or already
+/// asks.
 #[must_use]
 pub fn opencode_ask(existing: &[u8], tools: &[&str]) -> Option<Vec<u8>> {
     opencode_file_is_ours(Some(existing)).ok()?;
@@ -753,9 +785,9 @@ pub fn opencode_ask(existing: &[u8], tools: &[&str]) -> Option<Vec<u8>> {
         .entry("permission")
         .or_insert_with(|| json!({}))
         .as_object_mut()?;
-    for tool in [TOOL_NAME, THEME_TOOL].iter().chain(tools) {
+    for tool in every_tool(tools) {
         let key = addons::opencode_permission(tool);
-        let preapproved = (*tool == TOOL_NAME || *tool == THEME_TOOL)
+        let preapproved = (tool == TOOL_NAME || tool == THEME_TOOL)
             && permission.get(&key).and_then(serde_json::Value::as_str) == Some("allow");
         if preapproved || !permission.contains_key(&key) {
             permission.insert(key, json!("ask"));
@@ -895,6 +927,9 @@ pub struct Asking {
     pub set: Option<String>,
     /// Why a Tiles tool may still run unasked.
     pub problem: Option<String>,
+    /// Whether that is a setting of the user's own, which no Tiles command
+    /// edits, rather than one Tiles could not set.
+    pub theirs: bool,
 }
 
 impl Asking {
@@ -921,11 +956,15 @@ impl Asking {
 pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
     match harness {
         Harness::OpenCode => {
-            let (set, problem) = match reapply_opencode(dirs, tools).transpose() {
+            let (set, (problem, theirs)) = match reapply_opencode(dirs, tools).transpose() {
                 Ok(set) => (set, opencode_problem(&dirs.opencode_file(), tools)),
-                Err(e) => (None, Some(e)),
+                Err(e) => (None, (Some(e), false)),
             };
-            Asking { set, problem }
+            Asking {
+                set,
+                problem,
+                theirs,
+            }
         }
         Harness::Codex => {
             let file = dirs.codex_file();
@@ -935,22 +974,31 @@ pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
             Asking {
                 set: changed.then(|| codex_asks(&file)),
                 problem,
+                theirs: false,
             }
         }
         Harness::Pi | Harness::Claude => Asking::default(),
     }
 }
 
-/// Why the `OpenCode` config at `file` may run a tool unasked.
-fn opencode_problem(file: &Path, tools: &[&str]) -> Option<String> {
+/// Why the `OpenCode` config at `file` may run a tool unasked, and whether
+/// what does is the user's own setting, with no value of Tiles' own left
+/// ([`opencode_leaves_tiles_own`]).
+fn opencode_problem(file: &Path, tools: &[&str]) -> (Option<String>, bool) {
     let path = tiles_term::sanitize::line(&file.display().to_string(), 200);
-    match fs::read(file).map(|now| opencode_runs_unasked(&now, tools)) {
-        Ok(Ok(false)) => None,
-        Ok(Ok(true)) => Some(format!(
-            "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
-        )),
-        Ok(Err(e)) => Some(format!("{path} could not be parsed ({e})")),
-        Err(e) => Some(format!("cannot read {path}: {e}")),
+    let now = match fs::read(file) {
+        Ok(now) => now,
+        Err(e) => return (Some(format!("cannot read {path}: {e}")), false),
+    };
+    match opencode_runs_unasked(&now, tools) {
+        Ok(false) => (None, false),
+        Ok(true) => (
+            Some(format!(
+                "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
+            )),
+            opencode_leaves_tiles_own(&now, tools) == Ok(false),
+        ),
+        Err(e) => (Some(format!("{path} could not be parsed ({e})")), false),
     }
 }
 
@@ -1146,13 +1194,7 @@ pub fn steps(
             vec![
                 Step::Write(
                     instructions,
-                    tiles_mcp::instructions::session(
-                        spec.draw,
-                        spec.companion,
-                        tiles_mcp::instructions::Reader::ById,
-                        &spec.described(),
-                    )
-                    .into_bytes(),
+                    addons::opencode_instructions(spec, Pane::Tool).into_bytes(),
                 ),
                 Step::Write(dir.join(OPENCODE_FILE), config.to_string().into_bytes()),
             ]
@@ -1227,7 +1269,6 @@ pub fn spec(
     Spec {
         tiles,
         draw,
-        companion: false,
         reach,
         env,
         describe_omni: described,
@@ -1335,6 +1376,16 @@ pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<Option<CleanedOpenc
     Ok(cleaned)
 }
 
+/// `permission` with the pane's tools at `ask`, where the build has them
+/// (ADR-073): what an `OpenCode` install writes beside the other tools.
+#[cfg(test)]
+pub(crate) fn with_pane(mut permission: serde_json::Value) -> serde_json::Value {
+    for tool in tiles_mcp::PANE_TOOLS {
+        permission[crate::addons::opencode_permission(tool)] = "ask".into();
+    }
+    permission
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -1350,7 +1401,6 @@ mod tests {
         Spec {
             tiles: PathBuf::from("/opt/tiles"),
             draw: installed_draw(h),
-            companion: false,
             reach: tiles_mcp::source::Reach::default(),
             env: vec![("TILES_DRAW".into(), installed_draw(h).name().into())],
             forward: false,
@@ -1832,6 +1882,8 @@ mod tests {
         serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["permission"].clone()
     }
 
+    use super::with_pane;
+
     const KEY: &str = "omni_planted_key_7Yq2xL9vR4";
     const OMNI_TOOLS: &[&str] = &[tiles_mcp::OMNI_TOPICS_TOOL, tiles_mcp::OMNI_FIELDS_TOOL];
 
@@ -1841,7 +1893,7 @@ mod tests {
         install_without_omni(&dirs);
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+            with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
         );
         assert_eq!(stale_installs(&dirs, OMNI_TOOLS, None).len(), 2);
         let keychain = Keychain(RefCell::new(Vec::new()));
@@ -1852,7 +1904,7 @@ mod tests {
             Some(&dirs),
         )
         .unwrap();
-        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(said.len(), 4, "{said:?}");
         assert!(
             said[1].starts_with("set the Tiles tools to ask in "),
             "{said:?}"
@@ -1863,15 +1915,19 @@ mod tests {
             ),
             "{said:?}"
         );
+        assert!(
+            said[3].starts_with("opencode and codex sessions already open keep the settings"),
+            "{said:?}"
+        );
         assert!(said.iter().all(|l| !l.contains(KEY) && !l.contains("7Yq2")));
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({
+            with_pane(serde_json::json!({
                 "tiles_chart": "ask",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "ask",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
         let codex = std::fs::read_to_string(dirs.codex_home.join("config.toml")).unwrap();
         assert_eq!(codex, super::codex_prompt(CODEX_ADDED).unwrap());
@@ -1934,12 +1990,12 @@ mod tests {
         );
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({
+            with_pane(serde_json::json!({
                 "tiles_chart": "ask",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "ask",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
         let bytes = std::fs::read(dirs.opencode_file()).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -2042,12 +2098,12 @@ mod tests {
                 l.contains("refuses that file") && l.contains("by hand")
             })
         };
-        let asks = serde_json::json!({
+        let asks = with_pane(serde_json::json!({
             "tiles_chart": "ask",
             "tiles_theme": "ask",
             "tiles_omni_topics": "ask",
             "tiles_omni_fields": "ask",
-        });
+        }));
 
         let mut extra_permission = installed.clone();
         extra_permission["permission"]["bash"] = serde_json::json!("ask");
@@ -2101,12 +2157,12 @@ mod tests {
         assert_eq!(changed.len(), 1, "{changed:?}");
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({
+            with_pane(serde_json::json!({
                 "tiles_chart": "deny",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "allow",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
         assert_eq!(std::fs::read_to_string(&codex).unwrap(), theirs);
         let not_ours = br#"{"theme":"x","permission":{"tiles_chart":"allow"}}"#;
@@ -2231,11 +2287,13 @@ mod tests {
     },
   },
   "permission": {
-    /* all four tools ask */
+    /* all the tools ask */
     "tiles_chart": "ask",
     "tiles_theme": "ask",
     "tiles_omni_topics": "ask",
     "tiles_omni_fields": "ask",
+    "tiles_pane_open": "ask",
+    "tiles_pane_state": "ask",
   },
 }
 "#;
@@ -2375,7 +2433,7 @@ mod tests {
         install_without_omni(&dirs);
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+            with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
         );
         let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
     }
@@ -2387,12 +2445,12 @@ mod tests {
         let config: serde_json::Value = serde_json::from_slice(&asked).unwrap();
         assert_eq!(
             config["permission"],
-            serde_json::json!({
+            with_pane(serde_json::json!({
                 "tiles_chart": "deny",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "allow",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
     }
 }

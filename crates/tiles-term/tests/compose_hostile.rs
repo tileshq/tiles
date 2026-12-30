@@ -2,7 +2,6 @@
 //! terminal's answers and card files can make Tiles write, hide, keep or
 //! spend. A test that is ignored is a finding that still stands; its message
 //! says which. Run them with `--ignored`.
-#![cfg(feature = "compose")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -675,7 +674,7 @@ fn what_is_printed_at_the_end_is_text_alone() {
     while let Some(n) = rest.find('\x1b') {
         let after = &rest[n + 1..];
         let end = after.find(|c: char| c.is_ascii_alphabetic()).unwrap();
-        let own = ["[?7l", "[?7h"].contains(&&after[..=end]);
+        let own = ["[?7l", "[?7h", "[?2026l"].contains(&&after[..=end]);
         let sgr = after.starts_with('[') && after[..=end].ends_with('m');
         assert!(own || sgr, "{tail:?}");
         rest = &after[end + 1..];

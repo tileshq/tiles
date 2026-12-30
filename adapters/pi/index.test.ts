@@ -1,13 +1,14 @@
 // Contract tests for the Pi extension against a fake Pi API and a fake tiles
 // binary: node --test adapters/pi/index.test.ts
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { register } from "node:module";
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { register, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { after, test } from "node:test";
 
-import type { ToolSpec } from "./index.ts";
+import type { PaneSpec, ToolSpec } from "./index.ts";
 
 // Pi's loader aliases @earendil-works/pi-tui for every extension; here a stub
 // stands in for it, with the Image of pi-tui 1.0.0 (dist/components/image.js
@@ -118,7 +119,7 @@ register(
     return next(specifier, context);
   }`)}`,
 );
-const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
+const { default: tiles, MAX_DREW, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, isImageRow, line, loadSpec, noteDrawn, omniTopics, paneSession, readCard, runTiles, specFile, stack, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
 const { Image, Box, pi, exportCapabilities, visibleWidth, widthIn } = (await import("@earendil-works/pi-tui" as string)) as {
   Image: any;
@@ -168,7 +169,8 @@ test("toolResult gives the model text only and keeps the card for the renderer",
 test("clean removes escapes and bidi controls, keeps text", () => {
   assert.equal(clean("a\u001b[2Jb\u202ec\u0007 €"), "a[2Jbc €");
   assert.equal(clean("a\u200bb\u00adc\ufeffd\u2060e\u{E0049}f 👍"), "abcdef 👍", "every format character goes");
-  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]8"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(6), ["x]8;;y"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]\u2026"]);
 });
 
 test("the factory registers the tool, its renderers and the instruction", async () => {
@@ -256,10 +258,10 @@ test("the call line reads title first, the form after it (ADR-116)", () => {
 test("rows are cut by visible width and keep closing their styles", () => {
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
-  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(17);
+  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(18);
   // The middle dot is one column to pi-tui and to the terminal, so the cut
   // keeps the form's first letter (ADR-116).
-  assert.equal(visible(cut), "tiles Signups \u00b7 b");
+  assert.equal(visible(cut), "tiles Signups \u00b7 b\u2026");
   assert.ok(cut.endsWith("\u001b[39m"));
   assert.equal(visible(fit("a\u00b7b", 3)), "a\u00b7b");
   assert.equal(visible(fit("週報 sales", 5)), "週報 ");
@@ -286,7 +288,7 @@ test("an accented or Hangul title is cut where pi-tui's own count cuts it", () =
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
   const [cut] = registered[0].renderCall({ title: "naïve résumé", form: "area" }, ansiTheme).render(24);
-  assert.equal(visible(cut), "tiles naïve résumé · are");
+  assert.equal(visible(cut), "tiles naïve résumé · ar\u2026");
   for (const title of ["naïve résumé · area", "Q3 \u2014 revenue", "週報 sales", report, "cafe\u0301\u{1F4C8}"]) {
     for (let width = 0; width <= 24; width += 1) {
       const shown = fit(title, width);
@@ -852,6 +854,163 @@ test("a redraw after a pending call, and after a second result, holds each row o
   assert.equal([...call.render(80), ...tool.renderResult(card, {}, panelTheme, context).render(80)].length, 3 + 22);
 });
 
+/** Runs `body` and gives how many times it read a file with readFileSync. */
+function readsIn(body: () => void): number {
+  const real = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = ((...args: Parameters<typeof real>) => {
+    reads += 1;
+    return real(...args);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    body();
+  } finally {
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+  }
+  return reads;
+}
+
+/** A tool's row as Pi 1.7.0's tool-execution.js keeps it: each update reads
+ * renderShell, then calls the renderers again, each with the component it
+ * returned last as `lastComponent`; a Pi invalidate() (a resize, new cell
+ * sizes) first invalidates the components on screen. Gives the rows drawn. */
+function piRow(tool: any, args: unknown, result: any) {
+  const state = {};
+  let call: any;
+  let said: any;
+  return (width: number, invalidate = false) => {
+    if (invalidate) [call, said].forEach((c) => c?.invalidate());
+    void tool.renderShell;
+    const context = (lastComponent: unknown) => ({ state, isPartial: false, isError: false, lastComponent });
+    call = tool.renderCall(args, panelTheme, context(call));
+    said = tool.renderResult(result, { expanded: false, isPartial: false }, panelTheme, context(said));
+    return ["", ...call.render(width), ...said.render(width)];
+  };
+}
+
+test("redraws of an unchanged card build one picture and read its file once", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const made = pi.made;
+    const want = shell(tool, signups, card);
+    const row = piRow(tool, signups, card);
+    const reads = readsIn(() => {
+      for (let i = 0; i < 10; i += 1) assert.deepEqual(row(80, i % 2 === 1), want, `redraw ${i}`);
+    });
+    assert.deepEqual({ built: pi.made - made - 1, reads }, { built: 1, reads: 1 }, "the row's one picture, past the one it is checked against");
+  });
+});
+
+test("a resize draws the row's one picture again, and a changed file, card or width builds a new one", () => {
+  const { tool, card } = carded();
+  const { path } = cacheWith(png(976, 704));
+  inWindow(60, (resize) => {
+    const row = piRow(tool, signups, card);
+    const counted = (body: () => void) => {
+      const made = pi.made;
+      const reads = readsIn(body);
+      return { built: pi.made - made, reads };
+    };
+    const fresh = (result: any, width = 80) => shell(tool, signups, result, width);
+    let rows: string[] = [];
+    assert.deepEqual(counted(() => (rows = row(80))), { built: 1, reads: 1 });
+    assert.deepEqual(rows, fresh(card));
+    for (const [window, pane] of [[37, 80], [24, 80], [24, 120], [60, 120], [undefined, 64]] as const) {
+      resize(window);
+      assert.deepEqual(counted(() => (rows = row(pane, true))), { built: 0, reads: 0 }, `${String(window)} rows, pane ${pane}`);
+      assert.deepEqual(rows, fresh(card, pane), `${String(window)} rows, pane ${pane}`);
+    }
+    resize(37);
+    // Tiles saves a card as a new file renamed into place (tiles-mcp's
+    // Cache::place), so a card written again is a new file.
+    const replace = (file: Buffer) => {
+      writeFileSync(`${card.details.png}.tmp`, file);
+      renameSync(`${card.details.png}.tmp`, card.details.png);
+    };
+    replace(DASHBOARD);
+    const changed = piRow(tool, signups, card);
+    changed(80);
+    assert.deepEqual(counted(() => (rows = changed(80))), { built: 0, reads: 0 });
+    replace(STACKED);
+    assert.deepEqual(counted(() => (rows = changed(80))), { built: 1, reads: 1 }, "a changed file");
+    assert.deepEqual(rows, fresh(card));
+    const other = { ...card, details: { ...card.details, png: path } };
+    const again = (result: any) => {
+      const state = {};
+      const last = tool.renderResult(card, {}, panelTheme, { state, isPartial: false, isError: false });
+      return counted(() => (rows = tool.renderResult(result, {}, panelTheme, { state, isPartial: false, isError: false, lastComponent: last }).render(80)));
+    };
+    assert.deepEqual(again(other), { built: 1, reads: 1 }, "a new card");
+    assert.deepEqual(again({ ...card, details: { ...card.details, cols: 40 } }), { built: 1, reads: 1 }, "new columns");
+    assert.deepEqual(again({ ...card, details: { ...card.details, title: "U" } }), { built: 1, reads: 1 }, "a new title");
+    assert.deepEqual(again(card), { built: 0, reads: 0 }, "the same card");
+  });
+});
+
+test("a component Pi hands back that is not the card's own is never reused", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const context = (lastComponent: unknown) => ({ state: {}, isPartial: false, isError: false, lastComponent });
+    for (const last of [line("t"), stack([]), new Image(readFileSync(card.details.png).toString("base64"), "image/png", {}, { maxWidthCells: 61 }), { render: () => ["x"], invalidate() {} }]) {
+      const made = pi.made;
+      const component = tool.renderResult(card, {}, panelTheme, context(last));
+      assert.notEqual(component, last);
+      assert.equal(pi.made - made, 1);
+    }
+    const ours = tool.renderResult(card, {}, plainTheme, context(undefined));
+    assert.notEqual(tool.renderResult(card, {}, panelTheme, context(ours)), ours, "drawn in another theme");
+    const inPanel = tool.renderResult(card, {}, panelTheme, { ...context(undefined), state: { tilesPanel: new Box(1, 1, (t: string) => t) } });
+    assert.notEqual(tool.renderResult(card, {}, panelTheme, context(inPanel)), inPanel, "drawn inside the panel, now outside it");
+  });
+});
+
+test("a card file gone since the last draw is the result's line, not the old picture", () => {
+  const { tool, card } = carded();
+  const context = (lastComponent: unknown) => ({ state: {}, isPartial: false, isError: false, lastComponent });
+  const last = tool.renderResult(card, {}, panelTheme, context(undefined));
+  rmSync(card.details.png);
+  assert.deepEqual(tool.renderResult(card, {}, panelTheme, context(last)).render(80), ["Tiles drew it."]);
+});
+
+// Tiles itself renames a new file into place, but anything else may write the
+// card's own path again. The rewrite has another size, so its status differs
+// even within one tick of the file's clock.
+test("a card file rewritten in place builds a new picture on the next redraw", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const row = piRow(tool, signups, card);
+    row(80);
+    const counted = (body: () => void) => {
+      const made = pi.made;
+      const reads = readsIn(body);
+      return { built: pi.made - made, reads };
+    };
+    let rows: string[] = [];
+    assert.deepEqual(counted(() => row(80)), { built: 0, reads: 0 }, "unchanged, it is reused");
+    writeFileSync(card.details.png, Buffer.concat([png(1152, 3168), Buffer.alloc(8)]));
+    assert.deepEqual(counted(() => (rows = row(80))), { built: 1, reads: 1 }, "rewritten in place");
+    assert.deepEqual(rows, shell(tool, signups, card), "drawn from the new file");
+    assert.deepEqual(counted(() => row(80)), { built: 0, reads: 0 }, "and that picture is reused after");
+  });
+});
+
+// A Pi before 1.7.0 passes no lastComponent, so each render is the first.
+test("a Pi that passes no lastComponent gets a new picture and a file read on every render", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const made = pi.made;
+    const reads = readsIn(() => {
+      for (let i = 0; i < 5; i += 1) {
+        tool.renderCall(signups, panelTheme, { state: {}, isPartial: false, isError: false });
+        tool.renderResult(card, { expanded: false, isPartial: false }, panelTheme, { state: {}, isPartial: false, isError: false }).render(80);
+      }
+    });
+    assert.deepEqual({ built: pi.made - made, reads }, { built: 5, reads: 5 });
+  });
+});
+
 test("a call row that cannot be drawn leaves no panel for a refusal to vanish in", () => {
   const { tool } = carded();
   const context: any = { state: {}, isPartial: false, isError: true };
@@ -1001,7 +1160,7 @@ test("the panel and the picture take the padding the user set, as Pi's own panel
   const { tool, card } = carded();
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   const plain = { renderCall: (a: unknown, th: unknown) => tool.renderCall(a, th), renderResult: (r: unknown, o: unknown, th: unknown) => tool.renderResult(r, o, th) };
-  for (const pad of [0, 1, 2, 5]) {
+  for (const pad of [0, 1, 2, 5, 40]) {
     for (const result of [undefined, refusal]) {
       assert.deepEqual(shell(tool, signups, result, 80, true, pad), shell(plain, signups, result, 80, false, pad), `padding ${pad}`);
     }
@@ -1015,7 +1174,7 @@ test("an odd or missing padding is one column, as in Pi 1.0.0", () => {
   const { tool, card } = carded();
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   const usual = [shell(tool, signups, refusal), shell(tool, signups, card)];
-  for (const pad of [null, -1, 1.5, NaN, Infinity, 1e9, 81, "2", [2], {}]) {
+  for (const pad of [null, -1, 1.5, NaN, Infinity, 1e9, 41, 81, "2", [2], {}]) {
     assert.deepEqual([shell(tool, signups, refusal, 80, true, pad), shell(tool, signups, card, 80, true, pad)], usual, String(pad));
   }
 });
@@ -1086,6 +1245,35 @@ test("a title cut at the pane's edge ends in an ellipsis, one that fits does not
   assert.equal(at("Our year", 0), "");
   assert.equal(at("Our‮ year", 8), "Our year", "the bidi control is no reason to cut");
   for (let width = 0; width <= 60; width += 1) assert.ok(at("Our year in charts", width).length <= width);
+});
+
+test("a call row cut at the pane's edge ends in an ellipsis, one that fits does not", () => {
+  const { tool } = carded();
+  const call = (args: unknown, width: number, theme: unknown = plainTheme) => tool.renderCall(args, theme).render(width)[0];
+  const long = { title: "Revenue by region and product line", form: "column" };
+  assert.equal(call(long, 49), "tiles Revenue by region and product line \u00b7 column");
+  assert.equal(call(long, 48), "tiles Revenue by region and product line \u00b7 colu\u2026");
+  assert.equal(call(long, 40), "tiles Revenue by region and product lin\u2026");
+  assert.equal(visible(call(long, 42, ansiTheme)), "tiles Revenue by region and product line\u2026", "no space before it, though a style starts between");
+  assert.ok(call(long, 48, ansiTheme).endsWith("colu\u2026\u001b[39m"), "the ellipsis takes the cut text's style, which still closes");
+  assert.equal(call({ title: "\u9031\u5831\u9031\u5831" }, 12), "tiles \u9031\u5831\u2026");
+  assert.equal(call(long, 2), "ti", "no room for it");
+  assert.equal(call(long, 0), "");
+  for (let width = 0; width <= 60; width += 1) assert.ok(visibleWidth(visible(call(long, width, ansiTheme))) <= width, `width ${width}`);
+  assert.deepEqual(line("form: nope, too many series").render(10), ["form: nop\u2026"], "a result's row is cut the same way");
+});
+
+// Pi's iTerm2 row holds the picture's whole base64 after its parameters, and
+// the check runs on every frame, so a row is a picture's by how it starts:
+// searching the whole row read the whole picture each frame.
+test("a row is a picture's only when it starts with one, so a frame never searches the picture's data", () => {
+  const data = "A".repeat(4096);
+  assert.ok(isImageRow(`\u001b_Ga=T,f=100,q=2,C=1,c=61,r=12;${data}\u001b\\`), "kitty");
+  assert.ok(isImageRow(`\u001b]1337;File=inline=1;width=61;height=auto:${data}\u0007`), "iTerm2, one row");
+  assert.ok(isImageRow(`\u001b[11A\u001b]1337;File=inline=1;width=61;height=auto:${data}\u0007`), "iTerm2, after its cursor-up");
+  for (const row of ["", "Our year", `Our year \u001b]1337;File=inline=1:${data}\u0007`, `Our year \u001b_Ga=T;${data}`, "\u001b[2J\u001b_Ga=T;x"]) {
+    assert.ok(!isImageRow(row), JSON.stringify(row.slice(0, 24)));
+  }
 });
 
 // Every place a card's text reaches the terminal feeds on the hostile corpus.
@@ -1681,4 +1869,417 @@ test("a lookup's refusal from tiles is a tool error, and with no one to ask a lo
   }
   assert.equal(await approveLookup("the dbt models of the dev build", undefined, session, { TILES_ALLOW_WAREHOUSE: "1" }), null);
   assert.equal(await approveLookup("the dbt models of the dev build", undefined, session, { TILES_ALLOW_OMNI: "1" }) !== null, true);
+});
+
+// ADR-213: the pane's two tools, in a build of tiles that has the pane.
+// fixtures/pi/pane.json holds what such a build writes under tool.json's
+// `pane` key (crates/tiles-cli/src/addons.rs holds the binary to it), a call
+// as the extension sends it and an answer as `tiles pane --session` writes
+// it (crates/tiles-cli/src/pane/session.rs answers that call).
+const paneFixture = JSON.parse(readFileSync(new URL("../../fixtures/pi/pane.json", import.meta.url), "utf8")) as {
+  pane: PaneSpec;
+  call: { n: number; tool: string; arguments: { card: string }; drew: string[] };
+  answer: { n: number; text: string; isError: boolean };
+  newSession: Record<string, unknown>;
+};
+
+/** A tiles for a session with the pane. Its `card -` draws a card whose id
+ * is its call's title. Any other command is the pane's: it notes in the log
+ * that it started, with what arguments, then each line it reads, and
+ * answers each call with the fixture's answer under the line's own number,
+ * after lines that are no answer to it; the line of a new session it does
+ * not answer. A call on card eeeeee is refused, one on cccccc is answered
+ * with text a terminal must not get, one on ffffff is never answered, one on
+ * dddddd ends the command, and an open that names no card drawn is refused.
+ * It notes when it ends. */
+function paneTiles() {
+  const spec: ToolSpec = {
+    ...fakeTiles(`if [ "$1" = card ]; then
+  id=$(sed 's/.*"title":"\\([0-9a-f]*\\)".*/\\1/')
+  printf '{"ok":true,"card":"%s","png":"/x.png","title":"T","form":"bar","cols":4,"rows":2,"text":"t"}' "$id"
+  exit 0
+fi
+echo "start $$ $*" >> "$TILES_LOG"
+trap 'echo "end $$" >> "$TILES_LOG"' EXIT
+while IFS= read -r call; do
+  printf '%s\\n' "$call" >> "$TILES_LOG"
+  case "$call" in '{"session":"new"}') continue ;; esac
+  n=\${call#'{"n":'}
+  n=\${n%%,*}
+  printf 'no answer\\n{"n":0,"text":"an answer to no call"}\\n{"n":%s}\\n' "$n"
+  case "$call" in
+    *'"card":"dddddd"'*) exit 3 ;;
+    *'"card":"ffffff"'*) ;;
+    *'"card":"eeeeee"'*) printf '{"n":%s,"text":"no card eeeeee drawn in this session","isError":true}\\n' "$n" ;;
+    *'"card":"cccccc"'*) printf '{"n":%s,"text":"a\\\\u001b[2Jb\\\\nc\\\\u202e","isError":false}\\n' "$n" ;;
+    *'"tool":"pane_open"'*'"drew":[]'*) printf '{"n":%s,"text":"no card drawn in this session","isError":true}\\n' "$n" ;;
+    *) printf '{"n":%s,"text":"%s","isError":false}\\n' "$n" "$TILES_TEXT" ;;
+  esac
+done`),
+    pane: paneFixture.pane,
+  };
+  const log = join(mkdtempSync(join(scratch, "pane-")), "log");
+  spec.env.TILES_LOG = log;
+  spec.env.TILES_TEXT = paneFixture.answer.text;
+  const lines = () => {
+    try {
+      return readFileSync(log, "utf8").split("\n").filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  const starts = () => lines().filter((l) => l.startsWith("start "));
+  kept.push(() => {
+    const ended = new Set(lines().filter((l) => l.startsWith("end ")).map((l) => l.split(" ")[1]));
+    for (const pid of starts().map((l) => l.split(" ")[1])) {
+      if (ended.has(pid)) continue;
+      try {
+        process.kill(Number(pid));
+      } catch {
+        // It ended as the tests did.
+      }
+    }
+  });
+  return { spec, lines, starts };
+}
+
+/** Ends, by its pid, each command a test below started that has not ended,
+ * once the tests are over, as Pi's own end would: one that a failed test
+ * left with a call waiting would hold the run open. */
+const kept: Array<() => void> = [];
+after(() => kept.forEach((end) => end()));
+
+/** The extension over `spec`, as `run` of its file makes it: its tools by
+ * what they do, and its handlers. */
+function paneExtension(spec: ToolSpec, run: typeof tiles = tiles) {
+  const registered: Record<string, any> = {};
+  const handlers: Record<string, Function> = {};
+  run({ registerTool: (t: any) => (registered[t.name] = t), registerCommand: () => {}, on: (n: string, h: Function) => (handlers[n] = h) }, spec);
+  const [open, state] = paneFixture.pane.tools.map((t) => registered[t.name]);
+  return { names: Object.keys(registered), chart: registered.tiles_chart, open, state, handlers };
+}
+
+/** Waits until `done` holds, and fails when it never does. */
+async function until(done: () => boolean, what: string) {
+  for (let i = 0; i < 500 && !done(); i += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(done(), what);
+}
+
+/** What `call` comes to, or a failure when it is still pending after ten
+ * seconds: a call left waiting fails its test and holds up no other. */
+function soon<T>(call: Promise<T>): Promise<T> {
+  let late: NodeJS.Timeout;
+  const never = new Promise<never>((_, reject) => (late = setTimeout(() => reject(new Error("the call was left waiting")), 10000)));
+  return Promise.race([call, never]).finally(() => clearTimeout(late));
+}
+
+/** A test of calls to a command gives up after a minute: a call that is
+ * never answered fails it, where it would hold every test after it. */
+const WAITS = { timeout: 60000 };
+
+const paneText = (text: string, isError = false) => ({ content: [{ type: "text", text }], details: undefined, isError });
+
+test("the pane's tools exist only when tool.json lists them, each as it is listed", () => {
+  assert.deepEqual(
+    paneFixture.pane.tools.map((t) => [t.name, t.tool, t.readOnly]),
+    [
+      ["tiles_pane_open", "pane_open", false],
+      ["tiles_pane_state", "pane_state", true],
+    ],
+  );
+  const names = (spec: ToolSpec) => paneExtension(spec).names;
+  assert.deepEqual(names(fakeTiles("")), ["tiles_chart"]);
+  assert.deepEqual(names({ ...fakeTiles(""), pane: paneFixture.pane }), ["tiles_chart", "tiles_pane_open", "tiles_pane_state"]);
+  assert.deepEqual(names({ ...fakeTiles(""), tools: lookups, pane: paneFixture.pane }), [
+    "tiles_chart",
+    "tiles_warehouse_models",
+    "tiles_warehouse_columns",
+    "tiles_pane_open",
+    "tiles_pane_state",
+  ]);
+  const { command, tools } = paneFixture.pane;
+  for (const pane of [{ command, tools: [] }, { tools }, { command: "pane", tools }, { command }, null, "pane"]) {
+    assert.deepEqual(names({ ...fakeTiles(""), pane: pane as unknown as PaneSpec }), ["tiles_chart"], JSON.stringify(pane));
+  }
+  const { open, state } = paneExtension({ ...fakeTiles(""), pane: paneFixture.pane });
+  for (const [tool, listed] of [[open, tools[0]], [state, tools[1]]] as const) {
+    assert.equal(tool.label, listed.label);
+    assert.equal(tool.promptSnippet, `${listed.name}: ${listed.label}`);
+    assert.equal(tool.description, listed.description);
+    assert.deepEqual(tool.parameters, listed.inputSchema);
+  }
+  assert.deepEqual(open.renderCall({ card: "a1b2c3\u001b[2J" }, plainTheme).render(80), ["tiles Open a card in the pane \u00b7 a1b2c3[2J"]);
+  assert.deepEqual(state.renderCall({}, plainTheme).render(80), ["tiles Read the pane"]);
+  assert.deepEqual(state.renderCall(null, plainTheme).render(80), ["tiles Read the pane"]);
+});
+
+test("a pane call goes to one kept command as one line, and its answer is the tool's result", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const { chart, open, state } = paneExtension(spec);
+  await chart.execute("1", { title: paneFixture.call.arguments.card, form: "bar" }, undefined);
+  assert.deepEqual(lines(), [], "drawing a card starts no command");
+  assert.deepEqual(await open.execute("2", paneFixture.call.arguments, undefined), paneText(paneFixture.answer.text));
+  assert.match(lines()[0], /^start \d+ pane --session$/);
+  assert.deepEqual(JSON.parse(lines()[1]), paneFixture.call);
+  assert.deepEqual(Object.keys(JSON.parse(lines()[1])), Object.keys(paneFixture.call));
+  assert.deepEqual(Object.keys(paneFixture.answer), ["n", "text", "isError"]);
+  // The next calls go to the same command, numbered on, with every card
+  // drawn so far, newest last.
+  await chart.execute("3", { title: "b1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await state.execute("5", {}, undefined), paneText(paneFixture.answer.text));
+  assert.deepEqual(await state.execute("6", null, undefined), paneText(paneFixture.answer.text));
+  assert.deepEqual(await open.execute("7", { card: "eeeeee" }, undefined), paneText("no card eeeeee drawn in this session", true));
+  assert.deepEqual(await open.execute("8", { card: "cccccc" }, undefined), paneText("a[2Jb\nc"), "the answer is cleaned line by line");
+  await chart.execute("9", { title: paneFixture.call.arguments.card, form: "bar" }, undefined);
+  await state.execute("10", { card: "b1b2c3" }, undefined);
+  const calls = lines()
+    .slice(2)
+    .map((l) => JSON.parse(l));
+  assert.deepEqual(calls, [
+    { n: 2, tool: "pane_state", arguments: {}, drew: ["a1b2c3", "b1b2c3"] },
+    { n: 3, tool: "pane_state", arguments: {}, drew: ["a1b2c3", "b1b2c3"] },
+    { n: 4, tool: "pane_open", arguments: { card: "eeeeee" }, drew: ["a1b2c3", "b1b2c3"] },
+    { n: 5, tool: "pane_open", arguments: { card: "cccccc" }, drew: ["a1b2c3", "b1b2c3"] },
+    { n: 6, tool: "pane_state", arguments: { card: "b1b2c3" }, drew: ["b1b2c3", "a1b2c3"] },
+  ]);
+  assert.equal(starts().length, 1, "one command answered them all");
+});
+
+test("a session keeps the last cards it drew, each once, newest last", () => {
+  const drew = new Map<string, unknown>();
+  for (let i = 0; i < MAX_DREW; i += 1) noteDrawn(drew, `card${i}`, i);
+  assert.equal(drew.size, MAX_DREW);
+  noteDrawn(drew, "card0", "again");
+  assert.equal(drew.size, MAX_DREW);
+  assert.deepEqual([[...drew.keys()][0], [...drew.entries()].at(-1)], ["card1", ["card0", "again"]]);
+  noteDrawn(drew, "one more", null);
+  assert.equal(drew.size, MAX_DREW);
+  assert.ok(!drew.has("card1") && drew.has("card2") && drew.has("card0") && drew.has("one more"));
+});
+
+// One command for Pi's whole run, as other harnesses keep one server: a new
+// session tells it so, and opens none of the cards drawn before it.
+test("a new session keeps the command, tells it a session began, and opens none of the cards drawn before it", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const { chart, open, handlers } = paneExtension(spec);
+  handlers.session_start({ type: "session_start", reason: "startup" });
+  assert.deepEqual(lines(), [], "a session that never called the pane started no command, and told none");
+  await chart.execute("1", { title: "a1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await open.execute("2", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  handlers.session_start({ type: "session_start", reason: "new" });
+  assert.deepEqual(await open.execute("3", { card: "a1b2c3" }, undefined), paneText("no card drawn in this session", true));
+  await chart.execute("4", { title: "b1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await open.execute("5", { card: "b1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  assert.equal(starts().length, 1, "one command for both sessions");
+  assert.deepEqual(
+    lines()
+      .slice(1)
+      .map((l) => JSON.parse(l)),
+    [
+      { n: 1, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: ["a1b2c3"] },
+      paneFixture.newSession,
+      { n: 2, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: [] },
+      { n: 3, tool: "pane_open", arguments: { card: "b1b2c3" }, drew: ["b1b2c3"] },
+    ],
+  );
+});
+
+// Pi 1.11.0 makes a new runtime for each new, resumed or forked session
+// (dist/core/agent-session-runtime.js), which runs every extension's file
+// again, and its loader keeps no module cache (dist/core/extensions/loader.js):
+// the run after is a module of its own, and session_start follows it. On
+// 27 December the command each run kept for itself opened a second split.
+test("Pi running the extension again for a new session keeps the one command, tells it once, and opens none of the cards drawn before", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const first = paneExtension(spec);
+  first.handlers.session_start({ type: "session_start", reason: "startup" });
+  await first.chart.execute("1", { title: "a1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await first.open.execute("2", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  const again = (await import(new URL("./index.ts?again", import.meta.url).href)) as { default: typeof tiles };
+  assert.notEqual(again.default, tiles, "a module of its own, as Pi loads it");
+  const second = paneExtension(spec, again.default);
+  second.handlers.session_start({ type: "session_start", reason: "new" });
+  assert.deepEqual(await second.state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
+  assert.deepEqual(await second.open.execute("4", { card: "a1b2c3" }, undefined), paneText("no card drawn in this session", true));
+  await second.chart.execute("5", { title: "b1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await second.open.execute("6", { card: "b1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  // A run that no session_start follows has told the command all the same.
+  const third = paneExtension(spec, again.default);
+  assert.deepEqual(await third.state.execute("7", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(starts().length, 1, "one command for every run of the extension");
+  assert.deepEqual(
+    lines()
+      .slice(1)
+      .map((l) => JSON.parse(l)),
+    [
+      { n: 1, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: ["a1b2c3"] },
+      paneFixture.newSession,
+      { n: 2, tool: "pane_state", arguments: {}, drew: [] },
+      { n: 3, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: [] },
+      { n: 4, tool: "pane_open", arguments: { card: "b1b2c3" }, drew: ["b1b2c3"] },
+      paneFixture.newSession,
+      { n: 5, tool: "pane_state", arguments: {}, drew: [] },
+    ],
+  );
+});
+
+test("a run of the extension whose pane command is listed otherwise ends the one before and starts its own", WAITS, async () => {
+  const before = paneTiles();
+  const now = paneTiles();
+  const first = paneExtension(before.spec);
+  assert.deepEqual(await first.state.execute("1", {}, undefined), paneText(paneFixture.answer.text));
+  const second = paneExtension(now.spec);
+  await until(() => before.lines().some((l) => l.startsWith("end ")), "the command before ended");
+  assert.deepEqual(now.lines(), [], "its own is not started before its first call");
+  assert.deepEqual(await second.state.execute("2", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(before.starts().length, 1);
+  assert.equal(now.starts().length, 1);
+  assert.deepEqual(JSON.parse(now.lines().at(-1)!), { n: 1, tool: "pane_state", arguments: {}, drew: [] });
+});
+
+test("a command that ends, or that cannot run, is a tool error, and the next call starts it again", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const { open, state } = paneExtension(spec);
+  // One call waits for an answer that never comes when another ends the
+  // command: neither is left waiting.
+  const both = await soon(Promise.all([open.execute("1", { card: "ffffff" }, undefined), open.execute("2", { card: "dddddd" }, undefined)]));
+  assert.deepEqual(both, [paneText("tiles gave no answer", true), paneText("tiles gave no answer", true)]);
+  assert.deepEqual(await state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(starts().length, 2);
+  assert.equal(JSON.parse(lines().at(-1)!).n, 3);
+  const missing = paneExtension({ ...spec, tiles: "/nonexistent/tiles" });
+  assert.deepEqual(await missing.open.execute("1", { card: "a1b2c3" }, undefined), paneText("cannot run tiles: not found (ENOENT)", true));
+  assert.deepEqual(await missing.state.execute("2", {}, undefined), paneText("cannot run tiles: not found (ENOENT)", true));
+});
+
+test("a stopped pane call is an error at once, sends nothing when stopped before it began, and the next is answered", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const { open, state } = paneExtension(spec);
+  assert.deepEqual(await open.execute("1", { card: "a1b2c3" }, AbortSignal.abort()), paneText("The operation was aborted", true));
+  assert.deepEqual(lines(), [], "no command started for it");
+  const stop = new AbortController();
+  const waiting = open.execute("2", { card: "ffffff" }, stop.signal);
+  await until(() => lines().some((l) => l.includes('"ffffff"')), "the call was sent");
+  stop.abort();
+  assert.deepEqual(await soon(waiting), paneText("The operation was aborted", true));
+  assert.deepEqual(await state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(JSON.parse(lines().at(-1)!).n, 2);
+  assert.equal(starts().length, 1, "the command outlives a stopped call");
+});
+
+// A pane fetches its card's rows again, so opening one asks as the card's
+// chart call asked; reading the pane fetches nothing.
+test("opening a card that fetches asks as its chart call did, a refusal sends nothing, and reading never asks", WAITS, async () => {
+  const { spec, lines } = paneTiles();
+  const { chart, open, state, handlers } = paneExtension(spec);
+  const asked: string[] = [];
+  const answers: Array<string | undefined> = ["Allow", "Decline", undefined, "Allow", "Allow", "Allow for this session"];
+  const ctx = {
+    hasUI: true,
+    ui: {
+      select: async (title: string, options: string[]) => {
+        asked.push(title);
+        assert.deepEqual(options, OMNI_CHOICES);
+        return answers.shift();
+      },
+    },
+  };
+  await chart.execute("1", { ...omniCard("orders"), title: "a1b2c3" }, undefined, undefined, ctx);
+  const declined = await open.execute("2", { card: "a1b2c3" }, undefined, undefined, ctx);
+  assert.equal(declined.isError, true);
+  assert.match(declined.content[0].text, /^The user declined fetching rows from Omni \(orders\)/);
+  const dismissed = await open.execute("3", { card: "a1b2c3" }, undefined, undefined, ctx);
+  assert.equal(dismissed.isError, true, "a dismissed question is a no");
+  const unasked = await open.execute("4", { card: "a1b2c3" }, undefined);
+  assert.match(unasked.content[0].text, /no one to ask.*tiles run --allow-omni pi/);
+  assert.deepEqual(lines(), [], "no call was sent, and no command started");
+  assert.equal(asked.length, 3);
+  assert.deepEqual(await state.execute("5", { card: "a1b2c3" }, undefined, undefined, ctx), paneText(paneFixture.answer.text));
+  assert.deepEqual(await state.execute("6", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  assert.equal(asked.length, 3, "reading the pane asks nothing");
+  assert.deepEqual(await open.execute("7", { card: "a1b2c3" }, undefined, undefined, ctx), paneText(paneFixture.answer.text));
+  assert.equal(asked.length, 4, "Allow opens this once");
+  // A card of rows the model sent, and a card this session did not draw,
+  // which the command refuses itself, ask nothing.
+  await chart.execute("8", { title: "b1b2c3", form: "bar", data: { rows: [{ a: 1 }] } }, undefined, undefined, ctx);
+  await open.execute("9", { card: "b1b2c3" }, undefined, undefined, ctx);
+  await open.execute("10", { card: "eeeeee" }, undefined, undefined, ctx);
+  await open.execute("11", { id: "a1b2c3" }, undefined, undefined, ctx);
+  assert.equal(asked.length, 4);
+  // A warehouse card asks for the warehouse.
+  await chart.execute("12", { ...warehouseCard("dev"), title: "c1b2c3" }, undefined, undefined, ctx);
+  await open.execute("13", { card: "c1b2c3" }, undefined, undefined, ctx);
+  assert.equal(asked.length, 6);
+  await open.execute("14", { card: "c1b2c3" }, undefined, undefined, ctx);
+  // Allowing the warehouse for the session allowed Omni for nothing.
+  assert.equal((await open.execute("15", { card: "a1b2c3" }, undefined, undefined, ctx)).isError, true);
+  assert.deepEqual(asked, [
+    "Tiles wants to fetch rows from Omni (orders) to draw a chart",
+    "Tiles wants to fetch rows from Omni (orders) to draw a chart",
+    "Tiles wants to fetch rows from Omni (orders) to draw a chart",
+    "Tiles wants to fetch rows from Omni (orders) to draw a chart",
+    "Tiles wants to run a warehouse query (dev build) to draw a chart",
+    "Tiles wants to run a warehouse query (dev build) to draw a chart",
+    "Tiles wants to fetch rows from Omni (orders) to draw a chart",
+  ]);
+  assert.deepEqual(
+    lines()
+      .slice(1)
+      .map((l) => JSON.parse(l))
+      .map((c) => [c.tool, c.arguments]),
+    [
+      ["pane_state", { card: "a1b2c3" }],
+      ["pane_state", { card: "a1b2c3" }],
+      ["pane_open", { card: "a1b2c3" }],
+      ["pane_open", { card: "b1b2c3" }],
+      ["pane_open", { card: "eeeeee" }],
+      ["pane_open", { id: "a1b2c3" }],
+      ["pane_open", { card: "c1b2c3" }],
+      ["pane_open", { card: "c1b2c3" }],
+    ],
+  );
+  handlers.session_start({ type: "session_start", reason: "new" });
+  answers.push("Decline");
+  await chart.execute("16", { ...omniCard("orders"), title: "a1b2c3" }, undefined, undefined, ctx);
+  assert.equal(asked.length, 8, "a new session asks again");
+});
+
+// Pi ends when its work is done, not when it is told to: a command the
+// extension kept for the pane must not hold it open, and ends with it.
+test("the kept command holds Pi open only while a call waits, and ends when Pi does", WAITS, async () => {
+  const { spec, lines } = paneTiles();
+  const stub = `data:text/javascript,${encodeURIComponent("export class Image {}\nexport class Box {}\n")}`;
+  const hook = `data:text/javascript,${encodeURIComponent(
+    `export async function resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { url: ${JSON.stringify(stub)}, shortCircuit: true };
+      return next(specifier, context);
+    }`,
+  )}`;
+  const script = join(mkdtempSync(join(scratch, "pi-")), "pi.mjs");
+  writeFileSync(
+    script,
+    `import { register } from "node:module";
+register(${JSON.stringify(hook)});
+const { paneSession } = await import(${JSON.stringify(new URL("./index.ts", import.meta.url).href)});
+const pane = paneSession(${JSON.stringify(spec)}, ${JSON.stringify(paneFixture.pane.command)});
+const answer = await pane.call("pane_state", {}, []);
+console.log(JSON.stringify(answer));
+`,
+  );
+  const child = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
+  let said = "";
+  child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+  const code = await new Promise((resolve) => {
+    const late = setTimeout(() => {
+      child.kill();
+      resolve("still running after 20 s");
+    }, 20000);
+    child.on("close", (c) => {
+      clearTimeout(late);
+      resolve(c);
+    });
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(said), { ok: true, text: paneFixture.answer.text });
+  await until(() => lines().some((l) => l.startsWith("end ")), "the command ended with the process that kept it");
 });

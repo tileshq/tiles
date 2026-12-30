@@ -1,15 +1,16 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
 //! `tiles theme <name>` or the `theme` tool, the display scale saved with
-//! `tiles setup --scale` (ADR-179), and a data source's own settings under
-//! its key (`warehouse`, ADR-033), kept in one small JSON file on this
-//! machine. Nothing in it leaves the machine.
+//! `tiles setup --scale` (ADR-179), that `tiles shell off` turned the shell
+//! wiring off (ADR-192), and a data source's own settings under its key
+//! (`warehouse`, ADR-033), kept in one small JSON file on this machine.
+//! Nothing in it leaves the machine.
 //!
 //! A card's theme is, first to last: the card's own `--theme` (`tiles
 //! render`), `TILES_THEME` for a session, this file, then the design
 //! tokens' default theme.
 
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -102,6 +103,36 @@ pub fn save_scale(
 /// The settings file's key for [`saved_scale`].
 const SCALE_KEY: &str = "scale";
 
+/// Whether `tiles shell off` turned the shell wiring off and no `tiles shell
+/// on` turned it back on since (ADR-192): `tiles setup --auto`, which every
+/// install and update runs, then adds no harness line to a startup file.
+/// `false` when the file says nothing of it or cannot be read.
+#[must_use]
+pub fn shell_off(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    path(env)
+        .and_then(|p| read(&p))
+        .is_some_and(|s| s.get(SHELL_KEY).and_then(serde_json::Value::as_str) == Some(SHELL_OFF))
+}
+
+/// Saves that the shell wiring is off, as [`shell_off`] reads it, or with
+/// `off` false removes that, keeping the other keys.
+///
+/// # Errors
+///
+/// When there is no home to keep the file under, or it cannot be written.
+pub fn save_shell_off(env: &dyn Fn(&str) -> Option<String>, off: bool) -> Result<PathBuf, Failure> {
+    let value = if off {
+        SHELL_OFF.into()
+    } else {
+        serde_json::Value::Null
+    };
+    save(env, SHELL_KEY, value)
+}
+
+/// The settings file's key for [`shell_off`], and its value.
+const SHELL_KEY: &str = "shell";
+const SHELL_OFF: &str = "off";
+
 /// The theme in force for a card that names none, and where it came from.
 #[must_use]
 pub fn theme(env: &dyn Fn(&str) -> Option<String>) -> (Theme, Source) {
@@ -132,7 +163,8 @@ pub fn save_theme(env: &dyn Fn(&str) -> Option<String>, theme: Theme) -> Result<
 }
 
 /// Saves `value` under `key` in the settings file, as [`save_theme`] does,
-/// keeping the other keys; `Null` removes the key.
+/// keeping the other keys; `Null` removes the key. A save in another
+/// process waits for this one, so neither drops the other's key.
 ///
 /// # Errors
 ///
@@ -145,12 +177,6 @@ pub fn save(
     let path = path(env).ok_or_else(|| {
         Failure::from(format!("no HOME to keep settings under; set {ENV_CONFIG_DIR}").as_str())
     })?;
-    let mut settings = read(&path).unwrap_or_default();
-    if value.is_null() {
-        settings.remove(key);
-    } else {
-        settings.insert(key.into(), value);
-    }
     if let Some(dir) = path.parent() {
         fs::DirBuilder::new()
             .recursive(true)
@@ -161,6 +187,17 @@ pub fn save(
                     format!("cannot create {p}: {e}")
                 })
             })?;
+    }
+    // Held from the read to the rename, so a save in another process, such
+    // as `tiles theme` racing `tiles shell off`, never writes back a file
+    // read before this one landed and drops its key. The kernel ends the
+    // lock when the file closes, or with the process.
+    let _held = lock(&path)?;
+    let mut settings = read(&path).unwrap_or_default();
+    if value.is_null() {
+        settings.remove(key);
+    } else {
+        settings.insert(key.into(), value);
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
@@ -182,13 +219,76 @@ pub fn save(
     Ok(path)
 }
 
+/// The lock file beside the settings file at `path`, opened owner-only and
+/// locked for this process alone until it is dropped; it is never written,
+/// and stays for the next save. A symlink planted at its name is removed,
+/// never followed. On a disk that cannot lock it is returned unlocked, so
+/// the save goes on as it did before the lock.
+fn lock(path: &Path) -> Result<fs::File, Failure> {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    let at = path.with_file_name(name);
+    let fail = |e: io::Error| {
+        Failure::at_path("the settings lock file", &at, |p| {
+            format!("cannot lock {p}: {e}")
+        })
+    };
+    if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+        fs::remove_file(&at).map_err(fail)?;
+    }
+    // Opened to write, which a disk on the network may ask of a lock.
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&at)
+        .map_err(fail)?;
+    match take(&file) {
+        Ok(()) => Ok(file),
+        Err(e) if cannot_lock(&e) => Ok(file),
+        Err(e) => Err(fail(e)),
+    }
+}
+
+/// Whether `e` says the disk keeps no locks at all, as an NFS mount without
+/// lock support or some SMB and AFP mounts do, rather than that this lock
+/// failed.
+fn cannot_lock(e: &io::Error) -> bool {
+    // ENOLCK, and ENOTSUP and EOPNOTSUPP where std leaves them uncategorised.
+    let codes: &[i32] = if cfg!(target_os = "macos") {
+        &[77, 45, 102]
+    } else if cfg!(target_os = "linux") {
+        &[37, 95]
+    } else {
+        &[]
+    };
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOCK_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+fn take(file: &fs::File) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(code) = LOCK_FAILS.get() {
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    file.lock()
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
 
     use tiles_engine::Theme;
 
-    use super::{Source, all, path, save, save_scale, save_theme, saved_scale, saved_theme, theme};
+    use super::{
+        LOCK_FAILS, Source, all, path, save, save_scale, save_shell_off, save_theme, saved_scale,
+        saved_theme, shell_off, theme,
+    };
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir =
@@ -303,6 +403,97 @@ mod tests {
     }
 
     #[test]
+    fn the_shell_stays_off_until_turned_on_and_keeps_the_other_keys() {
+        let dir = temp("shell");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert!(!shell_off(&env), "no file: on");
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        save_shell_off(&env, true).unwrap();
+        assert!(shell_off(&env));
+        assert_eq!(all(&env)["theme"], "light");
+        assert_eq!(all(&env)["shell"], "off");
+        save_shell_off(&env, false).unwrap();
+        assert!(!shell_off(&env));
+        assert!(all(&env).get("shell").is_none());
+        assert_eq!(all(&env)["theme"], "light");
+        for other in [r#"{"shell": "on"}"#, r#"{"shell": false}"#, "not json"] {
+            std::fs::write(dir.join("config.json"), other).unwrap();
+            assert!(!shell_off(&env), "{other}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Saves each worker makes in the race below.
+    const ROUNDS: u64 = 400;
+
+    /// One side of the race below, in a process of its own, as `tiles
+    /// theme` and `tiles shell off` are: it saves `TILES_RACE_KEY` as 0, 1,
+    /// 2 and on in `TILES_RACE_DIR`, and before each save reads back the one
+    /// it made last, which only a save that wrote back an older file can
+    /// have changed. Run alone, it does nothing.
+    #[test]
+    #[ignore = "a worker the race test starts"]
+    fn race_worker() {
+        let (Ok(d), Ok(key)) = (
+            std::env::var("TILES_RACE_DIR"),
+            std::env::var("TILES_RACE_KEY"),
+        ) else {
+            return;
+        };
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        let mut lost = Vec::new();
+        for i in 0..ROUNDS {
+            if i > 0 && all(&env)[&key] != i - 1 {
+                lost.push(i - 1);
+            }
+            save(&env, &key, i.into()).unwrap();
+        }
+        assert!(lost.is_empty(), "{key}: lost the saves of {lost:?}");
+    }
+
+    /// Two processes saving different keys at once, each many times: no save
+    /// drops the other's key.
+    #[test]
+    fn saves_racing_in_two_processes_keep_each_others_keys() {
+        let dir = temp("race");
+        std::fs::create_dir_all(&dir).unwrap();
+        let workers: Vec<_> = ["theme", "shell"]
+            .map(|key| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "settings::tests::race_worker", "--ignored"])
+                    .env("TILES_RACE_DIR", &dir)
+                    .env("TILES_RACE_KEY", key)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap()
+            })
+            .into_iter()
+            .map(|w| w.wait_with_output().unwrap())
+            .collect();
+        for out in &workers {
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+                "the worker ran"
+            );
+        }
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert_eq!(
+            all(&env),
+            serde_json::json!({"theme": ROUNDS - 1, "shell": ROUNDS - 1})
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_planted_symlink_is_replaced_not_followed() {
         let dir = temp("link");
         std::fs::create_dir_all(&dir).unwrap();
@@ -314,6 +505,53 @@ mod tests {
         save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_planted_lock_symlink_is_replaced_not_followed() {
+        let dir = temp("locklink");
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join("config.json.lock")).unwrap();
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        let mode = std::fs::metadata(&victim).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+        let lock = std::fs::symlink_metadata(dir.join("config.json.lock")).unwrap();
+        assert!(lock.file_type().is_file());
+        assert_eq!(lock.permissions().mode() & 0o777, 0o600);
+        assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ENOLCK from `errno.h`: 37 on Linux, 77 on macOS; EACCES is 13 on both.
+    #[test]
+    fn a_disk_without_locks_still_saves_and_another_lock_error_fails() {
+        let dir = temp("nolock");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        save_shell_off(&env, true).unwrap();
+        let enolck = if cfg!(target_os = "macos") { 77 } else { 37 };
+        LOCK_FAILS.set(Some(enolck));
+        let saved = save_theme(&env, Theme::from_name("light").unwrap());
+        LOCK_FAILS.set(Some(13));
+        let refused = save_scale(&env, Some(2));
+        LOCK_FAILS.set(None);
+        let file = saved.unwrap();
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        assert!(shell_off(&env));
+        let e = refused.unwrap_err().to_person();
+        assert!(e.contains("cannot lock"), "{e}");
+        assert_eq!(saved_scale(&env), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

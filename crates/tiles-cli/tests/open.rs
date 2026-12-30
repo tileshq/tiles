@@ -214,7 +214,6 @@ fn a_cache_that_cannot_be_made_is_named_to_the_person_and_never_to_the_model() {
 const BLOCK: &[(&str, &str)] = &[("TILES_DRAW", "block")];
 const IMAGE: &[(&str, &str)] = &[("TILES_DRAW", "image")];
 const TEXT: &[(&str, &str)] = &[("TILES_DRAW", "text")];
-const COMPANION: &[(&str, &str)] = &[("TILES_DRAW", "text"), ("TILES_COMPANION", "1")];
 
 /// The cache in `dir`, under a home named for an account.
 fn planted_cache(dir: &Path) -> std::path::PathBuf {
@@ -332,14 +331,6 @@ fn check(name: &str, harness: Option<&str>, routes: &[(&[(&str, &str)], bool)]) 
                 ));
             }
         }
-        let reference = route.contains(&("TILES_COMPANION", "1")) && *kept;
-        if text.contains(" The PNG path above is for reference.") != reference
-            || told.contains(" The PNG path in the result is for reference.") != reference
-        {
-            wrong.push(format!(
-                "{who}: the reference sentences are not {reference}"
-            ));
-        }
         assert_eq!(
             said(&dir, &["open", id], &[], ""),
             format!("Card {id} in dark: {}\n", file.display()),
@@ -352,24 +343,19 @@ fn check(name: &str, harness: Option<&str>, routes: &[(&[(&str, &str)], bool)]) 
 
 #[test]
 fn opencode_is_given_no_file_where_the_picture_shows() {
-    let routes = [(BLOCK, false), (COMPANION, false), (TEXT, true)];
+    let routes = [(BLOCK, false), (TEXT, true)];
     check("opencode", Some("opencode"), &routes);
 }
 
 #[test]
 fn codex_is_given_no_file_where_the_picture_shows() {
-    let routes = [(BLOCK, false), (COMPANION, false), (TEXT, true)];
+    let routes = [(BLOCK, false), (TEXT, true)];
     check("codex", Some("codex"), &routes);
 }
 
 #[test]
 fn pi_is_given_no_file_where_the_picture_shows() {
-    let routes = [
-        (BLOCK, false),
-        (COMPANION, false),
-        (IMAGE, false),
-        (TEXT, true),
-    ];
+    let routes = [(BLOCK, false), (IMAGE, false), (TEXT, true)];
     check("pi", Some("pi"), &routes);
 }
 
@@ -377,12 +363,7 @@ fn pi_is_given_no_file_where_the_picture_shows() {
 /// them.
 #[test]
 fn claude_code_keeps_the_file_on_every_route() {
-    let routes = [
-        (BLOCK, true),
-        (COMPANION, true),
-        (IMAGE, true),
-        (TEXT, true),
-    ];
+    let routes = [(BLOCK, true), (IMAGE, true), (TEXT, true)];
     check("claude", Some("claude"), &routes);
 }
 
@@ -390,13 +371,7 @@ fn claude_code_keeps_the_file_on_every_route() {
 /// included.
 #[test]
 fn an_unknown_client_keeps_the_file_on_every_route() {
-    let routes = [
-        (BLOCK, true),
-        (COMPANION, true),
-        (IMAGE, true),
-        (TEXT, true),
-        (&[][..], true),
-    ];
+    let routes = [(BLOCK, true), (IMAGE, true), (TEXT, true), (&[][..], true)];
     check("unnamed", None, &routes);
     for name in ["", "Codex", "opencode ", "other"] {
         check("other", Some(name), &routes);
@@ -413,14 +388,9 @@ fn open_in_a_session_keeps_the_file_on_every_route() {
     let card = pi_card(&dir, IMAGE);
     let id = card["card"].as_str().unwrap();
     let line = format!("\n  PNG: {}/cards/", planted_cache(&dir).display());
-    for route in [BLOCK, IMAGE, TEXT, COMPANION] {
+    for route in [BLOCK, IMAGE, TEXT] {
         let text = said(&dir, &["open", id], route, "");
         assert!(text.contains(&line), "{route:?}: {text}");
-        assert_eq!(
-            text.contains("The PNG path above is for reference."),
-            route == COMPANION,
-            "{route:?}: {text}"
-        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -534,5 +504,89 @@ fn an_omni_card_leaves_no_row_on_disk_and_opens_as_drawn_after_its_session() {
         .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
         .collect();
     assert_eq!(left.len(), 1, "no new card was drawn");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The real `tiles open` window on macOS, with its Download button pressed
+/// by the window itself (`TILES_WINDOW_PRESS=save`, which only this check
+/// sets): the window must come up, and the card's PNG land in the
+/// Downloads folder of a throwaway home. CI runs it on a throwaway macOS
+/// runner with `TILES_WINDOW_TEST` set; anywhere else it does nothing.
+#[test]
+#[ignore = "opens a window: run by CI's window step on a throwaway macOS runner"]
+#[cfg(target_os = "macos")]
+fn the_real_window_saves_the_card_when_its_download_button_is_pressed() {
+    use std::time::{Duration, Instant};
+
+    if std::env::var_os("TILES_WINDOW_TEST").is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("tiles-open-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let intent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+    let card: serde_json::Value = serde_json::from_str(&tiles(
+        &dir,
+        &["card", intent.to_str().unwrap()],
+        Some("image"),
+    ))
+    .unwrap();
+    let id = card["card"].as_str().unwrap();
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let started = Instant::now();
+    let out = Command::new(TILES)
+        .args(["open", id])
+        .env("TILES_CACHE_DIR", dir.join("cache"))
+        .env("TILES_CONFIG_DIR", dir.join("config"))
+        .env("HOME", &home)
+        .env("TILES_WINDOW_PRESS", "save")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env_remove("TILES_THEME")
+        .env_remove("TILES_SESSION")
+        .env_remove("TILES_DRAW")
+        .env_remove("TILES_RUN")
+        .env_remove("TILES_WINDOW")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("Opened in a window of its own"), "{said}");
+    println!("the window was up after {:?}", started.elapsed());
+    // `Card <id> in <theme>: <path>`: the picture the window shows.
+    let shown = said
+        .lines()
+        .next()
+        .and_then(|l| l.split_once(": "))
+        .map_or_else(|| panic!("{said}"), |(_, p)| std::fs::read(p).unwrap());
+    let downloads = home.join("Downloads");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let saved: Vec<Vec<u8>> = std::fs::read_dir(&downloads)
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "png"))
+                    .filter_map(|p| std::fs::read(p).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if saved.contains(&shown) {
+            assert_eq!(saved.len(), 1, "one press, one file");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the Download press saved no copy of the card in {} ({} file(s) there)",
+            downloads.display(),
+            saved.len()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    println!("the card was saved after {:?}", started.elapsed());
     let _ = std::fs::remove_dir_all(&dir);
 }

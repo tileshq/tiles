@@ -7,7 +7,7 @@
 use skia_safe::Rect;
 use tiles_intent::{Cell, Intent, IntentError, Total};
 
-use super::{Ctx, MIDDLE, f};
+use super::{Ctx, Flex, MIDDLE, f};
 use crate::format::NumberFormat;
 use crate::scale::Linear;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
@@ -23,6 +23,9 @@ const GAP: f32 = 14.0;
 const GAP_MIN: f32 = 8.0;
 /// A row's height over the tokens' row step, so a chip has room.
 const ROW_EXTRA: f32 = 4.0;
+/// How far apart an asked height spreads the rows at most, as a multiple of
+/// their own height.
+const ROW_SPREAD: f32 = 2.0;
 /// The bar's length: what it starts at, the least it keeps and the most it
 /// grows to when the card has room.
 const BAR: f32 = 96.0;
@@ -275,9 +278,16 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
     let total = total_row(intent);
     // The rows the title names lead (M10), then the rest by the measure,
     // largest first; a row with no value goes last, and ties keep the
-    // order sent.
+    // order sent. The order follows the rows the call named and the
+    // colour the highlight, so a focus moves no row (ADR-078).
     let mut order: Vec<usize> = (0..intent.table.rows.len())
         .filter(|r| Some(*r) != total)
+        .collect();
+    let leads: Vec<bool> = intent
+        .table
+        .rows
+        .iter()
+        .map(|row| c.leads(&row[xc].label()))
         .collect();
     let marked: Vec<bool> = intent
         .table
@@ -291,7 +301,7 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
             intent.table.rows[a][yc].number(),
             intent.table.rows[b][yc].number(),
         );
-        named(b).cmp(&named(a)).then_with(|| match (va, vb) {
+        leads[b].cmp(&leads[a]).then_with(|| match (va, vb) {
             (Some(va), Some(vb)) => vb.total_cmp(&va),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -450,7 +460,17 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
     // Text cut to its column.
     let names_shown = c.fit_all(&names, bold, cols[0].width / c.width);
 
-    let row = c.t.marks.row_step + ROW_EXTRA;
+    // An asked height spreads the rows, never closer than they stand and
+    // at most twice as far apart: a table has rows to read, not a plot to
+    // fill.
+    let own = c.t.marks.row_step + ROW_EXTRA;
+    let row = c.flex(Flex {
+        natural: own,
+        per: f(shown.len()).max(1.0),
+        least: own,
+        most: own * ROW_SPREAD,
+        whole: false,
+    });
     let head_h = c.t.marks.row_step;
     let top = c.top;
     let base = |y: f32, style: Style| y + (MIDDLE * style.size).round();
@@ -750,19 +770,27 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
                 fade(c);
             }
         }
-        // A row that draws no mark, such as the total, still answers hover
-        // and lists its values for the result, from an undrawn target over
-        // the row.
-        if !c.items[marks_from..].iter().any(|m| m.part == Part::Mark) {
-            let shape = Shape::Rect {
-                rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
-                radius: 0.0,
-                corners: Corners::All,
-            };
-            c.items.push(
-                Item::new(Part::Hit, shape, Emphasis::Grid, c.pal.grid).datum(r, tip.clone()),
-            );
-        }
+        // Every row answers hover across its whole width, from an undrawn
+        // target over the row: a table names each value by its row's name,
+        // so the name answers as the value does, and a row that draws no
+        // mark, such as the total, still answers and lists its values for
+        // the result. The smallest target under a pointer wins
+        // (`hit::hit_at`), so a bar and a trend line still answer where
+        // they are drawn. The target is in its row's mark colour, which the
+        // tooltip's swatch takes; a row with no mark has none to give.
+        let marked = c.items[marks_from..].iter().any(|m| m.part == Part::Mark);
+        let (e, col) = if marked {
+            c.mark_color(hl)
+        } else {
+            (Emphasis::Grid, c.pal.grid)
+        };
+        let shape = Shape::Rect {
+            rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
+            radius: 0.0,
+            corners: Corners::All,
+        };
+        c.items
+            .push(Item::new(Part::Hit, shape, e, col).datum(r, tip.clone()));
     }
     let height = head_h + row * f(shown.len());
     c.plot = Rect::from_xywh(c.left, top, c.width, height);

@@ -307,16 +307,22 @@ pub struct Plain {
 /// The terminals that are not sent the kitty graphics question. Each draws
 /// text whatever it would answer ([`detect`] reads that answer only where
 /// nothing names the terminal and no multiplexer drops graphics), so the
-/// question can only show. [`plain`] says which one this is; a terminal not
+/// question can only show. The one exception is a stale `TMUX` (a terminal
+/// opened from a tmux shell): the terminal's own XTVERSION answer refutes it
+/// ([`STRAY_TMUX`]) and the terminal takes its own route, which needs no
+/// answer to that question. [`plain`] says which one this is; a terminal not
 /// here is sent all of [`QUERIES`].
 mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
     /// tmux, which takes the question as the pane's title and shows it in
-    /// the status line.
+    /// the status line. It answers none of the XTGETTCAP questions (tmux
+    /// 3.4 sends nothing back), and GNU screen started from its shell keeps
+    /// TMUX and is named tmux too, so it is asked no DCS string, which
+    /// screen would print.
     pub const TMUX: Plain = Plain {
         name: "tmux",
-        asked: QUERIES_NO_GRAPHICS,
+        asked: QUERIES_NO_DCS,
     };
     /// GNU screen, which passes no graphics, writes a DCS string's body to
     /// the terminal it runs in as text, and answers DA1 alone.
@@ -459,52 +465,6 @@ impl Replies {
     }
 }
 
-/// The question `tiles run` asks just before the wrapper starts the
-/// harness: where the cursor is (`CSI 6 n`), with device attributes after
-/// it, whose reply ends the answer whether or not the terminal reported its
-/// cursor. It is not one of [`QUERIES`]: the cursor stands where it is only
-/// once Tiles' own lines are on the screen.
-pub const CURSOR_QUESTION: &str = "\x1b[6n\x1b[c";
-
-/// The last cursor position report (`CSI row ; col R`) in `bytes`: where it
-/// is, and the row and column from 0, each at most `u16::MAX - 1`. A report
-/// of row or column 0, or of no number, is none.
-#[must_use]
-pub fn cursor_report(bytes: &[u8]) -> Option<(std::ops::Range<usize>, (u16, u16))> {
-    let number = |digits: &[u8]| -> Option<u16> {
-        if digits.is_empty() || digits.len() > 5 || !digits.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        let n = std::str::from_utf8(digits).ok()?.parse::<u32>().ok()?;
-        u16::try_from(n).ok().filter(|n| *n > 0).map(|n| n - 1)
-    };
-    let mut found = None;
-    let mut at = 0;
-    while let Some(start) = bytes[at..]
-        .windows(2)
-        .position(|w| w == b"\x1b[")
-        .map(|n| at + n)
-    {
-        let params = start + 2;
-        let end = bytes[params..]
-            .iter()
-            .position(|b| !(b.is_ascii_digit() || *b == b';'))
-            .map(|n| params + n);
-        if let Some(end) = end
-            && bytes[end] == b'R'
-            && let Some((row, col)) = bytes[params..end]
-                .iter()
-                .position(|b| *b == b';')
-                .map(|n| bytes[params..end].split_at(n))
-            && let (Some(row), Some(col)) = (number(row), number(&col[1..]))
-        {
-            found = Some((start..end + 1, (row, col)));
-        }
-        at = start + 2;
-    }
-    found
-}
-
 /// One of the terminal's answers to Tiles' questions, at the start of what
 /// was read ([`answer`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -564,42 +524,116 @@ pub fn string_len(bytes: &[u8]) -> Option<usize> {
     bel.into_iter().chain(st).min().map(|n| n + 2)
 }
 
-/// Which wait read `bytes`, which says what happens to an answer cut by its
-/// end ([`Answer::Cut`]).
+/// Which wait read `bytes`, which says which answers [`typed`] takes out.
+/// In both, an answer cut by the end of `bytes` ([`Answer::Cut`]) stays
+/// with the keys, where it is: it may be a key pressed last, an Escape or
+/// Alt with `_`, and an answer's rest comes after it, to the composed
+/// screen's input, which reads the kept keys first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
     /// The first wait: only the answers to [`QUERIES`] are taken out, so a
     /// key typed before another answer, Alt and `_` among them, stays a key.
-    /// A cut answer is dropped: its rest arrives after Tiles lets go, and
-    /// would reach the agent as keys.
     First,
     /// The live stream: every answer but a status report
     /// ([`Answer::Status`]) is taken out, and a PM string stays whole, as the
-    /// router reads them. A cut answer stays with the keys, as its rest comes
-    /// in the same stream as them.
+    /// router reads them.
     Live,
 }
 
 /// The keys the person typed among `bytes`, the terminal's answers taken
 /// out, in the order they were typed: what Tiles read while it waited is
 /// passed on, never lost (ADR-109). `wait` says which answers ([`answer`])
-/// are taken out, only those to [`QUERIES`] for [`Wait::First`], and
-/// whether one cut by the end of `bytes` is dropped or kept ([`Wait`]).
+/// are taken out, only those to [`QUERIES`] for [`Wait::First`]. An answer
+/// cut by the end of `bytes` stays among the keys in both waits ([`Wait`]).
 #[must_use]
 pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
-    keys_and_cut(bytes, wait).0
+    keys_and_cut(bytes, wait, false).0
+}
+
+/// Keys kept while Tiles waited for the terminal's answers, over one wait
+/// or more, in the order they were typed (ADR-109), and how many of the
+/// last are an answer the last wait's end cut ([`Answer::Cut`]). Those
+/// are kept for the harness, where the composed screen's input joins
+/// them with their rest, but are no key the person is known to have
+/// typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    bytes: Vec<u8>,
+    cut: usize,
+}
+
+impl Kept {
+    /// Keeps the keys among `read`, which `wait` read ([`typed`]), after
+    /// those kept so far. An answer the last wait left cut is read again
+    /// with `read` when `read` holds its rest, which makes it whole and it
+    /// is taken out; otherwise it was keys, and stays so, and no key typed
+    /// after it is lost (ADR-109).
+    pub fn read(&mut self, read: &[u8], wait: Wait) {
+        let earlier = self.bytes.split_off(self.bytes.len() - self.cut);
+        let mut bytes = [&earlier[..], read].concat();
+        let joined = match answer(&bytes) {
+            Some(Answer::Cut) => true,
+            Some(Answer::Own(n)) => n > earlier.len() && asked(&bytes[..n]),
+            _ => false,
+        };
+        if !earlier.is_empty() && !read.is_empty() && !joined {
+            self.bytes.extend(earlier);
+            bytes = read.to_vec();
+        }
+        let (kept, _) = keys_and_cut(&bytes, wait, false);
+        let (before, cut) = keys_and_cut(&bytes, wait, true);
+        self.cut = cut.map_or(0, |_| kept.len() - before.len());
+        self.bytes.extend(kept);
+    }
+
+    /// Keeps `keys`, typed before Tiles asked ([`typed_ahead`]), after
+    /// those kept so far.
+    pub fn push(&mut self, keys: &[u8]) {
+        if !keys.is_empty() {
+            self.cut = 0;
+        }
+        self.bytes.extend_from_slice(keys);
+    }
+
+    /// Keeps what `later` kept after those kept so far.
+    pub fn append(&mut self, later: Self) {
+        if !later.bytes.is_empty() {
+            self.cut = later.cut;
+        }
+        self.bytes.extend(later.bytes);
+    }
+
+    /// Whether the person typed a key among those kept: an answer the
+    /// last wait's end cut, alone, is none.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.bytes.len() > self.cut
+    }
+
+    /// The kept bytes, keys and a cut answer, in order.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The kept bytes, for the harness.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
 }
 
 /// [`typed`], and where an answer cut by the end of `bytes` starts, if one
-/// does: only [`Wait::First`] cuts one.
-fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
+/// does. With `hand_on` the cut piece is left out of the keys, for the read
+/// after it ([`typed_ahead`]); without it, it stays among them where it is.
+fn keys_and_cut(bytes: &[u8], wait: Wait, hand_on: bool) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
         let rest = &bytes[i..];
         match answer(rest) {
             Some(Answer::Own(n)) if wait == Wait::Live || asked(&rest[..n]) => i += n,
-            Some(Answer::Cut) if wait == Wait::First => return (keys, Some(i)),
+            Some(Answer::Cut) if hand_on => return (keys, Some(i)),
             _ => {
                 let n = match wait {
                     Wait::First => 1,
@@ -622,7 +656,7 @@ fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
 /// pressed alone (ADR-149).
 #[must_use]
 pub fn typed_ahead(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let (keys, cut) = keys_and_cut(bytes, Wait::First);
+    let (keys, cut) = keys_and_cut(bytes, Wait::First, true);
     (keys, cut.map_or_else(Vec::new, |at| bytes[at..].to_vec()))
 }
 
@@ -714,9 +748,12 @@ pub enum CellSource {
     /// The window size in pixels over its rows and columns (`TIOCGWINSZ`).
     WindowSize,
     /// The window size, read as points and multiplied by the scale: Warp
-    /// reports it in points at every font, and so did any terminal whose
-    /// cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
+    /// and VS Code report it in points at every font, and so did any
+    /// terminal whose cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
     WindowPoints,
+    /// The terminal's `CSI 16 t` reply, read as CSS pixels and multiplied by
+    /// the scale: VS Code's xterm.js answers in CSS pixels at every font.
+    ReplyCss,
 }
 
 impl CellSource {
@@ -730,6 +767,7 @@ impl CellSource {
             }
             CellSource::WindowSize => "the window size in pixels",
             CellSource::WindowPoints => "the window size, read as points",
+            CellSource::ReplyCss => "the terminal's cell-size reply, read as points",
         }
     }
 }
@@ -878,7 +916,9 @@ pub fn scale(
 /// beside the window, else the window size (`TIOCGWINSZ` over rows and
 /// columns), read as points in Warp, which reports points at every font,
 /// and elsewhere when a cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
-/// `None` leaves the MCP server's default.
+/// VS Code's xterm.js gives both in CSS pixels at every font (7 by 14 for a
+/// cell of 14 by 28 device px on a 2x display), so there both are read as
+/// points. `None` leaves the MCP server's default.
 #[must_use]
 pub fn cell_px(
     terminal: Terminal,
@@ -888,9 +928,6 @@ pub fn cell_px(
 ) -> Option<((u16, u16), CellSource)> {
     let usable = |(w, h): (u16, u16)| w >= 4 && h >= 8;
     let window = window.filter(|(w, h)| *w > 0 && *h > 0);
-    if let Some(c) = reply.filter(|c| usable(*c)) {
-        return Some(reply_cell(c, window.filter(|c| usable(*c))));
-    }
     let times = |v: u16| {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped first.
         let px = (f32::from(v) * scale)
@@ -898,8 +935,16 @@ pub fn cell_px(
             .clamp(1.0, f32::from(u16::MAX)) as u16;
         px
     };
+    let css = terminal == Terminal::Vscode;
+    if let Some(c) = reply.filter(|c| usable(*c)) {
+        if css {
+            let c = (times(c.0), times(c.1));
+            return usable(c).then_some((c, CellSource::ReplyCss));
+        }
+        return Some(reply_cell(c, window.filter(|c| usable(*c))));
+    }
     let (w, h) = window?;
-    if terminal == Terminal::Warp || f32::from(h) / scale < MIN_CELL_CSS_HEIGHT {
+    if terminal == Terminal::Warp || css || f32::from(h) / scale < MIN_CELL_CSS_HEIGHT {
         let c = (times(w), times(h));
         return usable(c).then_some((c, CellSource::WindowPoints));
     }
@@ -918,7 +963,8 @@ pub struct Detected {
     /// Why, in one line.
     pub reason: String,
     /// Variables that named a multiplexer and were not counted, and why
-    /// ([`STRAY_HERDR`]); the trace's session line says so too.
+    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`], [`STRAY_TMUX`]); the
+    /// trace's session line says so too.
     pub ignored: Option<&'static str>,
 }
 
@@ -936,6 +982,16 @@ impl fmt::Display for Detected {
 /// herdr answers it as libghostty, so the herdr pane is not this terminal.
 pub const STRAY_HERDR: &str =
     "HERDR_* ignored: Ghostty answered XTVERSION itself, where herdr answers libghostty";
+
+/// Why `HERDR_*` was not counted: a terminal Tiles does not know gave no
+/// libghostty XTVERSION answer, which herdr always gives, so no herdr pane
+/// is between.
+pub const STRAY_HERDR_UNKNOWN: &str = "HERDR_* ignored: a terminal Tiles does not know gave no libghostty XTVERSION answer, which herdr always gives";
+
+/// Why `TMUX` was not counted: the terminal answered XTVERSION with its own
+/// name, and tmux answers it as tmux, so no tmux pane is between.
+pub const STRAY_TMUX: &str =
+    "TMUX ignored: the terminal answered XTVERSION itself, where tmux answers tmux";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -994,13 +1050,59 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     Some(found)
 }
 
+/// The terminal a herdr pane runs in, by a variable of its own that herdr
+/// leaves in the pane: herdr sets `TERM` and `TERM_PROGRAM` itself and takes
+/// out `KITTY_WINDOW_ID`, `WEZTERM_PANE` and `ITERM_SESSION_ID`, but keeps the
+/// rest of the shell it was started from (herdr 0.9.5, read in a lab on
+/// 29 December 2026). Ghostty's and Warp's are read by `terminal_from_env`
+/// already; Terminal.app is named last, by the bundle macOS starts its
+/// shells from, since a terminal started from one of them keeps it. herdr
+/// answers the terminal's questions itself, so these are all that names it
+/// (ADR-236). Only an unknown terminal no override names, in a herdr pane,
+/// is named so.
+fn behind_herdr(
+    env: &dyn Fn(&str) -> Option<String>,
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: Option<Terminal>,
+) -> Option<(Terminal, &'static str)> {
+    let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
+    if multiplexer != Some(Multiplexer::Herdr) || terminal != Terminal::Unknown || forced.is_some()
+    {
+        None
+    } else if has("REX_BLOCK") || has("REX_BIN_DIR") || has("REX_SESSION") {
+        Some((Terminal::Rex, "REX_* left in the herdr pane"))
+    } else if has("KITTY_PID") || has("KITTY_PUBLIC_KEY") {
+        Some((Terminal::Kitty, "KITTY_PID left in the herdr pane"))
+    } else if has("WEZTERM_UNIX_SOCKET") || has("WEZTERM_EXECUTABLE") {
+        Some((
+            Terminal::Wezterm,
+            "WEZTERM_UNIX_SOCKET left in the herdr pane",
+        ))
+    } else if env("__CFBundleIdentifier").is_some_and(|b| b == "com.apple.Terminal") {
+        Some((
+            Terminal::AppleTerminal,
+            "__CFBundleIdentifier=com.apple.Terminal left in the herdr pane",
+        ))
+    } else {
+        None
+    }
+}
+
+/// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
+/// its panes.
+fn tmux_names_itself(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("tmux"))
+        || env("TERM").is_some_and(|t| t.to_ascii_lowercase().starts_with("tmux"))
+}
+
 fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiplexer> {
     let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
     let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
     let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
     // Innermost first: a multiplexer inherits the variables of the one it
     // runs in, but sets TERM_PROGRAM or TERM itself.
-    if program == "tmux" || term.starts_with("tmux") {
+    if tmux_names_itself(env) {
         Some(Multiplexer::Tmux)
     } else if program == "herdr" {
         Some(Multiplexer::Herdr)
@@ -1015,6 +1117,18 @@ fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiple
     }
 }
 
+/// Each terminal that names itself in its XTVERSION answer, by how the
+/// answer starts.
+const NAMES: [(&str, Terminal); 7] = [
+    ("kitty", Terminal::Kitty),
+    ("ghostty", Terminal::Ghostty),
+    ("iterm2", Terminal::Iterm2),
+    ("wezterm", Terminal::Wezterm),
+    ("foot", Terminal::Foot),
+    ("xterm(", Terminal::Xterm),
+    ("rex ", Terminal::Rex),
+];
+
 fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
     let name = r.xtversion.as_deref()?.to_ascii_lowercase();
     if name.contains("libghostty") {
@@ -1022,18 +1136,135 @@ fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
         // the terminal.
         return None;
     }
-    [
-        ("kitty", Terminal::Kitty),
-        ("ghostty", Terminal::Ghostty),
-        ("iterm2", Terminal::Iterm2),
-        ("wezterm", Terminal::Wezterm),
-        ("foot", Terminal::Foot),
-        ("xterm", Terminal::Xterm),
-        ("rex ", Terminal::Rex),
-    ]
-    .into_iter()
-    .find(|(n, _)| name.starts_with(n))
-    .map(|(_, t)| t)
+    NAMES
+        .into_iter()
+        .find(|(n, _)| name.starts_with(n))
+        .map(|(_, t)| t)
+}
+
+/// Whether the first round `r`, answered to its end, says the terminal is
+/// not `named`, one its variables name: `named` gives its own name to
+/// XTVERSION, and this answer gives another, as a terminal opened from
+/// `named`'s shell does with the variables it inherited.
+fn refutes(r: &Replies, named: Terminal) -> bool {
+    r.complete
+        && NAMES.iter().any(|(_, t)| *t == named)
+        && r.xtversion
+            .as_deref()
+            .is_some_and(|v| !v.to_ascii_lowercase().contains("libghostty"))
+        && terminal_from_replies(r) != Some(named)
+}
+
+/// The terminal no override names, and why: the one its variables name,
+/// unless its own XTVERSION answer in `replies` says otherwise with no
+/// multiplexer `between` ([`refutes`]), when it is known by its answers
+/// alone, as a terminal that inherited another's variables is.
+fn found_terminal(
+    env: &dyn Fn(&str) -> Option<String>,
+    replies: Option<&Replies>,
+    between: bool,
+) -> (Terminal, String) {
+    let from_env = terminal_from_env(env);
+    let refuted = !between && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
+    let (terminal, mut reason) = if let Some((t, why)) = from_env.filter(|_| !refuted) {
+        (t, why.to_string())
+    } else if let Some(t) = replies.and_then(terminal_from_replies) {
+        (t, "XTVERSION reply".to_string())
+    } else {
+        (Terminal::Unknown, "nothing identified it".to_string())
+    };
+    if let Some((t, _)) = from_env.filter(|_| refuted) {
+        reason.push_str("; its XTVERSION answer is not ");
+        reason.push_str(t.name());
+        reason.push_str("'s, whose variables it has");
+    }
+    (terminal, reason)
+}
+
+/// `terminal`'s own route ([`Terminal::native_route`]), but for a VS Code
+/// whose first round, answered to its end, names no kitty graphics, the
+/// sixel route when it names sixel and the text route when it names neither.
+/// VS Code draws pictures only with `terminal.integrated.enableImages` on;
+/// with it off, it names neither, and a picture sent there is never shown.
+/// A kitty graphics picture sent to one that names sixel alone is never shown
+/// either. A terminal the person named (`forced`), or one with a multiplexer
+/// `between` it and Tiles, which answers for it, keeps its route. A terminal
+/// Tiles does not know is routed by what its replies list.
+fn native_route(
+    terminal: Terminal,
+    forced: Option<Terminal>,
+    between: bool,
+    replies: Option<&Replies>,
+    reason: &mut String,
+) -> Route {
+    if terminal == Terminal::Vscode
+        && forced.is_none()
+        && !between
+        && let Some(r) = replies.filter(|r| r.complete && !r.kitty_graphics)
+    {
+        if r.sixel {
+            reason.push_str("; it answered sixel but not kitty graphics");
+            return Route::Sixel;
+        }
+        reason.push_str(
+            "; it answered neither kitty graphics nor sixel \
+             (VS Code's terminal.integrated.enableImages is off)",
+        );
+        return Route::Text;
+    }
+    if terminal == Terminal::Unknown
+        && let Some(r) = replies
+    {
+        if r.kitty_graphics {
+            reason.push_str("; answered the kitty graphics query");
+            return Route::KittyPrecut;
+        }
+        if r.sixel {
+            reason.push_str("; device attributes list sixel");
+            return Route::Sixel;
+        }
+    }
+    terminal.native_route()
+}
+
+/// The route a card takes through the multiplexer between, and why, where
+/// it is not the terminal's own (ADR-236).
+fn through(
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: bool,
+    replies: Option<&Replies>,
+    route: Route,
+) -> Option<(Route, &'static str)> {
+    match multiplexer {
+        // herdr leaves the kitty graphics query unanswered where its own
+        // kitty graphics are off (`terminal.kitty_graphics = false`); it
+        // answers it itself otherwise, whatever the terminal.
+        Some(Multiplexer::Herdr)
+            if (route.draws_images() || terminal == Terminal::Unknown)
+                && replies.is_some_and(|r| r.complete && !r.kitty_graphics) =>
+        {
+            Some((
+                Route::Text,
+                "; herdr answered no kitty graphics query, so its kitty graphics are off",
+            ))
+        }
+        // A terminal nothing names behind herdr is drawn as herdr draws.
+        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && !forced => {
+            Some((Route::KittyPrecut, "; herdr passes kitty graphics through"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::Sixel => {
+            Some((Route::Text, "; herdr passes no sixel"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => Some((
+            Route::KittyPrecut,
+            "; herdr ignores the placeholder row mark",
+        )),
+        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
+            Some((Route::Text, "; the multiplexer passes no graphics"))
+        }
+        _ => None,
+    }
 }
 
 /// Detects the terminal and route from the environment (`env` looks up one
@@ -1063,6 +1294,17 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR);
     }
+    // The same for a terminal opened from a shell in a tmux pane: it keeps
+    // TMUX but sets its own TERM_PROGRAM and TERM. tmux answers XTVERSION
+    // itself, as tmux (read above), so a terminal's own answer proves no
+    // tmux pane is between.
+    if multiplexer == Some(Multiplexer::Tmux)
+        && !tmux_names_itself(env)
+        && replies.and_then(terminal_from_replies).is_some()
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_TMUX);
+    }
     let forced_terminal = match env(ENV_TERMINAL).filter(|v| !v.is_empty()) {
         Some(name) => Some(Terminal::from_name(&name).ok_or_else(|| {
             BadOverride(format!(
@@ -1083,41 +1325,43 @@ pub fn detect(
         })?),
         None => None,
     };
-    let (terminal, mut reason) = if let Some(t) = forced_terminal {
-        (t, format!("{ENV_TERMINAL} override"))
-    } else if let Some((t, why)) = terminal_from_env(env) {
-        (t, why.to_string())
-    } else if let Some(t) = replies.and_then(terminal_from_replies) {
-        (t, "XTVERSION reply".to_string())
-    } else {
-        (Terminal::Unknown, "nothing identified it".to_string())
+    let (mut terminal, mut reason) = match forced_terminal {
+        Some(t) => (t, format!("{ENV_TERMINAL} override")),
+        None => found_terminal(env, replies, multiplexer.is_some()),
     };
-    let mut route = terminal.native_route();
-    if terminal == Terminal::Unknown
-        && let Some(r) = replies
+    // herdr always answers XTVERSION as libghostty, so a terminal Tiles does
+    // not know that answered otherwise, or not at all, has no herdr pane
+    // between: its HERDR_* and TERM_PROGRAM are the launching shell's.
+    if multiplexer == Some(Multiplexer::Herdr)
+        && terminal == Terminal::Unknown
+        && replies.is_some_and(|r| {
+            !r.xtversion
+                .as_deref()
+                .is_some_and(|v| v.to_ascii_lowercase().contains("libghostty"))
+        })
     {
-        if r.kitty_graphics {
-            route = Route::KittyPrecut;
-            reason.push_str("; answered the kitty graphics query");
-        } else if r.sixel {
-            route = Route::Sixel;
-            reason.push_str("; device attributes list sixel");
-        }
+        multiplexer = None;
+        ignored = Some(STRAY_HERDR_UNKNOWN);
     }
-    match multiplexer {
-        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && forced_terminal.is_none() => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr passes kitty graphics through");
-        }
-        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr ignores the placeholder row mark");
-        }
-        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
-            route = Route::Text;
-            reason.push_str("; the multiplexer passes no graphics");
-        }
-        _ => {}
+    if let Some((t, why)) = behind_herdr(env, multiplexer, terminal, forced_terminal) {
+        (terminal, reason) = (t, why.to_string());
+    }
+    let mut route = native_route(
+        terminal,
+        forced_terminal,
+        multiplexer.is_some(),
+        replies,
+        &mut reason,
+    );
+    if let Some((r, why)) = through(
+        multiplexer,
+        terminal,
+        forced_terminal.is_some(),
+        replies,
+        route,
+    ) {
+        route = r;
+        reason.push_str(why);
     }
     if let Some(why) = ignored {
         reason.push_str("; ");
@@ -1125,7 +1369,11 @@ pub fn detect(
     }
     if let Some(r) = forced_route {
         route = r;
-        reason = format!("{ENV_ROUTE} override");
+        reason = if forced_terminal.is_some() {
+            format!("{ENV_ROUTE} override; {ENV_TERMINAL} override")
+        } else {
+            format!("{ENV_ROUTE} override")
+        };
     }
     Ok(Detected {
         terminal,
@@ -1198,8 +1446,10 @@ mod tests {
         assert!(d.reason.contains("herdr"));
     }
 
+    /// A pane whose terminal nothing names is drawn as herdr draws: herdr
+    /// passes kitty graphics on, as v0.3.3 drew there.
     #[test]
-    fn herdr_hiding_the_outer_terminal_still_draws() {
+    fn a_multiplexer_pane_that_names_no_terminal_still_draws() {
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
@@ -1209,9 +1459,138 @@ mod tests {
                 Route::KittyPrecut
             )
         );
-        let r = Replies::parse(b"\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), Some(&r)).unwrap();
         assert_eq!(d.route, Route::KittyPrecut);
+        // A terminal the person named is drawn as that terminal draws.
+        let named = [("TERM_PROGRAM", "herdr"), ("TILES_TERMINAL", "kitty")];
+        let d = detect(&env(&named), Some(&r)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Kitty, Route::KittyPrecut));
+    }
+
+    /// The variables a herdr 0.9.5 pane kept of the shell it was started
+    /// from, read in a lab on 29 December 2026, name the terminal behind it;
+    /// those it takes out name none.
+    #[test]
+    fn the_terminal_behind_a_multiplexer_is_named_by_what_it_leaves() {
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        for (left, terminal, route) in [
+            (
+                &[("REX_BLOCK", "b1")][..],
+                Terminal::Rex,
+                Route::KittyPrecut,
+            ),
+            (&[("REX_BIN_DIR", "/r")], Terminal::Rex, Route::KittyPrecut),
+            (&[("REX_SESSION", "s")], Terminal::Rex, Route::KittyPrecut),
+            (&[("KITTY_PID", "42")], Terminal::Kitty, Route::KittyPrecut),
+            (
+                &[("KITTY_PUBLIC_KEY", "k")],
+                Terminal::Kitty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_UNIX_SOCKET", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_EXECUTABLE", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WARP_SESSION_ID", "w")],
+                Terminal::Warp,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ALACRITTY_WINDOW_ID", "5")],
+                Terminal::Alacritty,
+                Route::Text,
+            ),
+            (&[("VTE_VERSION", "7600")], Terminal::Vte, Route::Text),
+            (
+                &[("__CFBundleIdentifier", "com.apple.Terminal")],
+                Terminal::AppleTerminal,
+                Route::Text,
+            ),
+            // A terminal started from a Terminal.app shell keeps its bundle.
+            (
+                &[
+                    ("REX_BLOCK", "b1"),
+                    ("__CFBundleIdentifier", "com.apple.Terminal"),
+                ],
+                Terminal::Rex,
+                Route::KittyPrecut,
+            ),
+            // Ghostty's own variable wins over a stray one of Rex's.
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g"), ("REX_BLOCK", "b1")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("TERM_SESSION_ID", "t")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ITERM_PROFILE", "p")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+        ] {
+            let mut pairs = pane.to_vec();
+            pairs.extend_from_slice(left);
+            let d = detect(&env(&pairs), None).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route),
+                (terminal, Some(Multiplexer::Herdr), route),
+                "{left:?}: {d}"
+            );
+        }
+        // Outside herdr they name nothing.
+        for alone in [
+            "REX_BLOCK",
+            "KITTY_PID",
+            "WEZTERM_UNIX_SOCKET",
+            "__CFBundleIdentifier",
+        ] {
+            assert_eq!(terminal(&[(alone, "x")]), Terminal::Unknown, "{alone}");
+            assert_eq!(
+                terminal(&[(alone, "x"), ("TMUX", "/t,1,0")]),
+                Terminal::Unknown,
+                "{alone}"
+            );
+        }
+    }
+
+    /// herdr with `terminal.kitty_graphics = false` leaves the kitty
+    /// graphics query unanswered and draws no picture.
+    #[test]
+    fn a_multiplexer_with_its_kitty_graphics_off_is_drawn_as_text() {
+        let pane = [("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b1")];
+        let off = Replies::parse(b"\x1bP>|libghostty\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pane), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Rex, Route::Text));
+        assert!(
+            d.reason.ends_with("so its kitty graphics are off"),
+            "{}",
+            d.reason
+        );
+        let d = detect(&env(&pane[..1]), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
+        // Answers cut short by the time-out say nothing of it.
+        let cut = Replies::parse(b"\x1bP>|libghostty\x1b\\");
+        assert_eq!(
+            detect(&env(&pane), Some(&cut)).unwrap().route,
+            Route::KittyPrecut
+        );
     }
 
     /// The variables of a herdr pane, as herdr sets them in its own panes.
@@ -1295,6 +1674,67 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_is_alone() {
+        // Konsole started from a shell in a herdr pane keeps its HERDR_*
+        // and answers XTVERSION with its own name, as herdr never does.
+        let mut pairs = vec![("TERM", "xterm-256color")];
+        pairs.extend(HERDR_PANE);
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let d = detect(&env(&pairs), Some(&konsole)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.ignored),
+            (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN))
+        );
+        assert!(
+            d.reason.contains(super::STRAY_HERDR_UNKNOWN),
+            "{}",
+            d.reason
+        );
+        let only_pane = [("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1-t1-p2")];
+        // Konsole sets no TERM_PROGRAM, so it keeps the pane's herdr one; an
+        // answer with no XTVERSION is no herdr answer either.
+        let mut named = pairs.clone();
+        named.push(("TERM_PROGRAM", "herdr"));
+        let unnamed = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c");
+        for (pairs, r) in [
+            (&only_pane[..], &konsole),
+            (&named[..], &konsole),
+            (&named[..], &unnamed),
+            (&only_pane[..], &unnamed),
+        ] {
+            let d = detect(&env(pairs), Some(r)).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.ignored),
+                (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN)),
+                "{pairs:?} {r:?}"
+            );
+        }
+        // herdr's own libghostty answer, or no answer read, keeps herdr and
+        // its pre-cut route.
+        let herdr = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c");
+        for (pairs, r) in [
+            (&only_pane[..], Some(&herdr)),
+            (&pairs[..], Some(&herdr)),
+            (&named[..], Some(&herdr)),
+            (&pairs[..], None),
+            (&named[..], None),
+        ] {
+            let d = detect(&env(pairs), r).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route, d.ignored),
+                (
+                    Terminal::Unknown,
+                    Some(Multiplexer::Herdr),
+                    Route::KittyPrecut,
+                    None
+                ),
+                "{pairs:?} {r:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_innermost_multiplexer_wins() {
         let tmux_in_herdr = [
             ("TERM_PROGRAM", "tmux"),
@@ -1337,6 +1777,45 @@ mod tests {
             ]),
             Route::Text
         );
+    }
+
+    #[test]
+    fn a_ghostty_opened_from_a_tmux_shell_is_ghostty_alone() {
+        // Ghostty started from a shell in a tmux pane sets its own TERM and
+        // TERM_PROGRAM and keeps the pane's TMUX.
+        let pairs = [
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "ghostty"),
+            ("TMUX", "/stale,1,0"),
+        ];
+        let r = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route, d.ignored),
+            (
+                Terminal::Ghostty,
+                None,
+                Route::KittyPlaceholders,
+                Some(super::STRAY_TMUX)
+            )
+        );
+        assert!(d.reason.contains(super::STRAY_TMUX), "{}", d.reason);
+        // In a real tmux pane tmux answers XTVERSION itself.
+        let r = Replies::parse(b"\x1bP>|tmux 3.4\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.multiplexer, d.route, d.ignored),
+            (Some(Multiplexer::Tmux), Route::Text, None)
+        );
+        // With no answer nothing proves the pane is not there.
+        let r = Replies::parse(b"\x1b[?62;22c");
+        for r in [Some(&r), None] {
+            let d = detect(&env(&pairs), r).unwrap();
+            assert_eq!(
+                (d.multiplexer, d.route, d.ignored),
+                (Some(Multiplexer::Tmux), Route::Text, None)
+            );
+        }
     }
 
     #[test]
@@ -1389,6 +1868,85 @@ mod tests {
         );
         let r = Replies::parse(b"\x1b[?62;4c");
         assert_eq!(detect(&env(&[]), Some(&r)).unwrap().route, Route::Sixel);
+    }
+
+    #[test]
+    fn a_terminal_opened_from_another_s_shell_is_known_by_its_own_answers() {
+        // Konsole 23.08.5 started from a shell in kitty keeps KITTY_WINDOW_ID
+        // and answers XTVERSION with its own name: its answers pick the route.
+        let kitty_shell = [
+            ("TERM", "xterm-256color"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KONSOLE_VERSION", "230805"),
+        ];
+        for (bytes, route) in [
+            (
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c"[..],
+                Route::KittyPrecut,
+            ),
+            (b"\x1bP>|mlterm 3.9.3\x1b\\\x1b[?63;1;4c", Route::Sixel),
+            (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1c", Route::Text),
+            // VS Code's xterm.js, opened from kitty, is not xterm.
+            (
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c",
+                Route::KittyPrecut,
+            ),
+        ] {
+            let r = Replies::parse(bytes);
+            let d = detect(&env(&kitty_shell), Some(&r)).unwrap();
+            assert_eq!((d.terminal, d.route), (Terminal::Unknown, route), "{r:?}");
+            assert!(d.reason.contains("is not kitty's"), "{}", d.reason);
+        }
+        // One Tiles knows by its answer is that one: xterm by its own form.
+        let xterm = Replies::parse(b"\x1bP>|XTerm(390)\x1b\\\x1b[?64;1;2;4c");
+        let d = detect(&env(&kitty_shell), Some(&xterm)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Xterm, Route::Text));
+        let ghostty = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&kitty_shell), Some(&ghostty)).unwrap();
+        assert_eq!(
+            (d.terminal, d.route),
+            (Terminal::Ghostty, Route::KittyPlaceholders)
+        );
+        // kitty's own answer, no XTVERSION, answers the time-out cut, a
+        // terminal or route the person named, or a multiplexer between, leave
+        // the terminal its variables name.
+        let own = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c");
+        let unnamed = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c");
+        let cut = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\");
+        for r in [&own, &unnamed, &cut] {
+            let d = detect(&env(&kitty_shell), Some(r)).unwrap();
+            assert_eq!(
+                (d.terminal, d.route),
+                (Terminal::Kitty, Route::KittyPlaceholders),
+                "{r:?}"
+            );
+        }
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let named = [("KITTY_WINDOW_ID", "1"), ("TILES_TERMINAL", "kitty")];
+        assert_eq!(
+            detect(&env(&named), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        let routed = [
+            ("KITTY_WINDOW_ID", "1"),
+            ("TILES_ROUTE", "kitty-placeholders"),
+        ];
+        assert_eq!(
+            detect(&env(&routed), Some(&konsole)).unwrap().route,
+            Route::KittyPlaceholders
+        );
+        let tmux = [("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")];
+        assert_eq!(
+            detect(&env(&tmux), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        // A terminal that gives no name of its own is not refuted by one.
+        let warp = [("TERM_PROGRAM", "WarpTerminal")];
+        assert_eq!(
+            detect(&env(&warp), Some(&konsole)).unwrap().terminal,
+            Terminal::Warp
+        );
     }
 
     fn terminal(pairs: &[(&str, &str)]) -> Terminal {
@@ -1476,7 +2034,8 @@ mod tests {
 
     #[test]
     fn herdr_inside_rex_stays_on_precut() {
-        // herdr rewrites TERM_PROGRAM and inherits REX_*.
+        // herdr rewrites TERM_PROGRAM and inherits REX_*, which name Rex
+        // behind it (ADR-236).
         let rewritten = [
             ("TERM_PROGRAM", "herdr"),
             ("TERM", "xterm-256color"),
@@ -1485,11 +2044,7 @@ mod tests {
         let d = detect(&env(&rewritten), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
-            (
-                Terminal::Unknown,
-                Some(Multiplexer::Herdr),
-                Route::KittyPrecut
-            )
+            (Terminal::Rex, Some(Multiplexer::Herdr), Route::KittyPrecut)
         );
         for kept in [
             [("TERM_PROGRAM", "herdr"), ("TERM", "xterm-rex")],
@@ -1581,7 +2136,17 @@ mod tests {
         );
         assert_eq!(
             super::questions(&env(&[("TMUX", "/t,1,0")])),
-            super::QUERIES_NO_GRAPHICS
+            super::QUERIES_NO_DCS
+        );
+        // GNU screen started from a tmux shell keeps its TMUX and is named
+        // tmux, so tmux's list is what screen writes out.
+        assert_eq!(
+            super::questions(&env(&[
+                ("TERM", "screen.xterm-256color"),
+                ("STY", "1.a"),
+                ("TMUX", "/t,1,0"),
+            ])),
+            super::QUERIES_NO_DCS
         );
     }
 
@@ -1718,6 +2283,40 @@ mod tests {
             cell_px(Terminal::Warp, Some((0, 9)), Some((0, 0)), 2.0),
             None
         );
+    }
+
+    /// VS Code's xterm.js answers `CSI 16 t` and reports its window in CSS
+    /// pixels: 7x14 for a cell of 14x28 device px on a 2x Mac (the owner's
+    /// laptop measured 14.4x27.5). Read as device px, a card was laid out
+    /// at half its width and the terminal stretched it over twice the rows.
+    #[test]
+    fn vs_code_s_cell_reply_in_css_pixels_is_read_at_the_scale() {
+        use super::{CellSource, cell_px};
+        let at = |reply, window, scale| cell_px(Terminal::Vscode, reply, window, scale);
+        let two = Some(((14, 28), CellSource::ReplyCss));
+        assert_eq!(at(Some((7, 14)), Some((7, 14)), 2.0), two);
+        assert_eq!(at(Some((7, 14)), None, 2.0), two);
+        // At any font: a cell tall enough to pass for device pixels is not.
+        assert_eq!(
+            at(Some((12, 24)), Some((12, 24)), 2.0),
+            Some(((24, 48), CellSource::ReplyCss))
+        );
+        assert_eq!(
+            at(Some((8, 17)), Some((8, 17)), 1.0),
+            Some(((8, 17), CellSource::ReplyCss))
+        );
+        assert_eq!(
+            at(None, Some((12, 24)), 2.0),
+            Some(((24, 48), CellSource::WindowPoints))
+        );
+        // Every other terminal reads the same reply as before.
+        for t in Terminal::ALL.into_iter().filter(|t| *t != Terminal::Vscode) {
+            assert_eq!(
+                cell_px(t, Some((12, 24)), Some((12, 24)), 2.0),
+                Some(((12, 24), CellSource::Reply)),
+                "{t:?}"
+            );
+        }
     }
 
     #[test]
@@ -2025,14 +2624,20 @@ mod tests {
         mixed.extend_from_slice(&answers[31..]);
         mixed.extend_from_slice(b"b\r\x1bb");
         assert_eq!(super::typed(&mixed, super::Wait::First), b"a\x1b[Ab\r\x1bb");
-        // An answer cut where the wait ended is no key.
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
+        // An answer cut where the wait ended stays with the keys.
+        assert_eq!(
+            super::typed(b"x\x1bP>|kit", super::Wait::First),
+            b"x\x1bP>|kit"
+        );
+        assert_eq!(
+            super::typed(b"x\x1b[6;36", super::Wait::First),
+            b"x\x1b[6;36"
+        );
+        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x\x1b");
         // Keys that only look like an answer's start are keys.
         assert_eq!(
             super::typed(b"\x1b[6;5~\x1b[?", super::Wait::First),
-            b"\x1b[6;5~"
+            b"\x1b[6;5~\x1b[?"
         );
     }
 
@@ -2082,17 +2687,40 @@ mod tests {
         );
     }
 
+    /// A read that ends inside what starts as an answer to Tiles' questions
+    /// keeps those bytes among the keys, where they are, in both waits: they
+    /// may be a key pressed last, and an answer's rest comes after them.
     #[test]
-    fn an_answer_cut_by_the_first_waits_end_is_dropped() {
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b]11;rgb:0", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
+    fn an_answer_cut_by_either_waits_end_stays_with_the_keys() {
+        use super::Wait::{First, Live};
+        for read in [
+            &b"x\x1bP>|kit"[..],
+            b"x\x1b[6;36",
+            b"x\x1b]11;rgb:0",
+            b"x\x1b_Gi=31",
+            b"x\x1b[?64;1",
+            b"x\x1b",
+        ] {
+            for wait in [First, Live] {
+                assert_eq!(super::typed(read, wait), read, "{read:?} {wait:?}");
+            }
+        }
+        // Whole answers before the cut one are still taken out.
+        for wait in [First, Live] {
+            assert_eq!(
+                super::typed(b"a\x1b[6;36;18tb\x1b[6;3", wait),
+                b"ab\x1b[6;3",
+                "{wait:?}"
+            );
+        }
     }
 
     #[test]
-    fn the_shared_filter_keeps_or_drops_a_cut_answer_by_wait() {
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
+    fn the_shared_filter_keeps_a_cut_answer_in_both_waits() {
+        assert_eq!(
+            super::typed(b"x\x1bP>|kit", super::Wait::First),
+            b"x\x1bP>|kit"
+        );
         assert_eq!(
             super::typed(b"x\x1bP>|kit", super::Wait::Live),
             b"x\x1bP>|kit"
@@ -2123,8 +2751,8 @@ mod tests {
                 assert_eq!(super::typed(status, wait), status, "{wait:?}");
             }
         }
-        // Cut by the end, only an answer to Tiles' own questions is
-        // dropped, by the first wait only.
+        // Cut by the end, an answer to other questions stays with the
+        // keys in both waits, as one to Tiles' own does.
         for cut in [&b"\x1b[?2026;2$"[..], b"\x1b[>1;40", b"\x1b]10;rgb:ff"] {
             let read = [&b"x"[..], cut].concat();
             for wait in [First, Live] {
@@ -2144,10 +2772,10 @@ mod tests {
                 assert_eq!(super::typed(read, wait), read, "{read:?} {wait:?}");
             }
         }
-        // The start of one of Tiles' answers is cut, and dropped there.
+        // The start of one of Tiles' answers is cut, and stays with the keys in both waits.
         for cut in [&b"\x1b]1"[..], b"\x1b_", b"\x1bP1+r6b", b"\x1b[?64;1"] {
             let read = [&b"x"[..], cut].concat();
-            assert_eq!(super::typed(&read, First), b"x", "{cut:?}");
+            assert_eq!(super::typed(&read, First), read, "{cut:?}");
             assert_eq!(super::typed(&read, Live), read, "{cut:?}");
         }
         // A string runs to its first BEL or ST, whatever comes before it.
@@ -2218,40 +2846,130 @@ mod tests {
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
     }
 
-    #[test]
-    fn the_cursor_report_is_read_from_0_and_the_last_one_counts() {
-        let at = |bytes: &[u8]| super::cursor_report(bytes).map(|(_, p)| p);
-        assert_eq!(at(b"\x1b[13;1R"), Some((12, 0)));
-        assert_eq!(at(b"\x1b[1;1R\x1b[?62;c"), Some((0, 0)));
-        // Keys typed before it, and an earlier report: the last one counts.
-        assert_eq!(
-            super::cursor_report(b"ab\x1b[2;5R\x1b[40;120R\x1b[?62;c"),
-            Some((8..17, (39, 119)))
-        );
-        // Largest that fits.
-        assert_eq!(at(b"\x1b[65535;65535R"), Some((65534, 65534)));
-        // No report: none, a zero, too large, a part, or another sequence.
-        for none in [
-            &b""[..],
-            b"\x1b[?62;c",
-            b"\x1b[0;1R",
-            b"\x1b[1;0R",
-            b"\x1b[65536;1R",
-            b"\x1b[999999999999;1R",
-            b"\x1b[;1R",
-            b"\x1b[1;R",
-            b"\x1b[12R",
-            b"\x1b[1;2;3R",
-            b"\x1b[12;4",
-            b"\x1b[12;4H",
-            b"\x1b[6;36;18t",
-            b"\x1b",
-            b"\x1b[",
-            b"12;4R",
-        ] {
-            assert_eq!(at(none), None, "{:?}", String::from_utf8_lossy(none));
+    /// What [`super::Kept`] keeps of `reads`, each read by its wait in turn.
+    fn kept(reads: &[(&[u8], super::Wait)]) -> super::Kept {
+        let mut kept = super::Kept::default();
+        for &(read, wait) in reads {
+            kept.read(read, wait);
         }
-        // A report after a broken one still reads.
-        assert_eq!(at(b"\x1b[12;\x1b[3;4R"), Some((2, 3)));
+        kept
+    }
+
+    #[test]
+    fn kept_answers_alone_hold_no_key() {
+        use super::Wait::{First, Live};
+        // The person typed nothing in each: what stays is an answer cut by
+        // the last wait's end, or nothing.
+        for (reads, left) in [
+            (&[][..], &b""[..]),
+            (&[(&b"\x1b[?62;"[..], First)][..], &b"\x1b[?62;"[..]),
+            // A lone Escape at the cut.
+            (&[(&b"\x1b"[..], First)][..], &b"\x1b"[..]),
+            (&[(&b"\x1bP>|kit"[..], First)][..], &b"\x1bP>|kit"[..]),
+            (
+                &[(&b"\x1b_Gi=31;OK\x1b\\\x1b[?62;"[..], First)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            // The second round reads the cut answer again with its rest.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c"[..], Live)][..],
+                &b""[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b""[..], Live)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c\x1b[6;"[..], Live)][..],
+                &b"\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+    }
+
+    #[test]
+    fn keys_typed_around_a_cut_answer_are_held() {
+        use super::Wait::{First, Live};
+        for (reads, left) in [
+            (&[(&b"l"[..], First)][..], &b"l"[..]),
+            // Typed before the cut.
+            (&[(&b"l\x1b[?62;"[..], First)][..], &b"l\x1b[?62;"[..]),
+            // An Escape, and Alt and `[`, typed while Tiles waited, answers
+            // after them: keys.
+            (
+                &[(&b"\x1b\x1b_Gi=31;OK\x1b\\"[..], First)][..],
+                &b"\x1b"[..],
+            ),
+            (
+                &[(&b"\x1b[\x1bP>|kitty(0.32.2)\x1b\\"[..], First)][..],
+                &b"\x1b["[..],
+            ),
+            // Typed after the joined answer, and between two answers.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl"[..], Live)][..],
+                &b"l"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl\x1b[6;"[..], Live)][..],
+                &b"l\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // Keys typed before Tiles asked count, whatever the wait kept after.
+        let mut ahead = super::Kept::default();
+        ahead.push(b"q");
+        ahead.append(kept(&[(b"\x1b[?62;", First)]));
+        assert!(ahead.held());
+        assert_eq!(ahead.bytes(), b"q\x1b[?62;");
+    }
+
+    #[test]
+    fn keys_typed_after_a_cut_that_is_no_answer_are_kept() {
+        use super::Wait::{First, Live};
+        // Alt and `]` or `_` pressed as the first wait ends, then keys typed
+        // in the second round before its answer: no rest of a cut answer.
+        for (reads, left) in [
+            (
+                &[
+                    (&b"\x1b]"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b]ab"[..],
+            ),
+            (
+                &[
+                    (&b"\x1b_"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b_ab"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // A cut answer's rest still makes it whole, in one read or two.
+        for reads in [
+            &[
+                (&b"\x1b]11;rgb:12"[..], First),
+                (&b"34/5678/9abc\x1b\\"[..], Live),
+            ][..],
+            &[(&b"\x1b_Gi=3"[..], First), (&b"1;OK\x1b\\"[..], Live)][..],
+            &[
+                (&b"\x1b[?62;"[..], First),
+                (&b"4"[..], Live),
+                (&b"c"[..], Live),
+            ][..],
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), b"", "{reads:?}");
+        }
     }
 }

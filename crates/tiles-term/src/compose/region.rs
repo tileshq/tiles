@@ -10,8 +10,8 @@
 //! still; from then on each row moves everything above it up by one, and
 //! the box stands. Codex alone shows something over that: the prompt the
 //! reply answers, on its first row, once it has gone off the top
-//! ([`Region::pin`]). Read unless no card shows early: `TILES_COMPOSE_EARLY=0`,
-//! and `OpenCode` unless it is 1.
+//! ([`Region::pin`]). Read unless no card shows ahead (ADR-238):
+//! `TILES_COMPOSE_EARLY=0`.
 
 use super::types::Grid;
 
@@ -102,6 +102,21 @@ pub fn region(grid: &Grid) -> Result<Region, Refuse> {
         return Err(Refuse::Gap);
     }
     Ok(Region { shape, foot, gap })
+}
+
+/// The first and last rows of the agent's input box with the cursor in it,
+/// wherever it stands on the screen: [`region`] reads it only on the
+/// screen's last rows.
+#[must_use]
+pub fn input(grid: &Grid) -> Option<(u16, u16)> {
+    let cells = usize::from(grid.rows) * usize::from(grid.cols);
+    if grid.rows == 0 || grid.cells.len() != cells {
+        return None;
+    }
+    let (_, top, end) = opencode(grid)
+        .or_else(|| rules(grid))
+        .or_else(|| codex(grid))?;
+    Some((top, end))
 }
 
 impl Region {
@@ -210,7 +225,7 @@ type Found = Option<(Shape, u16, u16)>;
 fn opencode(grid: &Grid) -> Found {
     let (y, x) = (0..grid.rows).rev().find_map(|y| {
         let row = grid.row(y);
-        let x = row.iter().position(|c| c.text.as_str() == "╹")?;
+        let x = row.iter().position(|c| c.text.is("╹"))?;
         let x = u16::try_from(x).ok()?;
         (text(grid, y, x + 1) == "▀").then_some((y, x))
     })?;
@@ -226,8 +241,10 @@ fn opencode(grid: &Grid) -> Found {
 /// Whether row `y` is a rule across the screen, a word in it or not.
 fn rule(grid: &Grid, y: u16) -> bool {
     let row = grid.row(y);
-    let line = row.iter().filter(|c| c.text.as_str() == "─").count();
-    text(grid, y, 0) == "─" && text(grid, y, 1) == "─" && line * 2 > row.len()
+    // The row is counted only where it starts as a rule.
+    text(grid, y, 0) == "─"
+        && text(grid, y, 1) == "─"
+        && row.iter().filter(|c| c.text.is("─")).count() * 2 > row.len()
 }
 
 fn rules(grid: &Grid) -> Found {

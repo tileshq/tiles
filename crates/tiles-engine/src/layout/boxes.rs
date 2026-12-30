@@ -152,7 +152,12 @@ pub(super) fn boxes(c: &mut Ctx) -> f32 {
         r0: left,
         r1: right,
     };
-    let step = (c.t.marks.row_step + 8.0).max((HEIGHT / f(groups.len().max(1))).min(MAX_STEP));
+    let closest = c.t.marks.row_step + 8.0;
+    let step = c.row_step(
+        closest.max((HEIGHT / f(groups.len().max(1))).min(MAX_STEP)),
+        f(groups.len()),
+        closest,
+    );
     let top = c.top + PAD;
     let span = step * f(groups.len());
     let x_name = c.column_name("x");

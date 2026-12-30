@@ -1,0 +1,259 @@
+{
+  "v": 1,
+  "form": "matrix",
+  "title": "Monthly revenue by region in 2026",
+  "claim": {
+    "kind": "compare",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "region",
+    "row": "month",
+    "y": "revenue_eur"
+  },
+  "unit": "eur",
+  "data": {
+    "rows": [
+      {
+        "month": "2026-01",
+        "region": "North America",
+        "revenue_eur": 123400
+      },
+      {
+        "month": "2026-01",
+        "region": "Europe",
+        "revenue_eur": 82400
+      },
+      {
+        "month": "2026-01",
+        "region": "Asia Pacific",
+        "revenue_eur": 42600
+      },
+      {
+        "month": "2026-01",
+        "region": "Latin America",
+        "revenue_eur": 18200
+      },
+      {
+        "month": "2026-02",
+        "region": "North America",
+        "revenue_eur": 128600
+      },
+      {
+        "month": "2026-02",
+        "region": "Europe",
+        "revenue_eur": 84200
+      },
+      {
+        "month": "2026-02",
+        "region": "Asia Pacific",
+        "revenue_eur": 44800
+      },
+      {
+        "month": "2026-02",
+        "region": "Latin America",
+        "revenue_eur": 19300
+      },
+      {
+        "month": "2026-03",
+        "region": "North America",
+        "revenue_eur": 136200
+      },
+      {
+        "month": "2026-03",
+        "region": "Europe",
+        "revenue_eur": 89700
+      },
+      {
+        "month": "2026-03",
+        "region": "Asia Pacific",
+        "revenue_eur": 48300
+      },
+      {
+        "month": "2026-03",
+        "region": "Latin America",
+        "revenue_eur": 20800
+      },
+      {
+        "month": "2026-04",
+        "region": "North America",
+        "revenue_eur": 130500
+      },
+      {
+        "month": "2026-04",
+        "region": "Europe",
+        "revenue_eur": 92300
+      },
+      {
+        "month": "2026-04",
+        "region": "Asia Pacific",
+        "revenue_eur": 47100
+      },
+      {
+        "month": "2026-04",
+        "region": "Latin America",
+        "revenue_eur": 20100
+      },
+      {
+        "month": "2026-05",
+        "region": "North America",
+        "revenue_eur": 141600
+      },
+      {
+        "month": "2026-05",
+        "region": "Europe",
+        "revenue_eur": 97200
+      },
+      {
+        "month": "2026-05",
+        "region": "Asia Pacific",
+        "revenue_eur": 50500
+      },
+      {
+        "month": "2026-05",
+        "region": "Latin America",
+        "revenue_eur": 22500
+      },
+      {
+        "month": "2026-06",
+        "region": "North America",
+        "revenue_eur": 148200
+      },
+      {
+        "month": "2026-06",
+        "region": "Europe",
+        "revenue_eur": 101400
+      },
+      {
+        "month": "2026-06",
+        "region": "Asia Pacific",
+        "revenue_eur": 52700
+      },
+      {
+        "month": "2026-06",
+        "region": "Latin America",
+        "revenue_eur": 24000
+      },
+      {
+        "month": "2026-07",
+        "region": "North America",
+        "revenue_eur": 144800
+      },
+      {
+        "month": "2026-07",
+        "region": "Europe",
+        "revenue_eur": 98100
+      },
+      {
+        "month": "2026-07",
+        "region": "Asia Pacific",
+        "revenue_eur": 55300
+      },
+      {
+        "month": "2026-07",
+        "region": "Latin America",
+        "revenue_eur": 23800
+      },
+      {
+        "month": "2026-08",
+        "region": "North America",
+        "revenue_eur": 150100
+      },
+      {
+        "month": "2026-08",
+        "region": "Europe",
+        "revenue_eur": 94300
+      },
+      {
+        "month": "2026-08",
+        "region": "Asia Pacific",
+        "revenue_eur": 57200
+      },
+      {
+        "month": "2026-08",
+        "region": "Latin America",
+        "revenue_eur": 25100
+      },
+      {
+        "month": "2026-09",
+        "region": "North America",
+        "revenue_eur": 159400
+      },
+      {
+        "month": "2026-09",
+        "region": "Europe",
+        "revenue_eur": 108900
+      },
+      {
+        "month": "2026-09",
+        "region": "Asia Pacific",
+        "revenue_eur": 60100
+      },
+      {
+        "month": "2026-09",
+        "region": "Latin America",
+        "revenue_eur": 27500
+      },
+      {
+        "month": "2026-10",
+        "region": "North America",
+        "revenue_eur": 166200
+      },
+      {
+        "month": "2026-10",
+        "region": "Europe",
+        "revenue_eur": 115400
+      },
+      {
+        "month": "2026-10",
+        "region": "Asia Pacific",
+        "revenue_eur": 60600
+      },
+      {
+        "month": "2026-10",
+        "region": "Latin America",
+        "revenue_eur": 28400
+      },
+      {
+        "month": "2026-11",
+        "region": "North America",
+        "revenue_eur": 177300
+      },
+      {
+        "month": "2026-11",
+        "region": "Europe",
+        "revenue_eur": 120100
+      },
+      {
+        "month": "2026-11",
+        "region": "Asia Pacific",
+        "revenue_eur": 65300
+      },
+      {
+        "month": "2026-11",
+        "region": "Latin America",
+        "revenue_eur": 30300
+      },
+      {
+        "month": "2026-12",
+        "region": "North America",
+        "revenue_eur": 186500
+      },
+      {
+        "month": "2026-12",
+        "region": "Europe",
+        "revenue_eur": 131600
+      },
+      {
+        "month": "2026-12",
+        "region": "Asia Pacific",
+        "revenue_eur": 69100
+      },
+      {
+        "month": "2026-12",
+        "region": "Latin America",
+        "revenue_eur": 32800
+      }
+    ]
+  }
+}

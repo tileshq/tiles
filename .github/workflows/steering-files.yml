@@ -1,0 +1,55 @@
+# Fails a pull request from anyone but a maintainer that adds, changes, renames
+# or removes a file coding agents read as instructions, that runs as a hook or
+# that controls CI (CLAUDE.md, AGENTS.md, .claude/, .github/workflows/, ...;
+# the list is STEERING in scripts/steering-files.py). It lists the changed
+# files from the API and runs the base branch's copy of the script; nothing
+# from the pull request is checked out, and the job holds no secret. This
+# workflow file itself comes from the pull request, so an outside pull request
+# could edit or remove it. It is not the required check.
+name: Steering files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: steering-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  steering-files:
+    name: steering files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.ref }}
+          sparse-checkout: scripts/steering-files.py
+          sparse-checkout-cone-mode: false
+      - name: List the changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        # A failed fetch fails the job, pipe or no pipe.
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[]' > "$RUNNER_TEMP/files.jsonl"
+      - name: Only a maintainer changes a file that steers an agent, runs as a hook or controls CI
+        env:
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          if [ ! -f scripts/steering-files.py ]; then
+            echo "::error::The base branch has no scripts/steering-files.py, so nothing could be checked."
+            exit 1
+          fi
+          python3 scripts/steering-files.py "$RUNNER_TEMP/files.jsonl"

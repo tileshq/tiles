@@ -31,7 +31,6 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         values.iter().copied().chain(target).fold(0.0, f64::max),
         10.0,
     );
-    #[cfg(feature = "compose")]
     let (lo, hi) = c.reach.map_or((lo, hi), |(low, high)| {
         nice(
             values
@@ -54,8 +53,8 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         .iter()
         .map(|p| !axis || c.is_highlight(&p.label))
         .collect();
+    let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
-    #[cfg(feature = "compose")]
     let axis = axis || c.own;
     let left = if axis {
         c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding
@@ -71,7 +70,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         c.t.marks.band_padding_outer,
     );
     let vs = c.value_style();
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
         d0: lo,
@@ -80,11 +79,13 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         r1: 0.0,
     };
     // Room above the plot for the tallest labelled bar's value, and for the
-    // top tick label when there is an axis.
+    // top tick label when there is an axis. Only the call's named values take
+    // room, so a focus moves no column; a focused one's value stands in the
+    // gap under the header.
     let mut label_top = values
         .iter()
-        .zip(&labelled)
-        .filter(|(_, l)| **l)
+        .zip(&room)
+        .filter(|(_, r)| **r)
         .map(|(v, _)| probe.map(v.max(0.0)) - off - vs.size * 0.5)
         .fold(0.0, f32::min);
     if axis {
@@ -117,7 +118,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             (Rect::from_ltrb(x0, zero, x0 + w, yv), Corners::Bottom)
         };
         tops.push(rect);
-        let first = hl && named.is_none();
+        let first = c.leads(&p.label) && named.is_none();
         if first {
             named = Some((rect, rect));
         }

@@ -1,19 +1,24 @@
 #!/bin/sh
 # Builds the one installer package a release ships for every Mac (ADR-035),
-# for the release workflow's `sign` job, after scripts/sign-macos.sh. Each
-# tarball is first checked against its hash; their two binaries become one
-# universal `tiles` (lipo) in /usr/local/bin, with a postinstall that opens
-# Terminal on `tiles setup` (scripts/macos-pkg/). Writes
-# tiles-<tag>-macos.pkg and its .sha256 beside the tarballs.
+# for the release workflow's `package` job, after `sign` ran
+# scripts/sign-macos.sh. It runs the universal binary, so that job holds no
+# secret (ADR-216). Each tarball is first checked against its hash; their two
+# binaries become one universal `tiles` (lipo) in /usr/local/bin, with a
+# postinstall that opens Terminal on `tiles setup --auto` (scripts/macos-pkg/).
+# Writes tiles-<tag>-macos.pkg and its .sha256 beside the tarballs.
 #
 #   sh scripts/package-macos.sh <dir holding the two tiles-<tag>-*.tar.gz> <tag>
 #
 # A binary sign-macos.sh signed with the Developer ID keeps that signature;
 # otherwise the universal binary is signed ad hoc. The package itself is
 # signed and notarised only when APPLE_INSTALLER_IDENTITY and the variables
-# sign_package names are set: ADR-035 lists the steps that add them. Without
-# them it ships unsigned with a warning.
+# sign_package names are set, which the `package` job never does: ADR-035
+# lists the steps that sign the package in a job of its own, which runs no
+# binary. Without them it ships unsigned with a warning.
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` below.
+unset CDPATH
 dir="${1:?usage: package-macos.sh <dir> <tag>}"
 tag="${2:?usage: package-macos.sh <dir> <tag>}"
 version="${tag#v}"

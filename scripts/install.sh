@@ -6,24 +6,41 @@
 # the tarball against SHA256SUMS, and puts `tiles` in ~/.local/bin. It removes the quarantine flag a browser download carries from
 # its own copy of the archive, the unpacked binary and the installed one, as
 # tiles update does (ADR-032), and calls the install done only when the
-# installed `tiles --version` prints a version. Run in a terminal, piped from
-# curl included, it then runs `tiles setup`, which asks once before it
-# changes anything (ADR-035); with no terminal it prints that next step. It
-# prints one line per step, as tiles setup does (ADR-060), and ends with the
-# one command that updates Tiles next time, tiles update.
+# installed `tiles --version` prints a version. Then it runs `tiles setup
+# --auto`, which sets Tiles up for every coding tool and shell it finds,
+# asks nothing, reads nothing and prints one line of what it set up
+# (ADR-185). It prints one line per step, as tiles setup does (ADR-060), and
+# ends with the one command that updates Tiles next time, tiles update.
 #
-# Run again, it updates the tiles in ~/.local/bin in place, and says from
+# Run again, it reads the latest release's tag first, and when the tiles
+# a terminal runs already is that release, no older copy waits in
+# ~/.local/bin and Homebrew's tiles on PATH, if any, is that release too,
+# with no copy of Tiles' own beside it, it says so in one line and stops:
+# no brew, no download, no setup.
+# Otherwise it updates the tiles in ~/.local/bin in place, and says from
 # which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
-# it installs nothing beside it: it runs brew upgrade tileshq/tap/tiles and
+# it installs nothing beside it: unless Homebrew's tiles already is the
+# latest release, it brings Tiles' tap alone up to date and runs brew
+# upgrade tileshq/tap/tiles with Homebrew's own auto-update off, then
 # moves the older copy in ~/.local/bin aside, renamed tiles-<version>-old,
 # so one tiles is left on PATH (ADR-178); a newer copy there, while
 # Homebrew's tap is behind the release, stays. With TILES_BIN_DIR,
 # TILES_ARCHIVE or a tag it installs that tiles in place, as before. It
 # never needs gh.
 #
+# The nightly track: `sh -s nightly` reads the release list once from
+# api.github.com and installs the newest published build, a nightly or a
+# newer release, in place; a nightly's tag, vX.Y.Z-nightly.<date>.<run>,
+# does the same for that build. A nightly's SHA256SUMS is signed with the
+# nightly key pinned below, under its own namespace, so the release key
+# never accepts one and the nightly key never a release. Either way it
+# writes `nightly` to update-track in Tiles' state folder, so that tiles
+# update stays on the nightly track.
+#
 #   curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 #   sh install.sh            # latest release
 #   sh install.sh v0.1.0     # one tag
+#   sh install.sh nightly    # the newest build, on the nightly track
 #   TILES_ARCHIVE=~/Downloads/tiles-v0.1.0-aarch64-apple-darwin.tar.gz \
 #   TILES_SUMS=~/Downloads/SHA256SUMS sh install.sh
 #                            # an archive downloaded another way, with
@@ -38,6 +55,10 @@ set -eu
 # (ADR-056). Releases from v0.3.0 sign with this key (ADR-124);
 # docs/install.md prints the same key.
 signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz5Db8gD5OnKp5I tiles-release'
+# The public half of the nightly key, which signs only nightly builds, under
+# the namespace tiles-nightly. Its private half is a secret only the
+# nightly release job reads. Empty, no nightly checks out.
+nightly_signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3n2V446qtJx+cYp2l9dWJwbU/20OiYdtt0GCR7LoIK tiles-nightly'
 repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"
@@ -72,22 +93,138 @@ unquarantine() {
   fi
 }
 tag="${1:-}"
-# Whether a tag or an archive names the release, which may be older.
-named="$tag${TILES_ARCHIVE:-}"
 # The version a tiles prints, from `tiles 0.3.0`, or `tiles 0.1.2 (intent
 # schema 1)` from an earlier release; empty for a file that is not a tiles.
 # Its input is /dev/null, never the pipe this script may be read from.
 version_of() { # <tiles>
   "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
 }
-# Whether version $1 is newer than version $2, each X.Y.Z.
+# Whether version $1 is newer than version $2, each X.Y.Z or a nightly's
+# X.Y.Z-nightly.<date>.<run>, which is older than X.Y.Z and newer than
+# every earlier nightly of it.
 newer() { # <a> <b>
-  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
+  awk -v a="$1" -v b="$2" 'function parts(v, p,   n) { n = index(v, "-nightly."); if (n) { split(substr(v, n + 9), q, "."); v = substr(v, 1, n - 1); p[4] = 0; p[5] = q[1]; p[6] = q[2] } else { p[4] = 1; p[5] = 0; p[6] = 0 } split(v, q, "."); p[1] = q[1]; p[2] = q[2]; p[3] = q[3] }
+    BEGIN { parts(a, x); parts(b, y); for (i = 1; i <= 6; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
 }
 # Next time, one command updates Tiles, however it was installed.
 next_time() {
   echo "Next time: tiles update"
 }
+# Sets Tiles up with <tiles> for every coding tool and shell on this Mac,
+# asking nothing (ADR-185). Its input is /dev/null, never the pipe this
+# script may be read from, so nothing reads the keyboard. A tiles from
+# before setup --auto, which an older tag or Homebrew's tap behind the
+# release installs, runs setup --yes, which asks nothing either. A failed
+# step's line says what to run, and the script goes on.
+set_up() { # <tiles>
+  if "$1" setup --help 2>/dev/null < /dev/null | grep -q -- --auto; then
+    "$1" setup --auto < /dev/null || true
+  else
+    "$1" setup --yes < /dev/null || true
+  fi
+}
+# $1 when it is a tag: v, a digit, then letters, digits, dots and dashes
+# only, so it names no other path; else nothing.
+checked_tag() { # <tag>
+  case "$1" in
+    v[0-9]*) case "$1" in *[!A-Za-z0-9.-]*) ;; *) printf '%s' "$1" ;; esac ;;
+  esac
+}
+# The newest tag among a release list's, a release's vX.Y.Z or a nightly's
+# vX.Y.Z-nightly.<8 digits>.<run>; any other tag is left out.
+newest_tag() { # < list
+  newest_tag_best=
+  for t in $(tr ',{}' '\n\n\n' | sed -n 's/^ *"tag_name": *"\([^"]*\)" *$/\1/p'); do
+    case "$t" in
+      v[0-9]*.[0-9]*.[0-9]*-nightly.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*) ;;
+      v[0-9]*.[0-9]*.[0-9]*) case "$t" in *-*) continue ;; esac ;;
+      *) continue ;;
+    esac
+    [ "$(checked_tag "$t")" = "$t" ] || continue
+    if [ -z "$newest_tag_best" ] || newer "${t#v}" "${newest_tag_best#v}"; then newest_tag_best="$t"; fi
+  done
+  printf '%s' "$newest_tag_best"
+}
+# `sh -s nightly`: the newest published build, by one read of the release
+# list, newest first; GitHub lists no draft to a reader with no account.
+track=
+if [ "$tag" = nightly ]; then
+  track=nightly
+  command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+    echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
+    exit 1
+  }
+  tag="$(printf '%s\n' "$list" | newest_tag)"
+  [ -n "$tag" ] || { echo "tiles: the release list of $repo names no release or nightly build" >&2; exit 1; }
+fi
+# A nightly with no nightly key pinned is refused in one line before any of
+# its files is downloaded: its signature could not be checked. The
+# install.sh on the nightly's own release page pins one.
+no_nightly_key() { # <tag or archive> <tag>
+  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/$repo/releases/download/$2/install.sh | sh -s $2, or run this install.sh with no tag for the latest release" >&2
+  exit 1
+}
+case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" "$tag" ;; esac
+# Whether a tag or an archive names the release, which may be older.
+named="$tag${TILES_ARCHIVE:-}"
+# With no tag and no archive named, the latest release's tag is read first,
+# once, from where <releases>/latest redirects (.../tag/<tag>), before brew
+# or a download runs. unread says the read failed.
+latest=
+unread=
+if [ -z "$named" ]; then
+  if command -v curl >/dev/null && latest="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest" < /dev/null)"; then
+    latest="$(checked_tag "${latest##*/}")"
+  else
+    latest=
+    unread=yes
+  fi
+fi
+want="${latest#v}"
+# Already that release, nothing changes: the tiles a terminal runs (with
+# TILES_BIN_DIR, the one there) prints its version, and the copy in $dest,
+# if there is one, prints it too, so there is no older copy to move aside
+# or update. Without TILES_BIN_DIR, Homebrew's tiles, when its bin is on
+# PATH, must print it too and the copy in $dest must be absent or be
+# Homebrew's own, or Homebrew is upgraded or kept below and is the one
+# tiles left (ADR-178). It is found without running brew: <prefix>/bin/tiles
+# linked into <prefix>/Cellar/tiles, for the prefix of the brew on PATH,
+# /opt/homebrew and /usr/local. One line, then stop: no brew and no
+# download.
+if [ -n "$want" ]; then
+  if [ -n "${TILES_BIN_DIR:-}" ]; then
+    at="$dest/tiles"
+  else
+    at="$(command -v tiles 2>/dev/null || true)"
+  fi
+  brewed_at=
+  if [ -z "${TILES_BIN_DIR:-}" ]; then
+    for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
+      p="${b%/bin/brew}"
+      [ -n "$b" ] && [ "$p" != "$b" ] || continue
+      case ":$PATH:" in *":$p/bin:"*) ;; *) continue ;; esac
+      case "$(readlink "$p/bin/tiles" 2>/dev/null || true)" in
+        ../Cellar/tiles/*|"$p"/Cellar/tiles/*) ;;
+        *) continue ;;
+      esac
+      brewed_at="$p/bin/tiles"
+      break
+    done
+  fi
+  current=
+  if [ -n "$at" ] && [ "$(version_of "$at")" = "$want" ]; then
+    if [ -n "$brewed_at" ]; then
+      [ "$(version_of "$brewed_at")" = "$want" ] && { [ ! -e "$dest/tiles" ] || [ "$dest/tiles" -ef "$brewed_at" ]; } && current=yes
+    else
+      { [ ! -e "$dest/tiles" ] || [ "$(version_of "$dest/tiles")" = "$want" ]; } && current=yes
+    fi
+  fi
+  if [ -n "$current" ]; then
+    echo "tiles at $at is already $want, the latest release; nothing to do"
+    exit 0
+  fi
+fi
 # Homebrew keeps the tiles it installed (ADR-178). When it has Tiles, its
 # bin is on PATH, and no folder, archive or tag says to install one of
 # Tiles' own, it is upgraded with brew, and Tiles' own copy in $dest, which
@@ -97,6 +234,20 @@ next_time() {
 # setup runs with the tiles a terminal runs. With Homebrew's bin off PATH a
 # terminal does not run Homebrew's tiles, so the tiles in $dest is updated
 # in place, as tiles update does.
+# brew upgrade tileshq/tap/tiles with Homebrew's own auto-update off, once
+# Tiles' tap alone is up to date: git fast-forwards that one clone to its
+# remote, and nothing else, so no other tap, no Homebrew file and no
+# formula list is fetched or changed. A tap that cannot fast-forward (a
+# commit of the user's own, no network, no git) is left as it was, and brew
+# upgrades as it always does, auto-update included.
+brew_upgrade() {
+  tap="$("$brew" --repository 2>/dev/null < /dev/null)/Library/Taps/tileshq/homebrew-tap"
+  if [ -d "$tap/.git" ] && command -v git >/dev/null && GIT_TERMINAL_PROMPT=0 git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
+    HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade tileshq/tap/tiles < /dev/null
+  else
+    "$brew" upgrade tileshq/tap/tiles < /dev/null
+  fi
+}
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -112,11 +263,15 @@ fi
 if [ -n "$brew" ]; then
   brewed="$("$brew" --prefix 2>/dev/null < /dev/null)/bin/tiles"
   echo "Tiles install"
-  step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
-  "$brew" upgrade tileshq/tap/tiles < /dev/null || {
-    echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own" >&2
-    exit 1
-  }
+  if [ -n "$want" ] && [ "$(version_of "$brewed")" = "$want" ]; then
+    step "$done_mark" Homebrew "has Tiles $want, the latest release; no brew upgrade needed"
+  else
+    step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
+    brew_upgrade || {
+      echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own" >&2
+      exit 1
+    }
+  fi
   version="$(version_of "$brewed")"
   [ -n "$version" ] || { echo "tiles: $brewed printed no version after brew upgrade tileshq/tap/tiles" >&2; exit 1; }
   step "$done_mark" Tiles "Homebrew's $brewed, tiles $version"
@@ -154,15 +309,7 @@ if [ -n "$brew" ]; then
   elif [ -n "$runs" ]; then
     step "$note_mark" PATH "a terminal runs $runs, not $brewed; tiles doctor says what to move"
   fi
-  if [ -t 0 ] && [ -t 1 ]; then
-    echo
-    "$setup_with" setup
-  elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
-    echo
-    "$setup_with" setup < /dev/tty
-  else
-    echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
-  fi
+  set_up "$setup_with"
   next_time
   exit 0
 fi
@@ -185,19 +332,14 @@ else
     }
   }
   if [ -z "$tag" ]; then
-    # The latest release's page redirects to .../tag/<tag>.
-    tag="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")" || {
+    # The latest release's tag, read above.
+    [ -z "$unread" ] || {
       echo "tiles: cannot read the latest release at $releases/latest; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
-    tag="${tag##*/}"
+    tag="$latest"
   fi
-  # A tag is v, a digit, then letters, digits, dots and dashes only, so it
-  # names no other path.
-  case "$tag" in
-    v[0-9]*) case "$tag" in *[!A-Za-z0-9.-]*) tag= ;; esac ;;
-    *) tag= ;;
-  esac
+  tag="$(checked_tag "$tag")"
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
@@ -208,17 +350,24 @@ else
   from_label=Download
   from_state="$tag"
 fi
-# SHA256SUMS counts only once the release key's signature over it checks out.
+# SHA256SUMS counts only once the signature over it checks out: the release
+# key's for a release, the nightly key's under its own namespace for a
+# nightly, by the archive's name.
 command -v ssh-keygen >/dev/null || { echo "tiles: ssh-keygen is not on PATH, so the signature of SHA256SUMS cannot be checked; not installed" >&2; exit 1; }
-printf 'tiles-release namespaces="tiles-release" %s\n' "$signing_key" > "$work/allowed_signers"
-ssh-keygen -Y verify -f "$work/allowed_signers" -I tiles-release -n tiles-release -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > /dev/null 2>&1 || {
-  echo "tiles: SHA256SUMS is not signed by the Tiles release key; not installed" >&2
+case "$(cd "$work" && ls tiles-*-"$target".tar.gz)" in
+  tiles-v*-nightly.*) [ -n "$nightly_signing_key" ] || { archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"; no_nightly_key "$archive" "$(basename "${archive#tiles-}" "-$target.tar.gz")"; }
+    key="$nightly_signing_key" signer=tiles-nightly which=nightly track=nightly ;;
+  *) key="$signing_key" signer=tiles-release which=release ;;
+esac
+printf '%s namespaces="%s" %s\n' "$signer" "$signer" "$key" > "$work/allowed_signers"
+ssh-keygen -Y verify -f "$work/allowed_signers" -I "$signer" -n "$signer" -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > /dev/null 2>&1 || {
+  echo "tiles: SHA256SUMS is not signed by the Tiles $which key; not installed" >&2
   exit 1
 }
 # The list starts here, so a refusal above stays one line (ADR-056).
 echo "Tiles install"
 step "$done_mark" "$from_label" "$from_state"
-step "$done_mark" Signature "matches the release key"
+step "$done_mark" Signature "matches the $which key"
 archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"
 unquarantine "$work/$archive"
 ( cd "$work" && grep " $archive\$" SHA256SUMS | shasum -a 256 -c - ) >/dev/null 2>&1 || { echo "tiles: $archive does not match SHA256SUMS; not installed" >&2; exit 1; }
@@ -274,56 +423,28 @@ else
     step "$done_mark" Tiles "installed $dest/tiles, $version"
   fi
 fi
-# Piped from curl, the script's stdin is the pipe, so tiles setup reads its
-# one question from the terminal at /dev/tty when stdout is a terminal and
-# /dev/tty opens (ADR-059).
-if [ -t 0 ] && [ -t 1 ]; then
-  setup=terminal
-elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
-  setup=tty
-else
-  setup=
+# On the nightly track, tiles update stays on it: update-track in Tiles'
+# state folder, as tiles update --channel nightly writes it.
+if [ -n "$track" ]; then
+  state="${TILES_STATE_DIR:-${XDG_STATE_HOME:+$XDG_STATE_HOME/tiles}}"
+  state="${state:-$HOME/.local/state/tiles}"
+  if (umask 077 && mkdir -p "$state" && printf 'nightly\n' > "$state/update-track.$$" && mv -f "$state/update-track.$$" "$state/update-track"); then
+    step "$done_mark" Track "nightly: tiles update installs the newest build; tiles update --channel stable goes back"
+  else
+    rm -f "$state/update-track.$$"
+    step "$note_mark" Track "not kept in $state; run tiles update --channel nightly"
+  fi
 fi
-# With the folder off PATH, a tiles setup run next offers to add it for
-# the shells it wires, zsh, bash and fish, so the step only says so.
-# Otherwise the hint names the startup file of the user's shell: a login
-# bash, as a Mac terminal starts it, reads the first of its three login
-# files that exists. A shell Tiles does not know gets no file name.
-case "${SHELL:-}" in
-  */zsh|*/bash|*/fish) wired=yes ;;
-  *) wired= ;;
-esac
+# With the folder off PATH, the tiles setup run next adds it for the
+# shells it wires, zsh, bash and fish, so the step only says so. A shell
+# Tiles does not know gets no file name it might not read.
 case ":$PATH:" in
   *":$dest:"*) ;;
   *)
-    if [ -n "$setup" ] && [ -n "$wired" ]; then
-      step "$pending_mark" PATH "$dest is not on PATH yet; tiles setup below offers to add it"
-    else
-      case "${SHELL:-}" in
-        */zsh) how="echo 'export PATH=\"$dest:\$PATH\"' >> ~/.zshrc" ;;
-        */bash)
-          rc='~/.bash_profile'
-          for f in .bash_profile .bash_login .profile; do
-            if [ -e "$HOME/$f" ]; then rc="~/$f"; break; fi
-          done
-          how="echo 'export PATH=\"$dest:\$PATH\"' >> $rc" ;;
-        */fish) how="fish_add_path '$dest'" ;;
-        *) how= ;;
-      esac
-      if [ -n "$how" ]; then
-        step "$note_mark" PATH "add $dest to PATH, for example: $how"
-      else
-        step "$note_mark" PATH "add $dest to PATH in your shell's startup file"
-      fi
-    fi ;;
+    case "${SHELL:-}" in
+      */zsh|*/bash|*/fish) step "$pending_mark" PATH "$dest is not on PATH yet; tiles setup below adds it" ;;
+      *) step "$note_mark" PATH "add $dest to PATH in your shell's startup file" ;;
+    esac ;;
 esac
-if [ "$setup" = terminal ]; then
-  echo
-  "$dest/tiles" setup
-elif [ "$setup" = tty ]; then
-  echo
-  "$dest/tiles" setup < /dev/tty
-else
-  echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
-fi
+set_up "$dest/tiles"
 next_time

@@ -5,14 +5,15 @@
 //! font scaler (Core Text on macOS, `FreeType` on Linux) never touches a pixel
 //! and the same intent draws the same text on every machine (ADR-002). Inter
 //! sets every character it has a glyph for. On macOS a character it lacks
-//! comes from one of three system fonts, [`SYSTEM_FAMILIES`], and from no
+//! comes from one of four system fonts, [`SYSTEM_FAMILIES`], and from no
 //! other: Skia's own fallback stays off (playbook T1, ADR-050). Their glyphs
 //! are outlines too, except Apple Color Emoji's, which are pictures drawn as
-//! they are.
+//! they are. A line runs left to right, or as the whole text it was wrapped
+//! from ([`Direction`]).
 
 use skia_safe::textlayout::{
-    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle as SkTextStyle,
-    TypefaceFontProvider,
+    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
+    TextStyle as SkTextStyle, TypefaceFontProvider,
 };
 use skia_safe::{
     Data, Font, FontHinting, FontMgr, FontStyle, GlyphId, Path, PathBuilder, Point, Typeface,
@@ -24,14 +25,46 @@ const INTER_500: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
 const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 const FAMILY: &str = "Inter";
 /// The macOS fonts that set a character Inter has no glyph for, tried in
-/// this order: Chinese, Japanese and Korean, then Arabic, then emoji
-/// (ADR-050).
-pub const SYSTEM_FAMILIES: [&str; 3] = ["PingFang SC", "Geeza Pro", "Apple Color Emoji"];
+/// this order: Chinese and Japanese, then Arabic, then emoji, then Korean
+/// (ADR-050). `PingFang SC` has no Hangul, and on some macOS releases no
+/// kana, so those come from Apple SD Gothic Neo, tried last so that every
+/// character an earlier font sets stays in that font.
+pub const SYSTEM_FAMILIES: [&str; 4] = [
+    "PingFang SC",
+    "Geeza Pro",
+    "Apple Color Emoji",
+    "Apple SD Gothic Neo",
+];
 /// The one system font whose glyphs are colour pictures, not outlines.
 const EMOJI_FAMILY: &str = "Apple Color Emoji";
 /// Words that separate the parts of a title or subtitle, kept on the line of
 /// the word before them.
 const SEPARATORS: [&str; 4] = ["·", "•", "|", "—"];
+
+/// Which way a line of text runs: where its first word stands, and on which
+/// side a word of the other direction follows it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Direction {
+    /// From left to right, whatever it holds: a label, and a later line of
+    /// a left-to-right text that starts with a right-to-left word.
+    #[default]
+    LeftToRight,
+    /// From right to left: a later line of a right-to-left text.
+    RightToLeft,
+}
+
+impl Direction {
+    /// The direction of the whole of `text`, for each line it is wrapped in:
+    /// as its first letter runs (UAX 9, rules P2 and P3).
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        if starts_right_to_left(text) {
+            Self::RightToLeft
+        } else {
+            Self::LeftToRight
+        }
+    }
+}
 
 /// How a run of text is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,6 +77,8 @@ pub struct Style {
     pub tracking_em: f32,
     /// Tabular figures (playbook T6).
     pub tabular: bool,
+    /// Which way the line runs.
+    pub direction: Direction,
 }
 
 impl Style {
@@ -55,6 +90,7 @@ impl Style {
             weight,
             tracking_em: 0.0,
             tabular: false,
+            direction: Direction::LeftToRight,
         }
     }
 
@@ -69,6 +105,16 @@ impl Style {
     pub fn tabular(self) -> Self {
         Self {
             tabular: true,
+            ..self
+        }
+    }
+
+    /// The same style running as the whole of `text` runs, for the lines
+    /// `text` is wrapped in.
+    #[must_use]
+    pub fn running_as(self, text: &str) -> Self {
+        Self {
+            direction: Direction::of(text),
             ..self
         }
     }
@@ -277,6 +323,11 @@ impl Fonts {
         let mut ps = ParagraphStyle::new();
         ps.set_text_style(&ts);
         ps.set_max_lines(1);
+        if style.direction == Direction::RightToLeft {
+            ps.set_text_direction(TextDirection::RTL);
+        }
+        // Where a line starts is the layout's to choose, not the shaper's.
+        ps.set_text_align(TextAlign::Left);
         ps.set_apply_rounding_hack(false);
         // Unhinted advances: FreeType would otherwise snap them on Linux while
         // Core Text never does, and the glyphs would land differently.
@@ -382,7 +433,8 @@ impl Fonts {
                     reshaped: false,
                 });
             } else {
-                pieces.extend(break_word(&word, &ends(&mut p, &word), max_width));
+                let alone = |piece: &str| self.width(piece, style);
+                pieces.extend(break_word(&word, &ends(&mut p, &word), &alone, max_width));
             }
         }
         let space = self.width("a a", style) - self.width("aa", style);
@@ -421,21 +473,32 @@ impl Fonts {
 /// The pieces of a word too wide for a line: the runs a line may end
 /// after ([`runs`]), and the characters of a run that is too wide itself.
 /// `ends` is the word shaped whole ([`ends`]), and each piece takes its
-/// part of that width.
-fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
-    let width = |at: usize, text: &str| ends[at + text.len()] - ends[at];
-    let mut pieces = vec![(0, word.to_string(), false)];
-    let levels: [&Cut; 3] = [
+/// part of that width. Characters that all join, which no language writes so
+/// long, are cut last, before a character that does not draw on the one
+/// before it, then anywhere, and measured one by one with `alone`: their
+/// widths are not in `ends`, where one may stand for all.
+fn break_word(word: &str, ends: &[f32], alone: &dyn Fn(&str) -> f32, max_width: f32) -> Vec<Piece> {
+    let width = |at: usize, text: &str, level: usize| {
+        if level > 2 {
+            alone(text)
+        } else {
+            ends[at + text.len()] - ends[at]
+        }
+    };
+    let mut pieces = vec![(0, word.to_string(), 0)];
+    let levels: [&Cut; 5] = [
         &|p| runs(p, true, |a, b| ideographic(a) || ideographic(b)),
         &|p| runs(p, true, |_, _| true),
         &|p| runs(p, false, |_, _| true),
+        &|p| split(p, |c| !clings(c)),
+        &|p| split(p, |_| true),
     ];
     for (level, cut) in levels.iter().enumerate() {
         pieces = pieces
             .into_iter()
-            .flat_map(|(at, text, reshaped)| {
-                if width(at, &text) <= max_width {
-                    return vec![(at, text, reshaped)];
+            .flat_map(|(at, text, cut_at)| {
+                if width(at, &text, cut_at) <= max_width {
+                    return vec![(at, text, cut_at)];
                 }
                 let mut next = at;
                 cut(&text)
@@ -443,7 +506,7 @@ fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
                     .map(|p| {
                         let start = next;
                         next += p.len();
-                        (start, p, level > 0)
+                        (start, p, level)
                     })
                     .collect()
             })
@@ -451,10 +514,10 @@ fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
     }
     pieces
         .into_iter()
-        .map(|(at, text, reshaped)| Piece {
-            width: width(at, &text),
+        .map(|(at, text, level)| Piece {
+            width: width(at, &text, level),
             glued: at > 0,
-            reshaped,
+            reshaped: level > 0,
             text,
         })
         .collect()
@@ -561,26 +624,39 @@ fn balance(pieces: &[Piece], space: f32, limit: f32) -> Vec<Line> {
     greedy(hi)
 }
 
-/// `word` cut wherever `may_break` allows between two characters. A mark, a
-/// joined emoji and a flag stay whole; with `punctuation`, a closing mark
-/// stays with the character before it and an opening one with the next.
+/// How many characters `word` shows as a reader sees them: [`runs`] with a
+/// break allowed everywhere, so a mark, a joined emoji and a flag count once.
+pub(crate) fn clusters(word: &str) -> usize {
+    runs(word, false, |_, _| true).len()
+}
+
+/// `word` cut wherever `may_break` allows between two characters. A letter
+/// and its marks, a conjunct, a Thai or Lao vowel and its consonant, a Korean
+/// syllable in its letters, a joined emoji and a flag stay whole; with
+/// `punctuation`, a closing mark stays with the character before it and an
+/// opening one with the next.
 fn runs(word: &str, punctuation: bool, may_break: impl Fn(char, char) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut last: Option<char> = None;
+    // The character before, mark or not: a virama joins what follows it.
+    let mut before: Option<char> = None;
     // The regional indicators that end the last run: two are one flag.
     let mut flags = 0;
     for c in word.chars() {
         let joined = last.is_none_or(|l| {
             tiles_intent::text::is_mark(c)
+                || matches!(c, '\u{E33}' | '\u{EB3}')
+                || before.is_some_and(|b| (is_virama(b) && c.is_alphabetic()) || preposed(b))
                 || c == '\u{200D}'
                 || l == '\u{200D}'
                 || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)
                 || (flag(l) && flag(c) && flags % 2 == 1)
-                || (jamo(l) && jamo(c))
+                || one_syllable(l, c)
                 || (punctuation && (CLOSING.contains(c) || OPENING.contains(l)))
                 || !may_break(l, c)
         });
         flags = if flag(c) { flags + 1 } else { 0 };
+        before = Some(c);
         // A mark takes its base's side in the next choice.
         if !tiles_intent::text::is_mark(c) || last.is_none() {
             last = Some(c);
@@ -605,6 +681,102 @@ const CLOSING: &str = " ·•|—,.:;!?%)]}»”’…、。，．：；！？�
 const OPENING: &str = "([{«“‘（［｛〈《「『【〔〖〘〚$€£¥￥＄\
     \u{E40}\u{E41}\u{E42}\u{E43}\u{E44}\u{EC0}\u{EC1}\u{EC2}\u{EC3}\u{EC4}";
 
+/// Whether `c` joins the consonant after it to the one before it: the
+/// virama of the Indic scripts, Sinhala's, Burmese's and Khmer's.
+fn is_virama(c: char) -> bool {
+    let at = u32::from(c);
+    ((0x0900..0x0D80).contains(&at) && at % 0x80 == 0x4D)
+        || matches!(c, '\u{0DCA}' | '\u{1039}' | '\u{17D2}')
+}
+
+/// Whether `c` is a Thai or Lao vowel written before the consonant it is
+/// read after, so it goes with that consonant.
+fn preposed(c: char) -> bool {
+    matches!(c, '\u{0E40}'..='\u{0E44}' | '\u{0EC0}'..='\u{0EC4}')
+}
+
+/// Whether `c` draws on the character before it, or joins two into one.
+fn clings(c: char) -> bool {
+    tiles_intent::text::is_mark(c)
+        || matches!(
+            c,
+            '\u{E33}' | '\u{EB3}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}'
+        )
+}
+
+/// `word` cut before each character `may_start` allows to start a piece.
+fn split(word: &str, may_start: impl Fn(char) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in word.chars() {
+        match out.last_mut() {
+            Some(last) if !may_start(c) => last.push(c),
+            _ => out.push(c.to_string()),
+        }
+    }
+    out
+}
+
+/// The most characters that join in what any language writes: a family of
+/// emoji is ten, a syllable of Burmese or Tibetan fewer.
+const CHAIN: usize = 16;
+
+/// Where each character of `chars` ends, with all it is joined to
+/// ([`runs`]), after a 0.
+fn character_ends(chars: &[char]) -> Vec<usize> {
+    let word: String = chars.iter().collect();
+    let mut ends = vec![0];
+    for run in runs(&word, false, |_, _| true) {
+        ends.push(ends[ends.len() - 1] + run.chars().count());
+    }
+    ends
+}
+
+/// How many of the first `n` of `chars` a cut may keep: at most `n`, never
+/// ending inside a character, such as a letter and its marks, a conjunct,
+/// a joined emoji or a flag.
+pub(crate) fn whole(chars: &[char], n: usize) -> usize {
+    let n = n.min(chars.len());
+    character_ends(chars)
+        .into_iter()
+        .take_while(|&end| end <= n)
+        .last()
+        .unwrap_or(0)
+}
+
+/// Where the character of `chars` at `start` ends, with all it is joined to.
+pub(crate) fn first_end(chars: &[char], start: usize) -> usize {
+    character_ends(chars)
+        .into_iter()
+        .find(|&end| end > start)
+        .unwrap_or(chars.len())
+}
+
+/// Where a cut falls that keeps at most `n` of `chars` from `start`: never
+/// inside a character ([`whole`]), even where that keeps nothing. A chain
+/// longer than a language writes is cut all the same, before a character
+/// that does not [`clings`] or, in a chain of marks, anywhere.
+pub(crate) fn cut(chars: &[char], start: usize, n: usize) -> usize {
+    let end = (start + n).min(chars.len());
+    let kept = whole(chars, end).max(start);
+    if kept > start || n == 0 || first_end(chars, start) - start <= CHAIN {
+        return kept;
+    }
+    (start + 1..=end)
+        .rev()
+        .find(|&at| !clings(chars[at]))
+        .unwrap_or(end)
+}
+
+/// Where the least [`cut`] of `chars` that keeps something ends: after its
+/// first character, or within it where it is a chain longer than a language
+/// writes. 0 only for no characters.
+pub(crate) fn least_cut(chars: &[char]) -> usize {
+    match cut(chars, 0, 1) {
+        0 => first_end(chars, 0),
+        end => end,
+    }
+}
+
 /// Whether a line may end beside `c` with no space: the Chinese, Japanese
 /// and Yi characters, and their punctuation.
 fn ideographic(c: char) -> bool {
@@ -625,10 +797,33 @@ fn flag(c: char) -> bool {
     ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
 }
 
-/// Whether `c` is a conjoining Hangul letter, several of which are one
-/// syllable.
-fn jamo(c: char) -> bool {
-    matches!(c, '\u{1100}'..='\u{11FF}' | '\u{A960}'..='\u{A97F}' | '\u{D7B0}'..='\u{D7FF}')
+/// Whether `after` goes on the Korean syllable `before` is of, both letters
+/// or a syllable: a leading consonant before any, a vowel after no last
+/// letter, and a last letter after a vowel (UAX 29, GB6 to GB8). Letters of
+/// two syllables part, as two whole syllables do.
+fn one_syllable(before: char, after: char) -> bool {
+    let leading = |c| matches!(c, '\u{1100}'..='\u{115F}' | '\u{A960}'..='\u{A97C}');
+    let vowel = |c| matches!(c, '\u{1160}'..='\u{11A7}' | '\u{D7B0}'..='\u{D7C6}');
+    let last = |c| matches!(c, '\u{11A8}'..='\u{11FF}' | '\u{D7CB}'..='\u{D7FB}');
+    let syllable = |c| matches!(c, '\u{AC00}'..='\u{D7A3}');
+    let open = |c| syllable(c) && (u32::from(c) - 0xAC00) % 28 == 0;
+    (leading(before) && (leading(after) || vowel(after) || syllable(after)))
+        || ((vowel(before) || open(before)) && (vowel(after) || last(after)))
+        || ((last(before) || syllable(before)) && last(after))
+}
+
+/// Whether `c` is of a right-to-left script: Hebrew, Arabic, Syriac,
+/// Thaana, N'Ko and their presentation forms.
+pub(crate) fn right_to_left(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+/// Whether the first letter of `text` is of a right-to-left script
+/// ([`right_to_left`]).
+pub(crate) fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(right_to_left)
 }
 
 /// Hex SHA-256 of a typeface's `head` table, or of nothing when it has none.
@@ -718,21 +913,455 @@ mod tests {
         }
     }
 
-    /// One cluster wider than its line, which no cut helps, leaves the rest
-    /// of the text as wide as it is without it.
+    /// Korean in its letters breaks after a syllable, as whole syllables do.
     #[test]
-    fn a_cluster_wider_than_its_line_narrows_nothing_else() {
+    fn korean_in_its_letters_breaks_after_a_syllable() {
+        let word: String = "\u{1109}\u{1165}\u{110B}\u{116E}\u{11AF}".repeat(20);
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let s = Style::new(18.0, 600);
+            let lines = fonts.wrap_balanced(&word, s, 246.0);
+            assert!(lines.len() > 1, "{lines:?}");
+            for line in &lines {
+                assert!(fonts.width(line, s) <= 246.01, "{line}");
+                assert!(line.starts_with('\u{1109}') || line.starts_with('\u{110B}'));
+            }
+            assert_eq!(lines.concat(), word);
+        }
+        // UAX 29's syllable rules, GB6 to GB8: a leading consonant before any
+        // letter or syllable, a vowel or a syllable with no last letter before
+        // a vowel or last letter, a last letter or a syllable with one before
+        // a last letter. Anything else may part.
+        let all = |w: &str| super::runs(w, true, |_, _| true);
+        assert_eq!(
+            all("\u{1100}\u{1100}\u{1161}가"),
+            ["\u{1100}\u{1100}\u{1161}", "가"]
+        );
+        assert_eq!(all("가\u{11A8}가"), ["가\u{11A8}", "가"]);
+        assert_eq!(
+            all("각\u{11A8}\u{1100}\u{1161}"),
+            ["각\u{11A8}", "\u{1100}\u{1161}"]
+        );
+        assert_eq!(
+            all("\u{1103}\u{1161}\u{11AF}\u{11A8}\u{1103}"),
+            ["\u{1103}\u{1161}\u{11AF}\u{11A8}", "\u{1103}"]
+        );
+        assert_eq!(
+            all("\u{1161}\u{1100}\u{11A8}"),
+            ["\u{1161}", "\u{1100}", "\u{11A8}"]
+        );
+    }
+
+    /// `text` with each Korean syllable written in its letters, as macOS
+    /// names files (Unicode NFD).
+    fn decomposed(text: &str) -> String {
+        let mut out = String::new();
+        for c in text.chars() {
+            let Some(at) = u32::from(c).checked_sub(0xAC00).filter(|a| *a < 11_172) else {
+                out.push(c);
+                continue;
+            };
+            let letters = [0x1100 + at / 588, 0x1161 + at % 588 / 28, 0x11A7 + at % 28];
+            let last = if at % 28 == 0 { 2 } else { 3 };
+            out.extend(letters[..last].iter().filter_map(|l| char::from_u32(*l)));
+        }
+        out
+    }
+
+    /// A Korean title in its letters wraps on the card, in a dashboard's
+    /// heading and in the pane's: no line leaves the card, and no letter is
+    /// lost.
+    #[test]
+    fn a_korean_title_in_its_letters_stays_on_the_card() {
+        use crate::scene::{Part, Shape};
+        let title = decomposed("서울특별시강남구청담동지점영업본부매출이작년보다늘었습니다");
+        let json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" },
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [{ "city": "a", "sales": 2 }, { "city": "b", "sales": 9 }] },
+        });
+        let intent = tiles_intent::parse(&json.to_string()).unwrap();
+        let bare = crate::Engine::new().and_then(crate::Engine::inter_only);
+        for engine in [crate::Engine::new().unwrap(), bare.unwrap()] {
+            for width in [280.0, 640.0] {
+                let opts = crate::Options {
+                    width,
+                    ..crate::Options::default()
+                };
+                for scene in [
+                    engine.scene(&intent, &opts).unwrap(),
+                    engine.heading(&title, None, &opts),
+                    engine.pane_heading(&title, None, None, &opts),
+                ] {
+                    let mut kept = String::new();
+                    for item in scene.part(Part::Title) {
+                        let Shape::Text { text, x, style, .. } = &item.shape else {
+                            continue;
+                        };
+                        let right = x + engine.fonts.width(text, *style);
+                        assert!(right <= scene.card.right + 0.01, "{right} at {width}");
+                        kept.push_str(text);
+                    }
+                    assert_eq!(kept, title, "at {width}");
+                }
+            }
+        }
+    }
+
+    /// A cut keeps no part of a character: a letter and its marks, a
+    /// conjunct, a Thai or Lao vowel and its consonant, a joined emoji, a
+    /// flag, a Korean syllable.
+    #[test]
+    fn a_cut_keeps_characters_whole() {
+        for (text, cuts) in [
+            ("abc", vec![0, 1, 2, 3]),
+            ("e\u{301}a", vec![0, 2, 3]),
+            // ki, kSha: a vowel sign, a conjunct.
+            ("किक्ष", vec![0, 2, 5]),
+            ("বিক্রয়", vec![0, 2, 5, 7]),
+            ("ක්\u{200D}රි", vec![0, 5]),
+            ("กำที่", vec![0, 2, 5]),
+            ("ກຳມ", vec![0, 2, 3]),
+            // A digit is no part of a conjunct.
+            ("क्1", vec![0, 2, 3]),
+            ("เก", vec![0, 2]),
+            ("ក្សា", vec![0, 4]),
+            ("👩🏽\u{200D}💻x", vec![0, 4, 5]),
+            ("🇩🇪🇫🇷", vec![0, 2, 4]),
+            ("\u{1100}\u{1161}\u{11A8}가", vec![0, 3, 4]),
+            // Korean in its letters: whole syllables (UAX 29, GB6 to GB8).
+            ("\u{1109}\u{1165}\u{110B}\u{116E}\u{11AF}", vec![0, 2, 5]),
+            ("\u{1100}\u{1100}\u{1161}\u{1100}\u{1161}", vec![0, 3, 5]),
+            ("\u{1103}\u{1161}\u{11AF}\u{11A8}\u{1103}", vec![0, 4, 5]),
+            ("שָׁלוֹם", vec![0, 3, 4, 6, 7]),
+        ] {
+            let chars: Vec<char> = text.chars().collect();
+            let mut got: Vec<usize> = (0..=chars.len()).map(|n| super::whole(&chars, n)).collect();
+            got.dedup();
+            assert_eq!(got, cuts, "{text}");
+        }
+    }
+
+    /// A cut keeps no part of a character, and something of a chain that is
+    /// all one: up to a character that does not draw on the one before it.
+    #[test]
+    fn a_cut_of_a_chain_keeps_some() {
+        let at = |text: &str, start, n| super::cut(&text.chars().collect::<Vec<_>>(), start, n);
+        assert_eq!(at("abc", 0, 2), 2);
+        assert_eq!(at("abc", 0, 0), 0);
+        assert_eq!(at("abc", 1, 9), 3);
+        assert_eq!(at("aक्षb", 0, 3), 1);
+        assert_eq!(at("aक्षb", 1, 2), 1);
+        assert_eq!(at("aक्षb", 1, 3), 4);
+        assert_eq!(at("aक्षb", 1, 1), 1);
+        assert_eq!(at("กำไร", 0, 1), 0);
+        assert_eq!(super::first_end(&"aक्षb".chars().collect::<Vec<_>>(), 1), 4);
+        assert_eq!(super::first_end(&"aक्ष".chars().collect::<Vec<_>>(), 1), 4);
+        // The least cut that keeps something is the first whole character,
+        // or one letter of a chain longer than a language writes.
+        let least = |text: &str| super::least_cut(&text.chars().collect::<Vec<_>>());
+        assert_eq!(least(""), 0);
+        assert_eq!(least("Rent"), 1);
+        assert_eq!(least("किराया"), 2);
+        assert_eq!(least("क्षमा"), 3);
+        assert_eq!(least(&format!("a{}", "\u{0301}".repeat(80))), 1);
+        // Korean in its letters, short or longer than a chain, is cut after
+        // a syllable, and keeps one wherever one fits.
+        for word in ["보고서최종", "서울특별시강남구청담동지점"] {
+            let chars: Vec<char> = decomposed(word).chars().collect();
+            let ends: Vec<usize> = (0..=chars.len())
+                .filter(|n| super::whole(&chars, *n) == *n)
+                .collect();
+            assert_eq!(ends.len(), word.chars().count() + 1, "{word}");
+            for n in 0..=chars.len() {
+                let kept = super::cut(&chars, 0, n);
+                assert_eq!(
+                    kept,
+                    *ends.iter().rfind(|e| **e <= n).unwrap(),
+                    "{word} {n}"
+                );
+            }
+        }
+        let chain = "क्".repeat(40);
+        assert_eq!(at(&chain, 0, 9), 8);
+        assert_eq!(at(&chain, 0, 2), 2);
+        assert_eq!(at(&chain, 3, 5), 8);
+        // A chain of marks alone.
+        assert_eq!(at(&format!("\u{B95}{}", "\u{BBE}".repeat(80)), 0, 9), 9);
+        for n in 1..20 {
+            assert!(at(&chain, 0, n) > 0 && at(&chain, 0, n) <= n);
+        }
+    }
+
+    /// Characters that all join, which no language writes so long, break
+    /// where they must, between two that do not draw on each other while one
+    /// such place is left: no line is too wide and no text is lost.
+    #[test]
+    fn a_chain_wider_than_its_line_breaks() {
         let word = "Donaudampfschifffahrtsgesellschaftskapitänsmütze";
         for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
             let s = Style::new(18.0, 600);
-            for joined in [21, 31] {
-                let chain = vec!["👩"; joined].join("\u{200D}");
-                for width in [149.0, 180.0, 200.0] {
-                    let mut lines = vec![chain.clone()];
-                    lines.extend(fonts.wrap_balanced(word, s, width));
-                    let text = format!("{chain} {word}");
-                    assert_eq!(fonts.wrap_balanced(&text, s, width), lines, "{width}");
+            for chain in [
+                ["👩"; 21].join("\u{200D}"),
+                ["👩"; 31].join("\u{200D}"),
+                "\u{E40}".repeat(80),
+                "\u{915}\u{94D}".repeat(40),
+                "\u{1000}\u{1039}".repeat(40),
+                "\u{1100}".repeat(80),
+                format!("\u{B95}{}", "\u{BBE}".repeat(80)),
+            ] {
+                let text = format!("{chain} {word}");
+                for width in [149.0, 180.0, 200.0, 246.0] {
+                    let lines = fonts.wrap_balanced(&text, s, width);
+                    let of = |text: &str| fonts.wrap_balanced(text, s, width).len();
+                    let most = of(&chain) + of(word) + 1;
+                    assert!(lines.len() <= most, "{lines:?} at {width}");
+                    for line in &lines {
+                        assert!(fonts.width(line, s) <= width + 0.01, "{line} at {width}");
+                        let marks = chain.contains('\u{BBE}');
+                        assert!(marks || !line.starts_with(super::clings), "{line}");
+                    }
+                    let whole = |t: &str| t.replace(' ', "");
+                    assert_eq!(whole(&lines.concat()), whole(&text));
                 }
+            }
+        }
+    }
+
+    /// A column card titled `title`.
+    fn titled(title: &str) -> tiles_intent::Intent {
+        let json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" },
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [{ "city": "a", "sales": 2 }, { "city": "b", "sales": 9 }] },
+        });
+        tiles_intent::parse(&json.to_string()).unwrap()
+    }
+
+    /// No line of a title leaves the card, whatever joins its characters, on
+    /// a card, in a dashboard's heading and in the pane's, and no letter is
+    /// lost.
+    #[test]
+    fn no_line_of_a_title_leaves_the_card() {
+        use crate::scene::{Part, Shape};
+        let bare = crate::Engine::new().and_then(crate::Engine::inter_only);
+        for engine in [crate::Engine::new().unwrap(), bare.unwrap()] {
+            for title in [
+                "\u{E40}".repeat(80),
+                format!("{}\u{915}", "\u{915}\u{94D}".repeat(40)),
+                format!("\u{B95}{}", "\u{BBE}".repeat(80)),
+                "\u{1100}".repeat(80),
+                ["\u{1F469}"; 40].join("\u{200D}"),
+            ] {
+                for width in [280.0, 640.0] {
+                    let opts = crate::Options {
+                        width,
+                        ..crate::Options::default()
+                    };
+                    for scene in [
+                        engine.scene(&titled(&title), &opts).unwrap(),
+                        engine.heading(&title, None, &opts),
+                        engine.pane_heading(&title, None, None, &opts),
+                    ] {
+                        let mut kept = String::new();
+                        for item in scene.part(Part::Title) {
+                            let Shape::Text { text, x, style, .. } = &item.shape else {
+                                continue;
+                            };
+                            let right = x + engine.fonts.width(text, *style);
+                            assert!(right <= scene.card.right + 0.01, "{right} at {width}");
+                            kept.push_str(text);
+                        }
+                        assert_eq!(kept, title, "at {width}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A label cut to fit ends on a whole character, and keeps at least one.
+    #[test]
+    fn a_cut_label_ends_on_a_whole_character() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let mut cut = 0;
+        for name in [
+            "किक्ष".repeat(10),
+            "e\u{301}".repeat(40),
+            "👩🏽\u{200D}💻".repeat(12),
+            "🇩🇪🇫🇷".repeat(12),
+            "เกกำที่".repeat(10),
+            "\u{915}\u{94D}".repeat(40),
+            decomposed("보고서최종"),
+            decomposed("서울특별시강남구청담동지점영업본부"),
+        ] {
+            for width in (280_u16..=640).step_by(8) {
+                let json = serde_json::json!({
+                    "v": 1, "form": "bar", "title": "Sales",
+                    "claim": { "kind": "rank", "tone": "good" },
+                    "fields": { "x": "city", "y": "sales" },
+                    "data": { "rows": [
+                        { "city": name, "sales": 4 }, { "city": "a", "sales": 3 },
+                    ] },
+                });
+                let intent = tiles_intent::parse(&json.to_string()).unwrap();
+                let opts = crate::Options {
+                    width: f32::from(width),
+                    ..crate::Options::default()
+                };
+                let scene = engine.scene(&intent, &opts).unwrap();
+                let shown = scene.part(Part::AxisLabel).find_map(|i| match &i.shape {
+                    Shape::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                });
+                let shown = shown.unwrap();
+                let kept: Vec<char> = shown.trim_end_matches('…').chars().collect();
+                if kept.len() == name.chars().count() {
+                    continue;
+                }
+                cut += 1;
+                let all: Vec<char> = name.chars().collect();
+                assert!(all.starts_with(&kept), "{shown} of {name}");
+                assert!(!kept.is_empty(), "{shown} at {width}");
+                // A chain longer than any language writes is cut inside, before
+                // a character that does not draw on the one before it.
+                let n = kept.len();
+                let whole = super::whole(&all, n) == n;
+                let chain = super::first_end(&all, 0) > super::CHAIN && !super::clings(all[n]);
+                assert!(whole || chain, "{shown} at {width}");
+            }
+        }
+        assert!(cut > 50, "{cut} cuts");
+    }
+
+    /// A piece cut from a chain is as wide as it is drawn alone: the word
+    /// shaped whole may give one glyph, at the chain's first byte, all its
+    /// width, as a colour emoji font does for a family.
+    #[test]
+    fn a_piece_of_a_chain_is_as_wide_as_it_is_alone() {
+        let word = ["👩"; 31].join("\u{200D}");
+        let mut ends = vec![310.0; word.len() + 1];
+        ends[0] = 0.0;
+        let alone = |t: &str| {
+            t.chars()
+                .filter(|c| *c != '\u{200D}')
+                .map(|_| 10.0)
+                .sum::<f32>()
+        };
+        let pieces = super::break_word(&word, &ends, &alone, 50.0);
+        assert!(pieces.len() > 1);
+        for piece in &pieces {
+            assert!(
+                (piece.width - alone(&piece.text)).abs() < 0.01,
+                "{}",
+                piece.width
+            );
+            assert!(piece.width <= 50.0, "{}", piece.text);
+        }
+        let texts: Vec<&str> = pieces.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts.concat(), word);
+    }
+
+    /// Labels alike up to a character of several, each shown around where
+    /// they differ: every part shown starts and ends on a whole character,
+    /// and the two still differ.
+    #[test]
+    fn labels_shown_around_their_difference_keep_characters_whole() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let start = "किक्ष".repeat(8);
+        let words = "किक्षकि क्षकिक्ष किक्षकिक्ष क्षकि";
+        let tail = "किक्ष".repeat(6);
+        let pairs = [
+            [format!("{start}क्षि"), format!("{start}क्षु")],
+            [format!("{words} क्षिकि"), format!("{words} क्षुकि")],
+            [format!("{start}क्षि{tail}"), format!("{start}क्षु{tail}")],
+            [format!("{words} {start}क्षि"), format!("{words} {start}क्षु")],
+            [
+                decomposed("서울특별시강남구청담동지점"),
+                decomposed("서울특별시강남구청담동본부"),
+            ],
+        ];
+        let mut around = 0;
+        for (names, width) in pairs
+            .iter()
+            .flat_map(|names| (280_u16..=640).step_by(8).map(move |w| (names, w)))
+        {
+            let json = serde_json::json!({
+                "v": 1, "form": "bar", "title": "Sales",
+                "claim": { "kind": "rank", "tone": "good" },
+                "fields": { "x": "city", "y": "sales" },
+                "data": { "rows": [
+                    { "city": names[0], "sales": 4 }, { "city": names[1], "sales": 3 },
+                ] },
+            });
+            let intent = tiles_intent::parse(&json.to_string()).unwrap();
+            let opts = crate::Options {
+                width: f32::from(width),
+                ..crate::Options::default()
+            };
+            let scene = engine.scene(&intent, &opts).unwrap();
+            let shown: Vec<String> = scene
+                .part(Part::AxisLabel)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(shown.len(), 2, "{shown:?}");
+            assert_ne!(shown[0], shown[1], "at {width}");
+            for (label, name) in shown.iter().zip(names.iter()) {
+                let all: Vec<char> = name.chars().collect();
+                around += usize::from(label.starts_with('…') || label.matches('…').count() > 1);
+                for part in label.split('…').filter(|p| !p.is_empty()) {
+                    let part: Vec<char> = part.chars().collect();
+                    let whole_at = (0..=all.len() - part.len()).any(|at| {
+                        let end = at + part.len();
+                        all[at..end] == part[..]
+                            && super::whole(&all, at) == at
+                            && super::whole(&all, end) == end
+                    });
+                    assert!(whole_at, "{label} at {width}");
+                }
+            }
+        }
+        assert!(around > 30, "{around} labels shown around their difference");
+    }
+
+    /// The pane's cut text ends on a whole character.
+    #[test]
+    fn a_pane_cut_ends_on_a_whole_character() {
+        let fonts = Fonts::new().unwrap();
+        let s = Style::new(13.0, 400);
+        let text = "किक्ष".repeat(10);
+        let all: Vec<char> = text.chars().collect();
+        for max in (20_u16..200).step_by(3) {
+            let shown = crate::pane::fit(&fonts, &text, s, f32::from(max));
+            let kept: Vec<char> = shown.trim_end_matches('…').chars().collect();
+            assert!(all.starts_with(&kept), "{shown}");
+            assert!(kept.len() < all.len(), "{shown}");
+            assert_eq!(
+                super::whole(&all, kept.len()),
+                kept.len(),
+                "{shown} in {max}"
+            );
+        }
+    }
+
+    /// A character wider than its line, which no cut helps, leaves the rest
+    /// of the text as wide as it is without it.
+    #[test]
+    fn a_character_wider_than_its_line_narrows_nothing_else() {
+        let word = "ilitfillfittilliffilltiliftilli";
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let s = Style::new(18.0, 600);
+            for width in [13.0, 14.0, 16.0] {
+                assert!(fonts.width("W", s) > width && fonts.width("m", s) > width);
+                let mut lines = vec!["W".to_string(), "m".to_string()];
+                lines.extend(fonts.wrap_balanced(word, s, width));
+                let text = format!("W m {word}");
+                assert_eq!(fonts.wrap_balanced(&text, s, width), lines, "{width}");
             }
         }
     }
@@ -909,6 +1538,273 @@ mod tests {
         assert_eq!(lines.concat(), dots);
     }
 
+    /// Where each glyph of `text` is drawn, by the first byte it draws.
+    fn starts(fonts: &Fonts, text: &str, style: Style) -> Vec<(usize, f32)> {
+        let mut out = Vec::new();
+        let mut p = fonts.paragraph(text, style, 100_000.0);
+        p.visit(|_, info| {
+            let Some(info) = info else { return };
+            for (byte, at) in info.utf8_starts().iter().zip(info.positions()) {
+                out.push((*byte as usize, info.origin().x + at.x));
+            }
+        });
+        out
+    }
+
+    /// Where the first glyph of `part` of `text` is drawn.
+    fn x_of(fonts: &Fonts, text: &str, part: &str, style: Style) -> f32 {
+        let byte = text.find(part).unwrap();
+        let drawn = starts(fonts, text, style);
+        drawn.iter().find(|d| d.0 == byte).unwrap().1
+    }
+
+    /// Whether `line` is drawn left to right: its first character left of
+    /// its last.
+    fn drawn_left_to_right(fonts: &Fonts, line: &str, style: Style) -> bool {
+        let drawn = starts(fonts, line, style);
+        let first = drawn.iter().find(|d| d.0 == 0).unwrap().1;
+        let last = drawn.iter().max_by_key(|d| d.0).unwrap().1;
+        first < last
+    }
+
+    /// A label runs left to right whatever its first letter, and a style
+    /// running as a right-to-left text runs from the right (UAX 9, rules P2
+    /// and P3). The order needs no font: a box stands where its letter would.
+    #[test]
+    fn a_label_runs_left_to_right_and_a_right_to_left_text_from_the_right() {
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let label = |t: &str, part: &str| x_of(&fonts, t, part, Style::new(18.0, 400));
+            let running =
+                |t: &str, part: &str| x_of(&fonts, t, part, Style::new(18.0, 400).running_as(t));
+            for (text, first, second) in [
+                ("הכנסות Q3 2026", "ה", "Q3"),
+                ("الإيرادات Q3 2026", "ا", "Q3"),
+            ] {
+                assert!(label(text, first) < label(text, second), "{text}");
+                assert!(running(text, first) > running(text, second), "{text}");
+            }
+            // The digits of a year stay in order.
+            let text = "הכנסות Q3 2026";
+            assert!(running(text, "2026") > running(text, "Q3"));
+            let text = "Q3 הכנסות 2026 EUR";
+            for x in [&label as &dyn Fn(&str, &str) -> f32, &running] {
+                assert!(x(text, "Q3") < x(text, "ה"));
+                assert!(x(text, "ה") < x(text, "EUR"));
+            }
+        }
+    }
+
+    /// A line runs the way its style says: left to right as a label, or as
+    /// the whole text it was wrapped from, whatever the line itself holds.
+    #[test]
+    fn a_line_runs_as_its_style_says() {
+        use super::Direction;
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let x = |text, part, direction| {
+                let style = Style {
+                    direction,
+                    ..Style::new(18.0, 400)
+                };
+                x_of(&fonts, text, part, style)
+            };
+            let line = "Q3 2026 הכנסות";
+            let whole = Direction::of("הכנסות Q3 2026 הכנסות");
+            assert_eq!(whole, Direction::RightToLeft);
+            assert!(x(line, "Q3", whole) > x(line, "ה", whole));
+            let label = Direction::default();
+            assert!(x(line, "Q3", label) < x(line, "ה", label));
+            let left = Direction::of("Sales in תל אביב");
+            assert_eq!(left, Direction::LeftToRight);
+            assert!(x("הכנסות Q3", "ה", left) < x("הכנסות Q3", "Q3", left));
+            let right = Direction::RightToLeft;
+            assert!(x("Q3 הכנסות", "Q3", right) > x("Q3 הכנסות", "ה", right));
+            // A text with no letter runs left to right.
+            assert_eq!(Direction::of("2026 · 18%"), Direction::LeftToRight);
+        }
+    }
+
+    /// A cut label draws its ellipsis on the side it is written on: before
+    /// a right-to-left label's kept start, on its left where the cut is,
+    /// and after a left-to-right one, on its right.
+    #[test]
+    fn a_cut_labels_ellipsis_is_drawn_on_the_side_it_is_written() {
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            for (text, rest, left) in [
+                ("…عبد الرحمن", "ع", true),
+                ("…הכנסות Q3", "Q3", true),
+                ("Aleksandra…", "A", false),
+                ("Q3 הכנסות…", "Q3", false),
+            ] {
+                let x = |part| x_of(&fonts, text, part, Style::new(18.0, 400));
+                assert_eq!(x("…") < x(rest), left, "{text}");
+            }
+        }
+    }
+
+    /// The outline of a line lies in the width measured for it, whichever
+    /// way it runs, so nothing hangs past the card's edge.
+    #[test]
+    fn a_right_to_left_line_stays_in_its_width() {
+        let fonts = Fonts::new().unwrap();
+        for text in [
+            "הכנסות Q3 2026",
+            "נטו EUR (Q3)",
+            "الإيرادات Q3 2026",
+            "Q3 הכנסות",
+            "הכנסות",
+        ] {
+            for weight in [400, 600] {
+                let s = Style {
+                    direction: super::Direction::RightToLeft,
+                    ..Style::new(18.0, weight)
+                };
+                let b = *fonts.outline(text, s).outline.bounds();
+                let w = fonts.width(text, s);
+                assert!(b.left >= -2.0 && b.right <= w + 2.0, "{text}: {b:?} in {w}");
+            }
+        }
+    }
+
+    /// A column card with `title`, and `subtitle` or `note`.
+    fn noted(title: &str, subtitle: Option<&str>, note: Option<&str>) -> tiles_intent::Intent {
+        let mut json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" }, "highlight": ["c"],
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [
+                { "city": "a", "sales": 2 }, { "city": "b", "sales": 2 },
+                { "city": "c", "sales": 9 }, { "city": "d", "sales": 2 },
+                { "city": "e", "sales": 2 },
+            ] },
+        });
+        for (key, text) in [("subtitle", subtitle), ("note", note)] {
+            if let Some(text) = text {
+                json[key] = text.into();
+            }
+        }
+        tiles_intent::parse(&json.to_string()).unwrap()
+    }
+
+    /// Every line of a wrapped title, subtitle or note runs as the whole
+    /// text does: a right-to-left note's line that starts with EUR still
+    /// runs right to left, and a left-to-right note's line that starts with
+    /// a Hebrew or Arabic name still runs left to right. On a card, in a
+    /// dashboard's heading and in the pane's.
+    #[test]
+    fn a_wrapped_texts_lines_run_as_the_whole_text() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        for (text, second, left_to_right) in [
+            ("Strong sales in spring, תל אביב 18% (EUR) up", "תל", true),
+            (
+                "Strong sales in spring, الرياض 18% (EUR) up",
+                "الرياض",
+                true,
+            ),
+            (
+                "الربع الأفضل لنا حتى الآن EUR 2026 مقارنة بالعام",
+                "EUR",
+                false,
+            ),
+            ("הרבעון הטוב ביותר שלנו EUR 2026 ברבעון השני", "EUR", false),
+        ] {
+            let (mut wrapped, mut notes) = (0, 0);
+            for width in [280.0, 420.0, 640.0] {
+                let opts = crate::Options {
+                    width,
+                    ..crate::Options::default()
+                };
+                let mut scenes = vec![
+                    engine.scene(&noted(text, None, None), &opts).unwrap(),
+                    engine
+                        .scene(&noted("Sales", Some(text), None), &opts)
+                        .unwrap(),
+                    engine.heading(text, Some(text), &opts),
+                    engine.pane_heading(text, Some(text), None, &opts),
+                ];
+                // A note of two lines stands beside its mark where there is
+                // room for it.
+                if let Ok(scene) = engine.scene(&noted("Sales", None, Some(text)), &opts) {
+                    scenes.push(scene);
+                }
+                for scene in &scenes {
+                    for part in [Part::Title, Part::Subtitle, Part::Value] {
+                        let lines: Vec<_> = scene
+                            .part(part)
+                            .filter_map(|i| match &i.shape {
+                                Shape::Text {
+                                    text: line, style, ..
+                                } if text.contains(line.as_str()) && line.contains(' ') => {
+                                    Some((line.as_str(), *style))
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        if lines.len() < 2 {
+                            continue;
+                        }
+                        // A later line that starts with a word of the other
+                        // direction is the case this is about.
+                        let case = lines[1..].iter().any(|l| l.0.starts_with(second));
+                        wrapped += usize::from(case);
+                        notes += usize::from(case && part == Part::Value);
+                        for (line, style) in &lines {
+                            let drawn = drawn_left_to_right(&engine.fonts, line, *style);
+                            assert_eq!(drawn, left_to_right, "{part:?} at {width}: {line}");
+                        }
+                    }
+                }
+            }
+            assert!(
+                wrapped >= 3 && notes > 0,
+                "{text}: {wrapped} wrapped, {notes} notes"
+            );
+        }
+    }
+
+    /// The pane's title kept at the top of its window draws its words in the
+    /// order its heading does: a right-to-left title from the right, its
+    /// first word rightmost (UAX 9, rules P2 and P3), not flipped once the
+    /// page scrolls.
+    #[test]
+    fn the_panes_kept_title_runs_as_its_heading() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let opts = crate::Options {
+            width: 800.0,
+            ..crate::Options::default()
+        };
+        let line = |scene: &crate::scene::Scene| -> Vec<(String, Style)> {
+            scene
+                .part(Part::Title)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { text, style, .. } => Some((text.clone(), *style)),
+                    _ => None,
+                })
+                .collect()
+        };
+        for title in ["הכנסות Q3 2026", "المبيعات حسب المدينة EUR 2026"] {
+            let words: Vec<&str> = title.split(' ').collect();
+            let order = |(text, style): &(String, Style)| -> Vec<&str> {
+                let mut at: Vec<(f32, &str)> = words
+                    .iter()
+                    .map(|w| (x_of(&engine.fonts, text, w, *style), *w))
+                    .collect();
+                at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                at.into_iter().map(|a| a.1).collect()
+            };
+            let heading = line(&engine.pane_heading(title, None, None, &opts));
+            let kept = line(&engine.pane_title(title, &opts));
+            assert_eq!(heading.len(), 1, "{title}: {heading:?}");
+            assert_eq!(kept.len(), 1, "{title}: {kept:?}");
+            assert_eq!(heading[0].0, title);
+            assert_eq!(kept[0].0, title);
+            let drawn = order(&heading[0]);
+            assert_eq!(drawn.last(), Some(&words[0]), "{title}: {drawn:?}");
+            assert_eq!(order(&kept[0]), drawn, "{title}");
+        }
+    }
+
     #[test]
     fn outlines_are_non_empty_and_start_near_zero() {
         let fonts = Fonts::new().unwrap();
@@ -918,5 +1814,51 @@ mod tests {
             b.width() > 5.0 && b.left >= -1.0 && b.bottom <= 1.0 && b.top < -5.0,
             "{b:?}"
         );
+    }
+
+    /// The families `text` is drawn in, in order, each once.
+    fn families_of(fonts: &Fonts, text: &str) -> Vec<String> {
+        let mut p = fonts.paragraph(text, Style::new(12.0, 400), 100_000.0);
+        let mut families: Vec<String> = Vec::new();
+        p.visit(|_, info| {
+            let Some(info) = info else { return };
+            let family = info.font().typeface().family_name();
+            if families.last() != Some(&family) {
+                families.push(family);
+            }
+        });
+        families
+    }
+
+    /// On macOS, Korean (syllables, conjoining letters and compatibility
+    /// letters) is set in Apple SD Gothic Neo, since `PingFang SC` has no
+    /// Hangul, while Chinese stays in `PingFang SC` (ADR-050). Kana stays in
+    /// `PingFang SC` where it has them; the macOS 15 runner's has none, so
+    /// there they are set in Apple SD Gothic Neo. Elsewhere no system font is
+    /// loaded, and all of them draw as Inter's empty boxes, as before.
+    #[test]
+    fn korean_sets_in_apple_sd_gothic_neo_and_chinese_in_pingfang() {
+        let fonts = Fonts::new().unwrap();
+        let (korean, chinese) = if cfg!(target_os = "macos") {
+            ("Apple SD Gothic Neo", "PingFang SC")
+        } else {
+            ("Inter", "Inter")
+        };
+        for text in ["강남구", "\u{1112}\u{1161}\u{11AB}", "ㅎㅏㄴ"] {
+            assert!(fonts.beyond_inter(text), "{text}");
+            assert_eq!(families_of(&fonts, text), [korean], "{text}");
+        }
+        for text in ["王秀英", "中文"] {
+            assert_eq!(families_of(&fonts, text), [chinese], "{text}");
+        }
+        let kana = families_of(&fonts, "ひらがな");
+        if cfg!(target_os = "macos") {
+            assert!(
+                kana == ["PingFang SC"] || kana == ["Apple SD Gothic Neo"],
+                "{kana:?}"
+            );
+        } else {
+            assert_eq!(kana, ["Inter"]);
+        }
     }
 }

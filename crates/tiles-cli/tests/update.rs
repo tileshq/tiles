@@ -92,6 +92,11 @@ fn tiles(root: &Path, args: &[&str]) -> Output {
         .env("HOME", root.join("home"))
         .env("TILES_BIN_DIR", root.join("bin"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
         .env_remove("TILES_RELEASES_REPO")
@@ -255,6 +260,11 @@ fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_ol
         )
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
@@ -273,7 +283,7 @@ fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_ol
     );
     let aside = root.join("home/.local/bin/tiles-0.3.1-old");
     assert!(
-        said.starts_with("tiles 0.0.0 is already release v0.0.0; nothing to update\n"),
+        said.starts_with("tiles is already 0.0.0, the latest release; no update needed\n"),
         "{said}"
     );
     assert!(
@@ -343,6 +353,11 @@ fn with_nothing_to_install_a_tiles_off_path_rewires_nothing() {
         )
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
@@ -362,10 +377,91 @@ fn with_nothing_to_install_a_tiles_off_path_rewires_nothing() {
     );
     assert_eq!(
         said,
-        "tiles 0.0.0 is already release v0.0.0; nothing to update\n"
+        "tiles is already 0.0.0, the latest release; nothing to do\n"
     );
     assert_eq!(std::fs::read_to_string(&shell).unwrap(), shell_text);
     assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), path_text);
     assert!(local.exists() && off.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn tiles_update_from_cargos_tiles_sets_the_built_one_up_asking_nothing() {
+    // cargo's tiles, in ~/.cargo/bin, runs tiles update with an answer on
+    // its input: a fake cargo builds v9.9.9 over it, a fake that logs its
+    // setup and what it read, and ~/.local/bin is never written. The kept
+    // tiles' setup --auto runs once, with nothing on its input (ADR-185).
+    let root = machine("cargo-setup");
+    let home = root.join("home/.cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::copy(TILES, &cargos).unwrap();
+    let log = root.join("setup.log");
+    let built = root.join("built");
+    script(
+        &built,
+        &format!(
+            "case \"$1\" in
+  setup) echo \"$*\" >> '{log}'
+    if [ -t 0 ]; then echo 'setup read a terminal' >> '{log}'
+    elif read -r line; then echo \"setup read: $line\" >> '{log}'; fi
+    [ \"$2\" != --auto ] || echo 'Set up Tiles for Claude Code.' ;;
+  *) echo 'tiles 9.9.9' ;;
+esac",
+            log = log.display()
+        ),
+    );
+    script(
+        &root.join("path/cargo"),
+        &format!(
+            "root=\nwhile [ $# -gt 0 ]; do [ \"$1\" = --root ] && root=\"$2\"; shift; done\ncp '{b}' \"$root/bin/tiles.new\"\nmv \"$root/bin/tiles.new\" \"$root/bin/tiles\"",
+            b = built.display()
+        ),
+    );
+    let mut child = Command::new(&cargos)
+        .arg("update")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                home.join("bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("CARGO_HOME", &home)
+        .env("TMPDIR", root.join("tmp"))
+        .env_remove("TILES_BIN_DIR")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .env_remove("TILES_CONFIG_DIR")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("ZDOTDIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write as _;
+        child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        said.contains(&format!("tiles at {} is version 9.9.9\n", cargos.display())),
+        "{said}"
+    );
+    assert!(said.ends_with("Set up Tiles for Claude Code.\n"), "{said}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "setup --auto\n");
+    assert!(!root.join("home/.local/bin/tiles").exists());
     let _ = std::fs::remove_dir_all(&root);
 }

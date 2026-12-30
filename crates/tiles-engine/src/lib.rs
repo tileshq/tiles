@@ -37,7 +37,7 @@ use tiles_intent::{Intent, IntentError};
 pub use forms::Form;
 pub use layout::MAX_CATEGORIES;
 pub use motion::{Entrance, Moment};
-pub use scene::{Board, Placed, Scene};
+pub use scene::{Board, Fit, Placed, Scene};
 pub use tokens::Tokens;
 
 /// The embedded design tokens, opened from their sealed copy.
@@ -68,6 +68,12 @@ pub const DEV_ASSETS_VAR: &str = "TILES_DEV_ASSETS";
 pub const MAX_WIDTH: f32 = 2400.0;
 /// Narrowest tile drawn, in CSS pixels.
 pub const MIN_WIDTH: f32 = 280.0;
+/// Narrowest scorecard among others, in CSS pixels: a tile of a row of
+/// three in half a window ([`Engine::tile_width`]).
+pub const MIN_TILE: f32 = 160.0;
+/// The shortest a plot is drawn, in CSS pixels, where a pane shortens it to
+/// fit its page ([`Align::shorter`]).
+pub const MIN_PLOT: f32 = 96.0;
 /// Widest and tallest board drawn, in CSS pixels: four of the widest tiles.
 pub const MAX_BOARD: f32 = 4.0 * MAX_WIDTH;
 /// Largest device scale.
@@ -200,11 +206,17 @@ pub struct Options {
 /// How a card lines up with the other cards of its row, so their titles,
 /// headline numbers, change lines and sparklines sit on the same lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // One answer each.
 pub struct Align {
     /// A scorecard among others ([`Form::is_scorecard`]): no default
     /// subtitle, a tighter gap under the header, a short sparkline and no
     /// period labels under it, about half the height of a lone card.
     pub compact: bool,
+    /// A scorecard among others writes what its change is against on a
+    /// line of its own, under the change, as it does in a tile narrower
+    /// than [`MIN_WIDTH`]: set in every tile of a row where any is that
+    /// narrow, so the row writes it alike (ADR-204).
+    pub under: bool,
     /// One of several cards on a board: no default subtitle, since the
     /// board's title and note are written once, above every card.
     pub among: bool,
@@ -215,22 +227,28 @@ pub struct Align {
     /// The tile's height at least, in CSS pixels, before it is rounded up
     /// to whole cells.
     pub min_height: f32,
+    /// The tile's height asked for, in CSS pixels, before it is rounded up
+    /// to whole cells (ADR-211): the plot grows or shrinks to meet it,
+    /// within the limits of its form, and [`Scene::fit`] says how it did.
+    /// `None` draws the height the form sets.
+    pub height: Option<f32>,
+    /// CSS pixels its plot is shorter than the theme's plot height, for a
+    /// page that fits its pane with shorter plots (ADR-204): only the
+    /// forms drawn on a plot of that height take it ([`Form::has_plot`]),
+    /// and none draws a plot under [`MIN_PLOT`]. Text keeps its size.
+    pub shorter: f32,
     /// The lowest and highest value its scale reaches at least, shared with
     /// a card beside it that shows the same measure (`columns`, `bars` and
     /// `line` layouts).
-    #[cfg(feature = "compose")]
     pub reach: Option<(f64, f64)>,
     /// CSS pixels its plot begins lower, so a row's charts stand on one
     /// line.
-    #[cfg(feature = "compose")]
     pub drop: f32,
     /// Where its bars begin at least and how long its scale is at most, in
     /// CSS pixels (`bars` layout), shared with another card.
-    #[cfg(feature = "compose")]
     pub bars: Option<(f32, f32)>,
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
-    #[cfg(feature = "compose")]
     pub own: bool,
 }
 
@@ -423,9 +441,47 @@ impl Engine {
         opts: &Options,
         align: Align,
     ) -> Result<Scene, RenderError> {
-        if !(MIN_WIDTH..=MAX_WIDTH).contains(&opts.width) {
+        self.scene_of(intent, opts, align, None)
+    }
+
+    /// [`Engine::scene_aligned`] for `intent`, a card `all` draws with some
+    /// of its series hidden through the legend: each series left takes the
+    /// colour it has on `all`, and where `all` names a series this card
+    /// hides, the rest keep the look they had beside it, so hiding a series
+    /// never recolours another (ADR-214). `all` is the card as drawn with
+    /// every series: focused where `intent` is. Where the engine would
+    /// refuse `all`, `intent` is laid out as [`Engine::scene_aligned`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::scene`].
+    pub fn scene_keeping(
+        &self,
+        intent: &Intent,
+        all: &Intent,
+        opts: &Options,
+        align: Align,
+    ) -> Result<Scene, RenderError> {
+        self.scene_of(intent, opts, align, Some(all))
+    }
+
+    fn scene_of(
+        &self,
+        intent: &Intent,
+        opts: &Options,
+        align: Align,
+        all: Option<&Intent>,
+    ) -> Result<Scene, RenderError> {
+        let form = self.form(&intent.form)?;
+        // A scorecard among others may be a tile narrower than a card.
+        let least = if align.compact && form.is_scorecard() {
+            MIN_TILE
+        } else {
+            MIN_WIDTH
+        };
+        if !(least..=MAX_WIDTH).contains(&opts.width) {
             return Err(RenderError::Engine(format!(
-                "width {} is outside {MIN_WIDTH} to {MAX_WIDTH}",
+                "width {} is outside {least} to {MAX_WIDTH}",
                 opts.width
             )));
         }
@@ -437,7 +493,14 @@ impl Engine {
                 "cell height must be between 1 and 200".into(),
             ));
         }
-        let form = self.form(&intent.form)?;
+        if align
+            .height
+            .is_some_and(|h| !(h.is_finite() && (1.0..=MAX_BOARD).contains(&h)))
+        {
+            return Err(RenderError::Engine(format!(
+                "an asked height must be between 1 and {MAX_BOARD}"
+            )));
+        }
         Ok(layout::scene(
             &self.tokens,
             &self.fonts,
@@ -445,7 +508,59 @@ impl Engine {
             intent,
             opts,
             align,
+            all,
         )?)
+    }
+
+    /// The narrowest tile a scorecard among others can be for `intent`, in
+    /// CSS pixels, never under [`MIN_TILE`]: room for its headline number,
+    /// its change and its target each whole on a line, so a row of tiles
+    /// holds as many as write their numbers in full (ADR-204). What the
+    /// change is against stands under it in a tile that narrow.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::scene`]; an intent whose form is no scorecard.
+    pub fn tile_width(&self, intent: &Intent, opts: &Options) -> Result<f32, RenderError> {
+        let align = Align {
+            compact: true,
+            among: true,
+            ..Align::default()
+        };
+        if !self.form(&intent.form)?.is_scorecard() {
+            return Err(RenderError::Engine(format!(
+                "form {} is no scorecard",
+                intent.form
+            )));
+        }
+        // Laid out as wide as a lone card, where every line is whole.
+        let wide = Options {
+            width: 2.0 * MIN_WIDTH,
+            theme: opts.theme,
+            cell_height: opts.cell_height,
+        };
+        let scene = self.scene_aligned(intent, &wide, align)?;
+        let lines = scene.items.iter().filter_map(|i| match &i.shape {
+            scene::Shape::Text { text, x, style, .. } if i.part == scene::Part::Value => {
+                Some((*x, self.fonts.width(text, *style)))
+            }
+            _ => None,
+        });
+        let lines: Vec<(f32, f32)> = lines.collect();
+        let Some(left) = lines.first().map(|(x, _)| *x) else {
+            return Err(RenderError::Engine(format!(
+                "form {:?} is no scorecard",
+                intent.form
+            )));
+        };
+        // Each line that begins at the tile's left edge; the words after
+        // the change go under it.
+        let need = lines
+            .iter()
+            .filter(|(x, _)| (x - left).abs() < 0.5)
+            .map(|(_, w)| *w)
+            .fold(0.0, f32::max);
+        Ok((need + 2.0 * left).ceil().max(MIN_TILE))
     }
 
     /// Lays out a dashboard's heading, `opts.width` wide: its title and an
@@ -500,7 +615,6 @@ impl Engine {
                 self.tokens.motion.duration_ms + self.start_ms(n.saturating_sub(1), n)
             }
             Entrance::Reduced => self.tokens.motion.reduce_ms,
-            #[cfg(feature = "compose")]
             Entrance::Whole => self.tokens.motion.duration_ms,
         }
     }
@@ -571,9 +685,7 @@ impl Engine {
                     .map(|k| {
                         let start = match entrance {
                             Entrance::Full => self.start_ms(k, n),
-                            Entrance::Reduced => 0.0,
-                            #[cfg(feature = "compose")]
-                            Entrance::Whole => 0.0,
+                            Entrance::Reduced | Entrance::Whole => 0.0,
                         };
                         entrance.at(motion, at - start)
                     })
@@ -588,7 +700,6 @@ impl Engine {
     /// Frames, the settled picture included, of a board's `entrance` drawn
     /// `split` to each of [`Engine::board_frame_count`]'s (ADR-104): 3 for
     /// 60 fps, every third of them one of main's.
-    #[cfg(feature = "compose")]
     #[must_use]
     pub fn board_frame_count_paced(&self, board: &Board, entrance: Entrance, split: u8) -> usize {
         let main = self.board_frame_count(board, entrance);
@@ -602,7 +713,6 @@ impl Engine {
     /// # Errors
     ///
     /// As [`Engine::board_png`].
-    #[cfg(feature = "compose")]
     pub fn board_entrance_paced(
         &self,
         board: &Board,
@@ -729,6 +839,22 @@ impl Engine {
         pane::heading(&self.tokens, &self.fonts, title, note, chip, opts)
     }
 
+    /// The height of the plot a chart is drawn on, in CSS pixels, before
+    /// [`Align::shorter`].
+    #[must_use]
+    pub fn plot_height(&self) -> f32 {
+        self.tokens.marks.plot_height
+    }
+
+    /// The pane's title for the top of its window once its page has left
+    /// its top (ADR-204): one line in the heading's type, cut with an
+    /// ellipsis where the width is short, on whole cells, its line in the
+    /// middle of them.
+    #[must_use]
+    pub fn pane_title(&self, title: &str, opts: &Options) -> Scene {
+        layout::heading_kept(&self.tokens, &self.fonts, title, opts)
+    }
+
     /// The legend entries of `scene` at device `scale`, each with its label
     /// as drawn, for a surface that toggles a series by its legend
     /// (ADR-065).
@@ -803,6 +929,18 @@ fn check_board(board: &Board) -> Result<(), RenderError> {
         )));
     }
     Ok(())
+}
+
+/// The forms alone, as [`Engine::new`] loads them and in its order, with no
+/// token read and no font loaded: for a caller that only lists them, such as
+/// `tiles run` before it starts a harness, where the system's font manager
+/// (fontconfig, Core Text) costs more than everything else it does.
+///
+/// # Errors
+///
+/// When a form fails to parse or check.
+pub fn listed_forms() -> Result<Vec<Form>, RenderError> {
+    forms::load(dev_dir().as_deref()).map_err(RenderError::Engine)
 }
 
 #[cfg(debug_assertions)]

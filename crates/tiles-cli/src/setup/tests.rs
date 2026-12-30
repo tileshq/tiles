@@ -9,7 +9,7 @@ use tiles_term::style::{Mark, Style};
 
 use super::{
     Args, CLAUDE_FIX, Change, Inputs, Plan, Registered, Report, Row, add_cards, apply,
-    claude_configured_in, harness_row, hints, parse, plan, report, run,
+    claude_configured_in, harness_row, hints, parse, plan, report, run, run_auto,
 };
 use crate::copies::{Copies, Other, Place};
 use crate::harness::Harness;
@@ -33,6 +33,8 @@ fn answered(yes: bool, dry_run: bool) -> Args {
         dry_run,
         verbose: false,
         scale: None,
+        auto: false,
+        tools: false,
     }
 }
 
@@ -97,6 +99,8 @@ fn it_takes_yes_dry_run_and_verbose_only() {
             dry_run: true,
             verbose: true,
             scale: None,
+            auto: false,
+            tools: false,
         }
     );
     assert!(args(&["-y"]).is_err(), "--yes is the one spelling");
@@ -104,6 +108,120 @@ fn it_takes_yes_dry_run_and_verbose_only() {
     assert!(e.starts_with("setup has no option \"--force"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
     assert_eq!(args(&["foo"]), Err("setup takes no arguments".to_string()));
+}
+
+/// ADR-185: `--auto` asks nothing and prints one line, so it takes no
+/// option that asks, lists or prints the step list.
+#[test]
+fn auto_takes_no_other_option() {
+    let args = |a: &[&str]| parse(&a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    assert!(args(&["--auto"]).unwrap().auto);
+    assert!(!args(&[]).unwrap().auto);
+    for bad in [
+        &["--auto", "--yes"][..],
+        &["--dry-run", "--auto"],
+        &["--auto", "--verbose"],
+        &["--auto", "--scale", "1"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert!(e.contains("usage: tiles setup --auto"), "{bad:?}: {e}");
+    }
+    // `--tools` narrows `--auto` to the coding tools, and goes with it alone.
+    let tools = args(&["--tools", "--auto"]).unwrap();
+    assert!(tools.auto && tools.tools);
+    assert!(!args(&["--auto"]).unwrap().tools);
+    for bad in [
+        &["--tools"][..],
+        &["--tools", "--yes"],
+        &["--auto", "--tools", "--dry-run"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert!(
+            e.contains("usage: tiles setup --auto [--tools]"),
+            "{bad:?}: {e}"
+        );
+    }
+}
+
+/// ADR-185: the one line of `--auto`, for each kind of outcome.
+#[test]
+fn auto_line_says_what_was_set_up_in_one_line() {
+    use super::{Done, auto_line};
+    use crate::shell::Kind;
+    let tiles = Path::new("/opt/homebrew/bin/tiles");
+    let line = |done: Done| auto_line(&done, tiles);
+    let here = Done {
+        on_path: true,
+        ..Done::default()
+    };
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Pi, Harness::Claude],
+            shells: vec![Kind::Zsh, Kind::Bash],
+            ..here.clone()
+        }),
+        "Set up Tiles for Claude Code and Pi, and in zsh and bash; open a new terminal tab to use it."
+    );
+    assert_eq!(
+        line(Done {
+            pointed: vec![Harness::Claude],
+            ..here.clone()
+        }),
+        "Pointed Claude Code at /opt/homebrew/bin/tiles."
+    );
+    assert_eq!(
+        line(Done {
+            cleaned: vec![Harness::OpenCode],
+            shells: vec![Kind::Fish],
+            ..here.clone()
+        }),
+        "Added Tiles to fish; removed an earlier Tiles server from OpenCode; open a new terminal tab to use it."
+    );
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Codex],
+            failed: true,
+            ..here.clone()
+        }),
+        "Set up Tiles for Codex; some steps failed; each failed line says what to run."
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Codex, Harness::Claude],
+            already_shells: vec![Kind::Zsh],
+            ..here.clone()
+        }),
+        "Nothing to set up: Tiles is already set up for Claude Code and Codex, and in zsh."
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Pi],
+            ..here.clone()
+        }),
+        "Nothing to set up: Tiles is already set up for Pi."
+    );
+    assert_eq!(
+        line(Done::default()),
+        "No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+    );
+    // ADR-192: after tiles shell off, the line says the shell stays off.
+    let off = " The shell stays off, as tiles shell off left it; tiles shell on wires it.";
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Codex],
+            shell_off: true,
+            ..here.clone()
+        }),
+        format!("Set up Tiles for Codex.{off}")
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Pi],
+            shell_off: true,
+            ..here
+        }),
+        format!("Nothing to set up: Tiles is already set up for Pi.{off}")
+    );
 }
 
 #[test]
@@ -1326,7 +1444,7 @@ fn each_row_says_why_a_reply_other_than_yes_changed_nothing() {
     let (root, _places, shell) = zsh_machine("shell-reply");
     for (reply, why) in [
         (None, "skipped: no answer"),
-        (Some("maybe\n"), "skipped: you answered no"),
+        (Some("maybe\n"), "skipped: you did not answer yes"),
         (Some("\n"), "skipped: you answered no"),
         (Some("n\n"), "skipped: you answered no"),
         (Some("No\n"), "skipped: you answered no"),
@@ -1646,7 +1764,7 @@ fn step_lines_are_one_plain_line_each() {
 }
 
 #[test]
-fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
+fn on_the_text_route_setup_says_cards_are_drawn_as_text_and_where_else_they_show() {
     let env = |vars: &'static [(&'static str, &'static str)]| {
         move |k: &str| {
             vars.iter()
@@ -1660,12 +1778,12 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(Args::default(), &shown, None);
     assert!(
         text.contains(
-            "  Pictures       (cards will not draw inline here; tiles doctor says how they open)\n"
+            "  Pictures       (no pictures here, so tiles run draws cards as text; tiles doctor says more)\n"
         ),
         "{text}"
     );
     let here = if cfg!(target_os = "macos") {
-        "tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
+        "tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
     } else {
         "each reply gives the card's PNG path"
     };
@@ -1676,7 +1794,7 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(verbose, &shown, None);
     assert!(
         text.contains(&format!(
-            "      pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here {here}.\n"
+            "      pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here {here}.\n"
         )),
         "{text}"
     );
@@ -2160,6 +2278,46 @@ fn a_move_that_fails_keeps_its_copy_ahead() {
 }
 
 #[test]
+fn with_this_one_off_path_the_copy_on_path_is_named_and_older_only_when_it_is() {
+    for (version, said) in [
+        ("0.1.9", "is the same version as this one and "),
+        ("0.2.0", "is newer than this one and "),
+        ("0.1.2", "is older than this one and "),
+        ("dev", ""),
+    ] {
+        let root = several(
+            &format!("only-{version}"),
+            &[("local", version), ("later", "0.1.2")],
+        );
+        // The running one, in usr, is not on PATH.
+        let copies = copies_in(&root, &["local", "later"]);
+        for tty in [true, false] {
+            let (text, asked, _) = drive_copies(Args::default(), &copies, tty, Some("y\n"));
+            assert!(!asked, "{text}");
+            assert!(
+                text.contains(&format!(
+                    "  Other tiles    ({}, version {version}, {said}comes first on PATH, so a terminal runs it; this one is not on PATH)\n  Other tiles    ({}, version 0.1.2, is older than this one and also on PATH)\n",
+                    root.join("local/tiles").display(),
+                    root.join("later/tiles").display(),
+                )),
+                "{text}"
+            );
+            assert!(root.join("local/tiles").exists() && root.join("later/tiles").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    // On PATH, no line says this one is not.
+    let (root, _, copies) = shadowed("only-on", "0.1.9");
+    let (text, _, _) = drive_copies(Args::default(), &copies, false, None);
+    assert!(
+        text.contains("comes first on PATH, so a terminal runs it)\n"),
+        "{text}"
+    );
+    assert!(!text.contains("not on PATH"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_copy_of_an_unknown_version_ahead_is_not_called_older() {
     let (root, _, copies) = shadowed("unknown", "dev");
     let text = drive_replies(Args::default(), &copies, Style::default(), &["n\n"]);
@@ -2395,7 +2553,7 @@ fn the_shell_step_names_none_one_or_several_harnesses_in_the_readme_order() {
     use super::shell_gives;
     assert_eq!(
         shell_gives(&[]),
-        "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+        "no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again"
     );
     assert_eq!(
         shell_gives(&[Harness::Codex]),
@@ -2585,6 +2743,90 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 
+/// What `tiles setup --auto` prints after `tiles shell off`, with `shell`
+/// the login shell and the folder of `tiles` off `PATH` here.
+fn auto_with_shell_off(places: &crate::shell::Places, bin: &Path, shell: &str) -> String {
+    let env = |k: &str| match k {
+        "SHELL" => Some(format!("/bin/{shell}")),
+        "PATH" => Some("/usr/bin:/bin".into()),
+        _ => None,
+    };
+    let found = crate::shell::Found {
+        harnesses: vec![Harness::Pi],
+        ..crate::shell::Found::default()
+    };
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell =
+        crate::shell::plan(places, &env, &bin.join("tiles"), &found).map(crate::shell::Plan::off);
+    r.shell_off = true;
+    let mut out = Vec::new();
+    let ok = run_auto(
+        &r,
+        Style::default(),
+        &mut out,
+        &|_, _| (None, Ok(None)),
+        false,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(ok, "{text}");
+    text
+}
+
+#[test]
+fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() {
+    let dirs = dirs("shell-off-kept-path");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let added = format!(
+        "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+        bin.display()
+    );
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    // What tiles shell off leaves of that first setup: path.sh and the
+    // lines that read it. Run again in the same tab, nothing is left to add.
+    assert!(places.path_sh.is_file());
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    assert!(!text.contains("not on PATH"), "{text}");
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn after_shell_off_auto_gives_the_path_hint_when_no_tiles_file_puts_tiles_there() {
+    let dirs = dirs("shell-off-changed-zshrc");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let changed = "# Added by tiles setup: changed by hand\n. ~/my-tiles.sh\n";
+    std::fs::write(&places.zshrc, changed).unwrap();
+    let bin = dirs.home.join(".local/bin");
+    let text = auto_with_shell_off(&places, &bin, "zsh");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (not on PATH: add {} to PATH, then open a new terminal tab; for example, run: ",
+            bin.display()
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), changed);
+    assert!(!places.path_sh.exists());
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
 #[test]
 fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
     let dirs = dirs("shell-profile-hint");
@@ -2624,6 +2866,47 @@ fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
         text.contains(&format!(
             "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.profile)\n"
         )),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn with_no_harness_a_no_still_says_what_to_install() {
+    let dirs = dirs("shell-no-harness-no");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: true,
+        ..Copies::default()
+    };
+    let mut r = report(Vec::new(), warp(), &copies, &[]);
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some(format!("{}:/usr/bin:/bin", bin.display())),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found::default(),
+    );
+    let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("(will add Tiles to zsh: no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Shell          (skipped: you answered no)\n"),
+        "{text}"
+    );
+    // Not "Nothing changed. ... or tiles install <tool>": there is no tool.
+    assert!(
+        text.ends_with("No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again.\n"),
         "{text}"
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());

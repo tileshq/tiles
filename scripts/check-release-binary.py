@@ -17,8 +17,10 @@ the binary, which finds everything `strings` would, for:
             every asset key written as a JSON
             key ("key":), less the few the add-ons `tiles` embeds also use
             (crates/tiles-cli/src/addons.rs)
-    unreleased  the usage line of a command a release build leaves out
-            until it launches: `tiles pane` (ADR-070)
+    unreleased  what a release build leaves out until it launches: the usage
+            line of `tiles pane` (ADR-070), and the tools and openers that
+            go with it (ADR-073); a nightly build, made with the cargo
+            feature `nightly` and checked with --nightly, may carry them
 
 The assets are the source tree's plain tokens (`assets/plain/tokens.json`,
 ADR-037) and forms, or, for a build that took a design pack
@@ -26,7 +28,7 @@ ADR-037) and forms, or, for a build that took a design pack
 forms, as the build seals them. The script opens the pack itself, so the
 token needles are whatever that pack holds.
 
-    python3 scripts/check-release-binary.py target/release/tiles --forbid "$PWD" [--pack <file>]
+    python3 scripts/check-release-binary.py target/release/tiles --forbid "$PWD" [--nightly] [--pack <file>]
 """
 
 from __future__ import annotations
@@ -40,10 +42,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
-# Commands a release build leaves out until they launch (ADR-070), by their
-# usage line. Each needle must stay a prefix of that command's `USAGE`
-# constant.
-UNRELEASED = (b"tiles pane <chart.json",)
+# What a release build leaves out until it launches (ADR-070): `tiles pane` by
+# its usage line, and by name the tools that open and read it and the scripts
+# of its openers (ADR-073). The usage needle must stay a prefix of that
+# command's `USAGE` constant.
+UNRELEASED = (b"tiles pane <chart.json", b"pane_open", b"pane_state", b"Zenbu Labs")
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
 # The deepest a bracket pair beside a decimal triple may nest.
@@ -262,7 +265,7 @@ def crate_paths(root: Path) -> list[bytes]:
     return [f"{p.name}/src/".encode() for p in sorted((root / "crates").iterdir()) if p.is_dir()]
 
 
-def scan(binary: bytes, root: Path, forbid: list[str], pack: Path | None = None) -> list[str]:
+def scan(binary: bytes, root: Path, forbid: list[str], pack: Path | None = None, nightly: bool = False) -> list[str]:
     problems: list[str] = []
     for path in [*PATHS, *crate_paths(root), *(f.rstrip("/").encode() for f in forbid if f)]:
         count = binary.count(path)
@@ -274,7 +277,7 @@ def scan(binary: bytes, root: Path, forbid: list[str], pack: Path | None = None)
     for name, pattern in needles(root, pack):
         if pattern.search(binary):
             problems.append(f"asset {name} is readable")
-    for command in UNRELEASED:
+    for command in () if nightly else UNRELEASED:
         if command in binary:
             problems.append(f"unreleased command {command.decode()!r} is in the binary")
     return problems
@@ -285,8 +288,9 @@ def main() -> int:
     parser.add_argument("binary", type=Path)
     parser.add_argument("--forbid", action="append", default=[], help="a path that must not appear")
     parser.add_argument("--pack", type=Path, help="the design pack the build took (TILES_DESIGN_PACK)")
+    parser.add_argument("--nightly", action="store_true", help="a nightly build, which may carry what a release leaves out")
     args = parser.parse_args()
-    problems = scan(args.binary.read_bytes(), ROOT, args.forbid, args.pack)
+    problems = scan(args.binary.read_bytes(), ROOT, args.forbid, args.pack, args.nightly)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

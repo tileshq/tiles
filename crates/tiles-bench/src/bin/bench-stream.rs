@@ -18,16 +18,20 @@ use tiles_bench::{Settings, bench};
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::sniff::{Item, Splitter};
 use tiles_term::compose::types::{Art, CardId, Rec};
 use tiles_term::image::Rgba;
 
-/// The sinks that draw pictures, by bench name.
-const SINKS: [(&str, Sink); 3] = [
+/// The sinks that draw a card, by bench name: the three that draw
+/// pictures, and the one that draws each card as its text in a terminal
+/// that shows none.
+const SINKS: [(&str, Sink); 4] = [
     ("kitty", Sink::PlaceholderKitty),
     ("precut", Sink::Precut),
     ("sixel", Sink::Sixel),
+    ("text", Sink::Text),
 ];
 
 /// Engine frames of an entrance, 50 ms apart: main's.
@@ -46,6 +50,13 @@ impl Art for Cards {
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         self.known.get(&card).copied()
+    }
+    fn text(&mut self, card: CardId) -> Vec<String> {
+        // A card's title, six values and where its picture is.
+        let mut lines = vec![format!("\u{258d} Card {card:06x}")];
+        lines.extend((1..=6).map(|n| format!("  week: W{n} \u{b7} signups: {}", 400 + n)));
+        lines.push(format!("  PNG: /cache/cards/{card:06x}.png"));
+        lines
     }
     fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
         let (cols, rows) = *self.known.get(&card)?;
@@ -83,6 +94,7 @@ fn split(session: &Session) -> usize {
                     Item::Text(b) | Item::String(_, b, _) => b.len(),
                     Item::Csi(b, _) => b.len() + 1,
                     Item::Esc(..) | Item::Cut(_) => 1,
+                    Item::Escape => 0,
                 };
             });
         }
@@ -107,6 +119,10 @@ fn pipe(session: &Session, which: Sink) -> usize {
     let panel = session.name.starts_with("opencode").then_some((120, 42));
     let mut pipe = Pipe::new(session.size, session.facts.clone(), made, panel);
     pipe.scene.entrance(entrance, steps);
+    // As `tiles run` sets the scene: each card's place made when its tool
+    // returns, a block held to its last row where it cannot be (ADR-238).
+    pipe.scene.early(When::Never);
+    pipe.scene.ahead_cards(true);
     let mut cards = Cards {
         known: BTreeMap::new(),
         fresh: Vec::new(),

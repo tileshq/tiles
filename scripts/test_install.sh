@@ -2,11 +2,17 @@
 # Tests scripts/install.sh offline: a good archive installs, a tampered one
 # is refused, SHA256SUMS counts only with the release key's signature
 # (ADR-056), a browser download's quarantine flag is removed, a binary that
-# prints no version is never reported installed, run in a terminal it runs
-# tiles setup and otherwise names it, and without an archive it downloads with
-# curl from the releases of the repository it names. Run: sh scripts/test_install.sh
+# prints no version is never reported installed, it runs tiles setup --auto,
+# which asks nothing, with nothing to read, in a terminal or not, piped or
+# not (ADR-185), leaves the shell lines out after tiles shell off until
+# tiles shell on (ADR-192), and without an archive it downloads with curl
+# from the releases of the repository it names. Run: sh
+# scripts/test_install.sh
 # (CI job `rust`).
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` below.
+unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -26,8 +32,10 @@ case "$fp" in
 esac
 ssh-keygen -q -t ed25519 -N '' -C tiles-release -f "$work/key" < /dev/null
 ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other" < /dev/null
+ssh-keygen -q -t ed25519 -N '' -C tiles-nightly -f "$work/nightly" < /dev/null
 installer="$work/install.sh"
-sed "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" "$here/install.sh" > "$installer"
+grep -q "^nightly_signing_key='.*'\$" "$here/install.sh" || { echo "FAIL: install.sh has no nightly_signing_key line"; exit 1; }
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key='$(cat "$work/nightly.pub")'|" "$here/install.sh" > "$installer"
 ! cmp -s "$here/install.sh" "$installer" || { echo "FAIL: the test key was not put in the copy"; exit 1; }
 sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
   rm -f "$1.sig"
@@ -35,8 +43,25 @@ sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
 }
 name="tiles-v5.0.0-$target"
 mkdir "$work/$name"
-# It logs its calls in tiles.calls beside it, whatever name it runs under.
-printf '#!/bin/sh\necho "$*" >> "${0%%/*}/tiles.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "${0%%/*}/tiles.calls"\necho "tiles 5.0.0"\n' > "$work/$name/tiles"
+# It logs its calls in tiles.calls beside it, whatever name it runs under,
+# and, for setup, a terminal or a line on its input, which it reads as a
+# question would. Its setup has --auto unless a file old is beside it.
+cat > "$work/$name/tiles" <<'TILES'
+#!/bin/sh
+calls="${0%/*}/tiles.calls"
+echo "$*" >> "$calls"
+if [ "$1" = setup ]; then
+  if [ -t 0 ]; then echo "setup read a terminal" >> "$calls"
+  elif read -r line; then echo "setup read: $line" >> "$calls"; fi
+  if [ "$2" = --help ]; then
+    if [ -e "${0%/*}/old" ]; then echo "usage: tiles setup [--yes]"; else echo "usage: tiles setup --auto"; fi
+    exit 0
+  fi
+  [ "$2" != --auto ] || echo "Set up Tiles for Claude Code."
+  exit 0
+fi
+echo "tiles 5.0.0"
+TILES
 chmod +x "$work/$name/tiles"
 tar -czf "$work/$name.tar.gz" -C "$work" "$name"
 ( cd "$work" && shasum -a 256 "$name.tar.gz" > SHA256SUMS )
@@ -50,60 +75,64 @@ for row in "Signature  (matches the release key)" "Checksum   (matches SHA256SUM
 done
 ! grep -q ": OK\$" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: shasum's line in the step list"; exit 1; }
 ! grep -q "$(printf '\033')" "$work/out.txt" || { echo "FAIL: escape sequence in piped output"; exit 1; }
-# With the folder off PATH, the hint names the startup file of $SHELL: for a
-# login bash the first of its login files that exists, else .bash_profile.
+# With the folder off PATH, for zsh, bash and fish the step says the
+# tiles setup below adds it, with no line to paste.
 mkdir -p "$work/rc"
-hint() { # <SHELL> <expected startup file or command>
-  SHELL="$1" HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
-  grep -qF "  PATH       (add $work/binh to PATH, for example: $2)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint for $1 is not: $2"; exit 1; }
-}
-hint /bin/zsh "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.zshrc"
-hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_profile"
-: > "$work/rc/.profile"
-hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.profile"
-: > "$work/rc/.bash_login"
-hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_login"
-hint /opt/homebrew/bin/fish "fish_add_path '$work/binh'"
+for sh in /bin/zsh /bin/bash /opt/homebrew/bin/fish; do
+  SHELL="$sh" HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+  grep -qF "  PATH       ($work/binh is not on PATH yet; tiles setup below adds it)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: no PATH line for $sh"; exit 1; }
+  ! grep -q "for example:" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: a PATH line to paste for $sh"; exit 1; }
+done
 # A shell Tiles does not know gets no file name it might not read.
 SHELL=/bin/tcsh HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
 grep -qF "  PATH       (add $work/binh to PATH in your shell's startup file)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint for tcsh"; exit 1; }
 PATH="$work/binh:$PATH" SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
 ! grep -q "^  PATH " "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint with the folder on PATH"; exit 1; }
-# Without a terminal it names tiles setup and never runs it; in one (script
-# gives it a pseudo-terminal) it runs the installed tiles setup. The caller's
-# NO_COLOR is dropped there, so the check mark is asked for on any machine.
-grep -q "^Next: run tiles setup" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: next step not named"; exit 1; }
-! grep -q "^setup" "$work/bin/tiles.calls" || { echo "FAIL: tiles setup ran without a terminal"; exit 1; }
+# In a terminal or not, piped from curl or not, it runs tiles setup --auto,
+# which asks nothing, with nothing on its input, never the terminal or the
+# piped script, and never the setup that asks (ADR-185). script gives it a
+# pseudo-terminal; the caller's NO_COLOR is dropped there, so the check mark
+# is asked for on any machine.
+auto() { # <bin dir> <output>: setup --auto ran once and read nothing
+  [ "$(grep -c '^setup --auto$' "$1/tiles.calls")" = 1 ] || { cat "$1/tiles.calls" "$2"; echo "FAIL: tiles setup --auto not run once ($1)"; exit 1; }
+  ! grep -q '^setup$\|^setup --yes$\|^setup read' "$1/tiles.calls" || { cat "$1/tiles.calls"; echo "FAIL: a setup that asks, or setup read its input ($1)"; exit 1; }
+  grep -q '^Set up Tiles for Claude Code\.' "$2" || { cat "$2"; echo "FAIL: setup's line not shown ($1)"; exit 1; }
+  ! grep -q "Next: run tiles setup\|y/N" "$2" || { cat "$2"; echo "FAIL: a question or a setup left to run ($1)"; exit 1; }
+}
+auto "$work/bin" "$work/out.txt"
 TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bint" env -u NO_COLOR script -q "$work/tty.txt" sh "$installer" < /dev/null > /dev/null
-grep -q "^setup\$" "$work/bint/tiles.calls" || { cat "$work/tty.txt"; echo "FAIL: tiles setup not run in a terminal"; exit 1; }
-! grep -q "Next: run tiles setup" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: named tiles setup after running it"; exit 1; }
+auto "$work/bint" "$work/tty.txt"
 grep -qF "$(printf '\342\234\223\033[0m') Signature" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: no check mark in a terminal"; exit 1; }
 NO_COLOR=1 SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binc" script -q "$work/nocolor.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^  Signature " "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: NO_COLOR did not take the marks away"; exit 1; }
 ! grep -q "$(printf '\033')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: escape sequence in a terminal with NO_COLOR"; exit 1; }
 ! grep -qF "$(printf '\342\234\223')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: check mark in a terminal with NO_COLOR"; exit 1; }
-# With tiles setup about to run, the folder off PATH gets one quiet line
-# that leaves the change to setup, and no line to paste.
-grep -qF "  PATH       ($work/binc is not on PATH yet; tiles setup below offers to add it)" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: no quiet PATH line before setup"; exit 1; }
+# With tiles setup about to wire the shell, the folder off PATH gets one
+# quiet line that leaves the change to setup, and no line to paste.
+grep -qF "  PATH       ($work/binc is not on PATH yet; tiles setup below adds it)" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: no quiet PATH line before setup"; exit 1; }
 ! grep -q "for example:" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: a PATH line to paste before setup"; exit 1; }
-# tiles setup wires only zsh, bash and fish, so for another shell it offers
-# nothing about PATH, and the step says what to do by hand.
+# tiles setup wires only zsh, bash and fish, so for another shell it adds
+# nothing to PATH, and the step says what to do by hand.
 NO_COLOR=1 SHELL=/bin/tcsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bins" script -q "$work/tcsh.txt" sh "$installer" < /dev/null > /dev/null
-grep -q "^setup\$" "$work/bins/tiles.calls" || { cat "$work/tcsh.txt"; echo "FAIL: tiles setup not run in a terminal under tcsh"; exit 1; }
-! grep -q "offers to add it" "$work/tcsh.txt" || { cat "$work/tcsh.txt"; echo "FAIL: promised a PATH offer setup does not make under tcsh"; exit 1; }
+auto "$work/bins" "$work/tcsh.txt"
+! grep -q "below adds it" "$work/tcsh.txt" || { cat "$work/tcsh.txt"; echo "FAIL: promised a PATH change setup does not make under tcsh"; exit 1; }
 grep -qF "  PATH       (add $work/bins to PATH in your shell's startup file)" "$work/tcsh.txt" || { cat "$work/tcsh.txt"; echo "FAIL: no PATH step under tcsh"; exit 1; }
-# Piped into sh, as curl ... | sh runs it, its stdin is the pipe; tiles setup
-# then reads the terminal at /dev/tty.
+# Piped into sh in a terminal, as curl ... | sh runs it: its stdin is the
+# pipe, and setup reads neither it nor the terminal.
 SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binp" script -q "$work/pipe.txt" sh -c 'cat "$1" | sh' _ "$installer" < /dev/null > /dev/null
-grep -q "^setup\$" "$work/binp/tiles.calls" || { cat "$work/pipe.txt"; echo "FAIL: tiles setup not run when piped into sh"; exit 1; }
-grep -q "^setup read a terminal\$" "$work/binp/tiles.calls" || { cat "$work/binp/tiles.calls"; echo "FAIL: tiles setup piped into sh did not read /dev/tty"; exit 1; }
-! grep -q "Next: run tiles setup" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: named tiles setup after running it piped"; exit 1; }
-grep -qF "$work/binp is not on PATH yet; tiles setup below offers to add it)" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: no quiet PATH line before setup piped"; exit 1; }
-! grep -q "for example:" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: a PATH line to paste before setup piped"; exit 1; }
-# Piped with no terminal at all, it names the step and never runs it.
+auto "$work/binp" "$work/pipe.txt"
+grep -qF "$work/binp is not on PATH yet; tiles setup below adds it)" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: no quiet PATH line before setup piped"; exit 1; }
+# Piped with no terminal at all, and with its input closed.
 cat "$installer" | TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binn" sh > "$work/outn.txt"
-grep -q "^Next: run tiles setup" "$work/outn.txt" || { cat "$work/outn.txt"; echo "FAIL: next step not named when piped with no terminal"; exit 1; }
-! grep -q "^setup" "$work/binn/tiles.calls" || { echo "FAIL: tiles setup ran piped with no terminal"; exit 1; }
+auto "$work/binn" "$work/outn.txt"
+TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binx" sh "$installer" <&- > "$work/outx.txt"
+auto "$work/binx" "$work/outx.txt"
+# A tiles from before setup --auto, as an older tag installs, gets setup
+# --yes, which asks nothing either.
+mkdir -p "$work/bino"
+: > "$work/bino/old"
+TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bino" sh "$installer" > "$work/outo.txt" < /dev/null
+grep -q '^setup --yes$' "$work/bino/tiles.calls" && ! grep -q '^setup --auto$\|^setup$\|^setup read' "$work/bino/tiles.calls" || { cat "$work/bino/tiles.calls"; echo "FAIL: a tiles without --auto was not set up with --yes"; exit 1; }
 # A browser download carries com.apple.quarantine; the installed binary must
 # not, and the download itself is left as it is.
 mkdir "$work/dl"
@@ -212,8 +241,14 @@ while [ \$# -gt 0 ]; do
   shift
 done
 case "\$url" in */latest) [ -n "\$effective" ] && printf '%s' "\${url%/latest}/tag/v5.0.0"; exit 0 ;; esac
-[ -f "$work/release/\${url##*/}" ] || exit 22
-cp "$work/release/\${url##*/}" "\$out"
+# A file under a folder named for its tag is that release's; else the one
+# release's. With no -o, as for the release list, it prints the file.
+tag="\${url%/*}"
+tag="\${tag##*/}"
+file="$work/release/\$tag/\${url##*/}"
+[ -f "\$file" ] || file="$work/release/\${url##*/}"
+[ -f "\$file" ] || exit 22
+if [ -n "\$out" ]; then cp "\$file" "\$out"; else cat "\$file"; fi
 EOF
 chmod +x "$work/fakebin/curl"
 printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\nexit 1\n' "$work" > "$work/fakebin/gh"
@@ -222,6 +257,7 @@ PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin3" env -u TILES_RELEASES_REPO
 grep -q "(installed $work/bin3/tiles, tiles 5.0.0" "$work/out3.txt" || { cat "$work/out3.txt"; echo "FAIL: curl install"; exit 1; }
 grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v5.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: not downloaded over HTTPS, redirects included, from the releases repository"; exit 1; }
 grep -q "https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS not downloaded"; exit 1; }
+! grep -q "api.github.com" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the stable install read the release list"; exit 1; }
 grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS.sig\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS.sig not downloaded over HTTPS"; exit 1; }
 
 # TILES_RELEASES_REPO names another releases repository, as it does for
@@ -287,18 +323,21 @@ grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the 
 # Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
 # with its input away from the piped script, installs nothing beside it,
 # moves Tiles' own older copy in ~/.local/bin aside, names the tiles a
-# terminal runs, and never downloads or calls gh. A fake brew answers
-# --cellar and --prefix for a prefix in $work/hb and logs the rest.
+# terminal runs, and reads only the latest release's tag: it never
+# downloads or calls gh. Then Homebrew's tiles runs setup --auto, which asks
+# nothing and reads nothing (ADR-185). A fake brew answers --cellar,
+# --prefix and --repository for a prefix in $work/hb, which has no tap, and
+# logs the rest; Homebrew's tiles logs its calls as the release's does.
 hb="$work/hb"
 mkdir -p "$hb/Cellar/tiles/9.9.9/bin" "$hb/bin" "$work/hbhome/.local/bin"
-printf '#!/bin/sh\necho "tiles 9.9.9 (intent schema 1)"\n' > "$hb/Cellar/tiles/9.9.9/bin/tiles"
+sed 's/^echo "tiles 5.0.0"$/echo "tiles 9.9.9 (intent schema 1)"/' "$work/$name/tiles" > "$hb/Cellar/tiles/9.9.9/bin/tiles"
 chmod +x "$hb/Cellar/tiles/9.9.9/bin/tiles"
 ln -s ../Cellar/tiles/9.9.9/bin/tiles "$hb/bin/tiles"
 cat > "$hb/bin/brew" <<BREW
 #!/bin/sh
 case "\$1" in
   --cellar) echo "$hb/Cellar" ;;
-  --prefix) echo "$hb" ;;
+  --prefix|--repository) echo "$hb" ;;
   *) echo "\$*" >> "$work/brew.log"
      if read -r line; then echo "brew read the script: \$line" >> "$work/brew.log"; fi
      exit \${BREW_EXIT:-0} ;;
@@ -322,7 +361,15 @@ for row in \
   grep -qF "$row" "$work/hb.txt" || { cat "$work/hb.txt"; echo "FAIL: no step line: $row"; exit 1; }
 done
 [ "$(tail -n 1 "$work/hb.txt")" = "Next time: tiles update" ] || { cat "$work/hb.txt"; echo "FAIL: the Homebrew run does not end with the command for next time"; exit 1; }
-[ ! -s "$work/curl.log" ] && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: downloaded or called gh beside Homebrew"; exit 1; }
+[ "$(cat "$work/curl.log" | wc -l)" -eq 1 ] && grep -q "https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: read more than the latest release's tag, or called gh, beside Homebrew"; exit 1; }
+auto "$hb/bin" "$work/hb.txt"
+# The same in a terminal, as ADR-185's laptop ran it: no question, and
+# setup reads neither the terminal nor the piped script.
+rm -f "$hb/bin/tiles.calls" "$work/hbhome/.local/bin/tiles-0.3.1-old"
+: > "$work/brew.log"
+old_copy
+PATH="$work/fakebin:$work/hbhome/.local/bin:$hb/bin:$PATH" HOME="$work/hbhome" SHELL=/bin/zsh script -q "$work/hbtty.txt" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh -c 'cat "$1" | sh' _ "$installer" < /dev/null > /dev/null
+auto "$hb/bin" "$work/hbtty.txt"
 # A failed brew upgrade stops there, the old copy kept.
 : > "$work/brew.log"
 old_copy
@@ -378,4 +425,259 @@ PATH="$hb/bin:$PATH" HOME="$work/hbhome" TILES_ARCHIVE="$work/release/$name.tar.
 grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 5.0.0" "$work/hbdir.txt" || { cat "$work/hbdir.txt"; echo "FAIL: TILES_BIN_DIR beside Homebrew did not update in place"; exit 1; }
 [ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew ran with TILES_BIN_DIR set"; exit 1; }
 
-echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, and every run ends with tiles update for next time"
+# Already the latest release (the fake curl's v5.0.0), it says so in one
+# line and changes nothing: no brew, no download, well inside the time the
+# fake brew below sleeps. Then an older Homebrew tiles is upgraded with
+# Homebrew's own auto-update off, once only Tiles' tap has been brought up
+# to date: another tap is left as it was, and a tap that cannot be fast-
+# forwarded is left as it was and brew updates as it always does.
+hb2="$work/hb2"
+brewed2() { # <version>: Homebrew's tiles in $hb2 prints it
+  rm -rf "$hb2/Cellar/tiles" "$hb2/bin/tiles"
+  mkdir -p "$hb2/Cellar/tiles/$1/bin" "$hb2/bin"
+  printf '#!/bin/sh\necho "tiles %s (chart schema 1)"\n' "$1" > "$hb2/Cellar/tiles/$1/bin/tiles"
+  chmod +x "$hb2/Cellar/tiles/$1/bin/tiles"
+  ln -s "../Cellar/tiles/$1/bin/tiles" "$hb2/bin/tiles"
+}
+brewed2 5.0.0
+mkdir -p "$work/hb2home/.local/bin"
+# Its upgrade sleeps 3 s, logs Homebrew's auto-update setting and installs
+# 5.0.0.
+cat > "$hb2/bin/brew" <<BREW
+#!/bin/sh
+case "\$1" in
+  --cellar) echo "$hb2/Cellar" ;;
+  --prefix|--repository) echo "$hb2" ;;
+  *) echo "HOMEBREW_NO_AUTO_UPDATE=\${HOMEBREW_NO_AUTO_UPDATE:-} \$*" >> "$work/brew2.log"
+     sleep 3
+     rm -rf "$hb2/Cellar/tiles" "$hb2/bin/tiles"
+     mkdir -p "$hb2/Cellar/tiles/5.0.0/bin"
+     printf '#!/bin/sh\necho "tiles 5.0.0 (chart schema 1)"\n' > "$hb2/Cellar/tiles/5.0.0/bin/tiles"
+     chmod +x "$hb2/Cellar/tiles/5.0.0/bin/tiles"
+     ln -s ../Cellar/tiles/5.0.0/bin/tiles "$hb2/bin/tiles" ;;
+esac
+BREW
+chmod +x "$hb2/bin/brew"
+current() { # <label> <PATH> <HOME> <expected tiles>: one line, nothing run
+  : > "$work/curl.log"
+  rm -f "$work/brew2.log"
+  start="$(date +%s)"
+  cat "$installer" | PATH="$2" HOME="$3" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/now-$1.txt" 2>&1 || { cat "$work/now-$1.txt"; echo "FAIL: $1: install.sh with the latest release installed failed"; exit 1; }
+  took=$(($(date +%s) - start))
+  [ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: $1: brew ran though the latest release is installed"; exit 1; }
+  [ "$(cat "$work/now-$1.txt")" = "tiles at $4 is already 5.0.0, the latest release; nothing to do" ] || { cat "$work/now-$1.txt"; echo "FAIL: $1: not one line that says there is nothing to do"; exit 1; }
+  [ "$(cat "$work/curl.log" | wc -l)" -eq 1 ] && grep -q "https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: $1: more than the latest release's tag was read"; exit 1; }
+  [ "$took" -lt 3 ] || { echo "FAIL: $1: took $took s with the latest release installed"; exit 1; }
+}
+current homebrew "$work/fakebin:$hb2/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+# The same with ~/.local/bin/tiles a link to Homebrew's: one tiles.
+ln -s "$hb2/bin/tiles" "$work/hb2home/.local/bin/tiles"
+current linked "$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+rm "$work/hb2home/.local/bin/tiles"
+# The same for install.sh's own copy, Homebrew's bin off PATH, and for both
+# at the release, Homebrew's first.
+printf '#!/bin/sh\necho "tiles 5.0.0 (chart schema 1)"\n' > "$work/hb2home/.local/bin/tiles"
+chmod +x "$work/hb2home/.local/bin/tiles"
+cp -p "$work/hb2home/.local/bin/tiles" "$work/own-current"
+current own "$work/fakebin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$work/hb2home/.local/bin/tiles"
+# Both at the release, Homebrew's first: no brew runs, and install.sh's
+# copy is moved aside, as tiles update does, so one tiles is left.
+rm -f "$work/brew2.log"
+cat "$installer" | PATH="$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/hbboth.txt" 2>&1 || { cat "$work/hbboth.txt"; echo "FAIL: install.sh with both copies at the latest release failed"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran though Homebrew's tiles is the latest release"; exit 1; }
+for row in \
+  "  Homebrew   (has Tiles 5.0.0, the latest release; no brew upgrade needed)" \
+  "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 5.0.0, aside to $work/hb2home/.local/bin/tiles-5.0.0-old)"; do
+  grep -qF "$row" "$work/hbboth.txt" || { cat "$work/hbboth.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+mv "$work/hb2home/.local/bin/tiles-5.0.0-old" "$work/hb2home/.local/bin/tiles"
+cmp -s "$work/own-current" "$work/hb2home/.local/bin/tiles" && [ "$(ls -A "$work/hb2home/.local/bin")" = tiles ] || { ls -la "$work/hb2home/.local/bin"; echo "FAIL: the copy at the latest release was changed"; exit 1; }
+# Install.sh's own copy at the release first on PATH, Homebrew's older
+# tiles later on it: that is not nothing to do. Homebrew is upgraded, as
+# tiles update does, and the own copy is moved aside, so one tiles is left.
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+cat "$installer" | PATH="$work/fakebin:$work/hb2home/.local/bin:$hb2/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh > "$work/hbstale.txt" 2>&1 || { cat "$work/hbstale.txt"; echo "FAIL: install.sh with its own copy current and an older Homebrew tiles later on PATH failed"; exit 1; }
+! grep -q "nothing to do" "$work/hbstale.txt" || { cat "$work/hbstale.txt"; echo "FAIL: nothing to do though Homebrew's tiles on PATH is older than the release"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not run once for an older Homebrew tiles later on PATH"; exit 1; }
+grep -qF "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 5.0.0, aside to $work/hb2home/.local/bin/tiles-5.0.0-old)" "$work/hbstale.txt" || { cat "$work/hbstale.txt"; echo "FAIL: the own copy was not moved aside beside an upgraded Homebrew tiles"; exit 1; }
+mv "$work/hb2home/.local/bin/tiles-5.0.0-old" "$work/hb2home/.local/bin/tiles"
+# ADR-186's laptop: Homebrew's tiles is the latest release, an older
+# copy of install.sh's first on PATH. No brew runs; the old copy is moved
+# aside.
+printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$work/hb2home/.local/bin/tiles"
+rm -f "$work/brew2.log"
+cat "$installer" | PATH="$work/fakebin:$work/hb2home/.local/bin:$hb2/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/hbold.txt" 2>&1 || { cat "$work/hbold.txt"; echo "FAIL: install.sh with Homebrew's tiles current and an older copy first failed"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran though Homebrew's tiles is the latest release"; exit 1; }
+for row in \
+  "  Homebrew   (has Tiles 5.0.0, the latest release; no brew upgrade needed)" \
+  "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 0.3.1, aside to $work/hb2home/.local/bin/tiles-0.3.1-old)"; do
+  grep -qF "$row" "$work/hbold.txt" || { cat "$work/hbold.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+rm "$work/hb2home/.local/bin/tiles-0.3.1-old"
+# Homebrew's tiles older than the release: Tiles' tap, a clone of its
+# origin, fast-forwards to the origin's new commit; another tap with a new
+# commit upstream is not fetched; brew upgrades with its auto-update off.
+command -v git >/dev/null || { echo "FAIL: git is not on PATH"; exit 1; }
+g() { git -c user.name=Tiles -c user.email=tiles@example.invalid -c init.defaultBranch=main "$@"; }
+tap_pair() { # <origin> <tap>: a clone at the origin's first commit, then a second commit upstream
+  g init -q "$1"
+  g -C "$1" commit -q --allow-empty -m first
+  mkdir -p "$(dirname "$2")"
+  g clone -q "$1" "$2"
+  g -C "$1" commit -q --allow-empty -m second
+}
+tap_pair "$work/tap-origin" "$hb2/Library/Taps/tileshq/homebrew-tap"
+tap_pair "$work/other-origin" "$hb2/Library/Taps/acme/homebrew-other"
+other_was="$(git -C "$hb2/Library/Taps/acme/homebrew-other" rev-parse HEAD)"
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+: > "$work/curl.log"
+cat "$installer" | PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh > "$work/hbup.txt" 2>&1 || { cat "$work/hbup.txt"; echo "FAIL: install.sh with an older Homebrew tiles failed"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE=1 upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not run once with Homebrew's auto-update off"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$(git -C "$work/tap-origin" rev-parse HEAD)" ] || { echo "FAIL: Tiles' tap was not brought up to date before brew upgrade"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/acme/homebrew-other" rev-parse HEAD)" = "$other_was" ] || { echo "FAIL: another tap was changed"; exit 1; }
+[ -z "$(git -C "$hb2/Library/Taps/acme/homebrew-other" for-each-ref refs/remotes --contains "$(git -C "$work/other-origin" rev-parse HEAD)" 2>/dev/null)" ] || { echo "FAIL: another tap was fetched"; exit 1; }
+grep -qF "  Tiles      (Homebrew's $hb2/bin/tiles, tiles 5.0.0)" "$work/hbup.txt" || { cat "$work/hbup.txt"; echo "FAIL: the upgraded Homebrew tiles is not named"; exit 1; }
+! grep -q "/download/" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: downloaded beside Homebrew"; exit 1; }
+# A tap with a commit of the user's own is never rewritten: it stays as it
+# was and brew upgrades with its own auto-update, as before.
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+g -C "$hb2/Library/Taps/tileshq/homebrew-tap" commit -q --allow-empty -m mine
+g -C "$work/tap-origin" commit -q --allow-empty -m third
+mine="$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)"
+PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$installer" > "$work/hbmine.txt" 2>&1 < /dev/null || { cat "$work/hbmine.txt"; echo "FAIL: install.sh with a tap of the user's own failed"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does when Tiles' tap cannot fast-forward"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$mine" ] || { echo "FAIL: a tap with the user's own commit was rewritten"; exit 1; }
+
+# The nightly track: a nightly's archive installs only with the nightly
+# key's signature under its namespace, tiles-nightly, and keeps the nightly
+# track for tiles update; the release key never accepts a nightly, nor the
+# nightly key a release. `sh -s nightly` reads the release list once and
+# installs the newest build, a nightly or a newer release.
+nv=5.0.1-nightly.20260102.7
+nname="tiles-v$nv-$target"
+mkdir "$work/$nname" "$work/release/v$nv"
+sed "s/^echo \"tiles 5.0.0\"\$/echo \"tiles $nv\"/" "$work/$name/tiles" > "$work/$nname/tiles"
+chmod +x "$work/$nname/tiles"
+tar -czf "$work/release/v$nv/$nname.tar.gz" -C "$work" "$nname"
+( cd "$work/release/v$nv" && shasum -a 256 "$nname.tar.gz" > SHA256SUMS )
+nightly_install() { # <bin> <output> [tag]: install.sh with the nightly's archive, or the tag from curl
+  if [ -n "${3:-}" ]; then
+    PATH="$work/fakebin:$PATH" HOME="$work/nhome" TILES_STATE_DIR="$work/nstate" TILES_BIN_DIR="$1" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" "$3" > "$2" 2>&1
+  else
+    HOME="$work/nhome" TILES_STATE_DIR="$work/nstate" TILES_ARCHIVE="$work/release/v$nv/$nname.tar.gz" TILES_SUMS="$work/release/v$nv/SHA256SUMS" TILES_BIN_DIR="$1" sh "$installer" > "$2" 2>&1
+  fi
+}
+for signed in "key tiles-nightly" "key tiles-release" "nightly tiles-release" "other tiles-nightly"; do
+  sign "$work/release/v$nv/SHA256SUMS" "$work/${signed% *}" "${signed#* }"
+  if nightly_install "$work/binnight" "$work/outnight.txt"; then cat "$work/outnight.txt"; echo "FAIL: a nightly signed by $signed installed"; exit 1; fi
+  [ "$(cat "$work/outnight.txt")" = "tiles: SHA256SUMS is not signed by the Tiles nightly key; not installed" ] || { cat "$work/outnight.txt"; echo "FAIL: a nightly signed by $signed was not refused in one line"; exit 1; }
+  [ ! -e "$work/binnight/tiles" ] && [ ! -e "$work/nstate/update-track" ] || { echo "FAIL: a refused nightly left a tiles or the track"; exit 1; }
+done
+sign "$work/release/v$nv/SHA256SUMS" "$work/nightly" tiles-nightly
+nightly_install "$work/binnight" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: a nightly signed by the nightly key was refused"; exit 1; }
+grep -qF "(installed $work/binnight/tiles, tiles $nv" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: the nightly was not installed"; exit 1; }
+grep -qF "  Signature  (matches the nightly key)" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: no nightly key step"; exit 1; }
+grep -qF "  Track      (nightly: tiles update installs the newest build; tiles update --channel stable goes back)" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: no track step"; exit 1; }
+[ "$(cat "$work/nstate/update-track")" = nightly ] && [ -n "$(find "$work/nstate/update-track" -perm 600)" ] || { ls -l "$work/nstate"; echo "FAIL: the nightly track was not kept, owner-only"; exit 1; }
+# A release signed with the nightly key, under either namespace, is refused.
+cp -R "$work/release" "$work/relsig"
+for ns in tiles-nightly tiles-release; do
+  sign "$work/relsig/SHA256SUMS" "$work/nightly" "$ns"
+  if TILES_ARCHIVE="$work/relsig/$name.tar.gz" TILES_SUMS="$work/relsig/SHA256SUMS" TILES_BIN_DIR="$work/binr" sh "$installer" > "$work/outr.txt" 2>&1; then cat "$work/outr.txt"; echo "FAIL: a release signed by the nightly key ($ns) installed"; exit 1; fi
+  grep -qx "tiles: SHA256SUMS is not signed by the Tiles release key; not installed" "$work/outr.txt" || { cat "$work/outr.txt"; echo "FAIL: wrong refusal of a release signed by the nightly key"; exit 1; }
+done
+# sh -s nightly: the newest among the list's tags, read once over HTTPS.
+rm -r "$work/binnight" "$work/nstate"
+printf '[\n  {\n    "tag_name": "v5.0.0",\n    "draft": false\n  },\n  {\n    "tag_name": "v%s",\n    "draft": false\n  },\n  {\n    "tag_name": "v5.0.2-rc.1"\n  },\n  {\n    "tag_name": "v5.0.0-nightly.20260101.6"\n  }\n]\n' "$nv" > "$work/release/releases?per_page=30"
+: > "$work/curl.log"
+nightly_install "$work/binnight" "$work/outnight.txt" nightly || { cat "$work/outnight.txt"; echo "FAIL: sh -s nightly failed"; exit 1; }
+grep -qF "(installed $work/binnight/tiles, tiles $nv" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: sh -s nightly did not install the newest build"; exit 1; }
+[ "$(cat "$work/nstate/update-track")" = nightly ] || { echo "FAIL: sh -s nightly kept no track"; exit 1; }
+grep -q -- "--proto =https --proto-redir =https .* https://api.github.com/repos/tileshq/tiles/releases?per_page=30\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the release list was not read over HTTPS"; exit 1; }
+grep -q "https://github.com/tileshq/tiles/releases/download/v$nv/$nname.tar.gz\$" "$work/curl.log" && ! grep -q "/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: sh -s nightly downloaded something else"; exit 1; }
+# A release newer than every nightly is the newest build: the release key's.
+printf '[{"tag_name":"v5.0.0","draft":false},{"tag_name":"v4.9.9-nightly.20260101.6","draft":false}]' > "$work/release/releases?per_page=30"
+nightly_install "$work/binl" "$work/outl.txt" nightly || { cat "$work/outl.txt"; echo "FAIL: sh -s nightly with a newer release failed"; exit 1; }
+grep -qF "(installed $work/binl/tiles, tiles 5.0.0" "$work/outl.txt" && grep -qF "  Signature  (matches the release key)" "$work/outl.txt" || { cat "$work/outl.txt"; echo "FAIL: sh -s nightly did not take the newer release"; exit 1; }
+# With no nightly key pinned, a nightly is refused in one line before any
+# of its files is downloaded: by tag, by sh -s nightly and by hand.
+nokey="$work/install-nokey.sh"
+printf '[{"tag_name":"v5.0.0","draft":false},{"tag_name":"v%s","draft":false}]' "$nv" > "$work/release/releases?per_page=30"
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key=''|" "$here/install.sh" > "$nokey"
+for how in "v$nv" nightly; do
+  : > "$work/curl.log"
+  if PATH="$work/fakebin:$PATH" HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_BIN_DIR="$work/binnk" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$nokey" "$how" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly installed with no nightly key pinned ($how)"; exit 1; fi
+  [ "$(cat "$work/outnk.txt")" = "tiles: v$nv is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or run this install.sh with no tag for the latest release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly was not refused in one line ($how)"; exit 1; }
+  ! grep -q "/releases/download/" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: with no nightly key a nightly's files were downloaded ($how)"; exit 1; }
+  [ ! -e "$work/binnk/tiles" ] && [ ! -e "$work/nkstate/update-track" ] || { echo "FAIL: a refused nightly left a tiles or the track ($how)"; exit 1; }
+done
+if HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_ARCHIVE="$work/release/v$nv/$nname.tar.gz" TILES_SUMS="$work/release/v$nv/SHA256SUMS" TILES_BIN_DIR="$work/binnk" sh "$nokey" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly archive installed with no nightly key pinned"; exit 1; fi
+[ "$(cat "$work/outnk.txt")" = "tiles: $nname.tar.gz is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or run this install.sh with no tag for the latest release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly archive was not refused in one line"; exit 1; }
+printf '[]' > "$work/release/releases?per_page=30"
+if nightly_install "$work/bine" "$work/oute.txt" nightly; then echo "FAIL: an empty list installed"; exit 1; fi
+grep -qx "tiles: the release list of tileshq/tiles names no release or nightly build" "$work/oute.txt" || { cat "$work/oute.txt"; echo "FAIL: an empty list was not refused in one line"; exit 1; }
+rm "$work/release/releases?per_page=30"
+
+# tiles shell off sticks across install.sh (ADR-192), with the tiles built
+# here in a signed archive of its own (TILES_BUILT, else target/debug/tiles,
+# which cargo test builds): a first install wires zsh and bash, tiles shell
+# off takes Tiles' lines out, and the next install, whose tiles setup --auto
+# runs, leaves them out and says so; after tiles shell on, the next install
+# keeps them. No coding tool is on its PATH, so setup starts none.
+built="${TILES_BUILT:-$here/../target/debug/tiles}"
+real_said=
+if [ -x "$built" ]; then
+  real_version="$("$built" --version < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p')"
+  real="tiles-v$real_version-$target"
+  mkdir -p "$work/real/$real" "$work/realhome"
+  cp "$built" "$work/real/$real/tiles"
+  tar -czf "$work/real/$real.tar.gz" -C "$work/real" "$real"
+  ( cd "$work/real" && shasum -a 256 "$real.tar.gz" > SHA256SUMS )
+  sign "$work/real/SHA256SUMS"
+  printf '# the user'"'"'s .zshrc\n' > "$work/realhome/.zshrc"
+  printf '# the user'"'"'s .bashrc\n' > "$work/realhome/.bashrc"
+  # PATH less every folder that holds a coding tool Tiles sets up.
+  bare_path=
+  old_ifs="$IFS"; IFS=:
+  for d in $PATH; do
+    case "$d" in "$work"/*) continue ;; esac
+    tool=
+    for h in claude codex opencode pi; do [ ! -x "$d/$h" ] || tool=yes; done
+    [ -n "$tool" ] || bare_path="$bare_path${bare_path:+:}$d"
+  done
+  IFS="$old_ifs"
+  real_tiles() { # <args...>: the installed tiles, as a terminal runs it
+    PATH="$work/realbin:$bare_path" HOME="$work/realhome" SHELL=/bin/zsh env -u XDG_CONFIG_HOME -u TILES_CONFIG_DIR -u ZDOTDIR "$work/realbin/tiles" "$@" < /dev/null
+  }
+  real_install() { # <output>
+    PATH="$work/realbin:$bare_path" HOME="$work/realhome" SHELL=/bin/zsh TILES_ARCHIVE="$work/real/$real.tar.gz" TILES_SUMS="$work/real/SHA256SUMS" TILES_BIN_DIR="$work/realbin" env -u XDG_CONFIG_HOME -u TILES_CONFIG_DIR -u ZDOTDIR sh "$installer" < /dev/null > "$1" 2>&1 || { cat "$1"; echo "FAIL: install.sh with the built tiles failed"; exit 1; }
+  }
+  # Each startup file in the home, and Tiles' shell script, as one text.
+  real_shell() {
+    for f in "$work/realhome"/.zshrc "$work/realhome"/.bash* "$work/realhome"/.profile "$work/realhome/.config/tiles/shell.sh"; do
+      [ ! -e "$f" ] || { echo "== $f"; cat "$f"; }
+    done
+  }
+  real_install "$work/real1.txt"
+  grep -q "# Added by tiles setup:" "$work/realhome/.zshrc" && grep -q "# Added by tiles setup:" "$work/realhome/.bashrc" || { cat "$work/real1.txt"; real_shell; echo "FAIL: a first install did not wire zsh and bash"; exit 1; }
+  wired="$(real_shell)"
+  real_tiles shell off > "$work/realoff.txt" 2>&1 || { cat "$work/realoff.txt"; echo "FAIL: tiles shell off failed"; exit 1; }
+  off="$(real_shell)"
+  ! grep -q "# Added by tiles setup:" "$work/realhome/.zshrc" "$work/realhome/.bashrc" || { real_shell; echo "FAIL: tiles shell off left Tiles' lines"; exit 1; }
+  real_install "$work/real2.txt"
+  [ "$(real_shell)" = "$off" ] || { cat "$work/real2.txt"; real_shell; echo "FAIL: an install after tiles shell off put Tiles' shell lines back"; exit 1; }
+  grep -q "The shell stays off, as tiles shell off left it; tiles shell on wires it\.$" "$work/real2.txt" || { cat "$work/real2.txt"; echo "FAIL: an install after tiles shell off did not say the shell stays off"; exit 1; }
+  real_tiles shell on > "$work/realon.txt" 2>&1 || { cat "$work/realon.txt"; echo "FAIL: tiles shell on failed"; exit 1; }
+  [ "$(real_shell)" = "$wired" ] || { cat "$work/realon.txt"; real_shell; echo "FAIL: tiles shell on did not wire the shell as setup did"; exit 1; }
+  real_install "$work/real3.txt"
+  [ "$(real_shell)" = "$wired" ] || { cat "$work/real3.txt"; real_shell; echo "FAIL: an install after tiles shell on changed the shell"; exit 1; }
+  ! grep -q "stays off" "$work/real3.txt" || { cat "$work/real3.txt"; echo "FAIL: an install after tiles shell on says the shell stays off"; exit 1; }
+  real_said=", and with the tiles built here an install after tiles shell off leaves the shell lines out until tiles shell on"
+else
+  echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
+fi
+
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"

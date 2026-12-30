@@ -454,7 +454,8 @@ pub fn leave(ledger: &mut Ledger) -> Vec<u8> {
     out
 }
 
-/// Gives the terminal's own screen back; the last bytes but the tail's.
+/// Gives the terminal's own screen back; the last bytes but the tail's and,
+/// from `Pipe::leave`, the end of its update.
 #[must_use]
 pub fn give_back() -> &'static [u8] {
     b"\x1b[?25h\x1b[?7h\x1b[23;0t\x1b[?1049l"

@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use super::facts::Facts;
+use super::memory;
 use super::mirror::{self, Ledger};
 use super::sniff::{Item, Splitter, Str};
 use crate::sanitize;
@@ -246,9 +247,16 @@ impl Pen {
         let mut out = Vec::with_capacity(text.len());
         for b in text {
             match *b {
-                0x0e => self.shift = true,
-                0x0f => self.shift = false,
-                0x07 => {}
+                b @ (0x07 | 0x0e | 0x0f) => {
+                    if b != 0x07 {
+                        self.shift = b == 0x0e;
+                    }
+                    // Like the control left out, a NUL ends a character cut
+                    // before it, so that it never joins the bytes after.
+                    if self.cut(&out) {
+                        out.push(0);
+                    }
+                }
                 b @ 0x5f..=0x7e if self.drawing() => {
                     let at = usize::from(b - 0x5f);
                     let c = LINES.get(at).copied().unwrap_or(' ');
@@ -261,24 +269,32 @@ impl Pen {
         out
     }
 
+    /// Whether the text before `out` and `out` end inside a character.
+    fn cut(&self, out: &[u8]) -> bool {
+        let mut end = self.partial.clone();
+        end.extend_from_slice(&out[out.len().saturating_sub(3)..]);
+        memory::cut_len(&end) > 0
+    }
+
     fn remember(&mut self, text: &[u8]) {
-        // The last character ends within the last eight bytes, whatever
-        // stands before it.
-        let start = text.len().saturating_sub(8);
         let mut end = std::mem::take(&mut self.partial);
-        end.extend_from_slice(&text[start..]);
-        for chunk in end.utf8_chunks() {
+        end.extend_from_slice(text);
+        let mut chunks = end.utf8_chunks().peekable();
+        while let Some(chunk) = chunks.next() {
             self.last = chunk
                 .valid()
                 .chars()
                 .rfind(|c| !c.is_control())
                 .or(self.last);
-            self.partial = chunk.invalid().to_vec();
-        }
-        // Only a cut character waits for its rest.
-        let cut = std::str::from_utf8(&self.partial).is_err_and(|e| e.error_len().is_none());
-        if !cut {
-            self.partial.clear();
+            let bad = chunk.invalid();
+            // Only a cut character waits for its rest.
+            if chunks.peek().is_none()
+                && std::str::from_utf8(bad).is_err_and(|e| e.error_len().is_none())
+            {
+                self.partial = bad.to_vec();
+            } else if !bad.is_empty() {
+                self.last = Some(char::REPLACEMENT_CHARACTER);
+            }
         }
     }
 }
@@ -395,9 +411,7 @@ impl Router {
                 }
                 return;
             }
-            // A character cut by a sequence never gets its rest.
-            self.pen.partial.clear();
-            self.tail.clear();
+            self.end_cut(host);
             let d = self.decide(item, host);
             if let Some(on) = d.update {
                 self.update = on;
@@ -570,6 +584,24 @@ impl Router {
         })
     }
 
+    /// Ends a character cut by a sequence: it never gets its rest, and the
+    /// terminal shows U+FFFD in its place at once. A NUL, which draws
+    /// nothing, ends it in the memory terminal as in the terminal, rather
+    /// than leave its start to join the text after the sequence.
+    fn end_cut(&mut self, host: &mut dyn Host) {
+        if self.nowrap {
+            if !self.tail.is_empty() {
+                self.pen.last = Some(char::REPLACEMENT_CHARACTER);
+                self.unwrapped(b"\0", host);
+            }
+        } else if !self.pen.partial.is_empty() {
+            self.pen.last = Some(char::REPLACEMENT_CHARACTER);
+            host.draw(b"\0");
+        }
+        self.pen.partial.clear();
+        self.tail.clear();
+    }
+
     /// Draws text with autowrap off: a character past the last column is
     /// written over it, where the memory terminal alone would start a row.
     fn unwrapped(&mut self, text: &[u8], host: &mut dyn Host) {
@@ -579,8 +611,12 @@ impl Router {
         let mut col = None;
         // A rule is one character many times.
         let mut measured = (' ', 1);
-        for chunk in bytes.utf8_chunks() {
-            let cut = std::str::from_utf8(chunk.invalid()).is_err_and(|e| e.error_len().is_none());
+        let mut chunks = bytes.utf8_chunks().peekable();
+        while let Some(chunk) = chunks.next() {
+            // Only the end of the text can be the start of a character
+            // whose rest is to come.
+            let cut = chunks.peek().is_none()
+                && std::str::from_utf8(chunk.invalid()).is_err_and(|e| e.error_len().is_none());
             let bad = if cut {
                 self.tail = chunk.invalid().to_vec();
                 None
@@ -625,6 +661,7 @@ impl Router {
     fn decide(&mut self, item: Item<'_>, host: &mut dyn Host) -> Decision {
         match item {
             Item::Text(text) => Decision::draw(text),
+            Item::Escape => Decision::default(),
             Item::Esc(inter, end) => self.esc(inter, end),
             Item::Csi(body, end) => self.csi(body, end, host),
             Item::String(kind, body, bel) => self.string(kind, body, bel),
@@ -769,7 +806,7 @@ impl Router {
                     "newline mode"
                 })
             }
-            (b'?', 0, b'h' | b'l') => self.modes(&p, end),
+            (b'?', 0, b'h' | b'l') => self.modes(&p, end, host),
             (b'?', b'$', b'p') => {
                 let now = host.now();
                 Decision::answer(self.mode_report(first, &now))
@@ -899,7 +936,7 @@ impl Router {
         Decision::draw(format!("\x1b[{}m", out.join(";")))
     }
 
-    fn modes(&mut self, p: &[Vec<u16>], end: u8) -> Decision {
+    fn modes(&mut self, p: &[Vec<u16>], end: u8, host: &mut dyn Host) -> Decision {
         let on = end == b'h';
         let set = char::from(end);
         let mut d = Decision::default();
@@ -907,7 +944,14 @@ impl Router {
             match n {
                 2026 => d.update = Some(on),
                 6 | 25 | 47 | 1049 => d.draw.extend(format!("\x1b[?{n}{set}").bytes()),
-                1047 => d.draw.extend(format!("\x1b[?47{set}").bytes()),
+                1047 => {
+                    // What came before it in the sequence is drawn first, so
+                    // the screen it leaves is the one it reads.
+                    if !d.draw.is_empty() {
+                        host.draw(&std::mem::take(&mut d.draw));
+                    }
+                    d.draw = switched(on, host.now());
+                }
                 1048 => {
                     let saved = if on { self.save() } else { self.restore() };
                     d.draw.extend(saved.draw);
@@ -1176,6 +1220,30 @@ fn columns(host: &mut dyn Host) -> (usize, usize) {
     let cols = usize::from(now.size.1.max(1));
     let at = usize::from(now.cursor.1);
     (cols, if at + 1 >= cols { cols } else { at })
+}
+
+/// `CSI ? 1047 h` or `l` for the memory terminal, from the screen as it
+/// stands. As xterm has it, the cursor stays where it is across the switch,
+/// and the alternate screen is cleared on the way out. The memory terminal
+/// keeps a cursor for each screen, so the one switched to is put where the
+/// other stood. A switch to the screen already shown is nothing.
+fn switched(on: bool, now: Now) -> Vec<u8> {
+    if on == now.alternate {
+        return Vec::new();
+    }
+    let (y, x) = now.cursor;
+    let clear = if on { "" } else { "\x1b[2J" };
+    let set = if on { 'h' } else { 'l' };
+    // A known limit. In xterm both screens share one origin mode and one
+    // scroll region, and the cursor keeps its place on the screen across
+    // 1047. The memory terminal keeps them per screen and reads this move
+    // under those of the screen switched to, so the cursor can land elsewhere
+    // than in xterm whenever that screen's origin mode or scroll region is
+    // not xterm's one setting, on 1047 h and l alike. The table's tests pin
+    // where it lands. Neither `Now` nor the router knows a screen's origin
+    // mode or scroll region, and no harness is known to use 1047 with origin
+    // mode, so it is left so.
+    format!("{clear}\x1b[?47{set}\x1b[{};{}H", y + 1, x + 1).into_bytes()
 }
 
 /// The cells `c` takes on the memory terminal, asked of a small one of its

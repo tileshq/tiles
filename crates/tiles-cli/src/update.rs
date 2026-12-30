@@ -1,5 +1,5 @@
-//! `tiles update [--check] [--allow-older] [vX.Y.Z]` and the launch notice
-//! (ADR-032).
+//! `tiles update [--check] [--allow-older] [--channel stable|nightly]
+//! [vX.Y.Z]` and the launch notice (ADR-032).
 //!
 //! `tiles update` fetches a release from the releases location: from an
 //! archive downloaded by hand and named by `TILES_ARCHIVE` and `TILES_SUMS`,
@@ -19,7 +19,20 @@
 //! keeps, running or elsewhere on `PATH`, is upgraded by running
 //! `brew upgrade tileshq/tap/tiles` instead, and another copy on `PATH` in a
 //! place Tiles' own install writes is moved aside, so one `tiles` is left
-//! ([`one`], ADR-178). Nothing updates without the command.
+//! ([`one`], ADR-178). Then the kept `tiles setup --auto` sets every coding
+//! tool and shell on this machine up with it, asking nothing (ADR-185).
+//! Nothing updates without the command.
+//!
+//! The nightly track: `tiles update --channel nightly` keeps the word
+//! `nightly` in the state directory's `update-track`, and from then on
+//! `tiles update` and the notice take the newest of every published
+//! release, nightly builds included, by one anonymous read of the release
+//! list. A nightly's `SHA256SUMS` is signed with the nightly key under its
+//! own namespace, `tiles-nightly`, which `scripts/install.sh` pins beside
+//! the release key, so no stable path accepts a nightly. `--channel stable`
+//! removes the file and installs the latest release, older or not. Only a
+//! `tiles` updated in place takes the nightly track: Homebrew's, cargo's and
+//! the package's refuse it and say how to switch.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
 //! anonymous `GET` of the releases location's latest-release metadata to
@@ -44,7 +57,7 @@ use tiles_term::sanitize;
 
 mod release;
 
-pub use self::release::{Version, latest_from_metadata};
+pub use self::release::{Version, latest_from_metadata, newest_from_list};
 use self::release::{archive_name, archive_version, expected_sum};
 
 /// Where releases live until the open-core launch moves them; a public
@@ -57,7 +70,7 @@ pub const ENV_CHECK: &str = "TILES_UPDATE_CHECK";
 /// Moves the state directory that holds the check's timestamp.
 pub const ENV_STATE_DIR: &str = "TILES_STATE_DIR";
 /// Usage of `tiles update`.
-pub const USAGE: &str = "tiles update [--check] [--allow-older] [<tag>]";
+pub const USAGE: &str = "tiles update [--check] [--allow-older] [--channel stable|nightly] [<tag>]";
 /// The longest the daily check may take.
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(2);
 /// The longest a `tiles` just installed, by the update in place, cargo or
@@ -81,6 +94,12 @@ const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 const QUARANTINE: &str = "com.apple.quarantine";
 /// The state file, in the state directory.
 const STATE_FILE: &str = "update-check.json";
+/// The update track's file, in the state directory: `nightly`, or absent.
+const TRACK_FILE: &str = "update-track";
+/// Most bytes read of the track file.
+const MAX_TRACK_BYTES: u64 = 64;
+/// How many releases the nightly track's one read of the list asks for.
+const LIST_PAGE: u32 = 30;
 /// How many names a temporary file or directory tries.
 const NAMES: u32 = 8;
 /// The signature of `SHA256SUMS`, as a release names it and as a browser
@@ -89,6 +108,9 @@ const SIG: &str = "SHA256SUMS.sig";
 /// The signer and signature namespace the release job signs `SHA256SUMS`
 /// with (ADR-056).
 const SIGNER: &str = "tiles-release";
+/// The signer and namespace of a nightly build's `SHA256SUMS`, made with
+/// the nightly key, which no stable path accepts.
+const NIGHTLY_SIGNER: &str = "tiles-nightly";
 /// The `ssh-keygen` every Mac ships, by its path, so that no `ssh-keygen`
 /// earlier on `PATH` can stand in for it.
 pub const SSH_KEYGEN: &str = "/usr/bin/ssh-keygen";
@@ -154,18 +176,106 @@ pub fn release_key() -> &'static str {
         .unwrap_or_default()
 }
 
+/// The public half of the nightly key, as `scripts/install.sh` pins it
+/// beside the release key; empty, so that no nightly checks out, if it pins
+/// none.
+#[must_use]
+pub fn nightly_key() -> &'static str {
+    INSTALL_SH
+        .lines()
+        .find_map(|l| l.strip_prefix("nightly_signing_key='")?.strip_suffix('\''))
+        .unwrap_or_default()
+}
+
+/// Which releases `tiles update` and the notice follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Track {
+    /// Releases alone, by the latest release: every machine's unless it
+    /// opts in.
+    Stable,
+    /// The newest of every published release, nightly builds included.
+    Nightly,
+}
+
+impl Track {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Nightly => "nightly",
+        }
+    }
+}
+
+/// How a `tiles` or an `install.sh` that pins no nightly key gets nightly
+/// `new`: the `install.sh` on that nightly's own release page, which pins
+/// one, or the latest release by `tiles update --channel stable`.
+fn by_its_own_install_sh(repo: &str, new: Version) -> String {
+    format!(
+        "the install.sh on its own release page pins one, so run curl -fsSL https://github.com/{repo}/releases/download/v{new}/install.sh | sh -s v{new}, or run tiles update --channel stable for the latest release"
+    )
+}
+
+/// Why `tiles update` leaves a `tiles` installed as `installed` off the
+/// nightly track, and how to switch it, or `None` for one updated in place.
+/// Homebrew's, cargo's and the package's update only to releases, so a
+/// nightly would be a second copy beside them (ADR-178). The switch runs
+/// the `install.sh` on a nightly's own release page, `tag`'s when one is
+/// named, which pins the nightly key whatever the latest release's pins.
+#[must_use]
+pub fn nightly_refused(installed: Installed, repo: &str, tag: Option<Version>) -> Option<String> {
+    let how = match installed {
+        Installed::InPlace => return None,
+        Installed::Homebrew => "brew uninstall tiles",
+        Installed::Cargo => "cargo uninstall tiles-cli",
+        Installed::Package => {
+            "sudo rm /usr/local/bin/tiles && sudo rm -r /usr/local/share/tiles && sudo pkgutil --forget io.github.tileshq.tiles"
+        }
+    };
+    let then = tag.filter(|t| t.is_nightly()).map_or_else(
+        || format!("curl -fsSL https://github.com/{repo}/releases/download/<tag>/install.sh | sh -s nightly, with <tag> a nightly's from https://github.com/{repo}/releases"),
+        |t| format!("curl -fsSL https://github.com/{repo}/releases/download/v{t}/install.sh | sh -s v{t}"),
+    );
+    Some(format!(
+        "the nightly track is only for a tiles updated in place, and this one updates another way; to switch, run {how}, then {then}"
+    ))
+}
+
+/// Why `TILES_ARCHIVE` is refused where Tiles ships no release build: only
+/// cargo's `tiles` gets that far there ([`target_for`]).
+const NO_ARCHIVE: &str = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+
 /// The release build for this Mac.
 ///
 /// # Errors
 ///
 /// On a platform Tiles ships no release for.
 pub fn target() -> Result<&'static str, String> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
+    target_of(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// The release build for `os` on `arch`, as [`target`].
+fn target_of(os: &str, arch: &str) -> Result<&'static str, String> {
+    match (os, arch) {
         ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
         ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
         (os, arch) => Err(format!(
             "no release build for {os} {arch}; Tiles ships for macOS on Apple Silicon and Intel"
         )),
+    }
+}
+
+/// The release build `tiles update` downloads for a `tiles` installed as
+/// `installed`, from [`target`]'s answer. Cargo builds the release itself
+/// on any machine cargo builds for (ADR-178), so cargo's `tiles` needs no
+/// release build: where there is none it gets `""`, and every other
+/// install keeps the refusal.
+fn target_for(
+    installed: Installed,
+    target: Result<&'static str, String>,
+) -> Result<&'static str, String> {
+    match target {
+        Err(_) if installed == Installed::Cargo => Ok(""),
+        found => found,
     }
 }
 
@@ -214,6 +324,8 @@ pub struct Args {
     pub allow_older: bool,
     /// The release to install; the latest when `None`.
     pub tag: Option<Version>,
+    /// `--channel stable|nightly`: the track to follow from now on.
+    pub channel: Option<Track>,
 }
 
 /// Parses the arguments after `update`.
@@ -223,8 +335,21 @@ pub struct Args {
 /// An unknown option, a tag that is not `vX.Y.Z`, or `--check` with a tag.
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut out = Args::default();
-    for a in args {
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
         match a.as_str() {
+            "--channel" => {
+                out.channel = Some(match args.next().map_or("", String::as_str) {
+                    "stable" => Track::Stable,
+                    "nightly" => Track::Nightly,
+                    other => {
+                        return Err(format!(
+                            "--channel takes stable or nightly, not \"{}\"",
+                            sanitize::line(other, 40)
+                        ));
+                    }
+                });
+            }
             "--check" => out.check = true,
             "--allow-older" => out.allow_older = true,
             flag if flag.starts_with('-') && flag != "-" => {
@@ -232,7 +357,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             _ if out.tag.is_some() => return Err("update takes one release tag".into()),
             tag => {
-                let version = Version::parse(tag).filter(|_| tag.starts_with('v'));
+                let version = Version::parse_release(tag).filter(|_| tag.starts_with('v'));
                 let Some(version) = version else {
                     return Err(format!(
                         "\"{}\" is not a release tag; use one such as v0.3.0",
@@ -259,7 +384,8 @@ pub struct Context<'a> {
     pub cargo: Option<PathBuf>,
     /// This binary's version.
     pub current: &'a str,
-    /// The release build for this Mac.
+    /// The release build for this Mac; empty for cargo's `tiles` on a
+    /// machine Tiles ships no release for ([`target_for`]).
     pub target: &'a str,
     /// The `tiles` to replace: `$TILES_BIN_DIR/tiles`, else
     /// `~/.local/bin/tiles`, where `scripts/install.sh` puts it.
@@ -274,6 +400,15 @@ pub struct Context<'a> {
     /// The public half of the key `SHA256SUMS.sig` must be made with:
     /// [`release_key`].
     pub release_key: &'a str,
+    /// The public half of the key a nightly's `SHA256SUMS.sig` must be
+    /// made with: [`nightly_key`].
+    pub nightly_key: &'a str,
+    /// The track this machine follows unless `--channel` names one:
+    /// [`track`].
+    pub track: Track,
+    /// The newest of every published release, nightlies included, by the
+    /// anonymous read of the release list: [`fetch_newest`].
+    pub newest: &'a dyn Fn(&str) -> Result<Version, String>,
     /// The `ssh-keygen` that checks it: [`SSH_KEYGEN`].
     pub ssh_keygen: &'a Path,
     /// The `curl` that downloads a public release: [`CURL`].
@@ -372,7 +507,12 @@ fn latest_by_gh(gh: &Path, repo: &str) -> Result<Version, String> {
 }
 
 /// How to download a release by hand, for a machine without `gh` signed in.
+/// With no release build for this machine, an empty `target`, there is
+/// nothing to download, so it is only `why`.
 fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
+    if target.is_empty() {
+        return format!("{why}; nothing was changed");
+    }
     let (page, file) = match tag {
         Some(t) => (
             format!("https://github.com/{repo}/releases/tag/v{t}"),
@@ -530,27 +670,67 @@ fn worth_installing(
     }
 }
 
-/// What `--check` says of `latest` against this binary's version, for a
-/// `tiles` installed as `installed`.
+/// How [`already`]'s line ends.
+const NOTHING: &str = "; nothing to do";
+
+/// That this `tiles` already is release `v`, the latest one when `latest`,
+/// so there is nothing to do.
+fn already(v: Version, latest: bool) -> String {
+    if latest {
+        format!("tiles is already {v}, the latest release{NOTHING}")
+    } else {
+        format!("tiles is already {v}{NOTHING}")
+    }
+}
+
+/// `line`, once other copies were settled after it: an [`already`] line
+/// says no update was needed, since something was done.
+fn not_needed(line: String) -> String {
+    match line.strip_suffix(NOTHING) {
+        Some(s) => format!("{s}; no update needed"),
+        None => line,
+    }
+}
+
+/// What `--check` says of `latest`, the newest on `track`, against this
+/// binary's version, for a `tiles` installed as `installed` that pins
+/// `nightly_key`.
 fn check_line(
     current: Option<Version>,
     latest: Version,
     repo: &str,
     installed: Installed,
+    track: Track,
+    nightly_key: &str,
 ) -> String {
+    let newest = newest_on(track);
     match current {
-        Some(c) if c == latest => format!("tiles {c} is the latest release of {repo}"),
-        Some(c) if c > latest => {
-            format!("tiles {c} is newer than the latest release of {repo}, v{latest}")
-        }
-        _ => available(latest, installed),
+        Some(c) if c == latest => format!("tiles {c} is {newest} of {repo}"),
+        Some(c) if c > latest => format!("tiles {c} is newer than {newest} of {repo}, v{latest}"),
+        _ => available(latest, installed, repo, nightly_key),
+    }
+}
+
+/// What the newest version `track` follows is called.
+fn newest_on(track: Track) -> &'static str {
+    match track {
+        Track::Stable => "the latest release",
+        Track::Nightly => "the newest build on the nightly track",
     }
 }
 
 /// That `latest` is out, and how to install it: the next package for a
 /// `tiles` the package installed, `brew upgrade` for Homebrew's, else
-/// `tiles update`, which runs cargo for cargo's.
-fn available(latest: Version, installed: Installed) -> String {
+/// `tiles update`, which runs cargo for cargo's. A nightly that
+/// `nightly_key`, empty, could not check is named with the ways to it that
+/// check it, never with `tiles update`.
+fn available(latest: Version, installed: Installed, repo: &str, nightly_key: &str) -> String {
+    if latest.is_nightly() && nightly_key.is_empty() {
+        return format!(
+            "Tiles v{latest} is available, a nightly build this tiles pins no key to check; {}",
+            by_its_own_install_sh(repo, latest)
+        );
+    }
     match installed {
         Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
@@ -617,7 +797,10 @@ impl<'a> Source<'a> {
             }
             Self::Gh(gh) => tag.map_or_else(|| latest_by_gh(gh, repo), Ok),
             Self::Public(_) => tag.map_or_else(
-                || latest_by_page(cx, repo).map_err(|e| steps(repo, cx.target, tag, &e)),
+                || {
+                    latest_by_page(cx.curl, cx.host, repo)
+                        .map_err(|e| steps(repo, cx.target, tag, &e))
+                },
                 Ok,
             ),
         }
@@ -682,11 +865,11 @@ impl<'a> Source<'a> {
                 let base = format!("{}/{repo}/releases/download/{tag}", cx.host);
                 for file in [name, "SHA256SUMS"] {
                     let url = format!("{base}/{file}");
-                    curl(cx, &url, Some(&dir.join(file)))
+                    curl(cx.curl, cx.host, &url, Some(&dir.join(file)))
                         .map_err(|e| steps(repo, cx.target, Some(version), &e.said(&url)))?;
                 }
                 let sig = dir.join(SIG);
-                match curl(cx, &format!("{base}/{SIG}"), Some(&sig)) {
+                match curl(cx.curl, cx.host, &format!("{base}/{SIG}"), Some(&sig)) {
                     Ok(_) => {}
                     Err(Curl::Missing) => {
                         return Err(format!(
@@ -752,13 +935,13 @@ impl Curl {
     }
 }
 
-/// Fetches `url` with [`Context::curl`]: into `to`, or, with `to` `None`,
-/// only to learn where its redirects end. Returns where they end. HTTPS only,
-/// redirects included, unless [`Context::host`] is a test's `http://`;
-/// failing on an HTTP error rather than saving its page, as
-/// `scripts/install.sh` does; no file larger than a release file.
-fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> {
-    let mut cmd = Command::new(cx.curl);
+/// Fetches `url` with `curl`, [`Context::curl`]: into `to`, or, with `to`
+/// `None`, only to learn where its redirects end. Returns where they end.
+/// HTTPS only, redirects included, unless `host`, [`Context::host`], is a
+/// test's `http://`; failing on an HTTP error rather than saving its page,
+/// as `scripts/install.sh` does; no file larger than a release file.
+fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
+    let mut cmd = Command::new(curl);
     cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS])
         .args([
             "--speed-limit",
@@ -768,7 +951,7 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
             "--max-filesize",
         ])
         .arg(MAX_ARCHIVE_BYTES.to_string());
-    if cx.host.starts_with("https://") {
+    if host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
     }
     cmd.args(["-w", "%{http_code} %{url_effective}", "-o"])
@@ -776,7 +959,7 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
     let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
         Curl::Failed(format!(
             "cannot run {}: {e}",
-            sanitize::line(&cx.curl.display().to_string(), 200)
+            sanitize::line(&curl.display().to_string(), 200)
         ))
     })?;
     let written = String::from_utf8_lossy(&out.stdout);
@@ -812,11 +995,12 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
     }
 }
 
-/// The latest release of `repo` by its public page, as `scripts/install.sh`
-/// reads it: `<releases>/latest` redirects to `<releases>/tag/<tag>`.
-fn latest_by_page(cx: &Context<'_>, repo: &str) -> Result<Version, String> {
-    let url = format!("{}/{repo}/releases/latest", cx.host);
-    let landed = curl(cx, &url, None).map_err(|e| e.said(&url))?;
+/// The latest release of `repo` by its public page on `host`, read with
+/// `curl`, as `scripts/install.sh` reads it: `<releases>/latest` redirects
+/// to `<releases>/tag/<tag>`.
+fn latest_by_page(curl_at: &Path, host: &str, repo: &str) -> Result<Version, String> {
+    let url = format!("{host}/{repo}/releases/latest");
+    let landed = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
     let tag = landed.trim().rsplit('/').next().unwrap_or_default();
     Version::parse(tag)
         .filter(|_| tag.starts_with('v'))
@@ -838,7 +1022,8 @@ struct Fetched {
 /// Checks that `sig` is the release key's signature over `sums`, as
 /// `scripts/install.sh` does: an allowed-signers line for `key`, then
 /// `ssh-keygen -Y verify -I tiles-release -n tiles-release` with `sums` on
-/// its input (ADR-056, ADR-129).
+/// its input (ADR-056, ADR-129). For a nightly, `signer` is
+/// [`NIGHTLY_SIGNER`] and `key` the nightly key.
 ///
 /// # Errors
 ///
@@ -848,7 +1033,7 @@ struct Fetched {
 fn verify_sums(
     work: &Path,
     ssh_keygen: &Path,
-    key: &str,
+    (key, signer): (&str, &str),
     sums: &[u8],
     sig: &[u8],
 ) -> Result<(), String> {
@@ -870,7 +1055,7 @@ fn verify_sums(
     };
     let allowed = write(
         "allowed_signers",
-        format!("{SIGNER} namespaces=\"{SIGNER}\" {key}\n").as_bytes(),
+        format!("{signer} namespaces=\"{signer}\" {key}\n").as_bytes(),
     )?;
     let sums_path = write("SHA256SUMS", sums)?;
     let sig_path = write(SIG, sig)?;
@@ -879,7 +1064,7 @@ fn verify_sums(
     let status = Command::new(ssh_keygen)
         .args(["-Y", "verify", "-f"])
         .arg(&allowed)
-        .args(["-I", SIGNER, "-n", SIGNER, "-s"])
+        .args(["-I", signer, "-n", signer, "-s"])
         .arg(&sig_path)
         .stdin(input)
         .stdout(Stdio::null())
@@ -892,22 +1077,124 @@ fn verify_sums(
             )
         })?;
     if !status.success() {
-        return Err(
-            "SHA256SUMS is not signed by the Tiles release key; nothing was replaced".into(),
-        );
+        let which = if signer == NIGHTLY_SIGNER {
+            "nightly"
+        } else {
+            "release"
+        };
+        return Err(format!(
+            "SHA256SUMS is not signed by the Tiles {which} key; nothing was replaced"
+        ));
     }
     Ok(())
 }
 
-/// Runs `tiles update` and returns the lines it prints.
+/// Runs `tiles update` and returns the lines it prints. Once it has
+/// installed or found nothing to do, `--channel` is kept: `nightly` written
+/// to the track file, `stable` by removing it.
 ///
 /// # Errors
 ///
 /// Why nothing was replaced, on one line or, for a download by hand, the
 /// steps on several.
 pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
+    let track = args.channel.unwrap_or(cx.track);
+    let named = args.tag.or_else(|| {
+        by_hand(cx.env)
+            .ok()
+            .flatten()
+            .and_then(|h| version_of_archive(&h.archive, cx.target).ok())
+    });
+    if track == Track::Stable
+        && let Some(v) = named.filter(|v| v.is_nightly())
+    {
+        return Err(format!(
+            "v{v} is a nightly build, which only the nightly track installs; run tiles update --channel nightly v{v} to switch to it"
+        ));
+    }
+    let mut lines = if track == Track::Nightly {
+        update_nightly(args, cx)?
+    } else {
+        update_stable(args, cx)?
+    };
+    if !args.check
+        && let Some(channel) = args.channel
+        && let Err(e) = keep_track(cx.env, channel)
+    {
+        lines.push(format!(
+            "the {} track was not kept ({e}); run tiles update --channel {} again",
+            channel.word(),
+            channel.word()
+        ));
+    }
+    Ok(lines)
+}
+
+/// [`update`] on the nightly track: the newest of every published release,
+/// by the release list, unless a tag or an archive names one.
+fn update_nightly(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let repo = repo(cx.env)?;
-    let current = Version::parse(cx.current);
+    let current = Version::parse_release(cx.current);
+    let source = Source::find(cx)?;
+    let newest = |source: &Source<'_>| match source {
+        Source::ByHand(hand) => version_of_archive(&hand.archive, cx.target),
+        _ => (cx.newest)(&repo)
+            .map_err(|e| format!("cannot read the releases of {repo}: {e}; nothing was changed")),
+    };
+    let installed = installed(
+        bin_dir_set(cx.env),
+        cx.running.as_deref(),
+        Path::new(PACKAGE_BIN),
+        cargo_home(cx.env).as_deref(),
+    );
+    if let Some(why) = nightly_refused(installed, &repo, args.tag) {
+        return Err(why);
+    }
+    if args.check {
+        return Ok(vec![check_line(
+            current,
+            newest(&source)?,
+            &repo,
+            installed,
+            Track::Nightly,
+            cx.nightly_key,
+        )]);
+    }
+    let new = match args.tag {
+        Some(t) => source.release(Some(t), cx, &repo)?,
+        None => newest(&source)?,
+    };
+    if !worth_installing(current, new, args.allow_older)? {
+        return Ok(vec![
+            if args.tag.is_none() && !matches!(source, Source::ByHand(_)) {
+                format!("tiles is already {new}, the newest on the nightly track{NOTHING}")
+            } else {
+                already(new, false)
+            },
+        ]);
+    }
+    install(cx, &source, &repo, current, new)
+}
+
+/// [`update`] on the stable track, as before the nightly track: releases
+/// alone, by the latest release.
+fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
+    let repo = repo(cx.env)?;
+    let current = Version::parse_release(cx.current);
+    // `--channel stable` from a nightly goes to the latest release, older or
+    // not, as the flag asks.
+    let allow_older = args.allow_older
+        || (args.channel == Some(Track::Stable) && current.is_some_and(Version::is_nightly));
+    // The latest release by one read of its public page, before gh, cargo
+    // or a download: a tiles that already is it stops here. Otherwise the
+    // read stands for the public source's; gh, when signed in, reads again.
+    let public = (!args.check && args.tag.is_none() && by_hand(cx.env)?.is_none())
+        .then(|| latest_by_page(cx.curl, cx.host, &repo));
+    if let Some(Ok(latest)) = public
+        && current == Some(latest)
+    {
+        return Ok(vec![already(latest, true)]);
+    }
     let source = Source::find(cx)?;
     let installed = installed(
         bin_dir_set(cx.env),
@@ -921,12 +1208,18 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             source.latest(cx, &repo)?,
             &repo,
             installed,
+            Track::Stable,
+            cx.nightly_key,
         )]);
     }
-    let new = source.release(args.tag, cx, &repo)?;
-    if !worth_installing(current, new, args.allow_older)? {
-        return Ok(vec![format!(
-            "tiles {new} is already release v{new}; nothing to update"
+    let new = match (&source, public) {
+        (Source::Public(_), Some(read)) => read.map_err(|e| steps(&repo, cx.target, None, &e))?,
+        _ => source.release(args.tag, cx, &repo)?,
+    };
+    if !worth_installing(current, new, allow_older)? {
+        return Ok(vec![already(
+            new,
+            args.tag.is_none() && !matches!(source, Source::ByHand(_)),
         )]);
     }
     let cargos = cx
@@ -935,20 +1228,40 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         .filter(|_| installed == Installed::Cargo)
         .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
     if let Some((running, root)) = cargos {
-        return with_cargo(cx.cargo.as_deref(), running, &root, new);
+        return with_cargo(cx.cargo.as_deref(), running, &root, new, cx.target);
+    }
+    install(cx, &source, &repo, current, new)
+}
+
+/// Fetches `new` from `source`, checks its signature and sum, and puts its
+/// binary over [`Context::dest`] once it says its version.
+fn install(
+    cx: &Context<'_>,
+    source: &Source<'_>,
+    repo: &str,
+    current: Option<Version>,
+    new: Version,
+) -> Result<Vec<String>, String> {
+    // A nightly's signature could not be checked with no nightly key
+    // pinned, so it is refused before any of its files is downloaded.
+    if new.is_nightly() && cx.nightly_key.is_empty() {
+        return Err(format!(
+            "v{new} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; {}",
+            by_its_own_install_sh(repo, new)
+        ));
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
-    let fetched = source.fetch(cx, &work.0, &repo, new, &name)?;
-    // SHA256SUMS counts only once the release key's signature over it
-    // checks out, as in scripts/install.sh.
-    verify_sums(
-        &work.0,
-        cx.ssh_keygen,
-        cx.release_key,
-        &fetched.sums,
-        &fetched.sig,
-    )?;
+    let fetched = source.fetch(cx, &work.0, repo, new, &name)?;
+    // SHA256SUMS counts only once the signature over it checks out, as in
+    // scripts/install.sh: the release key's for a release, the nightly
+    // key's for a nightly.
+    let key = if new.is_nightly() {
+        (cx.nightly_key, NIGHTLY_SIGNER)
+    } else {
+        (cx.release_key, SIGNER)
+    };
+    verify_sums(&work.0, cx.ssh_keygen, key, &fetched.sums, &fetched.sig)?;
     let expected = expected_sum(&String::from_utf8_lossy(&fetched.sums), &name)?;
     if sha256(&fetched.archive) != expected {
         return Err(format!(
@@ -961,7 +1274,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let beside = Beside::write(&cx.dest, &read_capped(&binary, MAX_ARCHIVE_BYTES)?)?;
     let says = crate::opencode::ask_with(beside.path(), &["--version"], NEW_PATIENCE)
         .and_then(|a| crate::opencode::version_of(&a))
-        .and_then(|v| Version::parse(&v));
+        .and_then(|v| Version::parse_release(&v));
     if says != Some(new) {
         return Err(format!(
             "the new binary's --version does not say {new}; nothing was replaced"
@@ -1000,12 +1313,12 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`,
-/// as `scripts/install.sh` says it: `fish_add_path` for fish; else a line
+/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`:
+/// `fish_add_path` for fish; else a line
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
 /// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
-/// other shell, whose startup file install.sh does not name either.
+/// other shell, whose startup file is not known.
 pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
     if login.ends_with("/fish") {
         return Some(format!("fish_add_path '{dir}'"));
@@ -1064,7 +1377,12 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool)
     out
 }
 
+/// With no release build for this machine, an empty `target`, there is no
+/// archive to install from, and cargo builds the release instead.
 fn version_of_archive(archive: &Path, target: &str) -> Result<Version, String> {
+    if target.is_empty() {
+        return Err(NO_ARCHIVE.into());
+    }
     let file = archive
         .file_name()
         .and_then(|f| f.to_str())
@@ -1338,19 +1656,25 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
 ///
 /// When there is no `cargo`, it cannot start or it fails, so nothing else
 /// was changed, or `running` does not then report `new`; the line names
-/// cargo's command and how to switch to the release build.
+/// cargo's command and, where there is a release build for this machine
+/// (`target` is not empty), how to switch to it.
 fn with_cargo(
     cargo: Option<&Path>,
     running: &Path,
     root: &Path,
     new: Version,
+    target: &str,
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
-    let next = format!(
-        "Run {install} to update it, or {}, then tiles update, to switch to the release build",
-        cargo_uninstall(root)
-    );
+    let next = if target.is_empty() {
+        format!("Run {install} to update it")
+    } else {
+        format!(
+            "Run {install} to update it, or {}, then tiles update, to switch to the release build",
+            cargo_uninstall(root)
+        )
+    };
     let fails = |why: String| format!("{why}; nothing was changed. {next}");
     let Some(cargo) = cargo else {
         return Err(fails(format!(
@@ -1407,25 +1731,32 @@ fn file_id(p: &Path) -> Option<(u64, u64)> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// The `tiles` [`one::after`] keeps once an update in place is done:
-/// `dest` when the update replaced it (it was the file `before`), else
-/// `running` when it is a `tiles` on `path` or the file `dest` is. `None`
-/// for a `running` off `path` beside another `dest`: nothing is settled,
-/// and no shell script is pointed at it.
+/// The `tiles` [`one::after`] keeps once an update is done, and whether
+/// the update changed it, from the files `dest` and `running` were
+/// `before` it: cargo's `running` itself, changed when cargo replaced it;
+/// else `dest` when the update replaced it, else `running`, unchanged,
+/// when it is a `tiles` on `path` or the file `dest` is. `None` for a
+/// `running` off `path` beside another `dest`: nothing is settled, and no
+/// shell script is pointed at it.
 fn kept_after<'a>(
+    cargo: bool,
     dest: &'a Path,
-    before: Option<(u64, u64)>,
     running: &'a Path,
+    before: [Option<(u64, u64)>; 2],
     path: &std::ffi::OsStr,
-) -> Option<&'a Path> {
-    if file_id(dest) != before {
-        return Some(dest);
+) -> Option<(&'a Path, bool)> {
+    let [dest_was, running_was] = before;
+    if cargo {
+        return Some((running, file_id(running) != running_was));
+    }
+    if file_id(dest) != dest_was {
+        return Some((dest, true));
     }
     let on_path = std::env::split_paths(path)
         .filter(|d| d.is_absolute())
         .any(|d| d.join("tiles") == running);
     (on_path || (file_id(running).is_some() && file_id(running) == file_id(dest)))
-        .then_some(running)
+        .then_some((running, false))
 }
 
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
@@ -1484,8 +1815,8 @@ fn left_in(
         ask(p)
             .as_deref()
             .and_then(crate::copies::named)
-            .and_then(|v| Version::parse(&v))
-            > Version::parse(&copies.current)
+            .and_then(|v| Version::parse_release(&v))
+            > Version::parse_release(&copies.current)
     };
     if installed == Installed::Package {
         return one::left(&running, path, &[], uid, &ask);
@@ -1504,15 +1835,42 @@ fn left_in(
     one::left(&kept, path, &own, uid, &ask)
 }
 
-/// Runs `tiles update` with this machine's `PATH`, home and binary.
-pub fn main(args: &[String]) -> ExitCode {
+/// Runs `tiles update` with this machine's `PATH`, home and binary;
+/// `sources` are the data sources a coding tool's install reaches.
+pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> ExitCode {
     let args = match parse(args) {
         Ok(a) => a,
         Err(e) => return crate::help::Misuse::of("update", e).exit(),
     };
     let env = |k: &str| std::env::var(k).ok();
     let installed = installed_here(&env);
+    // Homebrew's, cargo's and the package's tiles update only to releases.
+    let nightly_asked =
+        args.channel == Some(Track::Nightly) || args.tag.is_some_and(Version::is_nightly);
+    if nightly_asked
+        && let Some(why) = repo(&env)
+            .ok()
+            .and_then(|repo| nightly_refused(installed, &repo, args.tag))
+    {
+        eprintln!("tiles: {why}");
+        return ExitCode::FAILURE;
+    }
+    // For the tests only, in no optimised build: release pages from a
+    // loopback server.
+    let test_host = env("TILES_RELEASES_HOST").filter(|_| cfg!(debug_assertions));
+    let host = test_host.as_deref().unwrap_or(RELEASES_HOST);
+    // The latest release by one read of its public page, when a path below
+    // needs it before it runs anything; `None` when the read fails.
+    let latest = || latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok();
     if let Some(why) = elsewhere(&args, installed) {
+        // The package's tiles that already is the latest release needs no
+        // next package.
+        if args.tag.is_none()
+            && let Some(v) = latest()
+            && Version::parse(tiles_intent::TILES_VERSION) == Some(v)
+        {
+            return print(Ok(vec![already(v, true)]));
+        }
         eprintln!("tiles: {why}");
         return ExitCode::FAILURE;
     }
@@ -1521,10 +1879,12 @@ pub fn main(args: &[String]) -> ExitCode {
     if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
-            return print(one::by_brew(&args, &brewed, &running, &env));
+            return print(one::by_brew(
+                &args, &brewed, &running, &env, &latest, sources,
+            ));
         }
     }
-    let target = match target() {
+    let target = match target_for(installed, target()) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("tiles: {e}");
@@ -1553,21 +1913,24 @@ pub fn main(args: &[String]) -> ExitCode {
         work: std::env::temp_dir(),
         latest: &|repo| fetch_latest_within(repo, UPDATE_DEADLINE),
         release_key: release_key(),
+        nightly_key: nightly_key(),
+        track: track(&env, tiles_intent::TILES_VERSION, installed),
+        newest: &|repo| fetch_newest_within(repo, UPDATE_DEADLINE),
         ssh_keygen: Path::new(SSH_KEYGEN),
         curl: Path::new(CURL),
-        host: RELEASES_HOST,
+        host,
     };
-    let before = file_id(&cx.dest);
+    let before = [file_id(&cx.dest), file_id(&running)];
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let kept = if installed == Installed::Cargo {
-                Some(running.as_path())
-            } else {
-                kept_after(&cx.dest, before, &running, &path)
-            };
-            if let Some(kept) = kept {
-                lines.extend(one::after(kept, &running, &env));
+            let cargo = installed == Installed::Cargo;
+            if let Some((kept, updated)) = kept_after(cargo, &cx.dest, &running, before, &path) {
+                let rest = one::after(kept, &running, updated, &env, sources);
+                if !rest.is_empty() {
+                    lines = lines.into_iter().map(not_needed).collect();
+                }
+                lines.extend(rest);
             }
         }
         lines
@@ -1610,11 +1973,77 @@ pub struct State {
 /// cache, which `tiles cache clear` empties.
 #[must_use]
 pub fn state_path(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    Some(state_dir(env)?.join(STATE_FILE))
+}
+
+/// The state directory: `$TILES_STATE_DIR`, else `$XDG_STATE_HOME/tiles/`
+/// or `~/.local/state/tiles/`.
+fn state_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let set = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = set(ENV_STATE_DIR)
+    set(ENV_STATE_DIR)
         .or_else(|| set("XDG_STATE_HOME").map(|d| d.join("tiles")))
-        .or_else(|| set("HOME").map(|h| h.join(".local/state/tiles")))?;
-    Some(dir.join(STATE_FILE))
+        .or_else(|| set("HOME").map(|h| h.join(".local/state/tiles")))
+}
+
+/// The track file, beside the state file: the word `nightly` when this
+/// machine opted in with `tiles update --channel nightly`, or
+/// `scripts/install.sh` installed a nightly.
+#[must_use]
+pub fn track_path(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    Some(state_dir(env)?.join(TRACK_FILE))
+}
+
+/// The track a `tiles` at version `current`, installed as `installed`,
+/// follows: nightly when the track file says `nightly` or `current` is a
+/// nightly's version, and it updates in place; else stable, so a missing,
+/// unreadable or other file is stable.
+#[must_use]
+pub fn track(env: &dyn Fn(&str) -> Option<String>, current: &str, installed: Installed) -> Track {
+    let opted = track_path(env)
+        .and_then(|p| read_capped(&p, MAX_TRACK_BYTES).ok())
+        .is_some_and(|b| b.trim_ascii() == b"nightly");
+    let nightly_build = Version::parse_release(current).is_some_and(Version::is_nightly);
+    if installed == Installed::InPlace && (opted || nightly_build) {
+        Track::Nightly
+    } else {
+        Track::Stable
+    }
+}
+
+/// Keeps `track` for the next `tiles update` and the notice: `nightly` in
+/// the track file, owner-only, through a fresh temporary file renamed over;
+/// for stable, no file.
+fn keep_track(env: &dyn Fn(&str) -> Option<String>, track: Track) -> Result<(), String> {
+    let path = track_path(env).ok_or("there is no HOME or TILES_STATE_DIR to keep it in")?;
+    if track == Track::Stable {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let dir = path.parent().ok_or("no state directory")?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!(
+        ".{TRACK_FILE}.{}.{}",
+        std::process::id(),
+        MADE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = fs::File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(b"nightly\n"))
+        .and_then(|()| fs::rename(&tmp, &path));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 /// The state in `path`; empty when it is missing or unreadable.
@@ -1631,7 +2060,7 @@ pub fn read_state(path: &Path) -> State {
         latest: json
             .get("latest")
             .and_then(serde_json::Value::as_str)
-            .and_then(Version::parse),
+            .and_then(Version::parse_release),
     }
 }
 
@@ -1707,15 +2136,58 @@ pub fn fetch_latest(repo: &str) -> Result<Version, String> {
 /// a person asked for.
 const UPDATE_DEADLINE: Duration = Duration::from_secs(15);
 
+/// The URL of the releases location's release list, newest first, for the
+/// nightly track.
+#[must_use]
+pub fn list_url(repo: &str) -> String {
+    format!("https://api.github.com/repos/{repo}/releases?per_page={LIST_PAGE}")
+}
+
+/// The newest of `repo`'s published releases, nightlies included, by one
+/// anonymous `GET` of its release list, as [`fetch_latest`] reads the
+/// latest release, within [`CHECK_DEADLINE`].
+///
+/// # Errors
+///
+/// What failed, in a few words.
+pub fn fetch_newest(repo: &str) -> Result<Version, String> {
+    fetch_newest_within(repo, CHECK_DEADLINE)
+}
+
+/// [`fetch_newest`] within `deadline`.
+fn fetch_newest_within(repo: &str, deadline: Duration) -> Result<Version, String> {
+    let body = get_within(&list_url(repo), deadline)?;
+    newest_from_list(&body).ok_or_else(|| "the list names no release".into())
+}
+
+/// The latest release, or the newest on the nightly track, as `track`
+/// says, for the daily check.
+///
+/// # Errors
+///
+/// What failed, in a few words.
+pub fn fetch_on(track: Track, repo: &str) -> Result<Version, String> {
+    match track {
+        Track::Stable => fetch_latest(repo),
+        Track::Nightly => fetch_newest(repo),
+    }
+}
+
 /// [`fetch_latest`] within `deadline`.
 fn fetch_latest_within(repo: &str, deadline: Duration) -> Result<Version, String> {
+    let body = get_within(&metadata_url(repo), deadline)?;
+    latest_from_metadata(&body).ok_or_else(|| "the metadata names no vX.Y.Z tag".into())
+}
+
+/// The body of one anonymous `GET` of `url` on `api.github.com`, with
+/// `tiles/<version>` as the user agent and no other identifying header.
+fn get_within(url: &str, deadline: Duration) -> Result<Vec<u8>, String> {
     let client = tiles_net::Client::new(&format!("tiles/{}", tiles_intent::TILES_VERSION), false);
-    let url = metadata_url(repo);
     let reply = client
         .send(
             &tiles_net::Request {
                 endpoint: (),
-                url: &url,
+                url,
                 headers: &[],
                 body: None,
                 cap: MAX_METADATA_BYTES,
@@ -1729,7 +2201,7 @@ fn fetch_latest_within(repo: &str, deadline: Duration) -> Result<Version, String
             tiles_net::Failure::Redirect { .. } => "GitHub answered with a redirect".into(),
             tiles_net::Failure::Deadline { .. } => "GitHub did not answer in time".into(),
         })?;
-    latest_from_metadata(&reply.body).ok_or_else(|| "the metadata names no vX.Y.Z tag".into())
+    Ok(reply.body)
 }
 
 /// The state after the daily check, which runs when it is on, this is a
@@ -1745,7 +2217,7 @@ pub fn refresh(
     now: u64,
     fetch: &dyn Fn(&str) -> Result<Version, String>,
 ) -> Option<State> {
-    if !enabled(env) || Version::parse(current).is_none_or(Version::is_development) {
+    if !enabled(env) || Version::parse_release(current).is_none_or(Version::is_development) {
         return None;
     }
     let repo = repo(env).ok()?;
@@ -1763,12 +2235,24 @@ pub fn refresh(
 }
 
 /// The launch notice, when the newest release seen is newer than `current`,
-/// for a `tiles` installed as `installed`.
+/// for a `tiles` installed as `installed` on `track`. The stable track
+/// never names a nightly, even one the state file kept from the nightly
+/// track. A nightly that `nightly_key`, empty, could not check is named
+/// as [`available`] names it.
 #[must_use]
-pub fn notice(current: &str, state: &State, installed: Installed) -> Option<String> {
-    let current = Version::parse(current)?;
-    let latest = state.latest.filter(|l| *l > current)?;
-    Some(available(latest, installed))
+pub fn notice(
+    current: &str,
+    state: &State,
+    installed: Installed,
+    track: Track,
+    repo: &str,
+    nightly_key: &str,
+) -> Option<String> {
+    let current = Version::parse_release(current)?;
+    let latest = state
+        .latest
+        .filter(|l| *l > current && (track == Track::Nightly || !l.is_nightly()))?;
+    Some(available(latest, installed, repo, nightly_key))
 }
 
 /// Seconds since the epoch now.
@@ -1792,8 +2276,13 @@ impl Pending {
         std::thread::spawn(move || {
             let env = |k: &str| std::env::var(k).ok();
             let current = tiles_intent::TILES_VERSION;
-            let state = refresh(&env, current, now(), &fetch_latest);
-            let _ = send.send(state.and_then(|s| notice(current, &s, installed_here(&env))));
+            let installed = installed_here(&env);
+            let track = track(&env, current, installed);
+            let state = refresh(&env, current, now(), &|repo| fetch_on(track, repo));
+            let _ =
+                send.send(state.zip(repo(&env).ok()).and_then(|(s, repo)| {
+                    notice(current, &s, installed, track, &repo, nightly_key())
+                }));
         });
         Self(receive, Instant::now())
     }
@@ -1837,7 +2326,7 @@ pub fn doctor_line(
         );
     }
     let on = format!("on ({setting}; off, 0, false or no turns it off)");
-    if Version::parse(current).is_none_or(Version::is_development) {
+    if Version::parse_release(current).is_none_or(Version::is_development) {
         return format!(
             "update check: none for a build that carries no release tag ({})",
             sanitize::line(current, 40)
@@ -1848,17 +2337,34 @@ pub fn doctor_line(
             "update check: {on}, but there is no HOME or {ENV_STATE_DIR} to keep its timestamp in, so it does not run"
         );
     };
+    let track = track(env, current, installed_here(env));
+    let (asks, newest) = match track {
+        Track::Stable => (
+            format!("{repo}'s latest release"),
+            format!("latest release of {repo}"),
+        ),
+        Track::Nightly => {
+            let newest = format!("{} of {repo}", newest_on(track));
+            (newest.clone(), newest)
+        }
+    };
     let seen = state
         .latest
+        .filter(|v| track == Track::Nightly || !v.is_nightly())
         .map_or_else(|| "none yet".to_string(), |v| format!("v{v}"));
-    match state.checked {
+    let line = match state.checked {
         None => format!(
-            "update check: {on}, not run yet; at most once a day it asks api.github.com for {repo}'s latest release"
+            "update check: {on}, not run yet; at most once a day it asks api.github.com for {asks}"
         ),
         Some(t) => format!(
-            "update check: {on}, last run {}, latest release of {repo} seen {seen}",
+            "update check: {on}, last run {}, {newest} seen {seen}",
             ago(t, now)
         ),
+    };
+    if track == Track::Nightly {
+        format!("{line}; on the nightly track (tiles update --channel stable leaves it)")
+    } else {
+        line
     }
 }
 

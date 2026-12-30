@@ -6,12 +6,12 @@
 //! the placeholder block a tool result carries and the wrapper finds again;
 //! [`fallback`] is the text a terminal without images shows; [`style`] is the
 //! step list `tiles setup` prints; [`pane`] and [`input`] are what the
-//! `tiles pane` writes and reads (ADR-063). Each terminal rule
+//! `tiles pane` writes and reads (ADR-063); [`shell`] is the command line its
+//! openers type and print (ADR-073). Each terminal rule
 //! lives here once, never in adapter code.
 
 pub mod b64;
 pub mod block;
-#[cfg(feature = "compose")]
 pub mod compose;
 pub mod detect;
 mod diacritics;
@@ -21,5 +21,6 @@ pub mod input;
 pub mod kitty;
 pub mod pane;
 pub mod sanitize;
+pub mod shell;
 pub mod sixel;
 pub mod style;

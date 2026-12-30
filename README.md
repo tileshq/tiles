@@ -16,12 +16,12 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-In a terminal, the script then runs `tiles setup`, which asks before it changes anything. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
+The script then sets Tiles up for every coding tool on your `PATH` and for your shell, asks nothing, and says what it set up in one line. `tiles shell off` takes the shell lines out and keeps them out across installs and updates, until `tiles shell on`. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
 
 | Another way | How |
 |---|---|
 | Homebrew | `brew install tileshq/tap/tiles`, then `tiles setup` |
-| Installer package | `tiles-<version>-macos.pkg` on the [Releases page](https://github.com/tileshq/tiles/releases). Apple has not signed it, so macOS asks you to allow it once. |
+| Installer package | `tiles-<tag>-macos.pkg` on the [Releases page](https://github.com/tileshq/tiles/releases). Apple has not signed it, so macOS asks you to allow it once. |
 | Source | [docs/development.md](docs/development.md). A build from source draws the plain theme. |
 
 Releases are for macOS only. On Linux, build Tiles from source ([docs/development.md](docs/development.md)).
@@ -39,6 +39,14 @@ chart our weekly signups: W1 412, W2 431, W3 298, W4 447, W5 463, W6 489; W3 dip
 <p align="center"><img src="docs/readme/card.png" alt="A column chart card titled Signups dipped in W3, with the W3 column in red, in the Obsidian theme" width="440"></p>
 
 Ask for several charts at once and Tiles lays them out as a dashboard.
+
+Charts of your own project's numbers work the same way, and their rows can stay in a file:
+
+```text
+chart p95 latency per 5-minute window from out/latency.csv against our 300 ms SLO
+```
+
+Tiles reads a CSV, JSON or JSON lines file inside the project folder itself, so its rows are not typed into the conversation, and it runs no command.
 
 ## Gallery
 
@@ -60,11 +68,12 @@ Ask for several charts at once and Tiles lays them out as a dashboard.
 </tr>
 </table>
 
-These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 30 forms, and `tiles forms` says when to use each.
+These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 32 forms and the options developer data takes, and `tiles forms` says when to use each.
 
 ## What you get
 
-- **30 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, a table and a big number.
+- **32 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, timelines, a table and a big number.
+- **Developer data.** Milliseconds, seconds and bytes as units, a log scale, ISO dates and times written short, a target rule such as an SLO, step lines, long series thinned to what the card can show, and rows read from a CSV or JSON file in your project.
 - **Craft built in.** The model says what the chart claims and which value to highlight. Tiles picks the sort order, colours, labels and axes.
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.
@@ -76,21 +85,22 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | Terminal | How the card appears |
 |---|---|
 | kitty, Ghostty, iTerm2 | Inline, placed over the reply |
-| Warp, WezTerm, VS Code, Rex | Inline, placed as the reply arrives |
-| foot, Windows Terminal | Inline, as sixel graphics |
-| Terminal.app, Alacritty, GNOME Terminal, tmux | In a window beside the terminal on macOS, otherwise as the card's file path |
+| Warp, WezTerm, VS Code with images on, Rex, and herdr in any of these or in kitty or Ghostty | Inline, placed as the reply arrives |
+| foot, Windows Terminal, VS Code answering sixel but not kitty graphics | Inline, as sixel graphics |
+| Terminal.app, Alacritty, GNOME Terminal, herdr in any of these, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), tmux, GNU screen | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
+
+herdr hides which terminal it runs in, so in a terminal that nothing names behind it, such as VS Code with images off or xterm, Tiles sends cut pictures that terminal may not draw. If charts stay blank there, set `TILES_TERMINAL` to the terminal's name or `TILES_ROUTE=text`; `tiles doctor` says so.
 
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 
 ## Coding tools
 
-`tiles setup` finds the coding tools on your `PATH` and asks before it changes anything.
+Installing or updating sets Tiles up for each coding tool on your `PATH`, asking nothing; `tiles setup` does the same for one installed later, after one question.
 
 | Coding tool | What Tiles adds |
 |---|---|
-| Claude Code | An MCP server; `tiles run` draws the card, through a Claude Code plugin in kitty and Ghostty |
-| Codex, OpenCode | An MCP server; `tiles run` draws the card |
-| Pi | An extension |
+| Claude Code, Codex, OpenCode | An MCP server; `tiles run` draws the card |
+| Pi | An extension; `tiles run` draws the card |
 
 ## Privacy
 

@@ -30,7 +30,7 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "cache clear"]),
+    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
@@ -74,6 +74,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             usage: vec![
                 crate::setup::USAGE.to_string(),
                 crate::setup::SCALE_USAGE.to_string(),
+                crate::setup::AUTO_USAGE.to_string(),
             ],
             options: vec![
                 opt("--yes", "change without asking"),
@@ -84,19 +85,23 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "save the display scale cards are drawn at where the terminal proves \
                      none, and set up nothing else; auto forgets it",
                 ),
+                opt(
+                    "--auto",
+                    "set up without asking, read nothing from the keyboard, and print one \
+                     line of what was set up; install.sh and tiles update run it",
+                ),
+                opt(
+                    "--tools",
+                    "with --auto, set up the coding tools alone, add no line to a startup \
+                     file, and print nothing when nothing needed it",
+                ),
             ],
         },
         "run" => {
-            let mut options = vec![
-                opt(
-                    "--wrapper",
-                    "draw cards with tiles run even where the coding tool could draw them",
-                ),
-                opt(
-                    "--allow-omni",
-                    "let the coding tool run Omni queries without asking first",
-                ),
-            ];
+            let mut options = vec![opt(
+                "--allow-omni",
+                "let the coding tool run Omni queries without asking first",
+            )];
             for s in sources {
                 options.push((
                     format!("--allow-{s}"),
@@ -161,6 +166,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "install <tag> even when it is older than the Tiles you have",
                 ),
                 opt(
+                    "--channel stable|nightly",
+                    "follow nightly builds of main from now on, or go back to releases",
+                ),
+                opt(
                     "<tag>",
                     "the release to install, such as v0.3.0; the latest by default",
                 ),
@@ -178,12 +187,47 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         "open" => Help {
             summary: "show a card again and print its file",
             about: "tiles open shows a saved card again, in the current theme, and prints \
-                    the path of its PNG."
+                    the path of its PNG. On macOS its window has Copy and Download \
+                    buttons, also Cmd-C and Cmd-S, which run tiles copy and tiles save."
                 .into(),
             usage: one("tiles open <card id>"),
             options: vec![opt(
                 "<card id>",
                 "the six-character id printed with the card, such as a1b2c3",
+            )],
+        },
+        "copy" => Help {
+            summary: "put a card's picture on the clipboard",
+            about: "tiles copy puts a saved card's picture on the macOS clipboard as a \
+                    PNG, as the terminal drew it, for pasting into a chat, a document or \
+                    an image app; elsewhere use tiles save. With no id it copies the most \
+                    recent card. In a coding tool, ask it to copy the chart and it runs \
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you copy in your own terminal. The Copy button of the \
+                    tiles open window does the same."
+                .into(),
+            usage: one("tiles copy [<card id>]"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
+            )],
+        },
+        "save" => Help {
+            summary: "save a card's picture to Downloads",
+            about: "tiles save writes a saved card's picture, as the terminal drew it, to \
+                    your Downloads folder as <title>-<card id>.png, never over a file \
+                    already there, and prints its path. With no id it saves the most \
+                    recent card. In a coding tool, ask it to save the chart and it runs \
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you save in your own terminal. On macOS the Download \
+                    button of the tiles open window does the same."
+                .into(),
+            usage: one("tiles save [<card id>]"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
             )],
         },
         "cache" => Help {
@@ -206,7 +250,8 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             summary: "undo setup's change to your shell",
             about: "tiles shell off removes what tiles setup added to your shell's startup \
                     files. A coding tool typed in a new terminal tab then starts without \
-                    Tiles; tiles run still starts it with Tiles."
+                    Tiles; tiles run still starts it with Tiles. Installs and updates leave \
+                    your shell so until tiles shell on adds it back, as tiles setup does."
                 .into(),
             usage: one(crate::shell::USAGE),
             options: vec![dry_run()],
@@ -218,7 +263,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     saves it with the URL in your Mac's Keychain; from then on your coding \
                     tool asks you before each Omni query. Instead of set-key, you can set \
                     TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and \
-                    OMNI_API_TOKEN (docs/omni.md)."
+                    OMNI_API_TOKEN."
                 .into(),
             usage: crate::omni::USAGE.iter().map(ToString::to_string).collect(),
             options: vec![
@@ -292,11 +337,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 "write the memory and CPU time it used to <file>",
             )],
         },
-        #[cfg(feature = "compose")]
         "replay" => Help {
             summary: "play a recorded session log again",
             about: "tiles replay plays a recorded session log through the invisible screen \
-                    again. Only a build with the compose feature has it."
+                    again."
                 .into(),
             usage: one(crate::replay::USAGE),
             options: vec![],

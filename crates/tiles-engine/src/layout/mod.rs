@@ -16,6 +16,7 @@ mod columns;
 mod diverging;
 mod donut;
 mod dumbbell;
+mod flow;
 mod funnel;
 mod grouped;
 mod heatmap;
@@ -33,17 +34,18 @@ mod timeline;
 mod waterfall;
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use skia_safe::Rect;
-use tiles_intent::{Intent, IntentError, Tone};
+use tiles_intent::{Intent, IntentError, Lead, Tone};
 
 use crate::Options;
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
-use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style};
+use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, starts_right_to_left, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -57,9 +59,10 @@ use columns::columns;
 use diverging::diverging;
 use donut::donut;
 use dumbbell::dumbbell;
+use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
-use heatmap::heatmap;
+use heatmap::{heatmap, matrix};
 use histogram::histogram;
 use kpi::kpi;
 use line::line;
@@ -116,6 +119,22 @@ const TARGET_DASH_GAP: f32 = 3.0;
 const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
+/// The fewest letters a middle category name cut with an ellipsis keeps;
+/// a name its room would cut shorter is thinned whole instead (ADR-139).
+const LEAST_CUT: usize = 4;
+/// The shortest and the tallest plot a card asked for a height draws, as a
+/// share of the plot it draws when no height is asked ([`Flex`]).
+const SHORTEST: f32 = 0.5;
+const TALLEST: f32 = 4.0;
+/// How far under the height asked for a plot that is not a whole number of
+/// pixels aims, so rounding never carries the card a pixel past it.
+const FIT_SLACK: f32 = 0.25;
+/// Two chart heights closer than this are one height.
+const FIT_SAME: f32 = 0.01;
+/// Most times a card is laid out again to meet an asked height: the plot's
+/// surroundings can change with it (a tick more, a value's room above), so
+/// the first answer can miss.
+const FIT_PASSES: usize = 10;
 /// The least room a round step of periods leaves between its ticks
 /// (ADR-164): about five across a card, as a value axis spaces its own.
 const POINT_TICK_GAP: f32 = 100.0;
@@ -152,6 +171,41 @@ fn month_name(label: &str) -> Option<usize> {
     ];
     FULL.iter()
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
+}
+
+/// The letters `text` shows, leaving out ellipses and spaces: each
+/// character as a reader sees it ([`crate::text::clusters`]), so a mark, a
+/// joined emoji or a flag counts once.
+fn letters(text: &str) -> usize {
+    text.split(|c: char| c == '…' || c.is_whitespace())
+        .map(crate::text::clusters)
+        .sum()
+}
+
+/// Whether `label` writes a period, not a name: each of its words, split at
+/// spaces, hyphens and slashes, a whole number, a month's name
+/// ([`month_name`]), a quarter or half (`Q1`, `H2`), or a fiscal or
+/// calendar year with or without its number (`FY`, `FY2021`, `CY26`), as
+/// in `2019`, `Q1 2025`, `FY2021`, `2025-Q1` or `Jan 2026`.
+fn written_period(label: &str) -> bool {
+    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    let mut words = label
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '/')
+        .filter(|w| !w.is_empty())
+        .peekable();
+    words.peek().is_some()
+        && words.all(|w| {
+            let w = w.to_ascii_uppercase();
+            number(&w)
+                || month_name(&w).is_some()
+                || w.strip_prefix('Q')
+                    .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4"))
+                || w.strip_prefix('H').is_some_and(|n| matches!(n, "1" | "2"))
+                || ["FY", "CY"]
+                    .iter()
+                    .filter_map(|p| w.strip_prefix(p))
+                    .any(|n| n.is_empty() || number(n))
+        })
 }
 
 /// Month words that are also common words: "may", "march" and "mar".
@@ -282,20 +336,10 @@ fn month_ticks(
     Some(out)
 }
 
-/// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
-/// Syriac, Thaana, N'Ko and their presentation forms.
+/// Whether `text` holds a letter of a right-to-left script
+/// ([`crate::text::right_to_left`]).
 fn right_to_left(text: &str) -> bool {
-    text.chars().any(|c| {
-        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-    })
-}
-
-/// Whether the first letter of `text` is of a right-to-left script
-/// ([`right_to_left`]).
-fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(|c| right_to_left(c.encode_utf8(&mut [0; 4])))
+    text.chars().any(crate::text::right_to_left)
 }
 
 /// The radius of a Vega circle of symbol `size` (its square's area), so a
@@ -317,23 +361,87 @@ pub(crate) fn scene(
     intent: &Intent,
     opts: &Options,
     align: crate::Align,
+    all: Option<&Intent>,
 ) -> Result<Scene, IntentError> {
+    // A plot shortened for a pane's page (ADR-204): the same layout on a
+    // shorter plot, so its ticks and marks are set for that height.
+    if align.shorter > 0.0 {
+        let shorter = align.shorter;
+        let align = crate::Align {
+            shorter: 0.0,
+            ..align
+        };
+        if !form.has_plot() {
+            return scene(tokens, fonts, form, intent, opts, align, all);
+        }
+        let mut shortened = tokens.clone();
+        let whole = tokens.marks.plot_height;
+        shortened.marks.plot_height = (whole - shorter).max(crate::MIN_PLOT.min(whole));
+        return scene(&shortened, fonts, form, intent, opts, align, all);
+    }
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
     // series the title names takes it, so the title's subject leads rather
-    // than whichever series comes first.
-    let read;
-    let intent = match title_highlight(form, intent, pal) {
-        Some(h) => {
-            read = Intent {
+    // than whichever series comes first. While a value is focused, the
+    // series the title names still leads (ADR-078). A card with series
+    // hidden reads its title as the card with them all does, focused or
+    // not, and takes no highlight of its own that card did not take. A
+    // card with them all that would be refused, as one focused past the
+    // series its form tells apart, has no colours to keep.
+    let all = all.filter(|a| validate(form, a, pal).is_ok());
+    let all_read = all.and_then(|a| match &a.lead {
+        Some(lead) => title_highlight(form, &without_focus(a, lead), pal).map(|h| Intent {
+            lead: Some(Lead {
                 highlight: vec![h],
-                ..intent.clone()
-            };
-            validate(form, &read, pal)?;
-            &read
+                tone: lead.tone,
+            }),
+            ..a.clone()
+        }),
+        None => title_highlight(form, a, pal).map(|h| Intent {
+            highlight: vec![h],
+            ..a.clone()
+        }),
+    });
+    let all = all_read.as_ref().or(all);
+    let read;
+    // The title's own highlight, unless a card with series hidden would
+    // take one the card with them all did not.
+    let named =
+        |i: &Intent| title_highlight(form, i, pal).filter(|h| all.is_none_or(|a| a.leads(h)));
+    let intent = match &intent.lead {
+        Some(lead) => match named(&without_focus(intent, lead)) {
+            Some(h) => {
+                read = Intent {
+                    lead: Some(Lead {
+                        highlight: vec![h],
+                        tone: lead.tone,
+                    }),
+                    ..intent.clone()
+                };
+                &read
+            }
+            None => intent,
+        },
+        None => match named(intent) {
+            Some(h) => {
+                read = Intent {
+                    highlight: vec![h],
+                    ..intent.clone()
+                };
+                validate(form, &read, pal)?;
+                &read
+            }
+            None => intent,
+        },
+    };
+    let note = match &intent.lead {
+        Some(lead) if intent.note.is_some() => {
+            let call = without_focus(intent, lead);
+            let own = scene(tokens, fonts, form, &call, opts, align, all)?;
+            Some(note_items(&own))
         }
-        None => intent,
+        _ => None,
     };
     let t = tokens;
     let card_left = t.card.margin_x;
@@ -346,7 +454,8 @@ pub(crate) fn scene(
     let title_style = Style {
         tracking_em: t.text.title_tracking_em,
         ..Style::new(t.text.title_size, t.text.title_weight)
-    };
+    }
+    .running_as(&intent.title);
     let mut y = t.card.margin_top + inset;
     let title = fonts.wrap_balanced(&intent.title, title_style, width);
     let title_pad = align.title_lines.saturating_sub(title.len());
@@ -374,12 +483,11 @@ pub(crate) fn scene(
         // A subtitle that only repeats the title says nothing.
         Some(s) if s.trim().eq_ignore_ascii_case(intent.title.trim()) => String::new(),
         Some(s) => s.clone(),
-        #[cfg(feature = "compose")]
         None if align.own => default_subtitle(form, intent),
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
     };
-    let sub_style = Style::new(t.text.subtitle_size, 400);
+    let sub_style = Style::new(t.text.subtitle_size, 400).running_as(&subtitle);
     let sub_lines = fonts.wrap_balanced(&subtitle, sub_style, width);
     let sub_pad = align.subtitle_lines.saturating_sub(sub_lines.len());
     if !sub_lines.is_empty() || sub_pad > 0 {
@@ -408,14 +516,14 @@ pub(crate) fn scene(
     } else {
         t.text.chart_gap
     };
-    #[cfg(feature = "compose")]
     let top = top + align.drop;
 
-    let mut ctx = Ctx {
+    let base = Ctx {
         t,
         pal,
         fonts,
         intent,
+        all,
         form,
         left,
         width,
@@ -423,62 +531,48 @@ pub(crate) fn scene(
         items,
         plot: Rect::from_xywh(left, top, width, 0.0),
         y_axis: false,
+        note,
         note_unplaced: false,
         unfit: None,
         compact: align.compact,
-        #[cfg(feature = "compose")]
+        ask: None,
+        flex: None,
+        under: align.under,
         reach: align.reach,
-        #[cfg(feature = "compose")]
         bars: align.bars,
-        #[cfg(feature = "compose")]
         own: align.own,
     };
-    let chart_height = match form.layout {
-        Layout::Columns => columns(&mut ctx),
-        Layout::Bars => bars(&mut ctx, BarStyle::Bar),
-        Layout::Lollipop => bars(&mut ctx, BarStyle::Lollipop),
-        Layout::Dots => bars(&mut ctx, BarStyle::Dot),
-        Layout::Line => line(&mut ctx),
-        Layout::Kpi => kpi(&mut ctx),
-        Layout::Grouped => grouped(&mut ctx),
-        Layout::Stacked => stacked(&mut ctx),
-        Layout::Shares => shares(&mut ctx),
-        Layout::Slope => slope(&mut ctx),
-        Layout::Dumbbell => dumbbell(&mut ctx),
-        Layout::Bullet => bullet(&mut ctx),
-        Layout::Waterfall => waterfall(&mut ctx),
-        Layout::Scatter => scatter(&mut ctx),
-        Layout::Histogram => histogram(&mut ctx),
-        Layout::Boxes => boxes(&mut ctx),
-        Layout::Bands => bands(&mut ctx),
-        Layout::Funnel => funnel(&mut ctx),
-        Layout::Diverging => diverging(&mut ctx),
-        Layout::Bump => bump(&mut ctx),
-        Layout::Multiples => multiples(&mut ctx),
-        Layout::Heatmap => heatmap(&mut ctx),
-        Layout::BarLine => barline(&mut ctx),
-        Layout::Donut => donut(&mut ctx),
-        Layout::Timeline => timeline(&mut ctx),
-        Layout::Table => table(&mut ctx),
-        Layout::BandLine => bandline(&mut ctx),
+    // Where the card's foot stands at the height asked for: whole pixels at
+    // or under it, as a least height lands (below).
+    let foot = align
+        .height
+        .map(|asked| (asked - t.card.margin_bottom).floor());
+    // The foot the card landed on, where it was laid out to meet one.
+    let mut landed = None;
+    let (ctx, chart_height, fit) = if let Some(foot) = foot {
+        let natural = lay(base.clone(), None, opts.width)?;
+        let room = foot - inset - INLINE_GAP - top;
+        let flex = natural.0.flex;
+        let (ctx, chart_height, fit) = meet(flex, natural, room, |ask| {
+            lay(base.clone(), ask, opts.width)
+        })?;
+        if fit == Fit::Met {
+            landed = Some(foot);
+        }
+        (ctx, chart_height, Some(fit))
+    } else if let Some(cell) = opts.cell_height.filter(|c| form.options.matrix && *c > 0.0) {
+        let (ctx, chart_height, met) = fill_cells(&base, cell, align.min_height, opts.width)?;
+        landed = met;
+        (ctx, chart_height, None)
+    } else {
+        let (ctx, chart_height) = lay(base, None, opts.width)?;
+        (ctx, chart_height, None)
     };
-    if let Some(e) = ctx.unfit.take() {
-        return Err(e);
-    }
-    if ctx.note_unplaced {
-        return Err(IntentError::new(
-            "note",
-            format!(
-                "the note does not fit beside its mark on a {} px card",
-                opts.width
-            ),
-            "shorten the note, or render the card wider",
-        ));
-    }
 
     let card_top = t.card.margin_top;
     // Whole CSS pixels, so the card's edge lands on a pixel at any scale.
-    let mut card_bottom = (top + chart_height + INLINE_GAP + inset).ceil();
+    let mut card_bottom =
+        landed.unwrap_or_else(|| (top + chart_height + INLINE_GAP + inset).ceil());
     let mut height = card_bottom + t.card.margin_bottom;
     if align.min_height > height {
         // Whole pixels at or under the height asked for, so snapping to
@@ -500,8 +594,276 @@ pub(crate) fn scene(
         boxed: true,
         plot: ctx.plot,
         y_axis: ctx.y_axis,
+        fit,
         items: ctx.items,
     })
+}
+
+/// A matrix's chart when nothing is asked of its height and its tile is
+/// rounded up to whole `cell`s: its cells take what the tile grows by, so
+/// the card fills its tile and still ends its margin under its last row of
+/// cells, rather than over an empty band under the grid (ADR-166). A least
+/// height that is only that rounding, as a re-layout of the same tile or a
+/// row whose tallest card this is passes, draws the same card; a taller one
+/// leaves the card its own, to fill as every form does. Returns the chart,
+/// its height, and the foot the card landed on, if it did.
+fn fill_cells<'a>(
+    base: &Ctx<'a>,
+    cell: f32,
+    min_height: f32,
+    card_width: f32,
+) -> Result<(Ctx<'a>, f32, Option<f32>), IntentError> {
+    let (t, top) = (base.t, base.top);
+    let inset = t.card.border + t.card.padding;
+    let natural = lay(base.clone(), None, card_width)?;
+    let own = (top + natural.1 + INLINE_GAP + inset).ceil() + t.card.margin_bottom;
+    let rounded = (own / cell - 0.01).ceil() * cell;
+    if min_height > rounded + 0.5 {
+        return Ok((natural.0, natural.1, None));
+    }
+    let foot = rounded - t.card.margin_bottom;
+    let room = foot - inset - INLINE_GAP - top;
+    let flex = natural.0.flex;
+    let (ctx, chart, fit) = meet(flex, natural, room, |ask| {
+        lay(base.clone(), ask, card_width)
+    })?;
+    if fit == Fit::Met {
+        return Ok((ctx, chart, Some(foot)));
+    }
+    let (ctx, chart) = lay(base.clone(), None, card_width)?;
+    Ok((ctx, chart, None))
+}
+
+/// The chart under the header `ctx` holds, laid out by its form: the
+/// layout's context and the chart's height. `ask` is the plot height asked
+/// of it, in the layout's own measure ([`Flex`]); `None` is its own.
+fn lay(mut ctx: Ctx, ask: Option<f32>, card_width: f32) -> Result<(Ctx, f32), IntentError> {
+    ctx.ask = ask;
+    let chart_height = match ctx.form.layout {
+        Layout::Columns => columns(&mut ctx),
+        Layout::Bars => bars(&mut ctx, BarStyle::Bar),
+        Layout::Lollipop => bars(&mut ctx, BarStyle::Lollipop),
+        Layout::Dots => bars(&mut ctx, BarStyle::Dot),
+        Layout::Line => line(&mut ctx),
+        Layout::Kpi => kpi(&mut ctx),
+        Layout::Grouped => grouped(&mut ctx),
+        Layout::Stacked => stacked(&mut ctx),
+        Layout::Shares => shares(&mut ctx),
+        Layout::Slope => slope(&mut ctx),
+        Layout::Dumbbell => dumbbell(&mut ctx),
+        Layout::Bullet => bullet(&mut ctx),
+        Layout::Waterfall => waterfall(&mut ctx),
+        Layout::Scatter => scatter(&mut ctx),
+        Layout::Histogram => histogram(&mut ctx),
+        Layout::Boxes => boxes(&mut ctx),
+        Layout::Bands => bands(&mut ctx),
+        Layout::Funnel => funnel(&mut ctx),
+        Layout::Diverging => diverging(&mut ctx),
+        Layout::Bump => bump(&mut ctx),
+        Layout::Multiples => multiples(&mut ctx),
+        Layout::Heatmap if ctx.form.options.matrix => matrix(&mut ctx),
+        Layout::Heatmap => heatmap(&mut ctx),
+        Layout::BarLine => barline(&mut ctx),
+        Layout::Donut => donut(&mut ctx),
+        Layout::Timeline => timeline(&mut ctx),
+        Layout::Table => table(&mut ctx),
+        Layout::BandLine => bandline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
+    };
+    if let Some(e) = ctx.unfit.take() {
+        return Err(e);
+    }
+    if ctx.note_unplaced {
+        return Err(IntentError::new(
+            "note",
+            format!("the note does not fit beside its mark on a {card_width} px card"),
+            "shorten the note, or render the card wider",
+        ));
+    }
+    Ok((ctx, chart_height))
+}
+
+/// The chart whose height comes nearest `room` from below, with how it met
+/// it: `natural` is the chart at its own height. The plot is asked to grow
+/// or shrink by what the chart is short or over, within the form's limits,
+/// and laid out again while that misses, since a plot's surroundings can
+/// change with its height. A height the form cannot draw at (a note that no
+/// longer fits beside its mark) is passed over for the nearest it can.
+/// `flex` is what the form says of its measure, and `lay_at` lays the card
+/// out at a measure, or at its own with none.
+fn meet<T>(
+    flex: Option<Flex>,
+    natural: (T, f32),
+    room: f32,
+    mut lay_at: impl FnMut(Option<f32>) -> Result<(T, f32), IntentError>,
+) -> Result<(T, f32, Fit), IntentError> {
+    // A chart lands on the height asked for when it is under it by less
+    // than the pixel the card's foot is rounded up over.
+    let lands = |chart: f32| (0.0..1.0).contains(&(room - chart));
+    let Some(flex) = flex else {
+        let fit = if lands(natural.1) {
+            Fit::Met
+        } else if natural.1 > room {
+            Fit::Least
+        } else {
+            Fit::Most
+        };
+        return Ok((natural.0, natural.1, fit));
+    };
+    let mut at = flex.natural;
+    // The tallest chart at or under the room, and the shortest over it,
+    // each with the measure it was laid out at.
+    let mut under: Option<(T, f32, f32)> = None;
+    let mut over: Option<(T, f32, f32)> = None;
+    // The nearest measures the form refused, under the tallest chart under
+    // the room and over it.
+    let mut refused_low: Option<f32> = None;
+    let mut refused_high: Option<f32> = None;
+    let mut last = Some(natural);
+    let mut before = None;
+    for _ in 0..FIT_PASSES {
+        let mut next = if let Some((ctx, chart)) = last.take() {
+            let gap = room - chart;
+            let landed = lands(chart);
+            if gap >= 0.0 {
+                if under.as_ref().is_none_or(|(_, c, _)| chart > *c) {
+                    under = Some((ctx, chart, at));
+                }
+            } else if over.as_ref().is_none_or(|(_, c, _)| chart < *c - FIT_SAME) {
+                over = Some((ctx, chart, at));
+            }
+            if landed {
+                break;
+            }
+            // What the last change of the measure added to the chart, where
+            // a layout gives part of it to something else (a scorecard's
+            // line drops as it grows); else what the layout said it adds.
+            let per = before
+                .map(|(was_at, was_chart): (f32, f32)| (chart - was_chart) / (at - was_at))
+                .filter(|per| per.is_finite() && *per > 0.0)
+                .unwrap_or(flex.per);
+            before = Some((at, chart));
+            let by = if flex.whole {
+                (gap / per).floor()
+            } else {
+                (gap - FIT_SLACK) / per
+            };
+            (at + by).clamp(flex.least, flex.most)
+        } else {
+            // Refused over the tallest chart under the room, the answer
+            // lies between the two; refused with none under it, between
+            // this measure and the shortest chart over it. Either way the
+            // span is halved below.
+            if under.as_ref().is_some_and(|(_, _, low)| at > *low) {
+                refused_high = Some(at);
+            } else {
+                refused_low = Some(at);
+            }
+            at
+        };
+        // Between a chart under the room, or a refused measure, and one
+        // over it the answer lies between their measures: a step that
+        // leaves that span, as one does where the surroundings jump,
+        // halves it instead.
+        let low = under
+            .as_ref()
+            .map(|u| u.2)
+            .into_iter()
+            .chain(refused_low)
+            .reduce(f32::max);
+        let high = over
+            .as_ref()
+            .map(|o| o.2)
+            .into_iter()
+            .chain(refused_high)
+            .reduce(f32::min);
+        if let (Some(low), Some(high)) = (low, high)
+            && !(next > low && next < high)
+        {
+            let mid = f32::midpoint(low, high);
+            next = if flex.whole { mid.floor() } else { mid };
+            if !(next > low && next < high) {
+                break;
+            }
+        }
+        if next.to_bits() == at.to_bits() {
+            break;
+        }
+        at = next;
+        last = lay_at(Some(at)).ok();
+    }
+    let Some((ctx, chart, at)) = under else {
+        // Every chart was over the room. The natural one is always under
+        // it or over it, so there is one to settle on.
+        let shortest = if let Some(shortest) = over {
+            shortest
+        } else {
+            let (ctx, chart) = lay_at(None)?;
+            (ctx, chart, flex.natural)
+        };
+        let (ctx, chart) = settle(&flex, shortest, &mut lay_at);
+        return Ok((ctx, chart, Fit::Least));
+    };
+    // A plot that stopped short of the room at its limit, or under a
+    // measure the form refuses, is the tallest it draws. One that stopped
+    // short between two charts that step over the room still gives a card
+    // of the height asked for, with the rest left empty under the chart.
+    let stopped = refused_high.is_some_and(|h| over.as_ref().is_none_or(|(_, _, o)| h < *o));
+    let fit = if !lands(chart) && (at >= flex.most || stopped) {
+        Fit::Most
+    } else {
+        Fit::Met
+    };
+    Ok((ctx, chart, fit))
+}
+
+/// The shortest chart a form draws, at the largest measure that draws it:
+/// `shortest` is the chart at the least measure tried. Where a plot stops
+/// shrinking before its measure does (the names that hold a flow's nodes
+/// apart), what is on the card is then no smaller than it has to be, and
+/// every height under the form's least draws the same card.
+fn settle<T>(
+    flex: &Flex,
+    shortest: (T, f32, f32),
+    lay_at: &mut impl FnMut(Option<f32>) -> Result<(T, f32), IntentError>,
+) -> (T, f32) {
+    let (mut ctx, chart, mut low) = shortest;
+    let mut high = flex.natural;
+    for _ in 0..FIT_PASSES {
+        let mid = f32::midpoint(low, high);
+        let mid = if flex.whole { mid.floor() } else { mid };
+        if !(mid > low && mid < high) || high - low < FIT_SAME {
+            break;
+        }
+        match lay_at(Some(mid)) {
+            Ok((next, c)) if c <= chart + FIT_SAME => {
+                ctx = next;
+                low = mid;
+            }
+            _ => high = mid,
+        }
+    }
+    (ctx, chart)
+}
+
+/// The intent as the call sent it, with no value focused.
+fn without_focus(intent: &Intent, lead: &Lead) -> Intent {
+    let mut call = intent.clone();
+    call.highlight.clone_from(&lead.highlight);
+    call.claim.tone = lead.tone;
+    call.lead = None;
+    call
+}
+
+/// The note on `card`: a knockout for each of its lines, then the lines.
+fn note_items(card: &Scene) -> Vec<Item> {
+    let lines = card.part(Part::Knockout).count();
+    card.items
+        .iter()
+        .skip_while(|i| i.part != Part::Knockout)
+        .take(2 * lines)
+        .cloned()
+        .collect()
 }
 
 /// A dashboard heading's title size in CSS pixels, one step above the cards
@@ -545,7 +907,7 @@ const WHOLE: Keep = Keep {
 const LEAST: Keep = Keep { text: 60, bar: 20 };
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
-const HEADING_GAP: f32 = 4.0;
+pub(crate) const HEADING_GAP: f32 = 4.0;
 
 /// Space above and below a dashboard heading's text, inside its bar.
 const HEADING_PAD: f32 = 10.0;
@@ -578,8 +940,9 @@ fn heading(
     let title_style = Style {
         size,
         ..heading_style()
-    };
-    let note_style = Style::new(t.text.subtitle_size * text, 400);
+    }
+    .running_as(title);
+    let note_style = Style::new(t.text.subtitle_size * text, 400).running_as(note.unwrap_or(""));
     let (note_line, note_gap) = (t.text.subtitle_line * text, t.text.subtitle_gap * text);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
@@ -654,6 +1017,7 @@ fn heading(
         boxed: true,
         plot: Rect::from_xywh(left, bottom, width, 0.0),
         y_axis: false,
+        fit: None,
         items,
     }
 }
@@ -689,16 +1053,42 @@ pub(crate) fn short_heading(
         .unwrap_or_else(|| short(LEAST))
 }
 
+/// Where the interactive pane's heading puts its lines ([`heading_in`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HeadingRoom {
+    /// CSS pixels the title wraps at.
+    pub title_width: f32,
+    /// CSS pixels the heading keeps under the title's last line at the
+    /// least, whatever its note takes: the room of a chip that stands
+    /// there, none where the chip stands beside the title.
+    pub foot: f32,
+    /// Whether the note is drawn; a chip under the title stands in its
+    /// place.
+    pub note: bool,
+}
+
+/// CSS pixels the pane's heading leaves empty above its title: one row of
+/// the pane's cells, so the title stands clear of the window's edge
+/// (ADR-204), or the card's top margin where that is more or no cell is
+/// given.
+pub(crate) fn heading_air(tokens: &Tokens, opts: &Options) -> f32 {
+    opts.cell_height
+        .filter(|c| *c > 0.0)
+        .map_or(tokens.card.margin_top, |c| c.max(tokens.card.margin_top))
+}
+
 /// The interactive pane's heading, text with no box on the page colour the
-/// pane fills its window with: the title wrapped at `title_width` CSS
-/// pixels, then `after_title` CSS pixels left empty, and the note at the
-/// full width.
+/// pane fills its window with (ADR-070, ADR-204): a row of air
+/// ([`heading_air`]), the title in the theme's ink wrapped at
+/// `room.title_width` CSS pixels, and the note directly under it at the
+/// full width. Its height is the same whether the note is drawn or not,
+/// and never less than `room.foot` under the title.
 pub(crate) fn heading_in(
     tokens: &Tokens,
     fonts: &Fonts,
     title: &str,
     note: Option<&str>,
-    (title_width, after_title): (f32, f32),
+    room: HeadingRoom,
     opts: &Options,
 ) -> Scene {
     let t = tokens;
@@ -707,10 +1097,11 @@ pub(crate) fn heading_in(
     let width = opts.width - 2.0 * left;
     let size = HEADING_SIZE;
     let line = HEADING_LINE;
-    let title_style = heading_style();
+    let title_style = heading_style().running_as(title);
     let mut items = Vec::new();
-    let mut y = t.card.margin_top;
-    for text in fonts.wrap_balanced(title, title_style, title_width) {
+    let top = heading_air(tokens, opts);
+    let mut y = top;
+    for text in fonts.wrap_balanced(title, title_style, room.title_width) {
         let baseline = y + fonts.baseline_in_line(size, line);
         items.push(text_item(
             Part::Title,
@@ -724,26 +1115,29 @@ pub(crate) fn heading_in(
         ));
         y += line;
     }
-    y += after_title;
-    let note_style = Style::new(t.text.subtitle_size, 400);
+    let under_title = y;
+    let note_style = Style::new(t.text.subtitle_size, 400).running_as(note.unwrap_or(""));
     let note_lines = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     if !note_lines.is_empty() {
         y += t.text.subtitle_gap;
     }
     for text in note_lines {
         let baseline = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
-        items.push(text_item(
-            Part::Subtitle,
-            text,
-            left,
-            baseline,
-            note_style,
-            Anchor::Start,
-            Emphasis::Muted,
-            pal.muted,
-        ));
+        if room.note {
+            items.push(text_item(
+                Part::Subtitle,
+                text,
+                left,
+                baseline,
+                note_style,
+                Anchor::Start,
+                Emphasis::Muted,
+                pal.muted,
+            ));
+        }
         y += t.text.subtitle_line;
     }
+    let y = y.max(under_title + room.foot);
     let mut height = (y + HEADING_GAP).ceil();
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         height = (height / cell - 0.01).ceil() * cell;
@@ -753,11 +1147,57 @@ pub(crate) fn heading_in(
         theme: opts.theme,
         width: opts.width,
         height,
-        card: Rect::from_xywh(left, t.card.margin_top, width, y - t.card.margin_top),
+        card: Rect::from_xywh(left, top, width, y - top),
         boxed: false,
         plot: Rect::from_xywh(left, y, width, 0.0),
         y_axis: false,
+        fit: None,
         items,
+    }
+}
+
+/// The pane's title kept at the top of its window once the page has left
+/// its top (ADR-204): the title alone on one line, in the heading's own
+/// type and ink and at its left edge, cut with an ellipsis where it is
+/// longer than the width, on whole cells, its line in the middle of them.
+pub(crate) fn heading_kept(tokens: &Tokens, fonts: &Fonts, title: &str, opts: &Options) -> Scene {
+    let pal = tokens.palette(opts.theme);
+    let left = tokens.card.margin_x + tokens.card.border;
+    let width = opts.width - 2.0 * left;
+    let style = heading_style().running_as(title);
+    let first = fonts
+        .wrap_balanced(title, style, f32::MAX)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let text = crate::pane::fit(fonts, &first, style, width);
+    let mut height = HEADING_LINE;
+    if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
+        height = (height / cell - 0.01).ceil() * cell;
+    }
+    // The line stands in the middle of its cells, on a whole pixel.
+    let top = ((height - HEADING_LINE) / 2.0).floor().max(0.0);
+    let baseline = top + fonts.baseline_in_line(HEADING_SIZE, HEADING_LINE);
+    Scene {
+        form: "heading".into(),
+        theme: opts.theme,
+        width: opts.width,
+        height,
+        card: Rect::from_xywh(left, top, width, HEADING_LINE),
+        boxed: false,
+        plot: Rect::from_xywh(left, top + HEADING_LINE, width, 0.0),
+        y_axis: false,
+        fit: None,
+        items: vec![text_item(
+            Part::Title,
+            text,
+            left,
+            baseline,
+            style,
+            Anchor::Start,
+            Emphasis::Ink,
+            pal.ink,
+        )],
     }
 }
 
@@ -784,6 +1224,16 @@ fn shown_measures(intent: &Intent) -> String {
         [] => String::new(),
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A flow's line under the title: its count by stage where its columns are
+/// named `from` and `to`, which a flow already says, else its columns.
+fn flow_subtitle(y: &str, x: &str, to: &str) -> String {
+    if x.eq_ignore_ascii_case("from") && to.eq_ignore_ascii_case("to") {
+        format!("{y} by stage")
+    } else {
+        format!("{y} from {x} to {to}")
     }
 }
 
@@ -851,6 +1301,11 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default(),
             col("series").unwrap_or_default()
+        ),
+        Layout::Flow => flow_subtitle(
+            &col("y").unwrap_or_default(),
+            &col("x").unwrap_or_default(),
+            &col("to").unwrap_or_default(),
         ),
         Layout::Heatmap => format!(
             "{} by {} and {}",
@@ -1008,6 +1463,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Timeline => timeline::check(intent)?,
         Layout::Table => table::check(intent)?,
         Layout::BandLine => bandline::check(intent)?,
+        Layout::Flow => flow::check(intent)?,
         _ => {}
     }
     for key in intent.lists.keys() {
@@ -1024,7 +1480,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "note",
             format!("form {} does not draw a note", form.name),
-            "drop note, or use column, bar, lollipop, dot-plot, line, area, multi-line or dumbbell",
+            format!("drop note, or use {}", note_forms()),
         ));
     }
     if intent.axis.is_some() && !takes_axis(form.layout) {
@@ -1038,7 +1494,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "line_unit",
             format!("form {} draws no line on a scale of its own", form.name),
-            "drop line_unit and give the measure's unit in unit, or use bar-line",
+            format!(
+                "drop line_unit and give the measure's unit in unit, or use {}",
+                line_unit_forms()
+            ),
         ));
     }
     if intent.scale.is_some() {
@@ -1056,35 +1515,35 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "target",
             format!("form {} draws no target rule", form.name),
-            "drop target, or use line, area, multi-line, column or band-line",
+            format!("drop target, or use {}", target_forms()),
         ));
     }
     if intent.step && !takes_step(form.layout) {
         return Err(IntentError::new(
             "step",
             format!("form {} draws no line to step", form.name),
-            "drop step, or use line, area or multi-line",
+            format!("drop step, or use {}", step_forms()),
         ));
     }
-    if intent.today.is_some() && form.layout != Layout::Timeline {
+    if intent.today.is_some() && !takes_today(form.layout) {
         return Err(IntentError::new(
             "today",
             format!("form {} draws no today rule", form.name),
-            "drop today, or use timeline",
+            format!("drop today, or use {}", today_forms()),
         ));
     }
-    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
+    if intent.total.is_some() && !takes_total(form.layout) {
         return Err(IntentError::new(
             "total",
             format!("form {} draws no closing total", form.name),
-            "drop total, or use waterfall or table",
+            format!("drop total, or use {}", total_forms()),
         ));
     }
-    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+    if intent.quadrants.is_some() && !takes_quadrants(form.layout) {
         return Err(IntentError::new(
             "quadrants",
             format!("form {} draws no quadrants", form.name),
-            "drop quadrants, or use scatter",
+            format!("drop quadrants, or use {}", quadrants_forms()),
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -1179,7 +1638,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         .column("row")
         .filter(|_| form.layout == Layout::Heatmap)
     {
-        heatmap::check(intent, row)?;
+        heatmap::check(intent, row, &form.name)?;
     }
     if form.layout == Layout::Scatter
         && let Some(c) = intent.column("size")
@@ -1234,10 +1693,43 @@ fn takes_note(layout: Layout) -> bool {
     )
 }
 
+/// The forms that draw a note, by [`takes_note`]: "column, bar, line, area,
+/// area-labelled, multi-line, lollipop, dot-plot or dumbbell".
+fn note_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_note(f.layout))
+}
+
+/// The forms `takes` accepts, in the order the build lists them and written
+/// as a refusal names them: "a, b or c". Built once into `names`, so a form
+/// added later is named with no edit to the refusal.
+fn forms_that(names: &'static OnceLock<String>, takes: fn(&Form) -> bool) -> &'static str {
+    names.get_or_init(|| {
+        let names: Vec<String> = crate::forms::load(crate::dev_dir().as_deref())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(takes)
+            .map(|f| f.name)
+            .collect();
+        match names.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    })
+}
+
 /// Whether a layout draws a value axis up the side that a target's dashed
 /// rule can cross (ADR-165).
 fn takes_target(layout: Layout) -> bool {
     matches!(layout, Layout::Line | Layout::Columns | Layout::BandLine)
+}
+
+/// The forms that draw a target rule, by [`takes_target`]: "column, line,
+/// area, area-labelled, multi-line or band-line".
+fn target_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_target(f.layout))
 }
 
 /// Whether a layout draws lines that can hold each value as a step
@@ -1246,10 +1738,59 @@ fn takes_step(layout: Layout) -> bool {
     layout == Layout::Line
 }
 
+/// The forms that draw lines to step, by [`takes_step`]: "line, area,
+/// area-labelled or multi-line".
+fn step_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_step(f.layout))
+}
+
 /// Whether a form draws a line on a scale of its own, whose values an
 /// intent's `line_unit` is written on.
 fn takes_line_unit(form: &Form) -> bool {
     form.roles.iter().any(|r| r.name == "line")
+}
+
+/// The forms that draw a line on a scale of its own, by
+/// [`takes_line_unit`]: "bar-line".
+fn line_unit_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, takes_line_unit)
+}
+
+/// Whether a layout draws a dashed rule where today falls (ADR-167).
+fn takes_today(layout: Layout) -> bool {
+    layout == Layout::Timeline
+}
+
+/// The forms that draw a today rule, by [`takes_today`]: "timeline".
+fn today_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_today(f.layout))
+}
+
+/// Whether a layout draws a row that totals the others: a waterfall's
+/// closing total (ADR-135) or a table's total row under a rule.
+fn takes_total(layout: Layout) -> bool {
+    matches!(layout, Layout::Waterfall | Layout::Table)
+}
+
+/// The forms that draw a closing total, by [`takes_total`]: "waterfall or
+/// table".
+fn total_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_total(f.layout))
+}
+
+/// Whether a layout cuts its plot into named quadrants (ADR-177).
+fn takes_quadrants(layout: Layout) -> bool {
+    layout == Layout::Scatter
+}
+
+/// The forms that draw quadrants, by [`takes_quadrants`]: "scatter".
+fn quadrants_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_quadrants(f.layout))
 }
 
 /// Whether a form draws its y axis on a log scale when asked (ADR-164):
@@ -1257,6 +1798,13 @@ fn takes_line_unit(form: &Form) -> bool {
 /// log scale has no place for.
 fn takes_scale(form: &Form) -> bool {
     form.layout == Layout::Scatter || (form.layout == Layout::Line && !form.options.area)
+}
+
+/// The forms that draw a log scale, by [`takes_scale`]: "line, multi-line or
+/// scatter".
+fn scale_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, takes_scale)
 }
 
 /// Refuses a log scale on a form that draws none, or over a value of zero
@@ -1267,7 +1815,7 @@ fn log_rows(form: &Form, intent: &Intent) -> Result<(), IntentError> {
         return Err(IntentError::new(
             "scale",
             format!("form {} draws no log scale", form.name),
-            "drop scale, or use line, multi-line or scatter",
+            format!("drop scale, or use {}", scale_forms()),
         ));
     }
     // The level rule stands on the y scale too (ADR-177).
@@ -1495,21 +2043,21 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         ));
     }
     mend_target_step(form, intent);
-    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+    if intent.quadrants.is_some() && !takes_quadrants(form.layout) {
         intent.quadrants = None;
         intent.notes.push(format!(
             "Form {} draws no quadrants, so Tiles left quadrants out.",
             form.name
         ));
     }
-    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
+    if intent.total.is_some() && !takes_total(form.layout) {
         intent.total = None;
         intent.notes.push(format!(
             "Form {} draws no closing total, so Tiles left total out.",
             form.name
         ));
     }
-    if intent.today.is_some() && form.layout != Layout::Timeline {
+    if intent.today.is_some() && !takes_today(form.layout) {
         intent.today = None;
         intent.notes.push(format!(
             "Form {} draws no today rule, so Tiles left today out.",
@@ -1622,13 +2170,28 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
     }
 }
 
+/// The first row with a number column holding the value `h` reads as.
+fn row_of_value<'a>(
+    rows: &'a [Vec<tiles_intent::Cell>],
+    numbers: &[usize],
+    h: &str,
+) -> Option<&'a Vec<tiles_intent::Cell>> {
+    let v = h.trim().replace(',', "").parse::<f64>().ok()?;
+    rows.iter().find(|row| {
+        numbers
+            .iter()
+            .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
+    })
+}
+
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
 /// left out, a bar-line's line kept alone where the highlight and the title
-/// name it, a label the title does not name left out, one series kept where
-/// only one can take the accent. It returns the highlight values the title
-/// check left out, for [`read_title`] to note once the line or one series
-/// the title names is taken where none is left.
+/// name it, a label the title does not name left out, a matrix's `[row,
+/// column]` naming one label twice kept as its diagonal cell, one series
+/// kept where only one can take the accent. It returns the highlight values
+/// the title check left out, for [`read_title`] to note once the line or one
+/// series the title names is taken where none is left.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String> {
     let asked = intent.highlight.clone();
     let mut unnamed: Vec<String> = Vec::new();
@@ -1680,15 +2243,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
                 keep(&mut kept, h.clone(), h);
                 continue;
             }
-            let value = h.trim().replace(',', "").parse::<f64>().ok();
-            let row = value.and_then(|v| {
-                rows.iter().find(|row| {
-                    numbers
-                        .iter()
-                        .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
-                })
-            });
-            match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
+            match row_of_value(rows, &numbers, &h)
+                .and_then(|row| cols.first().map(|&c| row[c].label()))
+            {
                 Some(label) => {
                     valued.push((label.clone(), h.clone()));
                     keep(&mut kept, label, h);
@@ -1699,6 +2256,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
             }
         }
         unnamed = unnamed_highlight(form, intent, kept, valued, &cols);
+        if form.options.matrix {
+            heatmap::keep_diagonal(&asked, &mut intent.highlight);
+        }
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -2622,12 +3182,49 @@ fn longest(hi: usize, fits: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
-#[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
+/// The one measure of a layout that an asked card height changes
+/// ([`crate::Align::height`], ADR-211): a plot's height, or the step
+/// between its rows. Each layout names it where it sets it ([`Ctx::flex`]).
+#[derive(Debug, Clone, Copy)]
+struct Flex {
+    /// The measure when no height is asked.
+    natural: f32,
+    /// CSS pixels of chart height each unit of the measure adds: 1 for a
+    /// plot's height, the rows' count for a row step.
+    per: f32,
+    /// The least and the most the form draws the measure at.
+    least: f32,
+    most: f32,
+    /// Whether the measure changes by whole pixels, so a plot that starts
+    /// on a pixel still ends on one.
+    whole: bool,
+}
+
+impl Flex {
+    /// A plot's height, `rows` of them one above another: from half of
+    /// `natural` to four times it, in whole pixels.
+    fn plot(natural: f32, rows: f32) -> Self {
+        Self {
+            natural,
+            per: rows.max(1.0),
+            least: (natural * SHORTEST).ceil().min(natural),
+            most: (natural * TALLEST).floor().max(natural),
+            whole: true,
+        }
+    }
+}
+
+#[allow(clippy::struct_excessive_bools)] // One answer each.
+#[derive(Clone)]
 struct Ctx<'a> {
     t: &'a Tokens,
     pal: &'a Palette,
     fonts: &'a Fonts,
     intent: &'a Intent,
+    /// The card drawn with every series shown, when this one hides some
+    /// through its legend: each series left keeps the colour it has there
+    /// (ADR-214).
+    all: Option<&'a Intent>,
     form: &'a Form,
     left: f32,
     width: f32,
@@ -2635,20 +3232,28 @@ struct Ctx<'a> {
     items: Vec<Item>,
     plot: Rect,
     y_axis: bool,
+    /// A focused card's note as the call's own card sets it (ADR-078);
+    /// `None` when nothing is focused.
+    note: Option<Vec<Item>>,
     note_unplaced: bool,
     /// Why the layout could not fit the card at its width, when it could
     /// not: a table whose columns do not fit side by side (ADR-168).
     unfit: Option<IntentError>,
     /// A scorecard among others ([`crate::Align::compact`]).
     compact: bool,
+    /// The plot height asked of the layout, in the measure its [`Flex`]
+    /// names; `None` when it draws its own.
+    ask: Option<f32>,
+    /// What an asked height changes in this layout, once it has said.
+    flex: Option<Flex>,
+    /// What a scorecard's change is against goes under it
+    /// ([`crate::Align::under`]).
+    under: bool,
     /// The scale shared with another card ([`crate::Align::reach`]).
-    #[cfg(feature = "compose")]
     reach: Option<(f64, f64)>,
     /// The place and length of its bars ([`crate::Align::bars`]).
-    #[cfg(feature = "compose")]
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
-    #[cfg(feature = "compose")]
     own: bool,
 }
 
@@ -2668,6 +3273,50 @@ struct Sums {
 }
 
 impl Ctx<'_> {
+    /// The measure `flex` names, as this card draws it: its natural one,
+    /// or the one an asked height gives, within the form's limits.
+    fn flex(&mut self, flex: Flex) -> f32 {
+        self.flex = Some(flex);
+        self.ask
+            .map_or(flex.natural, |ask| ask.clamp(flex.least, flex.most))
+    }
+
+    /// A plot's height where the form sets one: `natural`, or what an asked
+    /// card height leaves it, from half of `natural` to four times it, in
+    /// whole pixels.
+    fn plot_height(&mut self, natural: f32) -> f32 {
+        self.plot_height_over(natural, 0.0)
+    }
+
+    /// [`Ctx::plot_height`] for a plot its marks keep at least `floor`
+    /// tall.
+    fn plot_height_over(&mut self, natural: f32, floor: f32) -> f32 {
+        self.flex(Flex {
+            least: (natural * SHORTEST).ceil().max(floor).min(natural),
+            ..Flex::plot(natural, 1.0)
+        })
+    }
+
+    /// [`Ctx::plot_height`] for each of `rows` plots that stand one above
+    /// another, all the same height.
+    fn plots_height(&mut self, natural: f32, rows: f32) -> f32 {
+        self.flex(Flex::plot(natural, rows))
+    }
+
+    /// The step between a form's rows where its rows set its height:
+    /// `natural`, or what an asked card height leaves each of `rows` steps,
+    /// from `least`, the closest its rows stand, to [`TALLEST`] times
+    /// `natural`.
+    fn row_step(&mut self, natural: f32, rows: f32, least: f32) -> f32 {
+        self.flex(Flex {
+            natural,
+            per: rows.max(1.0),
+            least: least.min(natural),
+            most: natural * TALLEST,
+            whole: false,
+        })
+    }
+
     fn label_style(&self) -> Style {
         Style::new(self.t.text.label_size, self.t.text.label_weight)
     }
@@ -2701,6 +3350,56 @@ impl Ctx<'_> {
 
     fn is_highlight(&self, label: &str) -> bool {
         self.intent.highlight.iter().any(|h| h == label)
+    }
+
+    /// Whether the call of the card drawn with every series shown
+    /// ([`Ctx::all`]) names a series this one hides: room and targets are
+    /// set as they are beside it, focused or not (ADR-214).
+    fn named_hidden(&self) -> bool {
+        self.all.is_some_and(|all| {
+            self.hides(
+                all,
+                all.lead.as_ref().map_or(&all.highlight, |l| &l.highlight),
+            )
+        })
+    }
+
+    /// Whether what the card drawn with every series shown ([`Ctx::all`])
+    /// highlights is a series this one hides: the series left keep the look
+    /// they had beside it, as the rest of a spotlight (ADR-214).
+    fn highlight_hidden(&self) -> bool {
+        self.all.is_some_and(|all| self.hides(all, &all.highlight))
+    }
+
+    /// Whether `names` holds a series of `all` this card does not show.
+    fn hides(&self, all: &Intent, names: &[String]) -> bool {
+        let Some(sc) = all.column("series") else {
+            return false;
+        };
+        let shown = self.distinct("series");
+        names
+            .iter()
+            .any(|h| !shown.contains(h) && all.table.rows.iter().any(|r| r[sc].label() == *h))
+    }
+
+    /// Whether the call named `label`. Order, stacking, room and the note
+    /// follow it, and colour follows [`Self::is_highlight`], so a focus, which
+    /// only changes the second, moves nothing (ADR-078).
+    fn leads(&self, label: &str) -> bool {
+        self.intent.leads(label)
+    }
+
+    fn any_lead(&self) -> bool {
+        let lead = self.intent.lead.as_ref();
+        !lead
+            .map_or(&self.intent.highlight, |l| &l.highlight)
+            .is_empty()
+    }
+
+    /// Whether a mark the highlight names is painted above the rest: one a
+    /// focus named, which the call's own order may put under others.
+    fn lifts(&self, highlighted: bool) -> bool {
+        highlighted && self.intent.lead.is_some()
     }
 
     /// The highlighted colour: red for a bad finding, else the accent.
@@ -2804,7 +3503,7 @@ impl Ctx<'_> {
         }
         let rtl = starts_right_to_left(&text);
         let cut = |n: usize| {
-            let kept = chars[..n].iter().collect::<String>();
+            let kept = chars[..cut_at(chars, 0, n)].iter().collect::<String>();
             if rtl {
                 format!("…{}", kept.trim_end())
             } else {
@@ -2826,14 +3525,14 @@ impl Ctx<'_> {
             return text;
         }
         let rtl = starts_right_to_left(&text);
-        let d = d.min(chars.len() - 1);
+        let d = whole(chars, d.min(chars.len() - 1));
         let word = chars[..d]
             .iter()
             .rposition(|ch| ch.is_whitespace())
             .map_or(0, |w| w + 1);
         let tail: String = chars[word..].iter().collect();
         let middle = |n: usize| {
-            let start = chars[..n].iter().collect::<String>();
+            let start = chars[..whole(chars, n)].iter().collect::<String>();
             let start = start.trim_end();
             if rtl && start.is_empty() {
                 format!("{tail}…")
@@ -2845,7 +3544,12 @@ impl Ctx<'_> {
             return middle(longest(word, |n| fits(&middle(n))));
         }
         let window = |start: usize, n: usize| {
-            let (mut before, mut after) = (start > 0, start + n < chars.len());
+            // Always more than nothing.
+            let end = match cut_at(chars, start, n) {
+                end if end > start => end,
+                _ => first_end(chars, start),
+            };
+            let (mut before, mut after) = (start > 0, end < chars.len());
             if rtl && before != after {
                 (before, after) = (after, before);
             }
@@ -2853,18 +3557,13 @@ impl Ctx<'_> {
             if before {
                 s.push('…');
             }
-            s.push_str(
-                chars[start..start + n]
-                    .iter()
-                    .collect::<String>()
-                    .trim_end(),
-            );
+            s.push_str(chars[start..end].iter().collect::<String>().trim_end());
             if after {
                 s.push('…');
             }
             s
         };
-        let start = if fits(&window(word, d + 1 - word)) {
+        let start = if fits(&window(word, first_end(chars, d) - word)) {
             word
         } else {
             d
@@ -3092,7 +3791,8 @@ impl Ctx<'_> {
     /// closer to the box than to other text, and a row value's distance
     /// from every text, as `note` says. A note that fits nowhere on one
     /// line tries two. Each line sits on a knockout in the card's colour,
-    /// painted over the gridlines, guides and fills set so far. Returns
+    /// painted over the gridlines, guides and fills set so far. A focused
+    /// card's note keeps the place the call's own card gives it. Returns
     /// whether it found a place; the layout around it never moves for it.
     fn place_note(
         &mut self,
@@ -3103,7 +3803,13 @@ impl Ctx<'_> {
         marks: &[Rect],
         near: Option<(Rect, f32)>,
     ) -> bool {
+        if let Some(note) = self.note.take() {
+            self.keep_note(note);
+            return true;
+        }
         let (style, color) = look;
+        // Each line of the note runs as the whole note does.
+        let style = style.running_as(note);
         let line_h = (style.size * NOTE_LEADING).round();
         let texts: Vec<Rect> = self.items.iter().filter_map(|i| self.text_box(i)).collect();
         let pad = self.t.marks.row_value_offset;
@@ -3179,6 +3885,28 @@ impl Ctx<'_> {
             }
         }
         false
+    }
+
+    /// Sets `note`, as the call's own card sets it, on a focused card, and
+    /// leaves out a focused value nearer to it than a note may sit to any
+    /// text.
+    fn keep_note(&mut self, note: Vec<Item>) {
+        let pad = self.t.marks.row_value_offset;
+        let lines = note.iter().filter_map(|i| self.text_box(i));
+        if let Some(at) = lines.reduce(|mut all, line| {
+            all.join(line);
+            all
+        }) {
+            let items = std::mem::take(&mut self.items);
+            self.items = items
+                .into_iter()
+                .filter(|i| {
+                    i.part != Part::Value
+                        || self.text_box(i).is_none_or(|b| distance(&at, &b) >= pad)
+                })
+                .collect();
+        }
+        self.items.extend(note);
     }
 
     /// The shapes a note may take, one line and then two, each with its
@@ -3362,15 +4090,16 @@ impl Ctx<'_> {
         read
     }
 
-    /// The months a point-based axis's title or highlighted points name, 0
-    /// for January, in order of priority: the highlighted points first, then
-    /// the months the title names, each in the axis's order.
+    /// The months a point-based axis's title or the points the call named
+    /// name, 0 for January, in order of priority: the named points first,
+    /// then the months the title names, each in the axis's order. A value
+    /// focused on the pane changes none of them (ADR-078).
     fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
         let titled = title_months(&self.intent.title);
         let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
         labels
             .iter()
-            .filter(|(l, _)| self.is_highlight(l))
+            .filter(|(l, _)| self.leads(l))
             .filter_map(|(l, _)| month(l))
             .chain(
                 labels
@@ -3427,7 +4156,9 @@ impl Ctx<'_> {
     }
 
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
-    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
+    /// steps wrapped or cut and a middle category name cut (ADR-139), for
+    /// the axis `under` names. Returns the height they take below `plot_bottom`.
+    #[allow(clippy::too_many_lines)] // Set, cut, thinned and drawn left to right.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let read = self.readable_labels(labels, under);
@@ -3461,24 +4192,23 @@ impl Ctx<'_> {
         // A value axis keeps every n-th tick, n set by the widest, so its
         // step stays even.
         let every = if under == Under::Values && labels.len() > 1 {
-            let widest = labels
-                .iter()
-                .flat_map(|(l, _)| l)
-                .map(|l| self.width_of(l, style))
-                .fold(0.0, f32::max);
-            (widest + LABEL_GAP) / (labels[1].1 - labels[0].1).abs().max(1.0)
+            self.every_nth(
+                labels.iter().flat_map(|(l, _)| l).map(String::as_str),
+                style,
+                labels[1].1 - labels[0].1,
+            )
         } else {
-            1.0
+            1
         };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        // A small positive count.
-        let every = every.ceil().max(1.0) as usize;
         let baseline =
             plot_bottom + self.t.marks.label_padding + X_LABEL_NUDGE + (TOP * style.size).round();
         // Each label is drawn when it clears the one drawn before it by
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
-        // first.
+        // first. A middle category name is cut to the room its neighbours
+        // leave first, as a waterfall step's is (ADR-139), so it is left out
+        // only where that room cannot hold `LEAST_CUT` letters and an
+        // ellipsis.
         let halves: Vec<f32> = labels
             .iter()
             .map(|(lines, _)| {
@@ -3495,6 +4225,8 @@ impl Ctx<'_> {
         // it.
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
+        // Category names as written, not periods, dates or times, are cut.
+        let names_cut = matches!(under, Under::Bands | Under::YearOnce) && read.is_none();
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
@@ -3503,7 +4235,8 @@ impl Ctx<'_> {
             _ => (0.0, f32::INFINITY),
         };
         let mut drawn_to = f32::NEG_INFINITY;
-        let mut most = 1;
+        let mut drawn: Vec<(String, f32)> = Vec::new();
+        let mut shown: Vec<Vec<String>> = Vec::new();
         let count = labels.len();
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
@@ -3517,6 +4250,13 @@ impl Ctx<'_> {
                 .as_ref()
                 .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
             let lines = date.as_ref().unwrap_or(lines);
+            let cut = (names_cut && 0 < i && i + 1 < count && !written_period(&names[i]))
+                .then(|| self.cut_to_room(&names[i], &labels, &halves, i, drawn_to, style))
+                .flatten();
+            let (lines, half) = match &cut {
+                Some(one) => (one, self.width_of(&one[0], style) / 2.0),
+                None => (lines, half),
+            };
             let x = x.min(self.left + self.width - half).max(self.left + half);
             let kept = steps && i + 1 == count;
             if !kept
@@ -3529,13 +4269,21 @@ impl Ctx<'_> {
                 day_drawn = Some(*d);
             }
             drawn_to = x + half;
+            drawn.push((names[i].clone(), x));
+            shown.push(lines.clone());
+        }
+        if names_cut {
+            self.show_alike_apart(&drawn, &mut shown, style, LEAST_CUT);
+        }
+        let mut most = 1;
+        for ((_, x), lines) in drawn.iter().zip(&shown) {
             most = most.max(lines.len());
             for (k, line) in lines.iter().enumerate() {
                 let muted = (Emphasis::Muted, self.pal.muted);
                 self.text(
                     Part::AxisLabel,
                     line.clone(),
-                    x,
+                    *x,
                     baseline + f(k) * lead,
                     style,
                     Anchor::Middle,
@@ -3544,6 +4292,62 @@ impl Ctx<'_> {
             }
         }
         self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// The middle category name `name`, the `i`-th of `labels` as set with
+    /// its `halves`, cut with an ellipsis as a waterfall step's is
+    /// (ADR-139) to the room between the label drawn before it, ending at
+    /// `drawn_to`, and the next. The next is reckoned at most its even
+    /// share, the step between two columns less the 8 px gap, as it is cut
+    /// in turn, unless it is the last, which is not cut and keeps its move in
+    /// from the card's edge. `None` where the name as set fits that room, or
+    /// where the room cannot hold [`LEAST_CUT`] letters and an ellipsis,
+    /// which leaves the name to the 8 px check.
+    fn cut_to_room(
+        &self,
+        name: &str,
+        labels: &[(Vec<String>, f32)],
+        halves: &[f32],
+        i: usize,
+        drawn_to: f32,
+        style: Style,
+    ) -> Option<Vec<String>> {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let share = labels
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).abs() - LABEL_GAP)
+            .fold(cap, f32::min);
+        let (x, next, next_half) = (labels[i].1, labels[i + 1].1, halves[i + 1]);
+        let next_left = if i + 2 == labels.len() {
+            next.min(hi - next_half).max(lo + next_half) - next_half
+        } else {
+            next - next_half.min(share / 2.0)
+        };
+        let from = drawn_to.max(lo - LABEL_GAP) + LABEL_GAP;
+        let room = (2.0 * (x - from).min(next_left - LABEL_GAP - x)).min(cap);
+        if 2.0 * halves[i] <= room {
+            return None;
+        }
+        let chars: Vec<char> = name.chars().collect();
+        let one = self.fit_end(&chars, style, room);
+        (letters(&one) >= LEAST_CUT).then(|| vec![one])
+    }
+
+    /// The n for which every n-th of `labels`, set `step` apart, is drawn
+    /// with the widest clear of its neighbour, so the step stays even.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A small positive count.
+    fn every_nth<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a str>,
+        style: Style,
+        step: f32,
+    ) -> usize {
+        let widest = labels
+            .into_iter()
+            .map(|l| self.width_of(l, style))
+            .fold(0.0, f32::max);
+        ((widest + LABEL_GAP) / step.abs().max(1.0)).ceil().max(1.0) as usize
     }
 
     /// Each waterfall step's name, and the total's, as lines that keep on
@@ -3578,14 +4382,15 @@ impl Ctx<'_> {
         let (last, x_last) = labels.last()?;
         // The total's name first. Where its share cuts it, it takes the
         // least more room that sets it whole, wrapped before on one line, up
-        // to what leaves the step before it one letter and an ellipsis.
+        // to what leaves the step before it its first whole character
+        // (`least_cut`) and an ellipsis.
         let from = labels.len().checked_sub(2).map_or(lo, |j| {
             let (name, x) = &labels[j];
-            let one_letter = name
-                .trim()
-                .chars()
-                .next()
-                .map_or(String::new(), |c| format!("{c}…"));
+            let chars: Vec<char> = name.trim().chars().collect();
+            let one_letter = match least_cut(&chars) {
+                0 => String::new(),
+                end => format!("{}…", chars[..end].iter().collect::<String>()),
+            };
             x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
         });
         // Kept on the card, it may sit in from its column's centre.
@@ -3625,7 +4430,7 @@ impl Ctx<'_> {
             };
             lines[i] = self.step_lines(name, style, within(*x, from, to));
         }
-        self.show_alike_apart(labels, &mut lines, style);
+        self.show_alike_apart(labels, &mut lines, style, 1);
         // The total's name, wrapped or cut while the steps' names were still
         // to be set, goes back whole on one line where the room the step
         // before it leaves now holds it.
@@ -3651,13 +4456,22 @@ impl Ctx<'_> {
         clear.then_some(lines)
     }
 
-    /// Each waterfall name cut so that it reads as another's shows instead
-    /// where it differs, on one line, within the room its neighbours leave
-    /// as they are now set (ADR-139). Where that room is too narrow for it,
-    /// or it would show fewer letters than the cut text (`…h` for `Revenue
-    /// growth`), the cut text stays, so showing the difference never costs
-    /// a name or leaves one unreadable.
-    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+    /// Each waterfall step's or category name cut so that it reads as
+    /// another's shows instead where it differs, on one line, within the
+    /// room its neighbours leave as they are now set (ADR-139). Where that
+    /// room is too narrow for it, or it would show fewer than `least`
+    /// letters, the cut text stays, so showing the difference never costs a
+    /// name or leaves one unreadable. A waterfall's step (`least` 1) also
+    /// keeps its cut text where the difference would show fewer letters
+    /// (`…h` for `Revenue growth`); a category name shows where it differs
+    /// wherever that keeps `least` letters, so two never read alike there.
+    fn show_alike_apart(
+        &self,
+        labels: &[(String, f32)],
+        lines: &mut [Vec<String>],
+        style: Style,
+        least: usize,
+    ) {
         let (lo, hi) = (self.left, self.left + self.width);
         let cap = self.width * LABEL_SHARE;
         let n = labels.len();
@@ -3666,11 +4480,6 @@ impl Ctx<'_> {
                 .iter()
                 .map(|l| self.width_of(l, style))
                 .fold(0.0, f32::max)
-        };
-        let letters = |s: &str| {
-            s.chars()
-                .filter(|&c| c != '…' && !c.is_whitespace())
-                .count()
         };
         for i in 0..n {
             let (name, x) = &labels[i];
@@ -3709,9 +4518,12 @@ impl Ctx<'_> {
                 (2.0 * (x - from).min(to - x)).min(cap)
             };
             let apart = self.fit_around(&chars, d, style, room);
-            if letters(&apart) >= letters(&lines[i].concat()).max(1)
-                && self.width_of(&apart, style) <= room
-            {
+            let fewest = if least > 1 {
+                least
+            } else {
+                letters(&lines[i].concat()).max(1)
+            };
+            if letters(&apart) >= fewest && self.width_of(&apart, style) <= room {
                 lines[i] = vec![apart];
             }
         }
@@ -3745,9 +4557,10 @@ impl Ctx<'_> {
             }
         }
         let chars: Vec<char> = name.trim().chars().collect();
-        let Some(&letter) = chars.first() else {
+        let letter: String = chars[..least_cut(&chars)].iter().collect();
+        if letter.is_empty() {
             return vec![name.to_string()];
-        };
+        }
         let one = self.fit_end(&chars, style, room);
         if one.chars().count() > 1 {
             vec![one]
@@ -4253,12 +5066,47 @@ fn too_many_measures(
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]
-/// and which the highlight names.
+/// and which the highlight names. On a card with series hidden
+/// ([`Ctx::all`]), each series takes the colour it has among every series of
+/// the card drawn with them all, by its name and not by its place among
+/// those left, so hiding one never recolours another (ADR-214); a name
+/// that card lists as no series (bar-line's line) comes after its series.
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
-    let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
-        .into_iter()
-        .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+    let Some(all) = c.all else {
+        let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
+            .into_iter()
+            .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+            .collect();
+        return (colors, hl);
+    };
+    // In the order the layout lists them: bump, like bar-line, lists only
+    // series that hold a value.
+    let mut every: Vec<String> = Vec::new();
+    if let Some(sc) = all.column("series") {
+        let y = all
+            .column("y")
+            .filter(|_| matches!(c.form.layout, Layout::BarLine | Layout::Bump));
+        for row in &all.table.rows {
+            let l = row[sc].label();
+            if y.is_none_or(|y| row[y].number().is_some()) && !every.contains(&l) {
+                every.push(l);
+            }
+        }
+    }
+    for s in series {
+        if !every.contains(s) {
+            every.push(s.clone());
+        }
+    }
+    let named: Vec<bool> = every.iter().map(|s| all.highlight.contains(s)).collect();
+    let scheme = series_scheme(&named, names_line(c.form, all), filled);
+    let colors = series
+        .iter()
+        .map(|s| {
+            let i = every.iter().position(|n| n == s).unwrap_or(0);
+            scheme[i].resolve(c.pal, all.claim.tone)
+        })
         .collect();
     (colors, hl)
 }
@@ -4309,5 +5157,116 @@ fn spread(ys: &mut [(usize, f32)], gap: f32, (top, bottom): (f32, f32)) {
         if ys[i].1 - ys[i - 1].1 < gap {
             ys[i].1 = ys[i - 1].1 + gap;
         }
+    }
+}
+
+#[cfg(test)]
+mod words {
+    use super::{Layout, takes_scale, takes_step, takes_target};
+    use crate::forms::load;
+
+    /// Each form's summary, which `tiles forms` and the chart tool's
+    /// description print, names the options beside its roles that the form
+    /// takes and no other: a target rule, a step line and a log scale
+    /// (ADR-164, ADR-165). The band line says what its target marks in its
+    /// own words.
+    #[test]
+    fn each_summary_names_the_options_its_form_takes() {
+        for form in load(None).unwrap() {
+            let says = |words: &str| form.summary.contains(words);
+            let target = takes_target(form.layout) && form.layout != Layout::BandLine;
+            assert_eq!(
+                says("a target rule"),
+                target,
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+            assert_eq!(
+                says("a step line"),
+                takes_step(form.layout),
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+            assert_eq!(
+                says("a log scale"),
+                takes_scale(&form),
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+        }
+    }
+
+    /// The matrix's summary, which the chart tool's description prints,
+    /// sends one measure over periods for a few series to the multi-line
+    /// form, a form the build has: asked for revenue numbers by region over
+    /// 12 months, a model read "every number matters" and drew a grid of
+    /// 48 values where four lines would show the rise.
+    #[test]
+    fn the_matrix_summary_sends_a_measure_over_periods_to_a_line() {
+        let forms = load(None).unwrap();
+        let summary = |name: &str| {
+            forms
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.summary.as_str())
+        };
+        let matrix = summary("matrix").unwrap();
+        assert!(
+            matrix.ends_with(
+                " One measure over a run of periods for a few series, such as revenue by month \
+                 for each region, goes on a line (multi-line) rather than this grid."
+            ),
+            "{matrix}"
+        );
+        assert!(summary("multi-line").is_some_and(|s| s.contains("one per series")));
+    }
+}
+
+#[cfg(test)]
+mod asked_height {
+    use super::{Fit, Flex, IntentError, meet};
+
+    /// A plot of a set height, 100 px at its own height, whose chart is its
+    /// plot and 100 px around it, 20 px more from a plot of 130 px on (a
+    /// tick more), and whose note fits beside its mark at every height but
+    /// 125 to 129 px.
+    #[allow(clippy::unnecessary_wraps)] // A layout's answer, refusals and all.
+    fn chart(plot: Option<f32>) -> Result<((), f32), IntentError> {
+        let plot = plot.unwrap_or(100.0);
+        if (125.0..130.0).contains(&plot) {
+            return Err(IntentError::new(
+                "note",
+                "the note does not fit beside its mark",
+                "shorten the note",
+            ));
+        }
+        let tick = if plot >= 130.0 { 20.0 } else { 0.0 };
+        Ok(((), plot + 100.0 + tick))
+    }
+
+    /// Asked for 240 px, the first step overshoots to a chart over the room
+    /// and the step back lands on a refused plot between the two. The card
+    /// is the tallest chart that draws under the room, found by trying every
+    /// plot the form draws, and says it stopped short.
+    #[test]
+    fn a_refusal_between_a_chart_under_the_room_and_one_over_it_bounds_the_search_from_above() {
+        let flex = Flex::plot(100.0, 1.0);
+        let room = 240.0;
+        let tallest = (50..=400u16)
+            .filter_map(|plot| chart(Some(f32::from(plot))).ok())
+            .map(|((), c)| c)
+            .filter(|c| *c <= room)
+            .fold(f32::MIN, f32::max);
+        assert!((tallest - 224.0).abs() < f32::EPSILON);
+        let natural = chart(None).unwrap();
+        let ((), drawn, fit) = meet(Some(flex), natural, room, chart).unwrap();
+        assert!(
+            (drawn - tallest).abs() < f32::EPSILON,
+            "{drawn} px drawn, {tallest} px the tallest under {room}"
+        );
+        assert_eq!(fit, Fit::Most);
     }
 }

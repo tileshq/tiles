@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tiles_engine::Form;
 use tiles_intent::source::{DataSource, OmniSource};
-use tiles_intent::{Cell, Intent, Request};
+use tiles_intent::{Cell, Intent, Lead, Request};
 
 use super::board::{self, Selection};
 
@@ -156,6 +156,66 @@ impl State {
         out
     }
 
+    /// By its index, the intent each card that hides series would draw
+    /// with them all shown: its [`State::base`], the focus where the card
+    /// as drawn takes it, then its sort. The engine lays the card out
+    /// against it, so each series left keeps the colour it has there
+    /// (ADR-214).
+    #[must_use]
+    pub fn whole(&self, call: &[Intent], forms: &[Form]) -> BTreeMap<usize, Intent> {
+        let mut out = BTreeMap::new();
+        for (&card, names) in &self.hidden {
+            let Some(base) = self.base(call, card) else {
+                continue;
+            };
+            // A card that hides the focused value draws as its call says,
+            // and so does the card it keeps its colours from.
+            let focus = self
+                .focus
+                .as_ref()
+                .filter(|f| board::takes(&without(base, names), forms, &f.column, &f.value));
+            let mut all = board::apply(std::slice::from_ref(base), focus, forms);
+            let Some(mut all) = all.pop() else {
+                continue;
+            };
+            if let Some(order) = self.sorts.get(&card) {
+                all = sorted(&all, *order);
+            }
+            out.insert(card, all);
+        }
+        out
+    }
+
+    /// [`State::whole`] for the cards as `shown` draws them: each focused
+    /// as its card is drawn, whatever the state asks. A card that refused a
+    /// focus keeps its picture (ADR-065), and is laid out again against the
+    /// card with every series as that picture has it (ADR-214).
+    #[must_use]
+    pub fn whole_as(
+        &self,
+        call: &[Intent],
+        forms: &[Form],
+        shown: &[Intent],
+    ) -> BTreeMap<usize, Intent> {
+        let unfocused = State {
+            focus: None,
+            ..self.clone()
+        };
+        let mut out = unfocused.whole(call, forms);
+        for (card, all) in &mut out {
+            let Some(drawn) = shown.get(*card).filter(|d| d.lead.is_some()) else {
+                continue;
+            };
+            all.lead = Some(Lead {
+                highlight: std::mem::take(&mut all.highlight),
+                tone: all.claim.tone,
+            });
+            all.highlight.clone_from(&drawn.highlight);
+            all.claim.tone = drawn.claim.tone;
+        }
+        out
+    }
+
     /// Hides series `name` on card `card`, or shows it again when hidden.
     /// A card keeps at least one series: hiding its last is refused.
     ///
@@ -168,7 +228,9 @@ impl State {
         let was = self.hidden.get(&card);
         let hides = |s: &str| was.is_some_and(|h| h.contains(s));
         if !hides(name) && names.iter().filter(|s| !hides(s)).count() <= 1 {
-            return Err(format!("{name} is the last series on its card"));
+            // The name is a label from the card's rows: it shows only as
+            // pixels, never as the status line's text.
+            return Err("that series is the last on its card".into());
         }
         let hidden = self.hidden.entry(card).or_default();
         if !hidden.remove(name) {
@@ -223,7 +285,7 @@ impl State {
     ///
     /// The card's form keeps its own order.
     pub fn sort(&mut self, intent: &Intent, card: usize) -> Result<Option<Order>, String> {
-        if !SORTABLE.contains(&intent.form.as_str()) {
+        if !sorts(intent) {
             return Err(format!(
                 "a {} keeps its own order; s sorts columns, stacks and dots",
                 intent.form
@@ -241,6 +303,51 @@ impl State {
         };
         Ok(next)
     }
+}
+
+/// Whether `s` sorts a card drawn from `intent`: its form draws one mark
+/// or group per category in an order the user may change.
+#[must_use]
+pub fn sorts(intent: &Intent) -> bool {
+    SORTABLE.contains(&intent.form.as_str())
+}
+
+/// Whether `d` drills a card drawn from `request`: its rows come from an
+/// Omni date field that has a finer timeframe, and the query has room for
+/// it among the fields Omni takes.
+#[must_use]
+pub fn drills(request: &Request) -> bool {
+    drill_fields(request).is_ok()
+}
+
+/// What `d` asks Omni for to drill a card drawn from `request`: the
+/// query's source, the drilled field, the next finer one, and the fields
+/// fetched with the finer one beside the drilled one.
+fn drill_fields(
+    request: &Request,
+) -> Result<(&OmniSource, &String, String, Vec<String>), &'static str> {
+    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
+        return Err("d drills only a card drawn from an Omni date field");
+    };
+    let Some(next) = finer(x) else {
+        return Err(if x.contains('[') {
+            "this card is at Omni's finest timeframe"
+        } else {
+            "d drills only a card drawn from an Omni date field"
+        });
+    };
+    let mut fields = source.fields.clone();
+    if !fields.contains(&next) {
+        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
+            return Err("this card already fetches the most fields Omni takes");
+        }
+        let at = fields
+            .iter()
+            .position(|f| f == x)
+            .map_or(fields.len(), |i| i + 1);
+        fields.insert(at, next.clone());
+    }
+    Ok((source, x, next, fields))
 }
 
 /// Card `card`'s entry in `into` set back to the one in `from`.
@@ -406,27 +513,7 @@ pub fn finer(field: &str) -> Option<String> {
 /// The card's rows do not come from an Omni date field with a finer
 /// timeframe, or the query already fetches the most fields Omni takes.
 pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
-    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
-        return Err("d drills only a card drawn from an Omni date field".into());
-    };
-    let Some(next) = finer(x) else {
-        return Err(if x.contains('[') {
-            "this card is at Omni's finest timeframe".into()
-        } else {
-            "d drills only a card drawn from an Omni date field".into()
-        });
-    };
-    let mut fields = source.fields.clone();
-    if !fields.contains(&next) {
-        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
-            return Err("this card already fetches the most fields Omni takes".into());
-        }
-        let at = fields
-            .iter()
-            .position(|f| f == x)
-            .map_or(fields.len(), |i| i + 1);
-        fields.insert(at, next.clone());
-    }
+    let (source, x, next, fields) = drill_fields(request)?;
     debug_assert!(
         fields.iter().filter(|f| **f == next).count() == 1
             && fields.len() <= tiles_intent::source::MAX_COLUMNS,
@@ -474,7 +561,9 @@ pub fn inside(intent: &Intent, within: &[(String, String)]) -> Intent {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Order, State, drill, finer, inside, legend_series, series, sorted, without};
+    use super::{
+        Order, State, drill, drills, finer, inside, legend_series, series, sorted, without,
+    };
     use crate::pane::board::Selection;
     use tiles_intent::Intent;
 
@@ -537,6 +626,47 @@ mod tests {
     }
 
     #[test]
+    fn the_status_line_names_each_sort() {
+        assert_eq!(Order::Desc.name(), "largest first");
+        assert_eq!(Order::Asc.name(), "smallest first");
+    }
+
+    #[test]
+    fn a_state_is_empty_only_with_nothing_picked() {
+        assert!(State::default().is_empty());
+        let level = super::Drilled {
+            request: by_month(),
+            within: ("orders.created_at[month]".into(), "2026-08-01".into()),
+            intent: line(),
+        };
+        let picked = [
+            State {
+                focus: Some(Selection {
+                    card: 0,
+                    column: "month".into(),
+                    value: "Jan".into(),
+                }),
+                ..State::default()
+            },
+            State {
+                hidden: [(0, BTreeSet::from(["Filter".to_string()]))].into(),
+                ..State::default()
+            },
+            State {
+                sorts: [(0, Order::Desc)].into(),
+                ..State::default()
+            },
+            State {
+                drills: [(0, vec![level])].into(),
+                ..State::default()
+            },
+        ];
+        for state in picked {
+            assert!(!state.is_empty(), "{state:?}");
+        }
+    }
+
+    #[test]
     fn a_legend_entry_hides_its_series_and_never_the_last() {
         let call = [grouped()];
         let mut state = State::default();
@@ -556,6 +686,55 @@ mod tests {
         assert_eq!(
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
+        );
+    }
+
+    #[test]
+    fn the_card_with_every_series_is_what_a_card_hiding_some_would_draw() {
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let call = [grouped(), grouped()];
+        let on = |value: &str| Selection {
+            card: 1,
+            column: "product".into(),
+            value: value.into(),
+        };
+        let mut state = State::default();
+        assert!(state.whole(&call, &forms).is_empty(), "no card hides any");
+        state.toggle(&call, 0, "Filter").unwrap();
+        // Only the card that hides a series, as the call sent it.
+        assert_eq!(state.whole(&call, &forms), [(0, grouped())].into());
+        // Sorted as the card is.
+        state.sorts.insert(0, Order::Desc);
+        let whole = state.whole(&call, &forms);
+        assert_eq!(whole[&0], sorted(&grouped(), Order::Desc));
+        // Focused where the card as drawn takes the focus.
+        state.focus = Some(on("Espresso"));
+        let whole = state.whole(&call, &forms);
+        let unhidden = State {
+            hidden: std::collections::BTreeMap::new(),
+            ..state.clone()
+        };
+        assert_eq!(whole[&0].highlight, ["Espresso"]);
+        assert_eq!(whole[&0], unhidden.apply(&call, &forms)[0]);
+        // The same from the cards as drawn, and with no focus for a card
+        // that kept its picture from before the focus.
+        let shown = state.apply(&call, &forms);
+        assert_eq!(state.whole_as(&call, &forms, &shown), whole);
+        let kept = State {
+            focus: None,
+            ..state.clone()
+        };
+        let shown = kept.apply(&call, &forms);
+        assert_eq!(
+            state.whole_as(&call, &forms, &shown)[&0],
+            sorted(&grouped(), Order::Desc)
+        );
+        // And as its call says where the card hides the focused value.
+        state.focus = Some(on("Filter"));
+        assert_eq!(state.apply(&call, &forms)[0].lead, None);
+        assert_eq!(
+            state.whole(&call, &forms)[&0],
+            sorted(&grouped(), Order::Desc)
         );
     }
 
@@ -843,6 +1022,26 @@ mod tests {
         )
         .unwrap();
         assert!(drill(&inline, "a").unwrap_err().contains("Omni date field"));
+        assert!(!drills(&inline));
+        assert!(drills(&by_month()));
+    }
+
+    #[test]
+    fn a_query_with_no_room_for_a_finer_field_does_not_drill() {
+        let mut fields = vec![
+            "\"orders.created_at[month]\"".to_owned(),
+            "\"orders.count\"".to_owned(),
+        ];
+        fields.extend((fields.len()..16).map(|i| format!("\"orders.m{i}\"")));
+        let full = tiles_intent::parse_request(&format!(
+            r#"{{"v":1,"form":"column","title":"t","claim":{{"kind":"rank","tone":"good"}},
+            "fields":{{"x":"orders.created_at[month]","y":"orders.count"}},
+            "data":{{"omni":{{"topic":"orders","fields":[{}]}}}}}}"#,
+            fields.join(",")
+        ))
+        .unwrap();
+        assert!(!drills(&full));
+        assert!(drill(&full, "2026-08").unwrap_err().contains("most fields"));
     }
 
     #[test]
@@ -918,5 +1117,564 @@ mod tests {
                 .scene(&kept, &tiles_engine::Options::default())
                 .is_ok()
         );
+    }
+
+    /// Every fixture intent of the engine, by name.
+    fn fixtures() -> Vec<(String, Intent)> {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents");
+        let mut out = Vec::new();
+        for dir in ["", "developer", "gallery", "worst-case"] {
+            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|x| x == "json") {
+                    let name = format!("{dir}/{}", path.file_stem().unwrap().to_string_lossy());
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if let Ok(i) = tiles_intent::parse(&text) {
+                        out.push((name, i));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// The card `shown` draws with `focus`, as the pane draws it, and its
+    /// hover targets at two device pixels each.
+    fn drawn(
+        engine: &tiles_engine::Engine,
+        shown: &Intent,
+        focus: bool,
+        width: f32,
+    ) -> Option<(tiles_engine::Scene, Vec<tiles_engine::hit::Hit>)> {
+        let opts = tiles_engine::Options {
+            width,
+            ..tiles_engine::Options::default()
+        };
+        let scene = engine.scene(shown, &opts).ok()?;
+        let scene = if focus {
+            engine.pane_focus(&scene)
+        } else {
+            scene
+        };
+        let hits = tiles_engine::hit::hit_map(&scene, 2.0);
+        Some((scene, hits))
+    }
+
+    /// The row and axis labels of `scene`, with where each is set.
+    fn labels(scene: &tiles_engine::Scene) -> Vec<(String, f32, f32)> {
+        set(scene, tiles_engine::scene::Part::AxisLabel)
+            .into_iter()
+            .map(|(text, x, y, _)| (text, x, y))
+            .collect()
+    }
+
+    /// The texts of one part of `scene`, with where each is set.
+    fn set(
+        scene: &tiles_engine::Scene,
+        part: tiles_engine::scene::Part,
+    ) -> Vec<(String, f32, f32, tiles_engine::scene::Anchor)> {
+        scene
+            .part(part)
+            .filter_map(|i| match &i.shape {
+                tiles_engine::scene::Shape::Text {
+                    text, x, y, anchor, ..
+                } => Some((text.clone(), *x, *y, *anchor)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// How far left and right the texts of one part of `scene` run.
+    fn extent(
+        engine: &tiles_engine::Engine,
+        scene: &tiles_engine::Scene,
+        part: tiles_engine::scene::Part,
+    ) -> (f32, f32) {
+        use tiles_engine::scene::{Anchor, Shape};
+        let mut out = (f32::MAX, f32::MIN);
+        for item in scene.part(part) {
+            let Shape::Text {
+                text,
+                x,
+                style,
+                anchor,
+                ..
+            } = &item.shape
+            else {
+                continue;
+            };
+            let w = engine.text_width(text, *style);
+            let left = match anchor {
+                Anchor::Start => *x,
+                Anchor::Middle => x - w / 2.0,
+                Anchor::End => x - w,
+            };
+            out = (out.0.min(left), out.1.max(left + w));
+        }
+        out
+    }
+
+    /// The row of the mark under a value written at `(x, y)`: the nearest hit
+    /// box below it that spans its `x`. A value over a point names that
+    /// point's row, so two points with the same value are told apart.
+    fn under(hits: &[tiles_engine::hit::Hit], x: f32, y: f32) -> Option<usize> {
+        #[allow(clippy::cast_possible_truncation)] // Card pixels, scale 2.
+        let (x, y) = ((x * 2.0).round() as i32, (y * 2.0).round() as i32);
+        hits.iter()
+            .filter(|h| h.left <= x && x < h.right && h.top >= y)
+            .min_by_key(|h| h.top)
+            .and_then(|h| h.row)
+    }
+
+    /// Holds the texts a focus may restyle to their places: the legend's and
+    /// end names, a legend entry's click box, and, where the same values are
+    /// written over the same marks, each value; and holds every text inside
+    /// the card, no further left than without the focus.
+    fn assert_texts_stay(
+        engine: &tiles_engine::Engine,
+        before: &tiles_engine::Scene,
+        after: &tiles_engine::Scene,
+        hits: (&[tiles_engine::hit::Hit], &[tiles_engine::hit::Hit]),
+        named: impl Fn() -> Option<tiles_engine::Scene>,
+        at: &str,
+    ) {
+        use tiles_engine::scene::Part;
+        assert_eq!(
+            set(before, Part::Legend),
+            set(after, Part::Legend),
+            "{at}: a legend text's place"
+        );
+        assert_eq!(
+            engine.legend(before, 2.0),
+            engine.legend(after, 2.0),
+            "{at}: a legend entry's click box"
+        );
+        let (was, now) = (set(before, Part::Value), set(after, Part::Value));
+        let same = {
+            // Each value by its text and the mark it stands over, so a step
+            // line's focused 9 is not taken for the named 9 beside it.
+            let sorted = |v: &[(String, f32, f32, tiles_engine::scene::Anchor)],
+                          hits: &[tiles_engine::hit::Hit]| {
+                let mut texts: Vec<(String, Option<usize>)> = v
+                    .iter()
+                    .map(|t| (t.0.clone(), under(hits, t.1, t.2)))
+                    .collect();
+                texts.sort_unstable();
+                texts
+            };
+            sorted(&was, hits.0) == sorted(&now, hits.1)
+        };
+        if same && !after.form.starts_with("column") {
+            for (part, kept) in [(Part::Value, was == now), (Part::AxisLabel, true)] {
+                assert!(kept, "{at}: {was:?} moved to {now:?}");
+                let (a, b) = (
+                    extent(engine, before, part).0,
+                    extent(engine, after, part).0,
+                );
+                assert!(b >= a - 0.01, "{at}: a {part:?} ran left from {a} to {b}");
+            }
+        }
+        for part in [Part::AxisLabel, Part::Legend, Part::Value] {
+            let inside = |(left, right): (f32, f32)| {
+                left >= before.card.left - 0.01 && right <= before.card.right + 0.01
+            };
+            let (a, b) = (extent(engine, before, part), extent(engine, after, part));
+            // A name too long for the card, as a call that names it draws it.
+            let own = || named().is_some_and(|s| !inside(extent(engine, &s, part)));
+            assert!(
+                !inside(a) || inside(b) || b.0 > b.1 || own(),
+                "{at}: a {part:?} left the card, {b:?}"
+            );
+        }
+    }
+
+    /// The lines of `scene`'s note, with where and how each is set: the
+    /// texts after its knockouts, one a line.
+    fn note(scene: &tiles_engine::Scene) -> Vec<tiles_engine::scene::Shape> {
+        let lines = scene.part(tiles_engine::scene::Part::Knockout).count();
+        scene
+            .items
+            .iter()
+            .skip_while(|i| i.part != tiles_engine::scene::Part::Knockout)
+            .skip(lines)
+            .take(lines)
+            .map(|i| i.shape.clone())
+            .collect()
+    }
+
+    /// The texts of `scene` that touch its note's knockouts, the note's own
+    /// lines apart.
+    fn over_the_note(engine: &tiles_engine::Engine, scene: &tiles_engine::Scene) -> Vec<String> {
+        use tiles_engine::scene::{Anchor, Part, Shape};
+        let own = note(scene);
+        let mut out = Vec::new();
+        for item in scene.items.iter().filter(|i| !own.contains(&i.shape)) {
+            let Shape::Text {
+                text,
+                x,
+                y,
+                style,
+                anchor,
+            } = &item.shape
+            else {
+                continue;
+            };
+            let w = engine.text_width(text, *style);
+            let left = match anchor {
+                Anchor::Start => *x,
+                Anchor::Middle => x - w / 2.0,
+                Anchor::End => x - w,
+            };
+            let (top, bottom) = (y - 0.75 * style.size, y + 0.2 * style.size);
+            if scene.part(Part::Knockout).any(|k| {
+                let k = k.bounds();
+                left < k.right && k.left < left + w && top < k.bottom && k.top < bottom
+            }) {
+                out.push(text.clone());
+            }
+        }
+        out
+    }
+
+    /// Every value `intent`'s form highlights by, as a selection.
+    fn values(intent: &Intent, forms: &[tiles_engine::Form]) -> Vec<Selection> {
+        let form = forms.iter().find(|f| f.name == intent.form).unwrap();
+        let mut out: Vec<Selection> = Vec::new();
+        for c in form.highlight_columns(intent) {
+            for row in &intent.table.rows {
+                let pick = Selection {
+                    card: 0,
+                    column: intent.table.columns[c].clone(),
+                    value: row[c].label(),
+                };
+                if !out.contains(&pick) {
+                    out.push(pick);
+                }
+            }
+        }
+        out
+    }
+
+    /// The most values the sweeps focus on one card: more than any card
+    /// with a category per row has, so only a long series is sampled.
+    const MOST_FOCUSED: usize = 24;
+
+    /// `all`, or where it holds more than [`MOST_FOCUSED`] values an even
+    /// spread of them, its last and every one in `named` kept.
+    fn spread(all: Vec<Selection>, named: &[String]) -> Vec<Selection> {
+        let step = all.len().div_ceil(MOST_FOCUSED).max(1);
+        let last = all.len().saturating_sub(1);
+        all.into_iter()
+            .enumerate()
+            .filter(|(i, s)| i % step == 0 || *i == last || named.contains(&s.value))
+            .map(|(_, s)| s)
+            .collect()
+    }
+
+    /// Draws `call` with and without each of its values focused and holds
+    /// every mark to its hit box, every label to its place, the note to its
+    /// text, line breaks and place, and the card to its size. Returns how
+    /// many focused cards drew.
+    fn assert_a_focus_moves_nothing(
+        engine: &tiles_engine::Engine,
+        forms: &[tiles_engine::Form],
+        name: &str,
+        state: &State,
+        call: &Intent,
+        width: f32,
+    ) -> usize {
+        let call = std::slice::from_ref(call);
+        let base = state.apply(call, forms);
+        let Some((before, hits)) = drawn(engine, &base[0], false, width) else {
+            return 0;
+        };
+        let mut drew = 0;
+        for focus in spread(values(&call[0], forms), &call[0].highlight) {
+            let next = State {
+                focus: Some(focus.clone()),
+                ..state.clone()
+            };
+            let shown = next.apply(call, forms);
+            let at = format!(
+                "{name} at {width}, highlight {:?}, {} = {}",
+                call[0].highlight, focus.column, focus.value
+            );
+            // A card the engine refuses with its focus keeps its picture; its
+            // note is never why.
+            let Some((after, moved)) = drawn(engine, &shown[0], true, width) else {
+                let mut noteless = shown[0].clone();
+                noteless.note = None;
+                assert!(
+                    drawn(engine, &noteless, true, width).is_none(),
+                    "{at}: the focus refused the note"
+                );
+                continue;
+            };
+            assert_eq!(note(&before), note(&after), "{at}: the note");
+            assert_eq!(
+                over_the_note(engine, &after),
+                Vec::<String>::new(),
+                "{at}: written over the note"
+            );
+            assert_eq!(hits, moved, "{at}: a mark's hit box");
+            assert_eq!(labels(&before), labels(&after), "{at}: a label's place");
+            let named = || {
+                let mut call = shown[0].clone();
+                call.lead = None;
+                call.note = None;
+                drawn(engine, &call, false, width).map(|d| d.0)
+            };
+            assert_texts_stay(engine, &before, &after, (&hits, &moved), named, &at);
+            assert_eq!(before.plot, after.plot, "{at}: the plot");
+            assert_eq!(
+                (before.width, before.height, before.card),
+                (after.width, after.height, after.card),
+                "{at}: the card"
+            );
+            drew += 1;
+        }
+        drew
+    }
+
+    #[test]
+    fn a_focus_moves_no_mark_on_any_form() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let mut seen = BTreeSet::new();
+        for (name, call) in fixtures() {
+            // The call's own highlight; none; and each of two others, the
+            // title's finding good and bad.
+            let mut calls = vec![call.clone()];
+            let mut named = vec![Vec::new()];
+            let all = values(&call, &forms);
+            for pick in all.first().into_iter().chain(all.last()) {
+                named.push(vec![pick.value.clone()]);
+            }
+            for highlight in named {
+                for tone in [tiles_intent::Tone::Good, tiles_intent::Tone::Bad] {
+                    let mut other = call.clone();
+                    other.highlight.clone_from(&highlight);
+                    other.claim.tone = tone;
+                    other.note = None;
+                    calls.push(other);
+                }
+            }
+            for other in &calls {
+                for width in [360.0, 640.0] {
+                    let state = State::default();
+                    if assert_a_focus_moves_nothing(&engine, &forms, &name, &state, other, width)
+                        > 0
+                    {
+                        seen.insert(call.form.clone());
+                    }
+                }
+            }
+        }
+        let takes: BTreeSet<String> = forms
+            .iter()
+            .filter(|f| f.takes_highlight())
+            .map(|f| f.name.clone())
+            .filter(|f| f != "histogram")
+            .collect();
+        assert_eq!(seen, takes, "every form a value can be focused on");
+    }
+
+    #[test]
+    fn a_focus_moves_no_note_on_any_form() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let takes = [
+            "column",
+            "bar",
+            "lollipop",
+            "dot-plot",
+            "line",
+            "area",
+            "area-labelled",
+            "multi-line",
+            "dumbbell",
+        ];
+        let mut seen = BTreeSet::new();
+        for (name, call) in fixtures() {
+            if !takes.contains(&call.form.as_str()) {
+                continue;
+            }
+            let all: Vec<String> = values(&call, &forms).into_iter().map(|s| s.value).collect();
+            let (first, middle, last) = (&all[0], &all[all.len() / 2], &all[all.len() - 1]);
+            for highlight in [
+                vec![first.clone()],
+                vec![middle.clone()],
+                vec![last.clone()],
+                vec![middle.clone(), last.clone()],
+                vec![last.clone(), first.clone()],
+            ] {
+                for tone in [tiles_intent::Tone::Good, tiles_intent::Tone::Bad] {
+                    for text in ["Up 3", "After the shared workspace"] {
+                        let mut noted = call.clone();
+                        noted.highlight.clone_from(&highlight);
+                        noted.claim.tone = tone;
+                        noted.note = Some(text.into());
+                        for width in [360.0_f32, 640.0] {
+                            let state = State::default();
+                            let drew = assert_a_focus_moves_nothing(
+                                &engine, &forms, &name, &state, &noted, width,
+                            );
+                            if drew == 0 {
+                                continue;
+                            }
+                            let (scene, _) = drawn(&engine, &noted, false, width).unwrap();
+                            if note(&scene).is_empty() {
+                                continue;
+                            }
+                            let several = highlight.len() > 1;
+                            let bad = tone == tiles_intent::Tone::Bad;
+                            seen.insert((call.form.clone(), several, bad, width < 400.0));
+                        }
+                    }
+                }
+            }
+        }
+        for form in takes {
+            for k in 0..8 {
+                let case = (form.to_string(), k & 1 > 0, k & 2 > 0, k & 4 > 0);
+                assert!(
+                    seen.contains(&case),
+                    "no note drew on (form, several named, bad, narrow) = {case:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_focus_moves_no_mark_on_a_sorted_card() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let mut seen = BTreeSet::new();
+        for (name, call) in fixtures() {
+            if !super::SORTABLE.contains(&call.form.as_str()) {
+                continue;
+            }
+            for order in [Order::Desc, Order::Asc] {
+                let mut state = State::default();
+                state.sorts.insert(0, order);
+                let shown = state.apply(std::slice::from_ref(&call), &forms);
+                assert_eq!(
+                    shown[0].table,
+                    sorted(&call, order).table,
+                    "{name}: the sort"
+                );
+                if assert_a_focus_moves_nothing(&engine, &forms, &name, &state, &call, 640.0) > 0 {
+                    seen.insert(call.form.clone());
+                }
+                // The sort is the same card's whether a value is focused or
+                // not.
+                for focus in values(&call, &forms) {
+                    state.focus = Some(focus);
+                    assert_eq!(
+                        state.apply(std::slice::from_ref(&call), &forms)[0].table,
+                        shown[0].table
+                    );
+                }
+            }
+        }
+        assert_eq!(seen.len(), super::SORTABLE.len(), "{seen:?}");
+    }
+
+    /// Two dumbbells and a 100% bar that share their queues.
+    fn queues() -> [Intent; 3] {
+        let dumbbell = |title: &str, highlight: &str| {
+            intent(&format!(
+                r#"{{"v":1,"form":"dumbbell","title":"{title}","claim":{{"kind":"compare","tone":"bad"}},
+                "fields":{{"x":"queue","lo":"before","hi":"after"}},"highlight":[{highlight}],
+                "data":{{"rows":[
+                {{"queue":"Billing","before":40,"after":12}},{{"queue":"Refunds","before":30,"after":35}},
+                {{"queue":"Access","before":22,"after":14}},{{"queue":"Closed","before":9}},
+                {{"queue":"Orders","before":18,"after":16}}]}}}}"#
+            ))
+        };
+        [
+            dumbbell("Refunds got slower", r#""Refunds""#),
+            dumbbell("Queues got faster", ""),
+            intent(
+                r#"{"v":1,"form":"stacked-100-bar","title":"Chat takes over","claim":{"kind":"share","tone":"good"},
+                "fields":{"x":"queue","y":"tickets","series":"channel"},
+                "data":{"rows":[
+                {"queue":"Billing","channel":"Chat","tickets":2},{"queue":"Billing","channel":"Mail","tickets":8},
+                {"queue":"Refunds","channel":"Chat","tickets":7},{"queue":"Refunds","channel":"Mail","tickets":3},
+                {"queue":"Access","channel":"Chat","tickets":5},{"queue":"Access","channel":"Mail","tickets":5}]}}"#,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_second_click_at_the_same_pixel_clears_the_focus_on_every_card() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let call = queues();
+        let state = State::default();
+        let mut clicks = 0;
+        for (card, intent) in call.iter().enumerate() {
+            let (_, hits) = drawn(&engine, intent, false, 640.0).unwrap();
+            for hit in &hits {
+                let (x, y) = (
+                    i32::midpoint(hit.left, hit.right),
+                    i32::midpoint(hit.top, hit.bottom),
+                );
+                let under = tiles_engine::hit::hit_at(&hits, x, y).unwrap();
+                let picked =
+                    crate::pane::board::pick(&call, card, under.row.unwrap(), &forms).unwrap();
+                assert!(!state.focuses(&picked));
+                let next = State {
+                    focus: Some(picked.clone()),
+                    ..State::default()
+                };
+                let shown = next.apply(&call, &forms);
+                // No card moved, the clicked one or another.
+                for (other, was) in shown.iter().zip(&call) {
+                    let focused = other.highlight == [picked.value.clone()];
+                    let (_, before) = drawn(&engine, was, false, 640.0).unwrap();
+                    let (_, after) = drawn(&engine, other, focused, 640.0).unwrap();
+                    assert_eq!(before, after, "{} while {picked:?}", was.title);
+                }
+                let (_, after) = drawn(&engine, &shown[card], true, 640.0).unwrap();
+                let again = tiles_engine::hit::hit_at(&after, x, y).expect("the mark");
+                let again =
+                    crate::pane::board::pick(&shown, card, again.row.unwrap(), &forms).unwrap();
+                assert!(next.focuses(&again), "{picked:?} then {again:?}");
+                clicks += 1;
+            }
+        }
+        assert_eq!(clicks, 4 * 2 + 4 * 2 + 6, "two dots a row, and the stacks");
+    }
+
+    #[test]
+    fn a_focus_on_a_row_the_card_leaves_out_moves_nothing() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let call = queues();
+        // Closed has no second value, so no dumbbell draws it.
+        let state = State {
+            focus: Some(Selection {
+                card: 2,
+                column: "queue".into(),
+                value: "Closed".into(),
+            }),
+            ..State::default()
+        };
+        let shown = state.apply(&call, &forms);
+        for (was, now) in call.iter().zip(&shown) {
+            let (before, hits) = drawn(&engine, was, false, 640.0).unwrap();
+            let (after, moved) = drawn(&engine, now, true, 640.0).unwrap();
+            assert!(!labels(&before).iter().any(|l| l.0 == "Closed"));
+            assert_eq!(labels(&before), labels(&after), "{}", was.title);
+            assert_eq!(hits, moved, "{}", was.title);
+        }
+        // The call's own exception still leads.
+        let (scene, _) = drawn(&engine, &shown[0], true, 640.0).unwrap();
+        assert_eq!(labels(&scene)[0].0, "Refunds");
+        let (scene, _) = drawn(&engine, &shown[1], true, 640.0).unwrap();
+        assert_eq!(labels(&scene)[0].0, "Billing", "the largest gap");
     }
 }

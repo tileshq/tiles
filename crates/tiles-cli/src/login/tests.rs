@@ -250,16 +250,16 @@ fn permission(dirs: &Dirs) -> serde_json::Value {
 }
 
 fn asks() -> serde_json::Value {
-    serde_json::json!({
+    crate::install::with_pane(serde_json::json!({
         "tiles_chart": "ask",
         "tiles_theme": "ask",
         "tiles_omni_topics": "ask",
         "tiles_omni_fields": "ask",
-    })
+    }))
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+    crate::install::with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
 }
 
 fn codex(dirs: &Dirs) -> String {
@@ -398,7 +398,6 @@ fn an_absent_login_installs_as_with_no_omni() {
             let spec = crate::addons::Spec {
                 tiles: crate::this_tiles(),
                 draw: install::installed_draw(h),
-                companion: false,
                 reach: Reach::default(),
                 env: vec![(
                     "TILES_DRAW".into(),
@@ -512,7 +511,7 @@ fn setups_row_for_an_unreadable_login_says_what_finishes_it() {
 #[test]
 fn the_note_says_what_each_harness_does() {
     let half = login(&[("TILES_OMNI_URL", "https://acme.omniapp.co")], &empty());
-    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)";
+    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (tiles omni --help)";
     for (h, dry_run, then) in [
         (Harness::Claude, false, ""),
         (Harness::Claude, true, ""),
@@ -928,7 +927,7 @@ fn a_session_says_why_its_tools_ask() {
         Source::Environment,
         ConfigError::MixedSources("TILES_OMNI_URL"),
     );
-    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)";
+    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (tiles omni --help)";
     for (h, then) in [
         (Harness::Pi, ". Pi asks before it fetches from Omni"),
         (

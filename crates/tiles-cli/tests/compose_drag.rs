@@ -1,7 +1,6 @@
 //! A window dragged with a card on screen: the card follows at once, a
 //! fresh picture replaces it once the size stands, and the window as it was
 //! restores it.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -122,7 +121,6 @@ impl Session {
             .env("HOME", &dir)
             .env("INTENT", intent)
             .envs(env.iter().copied())
-            .env("TILES_COMPOSE", "1")
             .env("TILES_MOTION", "off")
             .env("TILES_CACHE_DIR", dir.join("cache"))
             .env("TILES_UPDATE_CHECK", "off")

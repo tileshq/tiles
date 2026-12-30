@@ -1,6 +1,6 @@
 # ADR-002: The engine is native Rust drawing with Skia through skia-safe; Chrome only makes golden references
 
-- Status: Accepted; its "system fonts are never used" and "the same pixels on every machine" are amended by [ADR-050](ADR-050-macos-system-fonts-behind-inter.md), which sets the characters Inter lacks with three macOS system fonts, so a card holding them is the same on one Mac but can differ between Macs
+- Status: Accepted; its "system fonts are never used" and "the same pixels on every machine" are amended by [ADR-050](ADR-050-macos-system-fonts-behind-inter.md), which sets the characters Inter lacks with macOS system fonts, so a card holding them is the same on one Mac but can differ between Macs
 - Date: 2026-10-17
 - Decision: Native Rust engine drawing with Skia through skia-safe; headless Chrome only makes golden references
 

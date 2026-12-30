@@ -82,6 +82,19 @@ impl Block {
     }
 }
 
+/// Whether `b` is a leftover of the piece of the same block nearest over it
+/// in `blocks`, on a grid of `rows` rows: it stands on the grid's last row,
+/// begins inside the block, and that piece already shows its rows or later
+/// ones, as a row of the old screen that a resize left at the foot. No card
+/// is drawn on it.
+pub(super) fn leftover(blocks: &[Block], rows: usize, b: &Block) -> bool {
+    let over = blocks
+        .iter()
+        .filter(|o| o.id == b.id && o.y < b.y)
+        .max_by_key(|o| o.y);
+    usize::from(b.end()) == rows && b.first > 0 && over.is_some_and(|o| o.first + o.count > b.first)
+}
+
 /// What a grid row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
@@ -125,7 +138,7 @@ pub fn read(grid: &Grid, edge: u16, card: &mut dyn FnMut(&str) -> Option<Card>) 
 }
 
 impl Read {
-    fn look(&self) -> Look {
+    pub(super) fn look(&self) -> Look {
         let read = self;
         let mut rows = vec![Row::Text; read.rows.len()];
         for (y, n, _) in &read.fences {
@@ -176,7 +189,8 @@ fn put(grid: &Grid, read: &Read, show: &mut dyn FnMut(&Block) -> Show) -> Frame 
         .map(|(y, x, len)| (y, x, len, surround(&frame, y, x, len, page)))
         .collect();
     let mut bands: Vec<Band> = Vec::new();
-    for b in read.blocks.iter().filter(|b| !b.folded) {
+    let drawn = |b: &&Block| !b.folded && !leftover(&read.blocks, usize::from(grid.rows), b);
+    for b in read.blocks.iter().filter(drawn) {
         let Some(card) = b.card else { continue };
         let Show::Band { step, steps } = show(b) else {
             continue;
@@ -213,7 +227,7 @@ fn put(grid: &Grid, read: &Read, show: &mut dyn FnMut(&Block) -> Show) -> Frame 
 
 /// The frame for `grid` at `now`: [`read`], [`Scene::arrange`], then
 /// [`place`] of what it shows with [`Scene::show`]. The agent's own grid is
-/// read once.
+/// read once, and a grid made from it ahead only where its rows differ.
 pub fn compose(
     grid: &Grid,
     scene: &mut Scene,
@@ -221,7 +235,28 @@ pub fn compose(
     card: &mut dyn FnMut(&str) -> Option<Card>,
     now: Duration,
 ) -> Frame {
-    let read = Read::of(grid, edge, card);
+    // A card whose tool returned stands where its block will (ADR-238).
+    let ahead = scene.ahead(grid, edge, card, now);
+    let shown = ahead.grid.as_ref().unwrap_or(grid);
+    let Some(read) = ahead.read else {
+        return composed(shown, &Read::of(shown, edge, card), scene, edge, card, now);
+    };
+    let frame = composed(shown, &read, scene, edge, card, now);
+    // The next frame's grid is made in its cells, and reads again only the
+    // rows that differ.
+    scene.shown_ahead(ahead.grid, read);
+    frame
+}
+
+/// [`compose`] of `grid`, what is shown, and its `read`.
+fn composed(
+    grid: &Grid,
+    read: &Read,
+    scene: &mut Scene,
+    edge: u16,
+    card: &mut dyn FnMut(&str) -> Option<Card>,
+    now: Duration,
+) -> Frame {
     // A cut row stands on its own once the scene holds the block's rows.
     let mended = read.mended(grid);
     let grid = mended.as_ref().unwrap_or(grid);
@@ -229,7 +264,7 @@ pub fn compose(
     let show = &mut |block: &Block| scene.show(block, now);
     let mut frame = match &shown.grid {
         Some(held) => place(held, edge, card, show),
-        None => put(grid, &read, show),
+        None => put(grid, read, show),
     };
     frame.held = shown.held;
     frame.next = shown.next;
@@ -237,12 +272,16 @@ pub fn compose(
 }
 
 /// What a grid's rows say.
-struct Read {
+#[derive(Debug)]
+pub(super) struct Read {
     /// Each row as one character a column; empty where no block can be or
     /// touch.
     rows: Vec<Vec<char>>,
     /// The rows that hold a `[`.
     marked: Vec<bool>,
+    /// The rows that hold a `[`, a backtick or a label: rows a block or
+    /// its fences can be near.
+    hot: Vec<bool>,
     /// Every whole token, with its row.
     tokens: Vec<(u16, Token)>,
     /// Whether each of them stands alone on its row, a border aside.
@@ -284,31 +323,45 @@ impl Asked<'_> {
 }
 
 impl Read {
-    fn of(grid: &Grid, edge: u16, card: &mut dyn FnMut(&str) -> Option<Card>) -> Self {
+    pub(super) fn of(grid: &Grid, edge: u16, card: &mut dyn FnMut(&str) -> Option<Card>) -> Self {
+        Self::of_same(grid, edge, card, &[])
+    }
+
+    /// The read of `grid`, left of `edge`, where `same` gives for any of
+    /// its rows a read and its row that is the same row, read left of the
+    /// same column: what such a row holds is taken from that read, not
+    /// read again. The rest of the read is as [`Read::of`] makes it.
+    pub(super) fn of_same(
+        grid: &Grid,
+        edge: u16,
+        card: &mut dyn FnMut(&str) -> Option<Card>,
+        same: &[Option<(&Read, u16)>],
+    ) -> Self {
         let edge = usize::from(edge.min(grid.cols));
-        let tick = Text::new("`");
-        let mut marked = Vec::with_capacity(usize::from(grid.rows));
-        let mut near = vec![false; usize::from(grid.rows)];
-        for (y, row) in (0..grid.rows).map(|y| grid.row(y)).enumerate() {
-            let mark = row.iter().any(|c| face(c) == '[');
-            marked.push(mark);
-            if mark || row.iter().any(|c| c.text == tick) || may_label(row) {
-                // A block's fences are at most two rows from it.
-                let end = (y + 3).min(near.len());
-                near[y.saturating_sub(2)..end].fill(true);
-            }
-        }
+        let sames: Vec<Option<(&Read, u16)>> = (0..grid.rows)
+            .map(|y| same.get(usize::from(y)).copied().flatten())
+            .map(|s| s.filter(|(read, x)| read.edge == edge && usize::from(*x) < read.rows.len()))
+            .collect();
+        let (marked, hot, near) = marks(grid, &sames);
+        // A row read near a block before is taken whole: its characters, its
+        // tokens and what only begins like one.
+        let taken = |y: u16| {
+            sames[usize::from(y)]
+                .filter(|(read, x)| !read.rows[usize::from(*x)].is_empty())
+                .filter(|_| near[usize::from(y)])
+        };
         let rows = (0..grid.rows)
-            .zip(near)
-            .map(
-                |(y, near)| {
-                    if near { chars(grid.row(y)) } else { Vec::new() }
-                },
-            )
+            .zip(&near)
+            .map(|(y, near)| match taken(y) {
+                Some((read, x)) => read.rows[usize::from(x)].clone(),
+                None if *near => chars(grid.row(y)),
+                None => Vec::new(),
+            })
             .collect();
         let mut out = Self {
             rows,
             marked,
+            hot,
             tokens: Vec::new(),
             owns: Vec::new(),
             broken: Vec::new(),
@@ -324,6 +377,19 @@ impl Read {
             known: HashMap::new(),
         };
         for (y, row) in (0..grid.rows).zip(&out.rows) {
+            if let Some((read, x)) = taken(y) {
+                let tokens = read.tokens.partition_point(|(v, _)| *v < x);
+                let n = read.tokens[tokens..].partition_point(|(v, _)| *v == x);
+                let on = tokens..tokens + n;
+                out.tokens
+                    .extend(read.tokens[on.clone()].iter().map(|(_, t)| (y, t.clone())));
+                out.owns.extend_from_slice(&read.owns[on]);
+                let broken = read.broken.partition_point(|(v, _, _)| *v < x);
+                let broken = read.broken[broken..].iter();
+                let broken = broken.take_while(|(v, _, _)| *v == x);
+                out.broken.extend(broken.map(|(_, at, len)| (y, *at, *len)));
+                continue;
+            }
             for t in block::find(row) {
                 out.owns.push(own(row, &t, edge));
                 out.tokens.push((y, t));
@@ -343,8 +409,15 @@ impl Read {
         out.begun(grid);
         out.cut(grid);
         for y in 0..grid.rows {
-            out.halves
-                .extend(half(out.left(y)).map(|(x, len)| (y, x, len)));
+            if let Some((read, x)) = taken(y) {
+                let at = read.halves.partition_point(|(v, _, _)| *v < x);
+                let halves = read.halves[at..].iter().take_while(|(v, _, _)| *v == x);
+                out.halves.extend(halves.map(|(_, at, len)| (y, *at, *len)));
+            } else if out.marked[usize::from(y)] {
+                // Half a token begins with a `[`.
+                out.halves
+                    .extend(half(out.left(y)).map(|(x, len)| (y, x, len)));
+            }
         }
         out
     }
@@ -824,6 +897,36 @@ fn may_label(row: &[Cell]) -> bool {
         && row[start..].iter().filter(|c| text(c)).take(8).count() < 8
 }
 
+/// For each row of `grid`, whether it holds a `[`, whether it is hot (a
+/// `[`, a backtick or a label), and whether a block can be near it; a row
+/// the same as one read before (`sames`) is not looked at again.
+fn marks(grid: &Grid, sames: &[Option<(&Read, u16)>]) -> (Vec<bool>, Vec<bool>, Vec<bool>) {
+    let tick = Text::new("`");
+    let mut marked = Vec::with_capacity(usize::from(grid.rows));
+    let mut hot = Vec::with_capacity(usize::from(grid.rows));
+    let mut near = vec![false; usize::from(grid.rows)];
+    for (y, row) in (0..grid.rows).map(|y| grid.row(y)).enumerate() {
+        let read =
+            |(read, x): (&Read, u16)| (read.marked[usize::from(x)], read.hot[usize::from(x)]);
+        let (mark, warm) = sames[y].map_or_else(
+            || {
+                let mark = row.iter().any(|c| face(c) == '[');
+                let warm = mark || row.iter().any(|c| c.text == tick) || may_label(row);
+                (mark, warm)
+            },
+            read,
+        );
+        marked.push(mark);
+        hot.push(warm);
+        if warm {
+            // A block's fences are at most two rows from it.
+            let end = (y + 3).min(near.len());
+            near[y.saturating_sub(2)..end].fill(true);
+        }
+    }
+    (marked, hot, near)
+}
+
 /// The character a terminal draws `cell` with: its first, which any mark
 /// after it is drawn over; a space for a blank. Text that begins like a
 /// token is read so ([`broken`]).
@@ -852,11 +955,19 @@ fn chars(cells: &[Cell]) -> Vec<char> {
 /// The colour most cells are on.
 pub(super) fn page_of(cells: &[Cell]) -> Colour {
     let mut counts: Vec<(Colour, usize)> = Vec::new();
+    // Cells come in runs of one colour: the last one counted is looked at
+    // first.
+    let mut last = 0;
     for c in cells {
-        if let Some((_, n)) = counts.iter_mut().find(|(b, _)| *b == c.style.bg) {
+        let bg = c.style.bg;
+        if let Some((_, n)) = counts.get_mut(last).filter(|(b, _)| *b == bg) {
             *n += 1;
+        } else if let Some(at) = counts.iter().position(|(b, _)| *b == bg) {
+            counts[at].1 += 1;
+            last = at;
         } else if counts.len() < 64 {
-            counts.push((c.style.bg, 1));
+            last = counts.len();
+            counts.push((bg, 1));
         }
     }
     counts

@@ -1,0 +1,38 @@
+# cargo-mutants (ADR-154): the code `cargo mutants` breaks, one change at a
+# time, and the mutants it leaves out on purpose. Run from the repository root:
+#   cargo mutants                       every mutant below
+#   cargo mutants --in-diff <diff>      only those in a diff's changed lines
+# A mutant the tests miss is a gap for a test, or, when no behaviour can
+# change, an entry in exclude_re with its reason.
+
+# The pane's state and the code that reads an intent.
+examine_globs = [
+  "crates/tiles-cli/src/pane/state.rs",
+  "crates/tiles-cli/src/lib.rs",
+  "crates/tiles-cli/src/omni.rs",
+  "crates/tiles-cli/src/pane/mod.rs",
+]
+
+# The whole file for the first; in the last three, only the functions that
+# read an intent. cargo-mutants 27.1 applies neither this list nor
+# exclude_re to its "delete field" mutants, so the few in the rest of
+# pane/mod.rs run too.
+examine_re = [
+  'src/pane/state\.rs:',
+  'src/lib\.rs:.* (in (read_input|render)|replace (read_input|render) ->)',
+  'src/omni\.rs:.* (in read_source|replace read_source ->)',
+  'src/pane/mod\.rs:.* (in read_call|replace read_call ->)',
+]
+
+# Only tiles-cli's own tests, the library's: the binary's tests drive real
+# terminals and take minutes.
+additional_cargo_args = ["--locked", "--lib"]
+
+# Equivalent mutants: no behaviour can change, so no test can catch them.
+# Each names its function, operator and column, never its line, so lines
+# added or taken out above it leave the entry in place; the column keeps a
+# new mutant of the same operator elsewhere in the function from being
+# excluded with it. An edit to the line itself can move the column or change
+# what the mutant does: the mutant then shows again, so check the reason and
+# update the entry.
+exclude_re = []

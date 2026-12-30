@@ -28,7 +28,9 @@
 //   the last one does, after a cursor-up, and names only its columns.
 // - @earendil-works/pi-coding-agent 1.7.0, read for the tool row only: the
 //   render context's outputPad is the panel's side padding, which a tool that
-//   draws its own row applies itself (ADR-083).
+//   draws its own row applies itself, and its lastComponent is what the
+//   renderer returned last for the row, since every update of the row calls
+//   the renderers again (ADR-083).
 // - @earendil-works/pi-tui 1.7.0, dist/utils.js and dist/index.js:
 //   visibleWidth(text) is the columns pi-tui gives text, per grapheme: none
 //   for a mark, two for an emoji or an East Asian wide character, one for
@@ -55,6 +57,14 @@
 // so the three cannot drift apart. While
 // the warehouse is configured it also lists the lookup tools, which run
 // `tiles warehouse models` and `tiles warehouse columns` with no shell.
+//
+// A build that has the pane lists its tools there too (ADR-213), with the
+// command that answers them. A pane outlives a call, and Pi has no MCP server
+// to hold it, so the extension keeps that one command running while Pi runs,
+// as other harnesses keep their server, sends it each call on a line and
+// reads the answer on one. A new session tells it so, and opens and reads
+// only what it opens itself, in the split the pane before it had. This file
+// names none of those tools: tool.json does.
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -63,6 +73,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as tui from "@earendil-works/pi-tui";
 import { Box, Image } from "@earendil-works/pi-tui";
+
+/** The child process `spawn` gives; scripts/check-network-owners.py takes
+ * child_process imported by plain names only. */
+type ChildProcess = ReturnType<typeof spawn>;
 
 /** What `tiles run` or `tiles install` writes beside this file. */
 export interface ToolSpec {
@@ -74,6 +88,26 @@ export interface ToolSpec {
   env: Record<string, string>;
   /** The configured sources' lookup tools. */
   tools?: LookupSpec[];
+  /** The pane's tools, in a build that has the pane (ADR-213). */
+  pane?: PaneSpec;
+}
+
+/** The pane's tools and the `tiles` arguments that answer them, as `tiles`
+ * describes them in tool.json. */
+export interface PaneSpec {
+  command: string[];
+  tools: PaneToolSpec[];
+}
+
+/** A tool of the pane: Pi's name for it, the name `tiles` knows it by, and
+ * whether it only reads. */
+export interface PaneToolSpec {
+  name: string;
+  tool: string;
+  label: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  readOnly?: boolean;
 }
 
 /** A source's lookup tool, as `tiles` describes it in tool.json. */
@@ -313,6 +347,18 @@ export function readCard(path: string): string | null {
   }
 }
 
+/** What tells one version of a card file from another without reading it:
+ * its file, size and times; null where readCard would give null. */
+function stamp(path: string): string | null {
+  if (!isCardPath(path)) return null;
+  try {
+    const s = statSync(path);
+    return s.size > MAX_PNG ? null : [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(":");
+  } catch {
+    return null;
+  }
+}
+
 /** Whether a code point can change what a terminal shows or does, or hide
  * text from the reader: C0 and C1 controls, DEL, the line and paragraph
  * separators, and every format character (Unicode category Cf: bidi
@@ -406,6 +452,144 @@ export function runCommand(spec: ToolSpec, args: string[], signal?: AbortSignal)
   });
 }
 
+/** Most cards a session's pane may be opened on: the last it drew. */
+export const MAX_DREW = 1000;
+
+/** Notes in `drew` that the session's chart tool drew `card` by `call`,
+ * newest last, and keeps the last MAX_DREW. */
+export function noteDrawn(drew: Map<string, unknown>, card: string, call: unknown) {
+  drew.delete(card);
+  drew.set(card, call);
+  if (drew.size > MAX_DREW) drew.delete(drew.keys().next().value as string);
+}
+
+/** What the session's pane command answers a call with, or why it did not. */
+export type PaneAnswer = { ok: boolean; text: string };
+
+/** The line that tells the command Pi began another session. */
+export const NEW_SESSION = { session: "new" };
+
+/** Pi's side of the pane (ADR-213): `tiles <command>`, started at the first
+ * call and kept running, since the pane it opens is read by the calls after,
+ * and its split is the one the next session's first card takes. Each call
+ * goes to it as one line, `{n, tool, arguments, drew}`, where `drew` names
+ * the cards this session's chart tool drew, the only ones a pane opens; its
+ * answer is the line `{n, text, isError}` with the same `n`. A command that
+ * ends is started again by the next call. It holds Pi open only while a call
+ * waits for its answer, and ends when Pi does; the pane, which is the
+ * user's, stays. */
+export function paneSession(spec: ToolSpec, command: string[]) {
+  let line: { child: ChildProcess; waiting: Map<number, (answer: PaneAnswer) => void> } | null = null;
+  let n = 0;
+  // Whether the command has had a call since it was last told of a session.
+  let called = false;
+  /** Holds Pi's event loop while an answer is awaited, and lets it go after. */
+  const hold = (child: ChildProcess, on: boolean) => {
+    for (const handle of [child, child.stdin, child.stdout] as Array<{ ref?: () => void; unref?: () => void } | null>) {
+      if (on) handle?.ref?.();
+      else handle?.unref?.();
+    }
+  };
+  const start = () => {
+    const child = spawn(spec.tiles, command, { env: { ...process.env, ...spec.env }, stdio: ["pipe", "pipe", "ignore"] });
+    const waiting = new Map<number, (answer: PaneAnswer) => void>();
+    const mine = { child, waiting };
+    const over = (text: string) => {
+      if (line === mine) line = null;
+      for (const done of waiting.values()) done({ ok: false, text });
+      waiting.clear();
+    };
+    let heard = "";
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (chunk: string) => {
+      heard += chunk;
+      for (let end = heard.indexOf("\n"); end >= 0; end = heard.indexOf("\n")) {
+        const said = heard.slice(0, end);
+        heard = heard.slice(end + 1);
+        try {
+          const answer = JSON.parse(said) as { n?: unknown; text?: unknown; isError?: unknown };
+          const done = typeof answer.n === "number" ? waiting.get(answer.n) : undefined;
+          if (done === undefined || typeof answer.text !== "string") continue;
+          waiting.delete(answer.n as number);
+          done({ ok: answer.isError !== true, text: answer.text });
+        } catch {
+          // A line that is no answer is no one's.
+        }
+      }
+      if (heard.length > MAX_OUTPUT) heard = "";
+    });
+    child.on("error", (e) => over(`cannot run tiles: ${why(e)}`));
+    child.on("close", () => over("tiles gave no answer"));
+    child.stdin!.on("error", () => {});
+    line = mine;
+    return mine;
+  };
+  return {
+    /** Calls `tool` with `args`; never throws. */
+    call(tool: string, args: unknown, drew: string[], signal?: AbortSignal): Promise<PaneAnswer> {
+      return new Promise((resolve) => {
+        if (signal?.aborted) return resolve({ ok: false, text: "The operation was aborted" });
+        const { child, waiting } = line ?? start();
+        n += 1;
+        const mine = n;
+        const done = (answer: PaneAnswer) => {
+          signal?.removeEventListener("abort", aborted);
+          if (waiting.size === 0) hold(child, false);
+          resolve({ ok: answer.ok, text: answer.text.split("\n").map(clean).join("\n") });
+        };
+        // The pane a stopped call was opening may still open; the next call
+        // reads it.
+        const aborted = () => {
+          waiting.delete(mine);
+          done({ ok: false, text: "The operation was aborted" });
+        };
+        signal?.addEventListener("abort", aborted, { once: true });
+        waiting.set(mine, done);
+        hold(child, true);
+        called = true;
+        child.stdin!.write(`${JSON.stringify({ n: mine, tool, arguments: args ?? {}, drew })}\n`);
+      });
+    },
+    /** Tells a running command that another session began: from then on it
+     * reads no pane and tells nothing picked before, until this session
+     * opens one. A command not running is not started for it, and one told
+     * already, with no call since, is not told again. */
+    newSession() {
+      if (!called) return;
+      called = false;
+      line?.child.stdin!.write(`${JSON.stringify(NEW_SESSION)}\n`);
+    },
+    /** Ends a running command, which ends when its input does. */
+    end() {
+      line?.child.stdin!.end();
+    },
+  };
+}
+
+/** Where this Pi process keeps its one pane command. */
+const KEPT = Symbol.for("tiles.pi.paneSession");
+
+/** The pane command of this Pi process (ADR-213). Pi runs this file again,
+ * as a module it has not loaded, for each new, resumed or forked session,
+ * so a command kept by one run of it would be lost to the next, whose first
+ * card would open a second split. It is kept on the process instead, under
+ * the `tiles`, the arguments and the variables that start it: the run after
+ * takes the one running, told that a session began, and one listed
+ * otherwise ends the one before it. */
+export function keptPaneSession(spec: ToolSpec, command: string[]): ReturnType<typeof paneSession> {
+  const key = JSON.stringify([spec.tiles, command, spec.env]);
+  const holder = globalThis as { [KEPT]?: { key: string; pane: ReturnType<typeof paneSession> } };
+  const kept = holder[KEPT];
+  if (kept?.key === key) {
+    kept.pane.newSession();
+    return kept.pane;
+  }
+  kept?.pane.end();
+  const pane = paneSession(spec, command);
+  holder[KEPT] = { key, pane };
+  return pane;
+}
+
 /** Runs `tiles theme`, or `tiles theme <name>` when `name` is not blank,
  * and gives what it printed: the list or the confirmation, or its refusal. */
 export function runTheme(spec: ToolSpec, name: string): Promise<{ ok: boolean; text: string }> {
@@ -460,9 +644,11 @@ function sent(lines: string[]): { cols: number; iterm: boolean } | null {
   return cols >= 1 && cols <= 255 ? { cols, iterm: kitty === null } : null;
 }
 
-/** Whether Pi drew this row with a picture, kitty's or iTerm2's. */
-function isImageRow(row: string): boolean {
-  return row.includes("\u001b_G") || row.includes("\u001b]1337;File=");
+/** Whether Pi drew this row with a picture, kitty's or iTerm2's, by how the
+ * row starts, as `sent` reads it: iTerm2's row holds the picture's whole
+ * base64, which a search of the row would read on every frame. */
+export function isImageRow(row: string): boolean {
+  return /^(?:\u001b\[\d+A)?\u001b(?:_G|\]1337;File=)/.test(row);
 }
 
 /** A saved card as pi-tui's Image, no taller than the window's share, read on
@@ -470,8 +656,10 @@ function isImageRow(row: string): boolean {
  * Pi's own, and the cap never raises Pi's bound. A card the cap draws under
  * MIN_COLS wide is `short`'s text instead. A resize changes the options of
  * the one Image, so Pi keeps its one picture. `inset` columns of the pane are
- * left, as Pi's panel leaves where this stands outside it. */
+ * left, as Pi's panel leaves where this stands outside it. `drew` names what
+ * it was made from, so a redraw of the same card can keep it. */
 class CardImage extends Image {
+  readonly drew: { key: string; theme: Theme };
   #options: { maxWidthCells: number; maxHeightCells?: number };
   #cols: number;
   #short: (width: number) => string[];
@@ -480,9 +668,17 @@ class CardImage extends Image {
    * took, until Pi's next invalidate(). */
   #fits = new Map<number, { rows: number; cap?: number; cols: number }>();
 
-  constructor(data: string, fallbackColor: (s: string) => string, cols: number, short: (width: number) => string[], inset: number) {
+  constructor(
+    drew: { key: string; theme: Theme },
+    data: string,
+    fallbackColor: (s: string) => string,
+    cols: number,
+    short: (width: number) => string[],
+    inset: number,
+  ) {
     const options = { maxWidthCells: cols };
     super(data, "image/png", { fallbackColor }, options);
+    this.drew = drew;
     this.#options = options;
     this.#cols = cols;
     this.#short = short;
@@ -550,11 +746,16 @@ class CardImage extends Image {
 /** What the text in place of a card says under its title. */
 const TOO_SHORT = "Window too short for this card.";
 
-/** `text` cleaned and cut to `width` columns, ending in an ellipsis where it
- * is cut and the width is at least three columns. */
+/** `text` cleaned and cut to `width` columns as `fit` cuts it, ending in an
+ * ellipsis where it is cut and the width is at least three columns. The
+ * ellipsis follows the last character shown, past any space before it, and
+ * comes before the theme's codes that close the cut text's style. */
 function elided(text: string, width: number): string {
   const cut = fit(text, width);
-  return width < 3 || cut === clean(text) ? cut : `${fit(text, width - columns("\u2026")).trimEnd()}\u2026`;
+  if (width < 3 || cut === fit(text, Infinity)) return cut;
+  const shown = fit(text, width - columns("\u2026"));
+  const tail = /(?:\s|\u001b\[[0-9;:]*m)*$/.exec(shown)?.[0] ?? "";
+  return `${shown.slice(0, shown.length - tail.length)}\u2026${tail.replace(/\s/g, "")}`;
 }
 
 /** The text in place of a card the window is too short for, within `width`
@@ -617,11 +818,12 @@ function piDrawsPictures(): boolean {
   return typeof capabilities !== "function" || Boolean(capabilities().images);
 }
 
-/** A one-line pi-tui component: render(width) returns the lines. The
- * caller cleans the untrusted parts before the theme styles them. */
+/** A one-line pi-tui component: render(width) returns the lines, cut with
+ * an ellipsis as the text in place of a card is. The caller cleans the
+ * untrusted parts before the theme styles them. */
 export function line(text: string) {
   return {
-    render: (width: number) => [fit(text, Math.max(0, width))],
+    render: (width: number) => [elided(text, Math.max(0, width))],
     invalidate: () => {},
   };
 }
@@ -645,6 +847,8 @@ interface RenderContext {
   isPartial?: boolean;
   isError?: boolean;
   outputPad?: unknown;
+  /** What this renderer returned last for the row, from Pi 1.7.0 on. */
+  lastComponent?: unknown;
 }
 
 /** The columns Pi's panel takes on each side: the user's `outputPad` where
@@ -697,6 +901,9 @@ export default function tiles(pi: any, spec?: ToolSpec) {
   }
   const omni = { allowed: false };
   const warehouse = { allowed: false };
+  // The cards this session's chart tool drew, each with its call: the ones a
+  // pane may open, and what such a pane would fetch again (ADR-213).
+  const drew = new Map<string, unknown>();
   // Pi 1.0.0's fullscreen walk crops a picture whose first rows have scrolled
   // off only where the rows under it are empty, and its tool panel pads each
   // row. 1.7.0's skips padded rows, and its regular mode crops nothing
@@ -720,7 +927,9 @@ export default function tiles(pi: any, spec?: ToolSpec) {
         (await approveOmni(params, ctx, omni, process.env, signal)) ??
         (await approveWarehouse(params, ctx, warehouse, process.env, signal));
       if (refused !== null) return toolResult({ ok: false, error: refused });
-      return toolResult(await runTiles(spec, params, signal));
+      const outcome = await runTiles(spec, params, signal);
+      if (outcome.ok && typeof outcome.card === "string") noteDrawn(drew, outcome.card, params);
+      return toolResult(outcome);
     },
     renderCall(args: { title?: unknown; form?: unknown }, theme: Theme, context?: RenderContext) {
       if (context?.state) delete context.state.tilesPanel;
@@ -758,15 +967,24 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       // companion window, so the result's line stands there instead. Rex
       // gets the text route too, and pi-tui draws kitty pictures there.
       if (spec.env.TILES_DRAW === "text" && !piDrawsPictures()) return said(line(theme.fg("dim", first)));
-      const data = readCard(png);
-      if (data === null) return said(line(theme.fg("dim", first)));
+      const file = stamp(png);
+      if (file === null) return said(line(theme.fg("dim", first)));
       const cols = Math.min(255, Math.max(1, Math.round(Number(result.details?.cols) || 60)));
       const title = result.details?.title;
       const name = (typeof title === "string" && clean(title).trim()) || first;
-      const short = (width: number) => tooShort(name, theme, width);
       // Pi's panel takes its padding from each side of what it holds.
       const inset = context?.state?.tilesPanel === undefined ? 0 : 2 * padOf(context);
-      return new CardImage(data, (s: string) => theme.fg("toolOutput", s), cols, short, inset);
+      // Pi redraws a row by calling this again with what it returned last; the
+      // same card, file and place keep that one picture, which follows the
+      // window's share itself, so the file is not read again nor a new
+      // picture sent.
+      const drew = { key: JSON.stringify([png, file, cols, name, inset]), theme };
+      const last = context?.lastComponent;
+      if (last instanceof CardImage && last.drew.key === drew.key && last.drew.theme === theme) return last;
+      const data = readCard(png);
+      if (data === null) return said(line(theme.fg("dim", first)));
+      const short = (width: number) => tooShort(name, theme, width);
+      return new CardImage(drew, data, (s: string) => theme.fg("toolOutput", s), cols, short, inset);
     },
   };
   if (ownShell) {
@@ -806,6 +1024,38 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       },
     });
   }
+  // The pane's tools, where this build of tiles has the pane (ADR-213).
+  const listed = spec.pane;
+  const paneTools = listed && Array.isArray(listed.tools) && Array.isArray(listed.command) ? listed.tools : [];
+  const pane = paneTools.length > 0 ? keptPaneSession(spec, listed!.command) : null;
+  for (const tool of paneTools) {
+    pi.registerTool({
+      name: tool.name,
+      label: tool.label,
+      description: tool.description,
+      // Pi lists a tool for its model up front only by this line.
+      promptSnippet: `${tool.name}: ${tool.label}`,
+      parameters: tool.inputSchema,
+      async execute(_id: string, params: unknown, signal: AbortSignal | undefined, _update?: unknown, ctx?: AskContext) {
+        // A pane asks its card's source for the rows again, so a tool that
+        // does more than read asks as that card's chart call did, unless
+        // the user allowed it for the session.
+        const card = (params as { card?: unknown } | null)?.card;
+        const call = typeof card === "string" ? drew.get(card) : undefined;
+        if (tool.readOnly !== true && call !== undefined) {
+          const refused =
+            (await approveOmni(call, ctx, omni, process.env, signal)) ??
+            (await approveWarehouse(call, ctx, warehouse, process.env, signal));
+          if (refused !== null) return lookupResult({ ok: false, text: refused });
+        }
+        return lookupResult(await pane!.call(tool.tool, params, [...drew.keys()], signal));
+      },
+      renderCall(args: { card?: unknown } | null, theme: Theme) {
+        const card = typeof args?.card === "string" ? ` \u00b7 ${clean(args.card).slice(0, 40)}` : "";
+        return line(`${theme.fg("toolTitle", theme.bold("tiles "))}${theme.fg("muted", `${clean(tool.label)}${card}`)}`);
+      },
+    });
+  }
   pi.registerCommand("theme", {
     description: "List Tiles' card themes, or switch to one",
     async handler(args: string, ctx: { ui: { notify: (message: string, type?: "info" | "error") => void } }) {
@@ -813,10 +1063,14 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       ctx.ui.notify(result.text, result.ok ? "info" : "error");
     },
   });
-  // A new, resumed or forked session asks again.
+  // A new, resumed or forked session asks again, and opens and reads only
+  // the cards it draws itself; its first takes the split of the pane the
+  // session before it opened.
   pi.on("session_start", () => {
     omni.allowed = false;
     warehouse.allowed = false;
+    drew.clear();
+    pane?.newSession();
   });
   pi.on("before_agent_start", (event: { systemPromptOptions: { sections: Record<string, string> } }) => {
     event.systemPromptOptions.sections.tiles = spec.instructions;

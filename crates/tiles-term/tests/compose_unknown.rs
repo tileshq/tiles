@@ -2,7 +2,6 @@
 //! first round: Konsole 23.08.5 (kitty graphics and sixel: the cut route),
 //! from its own answers and an `OpenCode` session recorded in it (paths and
 //! ids written over), and a terminal that answers sixel only.
-#![cfg(feature = "compose")]
 
 mod replay;
 

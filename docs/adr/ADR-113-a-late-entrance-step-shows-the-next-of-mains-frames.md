@@ -1,6 +1,6 @@
 # ADR-113: On the composed screen a late entrance step shows the next of main's frames, and the frames after it are put back
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making, a write that lands late or a loop woken late is put back however long, not gone on by the clock; only a session suspended is the loop away
+- Status: Accepted; amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making, a write that lands late or a loop woken late is put back however long, not gone on by the clock; only a session suspended is the loop away
 - Date: 2026-12-02
 - Decision: When an entrance step comes later than its time, the composed screen shows the frame after the one shown, never past the next of main's frames, and puts the rest of the entrance back by as much; a step later than the whole entrance goes on by the clock
 
@@ -21,5 +21,5 @@ The entrance asked for is main's entrance, frame for frame and on time, in every
 ## Consequences
 
 - An entrance with late steps ends later than main's by as much as its steps were late; an entrance with none is unchanged, frame for frame and on main's times.
-- Main's own painter outside the composed screen (`crates/tiles-cli/src/wrap/paint.rs`) is unchanged: its late tick still skips (ADR-030).
+- Main's own painter outside the composed screen (`crates/tiles-cli/src/wrap/paint.rs`) is unchanged: its late tick still skips (ADR-030). (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter was removed with the older path in pull request 271, so no path outside the composed screen remains.)
 - `crates/tiles-term/tests/compose_entrance.rs` holds the loop as the live runs recorded it, on every route at 50 ms and at 60 fps (`a_late_frame_keeps_every_one_of_mains_frames`). `crates/tiles-term/src/compose/scene_tests.rs` plays a late step frame after frame (`a_late_frame_shows_the_next_frame_and_each_after_it_its_time`); its tests that jumped from a reveal to the settled card now wake at each step, as the pipe's due time does.

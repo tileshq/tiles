@@ -488,7 +488,6 @@ fn reduced_board_fades_in_place(engine: &Engine, theme: Theme) {
     assert_eq!(frames.len(), 3);
 
     // The invisible screen's: one entrance for the whole row, no stagger.
-    #[cfg(feature = "compose")]
     {
         assert_eq!(engine.board_frame_count(&two, Entrance::Whole), 10);
         let frames = engine.board_entrance(&two, 1.0, Entrance::Whole).unwrap();
@@ -546,7 +545,6 @@ fn board_starts_are_whole_ticks_within_200_ms() {
 /// At 60 fps (ADR-104) a board's entrance is drawn three frames to each of
 /// main's 50 ms, over main's time: every third frame is main's own, byte for
 /// byte, so the terminal can be sent main's first and play them alone.
-#[cfg(feature = "compose")]
 #[test]
 fn an_entrance_at_60_fps_holds_mains_frames_byte_for_byte() {
     let engine = Engine::new().unwrap();

@@ -61,7 +61,7 @@ pub(super) fn shares(c: &mut Ctx) -> f32 {
             _ => 0.0,
         }
     };
-    if let Some(named) = series_hl.iter().position(|h| *h) {
+    if let Some(named) = series.iter().position(|s| c.leads(s)) {
         let mut order: Vec<usize> = (0..xs.len()).collect();
         order.sort_by(|a, b| share(&grid[*b], named).total_cmp(&share(&grid[*a], named)));
         xs = order.iter().map(|&i| xs[i].clone()).collect();
@@ -85,7 +85,12 @@ pub(super) fn shares(c: &mut Ctx) -> f32 {
     let inner = c.t.marks.band_padding_inner;
     let outer = c.t.marks.band_padding_outer;
     let span_of = |step: f32| step * (f(xs.len()) - inner + 2.0 * outer);
-    let step = c.t.marks.row_step.max(SHARES_HEIGHT / span_of(1.0));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(
+        closest.max(SHARES_HEIGHT / span_of(1.0)),
+        span_of(1.0),
+        closest,
+    );
     let top = c.top + PAD + legend;
     let span = span_of(step);
     let band = Band::new(xs.len(), top, top + span, inner, outer);

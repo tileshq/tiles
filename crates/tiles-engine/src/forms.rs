@@ -61,9 +61,11 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
     ("donut", crate::seal::sealed!("forms/donut.json")),
+    ("matrix", crate::seal::sealed!("forms/matrix.json")),
     ("timeline", crate::seal::sealed!("forms/timeline.json")),
     ("table", crate::seal::sealed!("forms/table.json")),
     ("band-line", crate::seal::sealed!("forms/band-line.json")),
+    ("flow", crate::seal::sealed!("forms/flow.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -132,12 +134,16 @@ pub enum Layout {
     /// A middle line over time inside a darker inner band and a lighter
     /// outer band, from percentiles or from one row per value.
     BandLine,
+    /// Nodes in two to four stages joined by ribbons as thick as the
+    /// count that flows between them.
+    Flow,
 }
 
 impl Layout {
     /// The roles this layout reads, with kind and whether a form must
     /// require them.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // One arm per layout's roles.
     pub fn roles(self) -> &'static [(&'static str, RoleKind, bool)] {
         use RoleKind::{Category, Number};
         match self {
@@ -235,6 +241,12 @@ impl Layout {
                 ("end", Category, true),
                 ("progress", Number, false),
             ],
+            Layout::Flow => &[
+                ("x", Category, true),
+                ("to", Category, true),
+                ("y", Number, true),
+                ("label", Category, false),
+            ],
         }
     }
 
@@ -250,6 +262,7 @@ impl Layout {
             Layout::Heatmap => &["x", "row"],
             Layout::Line | Layout::Grouped | Layout::BarLine => &["series", "x"],
             Layout::Scatter => &["label"],
+            Layout::Flow => &["label", "x", "to"],
             Layout::Columns
             | Layout::Bars
             | Layout::Lollipop
@@ -318,6 +331,14 @@ pub struct Options {
     /// at each highlighted period, which the approved card leaves unwritten.
     #[serde(default)]
     pub label_highlight: bool,
+    /// The matrix variant of the heatmap: column names above the grid,
+    /// every cell's value written when every one fits its cell (else the
+    /// named cells' values over a key, in the headline's two figures where
+    /// the full value does not fit; a named cell too small for those is
+    /// ringed, and the key reads its shade), a missing cell left empty and a
+    /// ring round each named cell (ADR-166).
+    #[serde(default)]
+    pub matrix: bool,
 }
 
 /// How wide a card of the form wants to be, in terminal columns: `min`, plus
@@ -405,6 +426,46 @@ impl Form {
     #[must_use]
     pub fn is_scorecard(&self) -> bool {
         self.layout == Layout::Kpi
+    }
+
+    /// Whether the form is a table, whose columns must fit side by side
+    /// (ADR-168): a row of cards cannot draw it under its own minimum.
+    #[must_use]
+    pub fn is_table(&self) -> bool {
+        self.layout == Layout::Table
+    }
+
+    /// Whether the form draws a measure along its periods as a line, the
+    /// kind of chart a dashboard on the pane puts under its scorecards
+    /// (ADR-204).
+    #[must_use]
+    pub fn is_trend(&self) -> bool {
+        matches!(
+            self.layout,
+            Layout::Line | Layout::Multiples | Layout::BandLine | Layout::BarLine
+        )
+    }
+
+    /// Whether the form is drawn on a plot of the theme's plot height,
+    /// which a pane may shorten to fit its page ([`crate::Align::shorter`]):
+    /// the charts with a value axis, and bars and dots, whose few rows fill
+    /// that height.
+    #[must_use]
+    pub fn has_plot(&self) -> bool {
+        matches!(
+            self.layout,
+            Layout::Columns
+                | Layout::Line
+                | Layout::Stacked
+                | Layout::Grouped
+                | Layout::Waterfall
+                | Layout::Slope
+                | Layout::Scatter
+                | Layout::BarLine
+                | Layout::BandLine
+                | Layout::Bars
+                | Layout::Dots
+        )
     }
 
     /// Whether the form colours the values `highlight` names; a big number
@@ -542,14 +603,19 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
         "it splits a whole into two to five parts",
     ),
     (
-        &["heatmap", "heat-map", "matrix", "cohort"],
+        &["heatmap", "heat-map"],
         "calendar-heatmap",
         "it shades one value by row and column",
     ),
     (
-        &["sankey", "flow", "alluvial"],
-        "funnel",
-        "it counts what is left at each step",
+        &["cohort"],
+        "matrix",
+        "it writes each value where a row and a column meet",
+    ),
+    (
+        &["sankey", "alluvial"],
+        "flow",
+        "it draws how counts split through two to four stages",
     ),
     (
         &["gantt"],
@@ -661,6 +727,52 @@ mod tests {
         for (f, (file, _)) in forms.iter().zip(EMBEDDED) {
             assert_eq!(f.name, *file);
         }
+    }
+
+    /// A scorecard among other cards writes its change against the row
+    /// before the last and names that row: months name the month before,
+    /// quarters the quarter before. Asked for the change over a quarter, a
+    /// model sent twelve months and wrote a dashboard note of September
+    /// against December over scorecards that each said "vs Nov".
+    #[test]
+    fn a_scorecard_among_other_cards_names_the_row_before_the_last() {
+        let engine = crate::Engine::new().unwrap();
+        let against = |periods: &[&str]| {
+            let rows: Vec<String> = periods
+                .iter()
+                .zip(0_u32..)
+                .map(|(period, i)| {
+                    format!(
+                        r#"{{"period":"{period}","revenue":{}}}"#,
+                        368_000 + 4_000 * i
+                    )
+                })
+                .collect();
+            let json = format!(
+                r#"{{"v":1,"form":"big-number","title":"Revenue","unit":"usd",
+                "claim":{{"kind":"trend","tone":"good"}},
+                "fields":{{"x":"period","y":"revenue"}},
+                "data":{{"rows":[{}]}}}}"#,
+                rows.join(",")
+            );
+            let intent = tiles_intent::parse(&json).unwrap();
+            let among = crate::Align {
+                compact: true,
+                among: true,
+                ..crate::Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &crate::Options::default(), among)
+                .unwrap();
+            scene
+                .items
+                .iter()
+                .filter_map(|i| i.text().map(|t| t.trim().to_string()))
+                .filter(|t| t.starts_with("vs "))
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(against(&["Sep", "Oct", "Nov", "Dec"]), ["vs Nov"]);
+        assert_eq!(against(&["Mar", "Jun", "Sep", "Dec"]), ["vs Sep"]);
     }
 
     /// Each nearest form is a form the build embeds and no listed kind is
