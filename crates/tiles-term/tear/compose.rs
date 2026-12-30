@@ -1480,6 +1480,43 @@ mod tests {
         }
     }
 
+    /// A card shown ahead at 0 ms, within [`REDRAW`] of the window's word
+    /// of a resize, then the person's wheel at 1000 ms with nothing more
+    /// typed: the redraw time is over by then, so the wheel's change in
+    /// view is the block growing and the stall is [`MOST`] after it, at
+    /// 5000 ms, not 4000 ms. It fails if the window a resize gives the
+    /// card's first frame is stretched past [`REDRAW`], in the scene or in
+    /// the check, and a random trial seldom builds this sequence.
+    #[test]
+    fn a_wheel_after_the_redraw_time_of_a_resize_at_a_cards_first_frame_moves_the_stall() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 15 },
+            ScreenAction::Word { ms: 0 },
+            ScreenAction::Type { ms: 0, chars: 10 },
+        ]);
+        assert!(s.card_shown(), "the card shown ahead at 0 ms");
+        for a in [
+            ScreenAction::Wheel { ms: 1000, by: 1 },
+            ScreenAction::Look { ms: 3990 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert_eq!(ms(s.now), 4990);
+        assert!(!s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+        s.act(&ScreenAction::Look { ms: 20 })
+            .expect("the trial's looks pass");
+        assert!(s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its
