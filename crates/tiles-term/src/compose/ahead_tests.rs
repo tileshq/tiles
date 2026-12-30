@@ -1056,7 +1056,7 @@ fn a_wheeled_view_keeps_the_card_under_its_line_or_off_with_it() {
         .make_ahead(&view(0), 50, &mut card, at(0))
         .expect("made");
     stands_under(&made, "     Here it is.");
-    scene.wheel(at(100));
+    scene.wheel_over(&view(0), 50, at(100));
     // The conversation moved down by two: its line is lower, the card
     // under it.
     let made = scene
@@ -1065,9 +1065,9 @@ fn a_wheeled_view_keeps_the_card_under_its_line_or_off_with_it() {
     stands_under(&made, "     Here it is.");
     // Its line under the view: the card is off with it, not under the
     // view's last line, however long the person reads there.
-    scene.wheel(at(800));
+    scene.wheel_over(&view(2), 50, at(800));
     assert_eq!(scene.make_ahead(&view(4), 50, &mut card, at(950)), None);
-    scene.wheel(at(1100));
+    scene.wheel_over(&view(4), 50, at(1100));
     for ms in [1250, 2000, 3000] {
         assert_eq!(
             scene.make_ahead(&view(8), 50, &mut card, at(ms)),
@@ -1076,7 +1076,7 @@ fn a_wheeled_view_keeps_the_card_under_its_line_or_off_with_it() {
         );
     }
     // Back at the bottom, the card is back in its place.
-    scene.wheel(at(3100));
+    scene.wheel_over(&view(8), 50, at(3100));
     let made = scene
         .make_ahead(&view(0), 50, &mut card, at(3250))
         .expect("made");
@@ -1103,10 +1103,10 @@ fn a_line_finished_after_the_wheel_is_the_end_again() {
         .make_ahead(&opencode(&writing, 0, true), 50, &mut card, at(0))
         .expect("made");
     stands_under(&made, "     Here it");
-    scene.wheel(at(100));
+    scene.wheel_over(&opencode(&writing, 0, true), 50, at(100));
     let up = opencode(&writing, 4, true);
     assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
-    scene.wheel(at(300));
+    scene.wheel_over(&up, 50, at(300));
     for ms in [450, 1200] {
         let made = scene
             .make_ahead(&opencode(&written, 0, true), 50, &mut card, at(ms))
@@ -1141,11 +1141,11 @@ fn a_line_written_at_the_view_s_end_ends_the_wheel() {
     scene
         .make_ahead(&opencode(&before, 0, true), 50, &mut card, at(0))
         .expect("made");
-    scene.wheel(at(100));
+    scene.wheel_over(&opencode(&before, 0, true), 50, at(100));
     let up = opencode(&before, 4, true);
     assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
     // Back down, past a screen the agent wrote: its old end is gone.
-    scene.wheel(at(400));
+    scene.wheel_over(&up, 50, at(400));
     let down = opencode(&more(20), 0, true);
     assert_eq!(scene.make_ahead(&down, 50, &mut card, at(550)), None);
     let made = scene
@@ -1183,7 +1183,7 @@ fn a_card_off_the_view_stops_no_card_after_it() {
             .expect("made");
         stands_under(&made, "     I could not finish.");
     }
-    scene.wheel(at(1200));
+    scene.wheel_over(&opencode(&all, 0, false), 50, at(1200));
     let made = scene
         .make_ahead(&opencode(&all, 2, false), 50, &mut card, at(1350))
         .expect("made");
@@ -1216,14 +1216,14 @@ fn a_card_due_while_the_view_is_up_waits_for_the_bottom() {
         scene.make_ahead(&opencode(&all, 0, true), 50, &mut card, at(0)),
         None
     );
-    scene.wheel(at(100));
+    scene.wheel_over(&opencode(&all, 0, true), 50, at(100));
     let up = opencode(&all, 4, true);
     assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
     scene.expect(CARD);
     for ms in [300, 2000] {
         assert_eq!(scene.make_ahead(&up, 50, &mut card, at(ms)), None, "{ms}");
     }
-    scene.wheel(at(2100));
+    scene.wheel_over(&up, 50, at(2100));
     let made = scene
         .make_ahead(&opencode(&all, 0, true), 50, &mut card, at(2250))
         .expect("made");

@@ -829,7 +829,7 @@ pub struct Scene {
     /// one before it; with the lines each stands under since the agent's
     /// turn ended with no block, and since when; and whether its block's
     /// rows have been on the agent's screen.
-    dues: VecDeque<(CardId, Option<(Anchor, Duration)>, Typed)>,
+    dues: VecDeque<DueCard>,
     /// The agent's row under each row of the grid made ahead; empty when
     /// the agent's own grid was arranged.
     made: Vec<Option<u16>>,
@@ -1236,6 +1236,20 @@ impl Scene {
         self.ahead_wheeled = true;
     }
 
+    /// The person wheeled the agent's view at `now`, its `grid` as it stood
+    /// before the agent moved it, its conversation left of `edge`: the
+    /// conversation's end then is the line a card stands under until the
+    /// view is back. Frames with no card due and no wheel take no end
+    /// ([`Scene::make_ahead`]); this takes it.
+    pub fn wheel_over(&mut self, grid: &Grid, edge: u16, now: Duration) {
+        if self.ahead_on && !self.ahead_wheeled {
+            let end = made_ahead::end_of(grid, edge);
+            self.view_end.clone_from(&end);
+            self.at_end = end;
+        }
+        self.wheel(now);
+    }
+
     /// Whether the last frame held lines under a block that has just ended
     /// ([`SETTLE`]), or a block under which the agent drew text in its hold,
     /// a question as like as not: one is drawn before a key goes to the
@@ -1285,33 +1299,24 @@ impl Scene {
         if !self.ahead_on {
             return None;
         }
-        // The person wheeled the agent's view: until the line the
-        // conversation ended with is on it again, or the agent writes at
-        // the view's end, the view's last line is not the conversation's
-        // end.
-        let end = made_ahead::end_of(grid, edge);
-        let back = self
-            .at_end
-            .as_ref()
-            .is_none_or(|end| made_ahead::shows(grid, edge, end));
-        let written = end != self.view_end;
-        if (back || written) && !follows(self.wheel, now) {
-            self.ahead_wheeled = false;
+        // No card due and the view not wheeled: nothing to follow, and no
+        // cost on the frames of a session with no chart. A wheel takes the
+        // conversation's end itself ([`Scene::wheel_over`]).
+        if self.dues.is_empty() && !self.ahead_wheeled && !follows(self.wheel, now) {
+            self.at_end = None;
+            self.view_end = None;
+            return None;
         }
-        self.view_end.clone_from(&end);
-        if !self.ahead_wheeled {
-            self.at_end = end;
-        }
+        let wheeled = self.follow_end(grid, edge, now);
         if self.dues.is_empty() {
             return None;
         }
-        let wheeled = self.ahead_wheeled && !back;
         let look = super::frame::read(grid, edge, card);
         self.learn(grid, &look);
         let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
         let mut after = None;
         let mut i = 0;
-        while let Some((due, kept, typed)) = self.dues.get(i).cloned() {
+        while let Some((due, kept, _)) = self.dues.get(i).cloned() {
             let id = format!("{due:06x}");
             let Some(found) = card(&id) else {
                 self.dues.remove(i);
@@ -1322,28 +1327,17 @@ impl Scene {
                 id,
                 rows: found.rows,
             };
-            // A card whose block's rows have been on the agent's screen
-            // stands with them, never again at the conversation's end:
-            // while none is there (a block stopped part-way, gone off the
-            // top), it is off the view with them; gone for [`TURN_IDLE`]
-            // with no wheel to bring them back, it is due no more.
             let on = look
                 .blocks
                 .iter()
                 .any(|b| b.card.is_some_and(|c| c.id == due.card));
-            let typed = match (on, typed) {
-                (true, _) => Typed::On,
-                (false, Typed::On) => Typed::Off(now),
-                (false, typed) => typed,
-            };
-            self.dues[i].2 = typed;
-            if let Typed::Off(since) = typed {
-                if !wheeled && !follows(self.wheel, now) && now >= since + TURN_IDLE {
-                    self.dues.remove(i);
-                } else {
+            match self.off_with_its_rows(i, on, wheeled, now) {
+                Some(true) => {
                     i += 1;
+                    continue;
                 }
-                continue;
+                Some(false) => continue,
+                None => {}
             }
             let anchor = kept
                 .as_ref()
@@ -1406,6 +1400,58 @@ impl Scene {
         let (grid, order) = made?;
         self.made = order;
         Some(grid)
+    }
+
+    /// Due card `i`, its block's rows on the agent's screen or not (`on`):
+    /// a card whose rows have been seen stands only with them, never again
+    /// at the conversation's end. With none on the screen (a block stopped
+    /// part-way, its rows gone off the top) it is off the view with them,
+    /// `Some(true)`; gone for [`TURN_IDLE`] with no wheel to bring them
+    /// back, it is due no more, taken out, `Some(false)`.
+    fn off_with_its_rows(
+        &mut self,
+        i: usize,
+        on: bool,
+        wheeled: bool,
+        now: Duration,
+    ) -> Option<bool> {
+        let typed = match (on, self.dues[i].2) {
+            (true, _) => Typed::On,
+            (false, Typed::On) => Typed::Off(now),
+            (false, typed) => typed,
+        };
+        self.dues[i].2 = typed;
+        let Typed::Off(since) = typed else {
+            return None;
+        };
+        if !wheeled && !follows(self.wheel, now) && now >= since + TURN_IDLE {
+            self.dues.remove(i);
+            return Some(false);
+        }
+        Some(true)
+    }
+
+    /// Follows the conversation's end on the agent's `grid`, left of
+    /// `edge`, at `now`: whether the person's wheel has the view off it.
+    /// Until the line the conversation ended with is on the view again, or
+    /// the agent writes at the view's end, the view's last line is not the
+    /// conversation's end.
+    fn follow_end(&mut self, grid: &Grid, edge: u16, now: Duration) -> bool {
+        let end = made_ahead::end_of(grid, edge);
+        let back = !self.ahead_wheeled
+            || self
+                .at_end
+                .as_ref()
+                .is_none_or(|end| made_ahead::shows(grid, edge, end));
+        let written = end != self.view_end;
+        if (back || written) && !follows(self.wheel, now) {
+            self.ahead_wheeled = false;
+        }
+        self.view_end.clone_from(&end);
+        if !self.ahead_wheeled {
+            self.at_end = end;
+        }
+        self.ahead_wheeled && !back
     }
 
     /// How the agent laid out the block typed from its first row on
@@ -3396,6 +3442,11 @@ fn kept(
     };
     next.min(picks)
 }
+
+/// A due card: its id, the line it stands under since the agent's turn
+/// ended with no block and since when, and whether its block's rows have
+/// been on the agent's screen.
+type DueCard = (CardId, Option<(Anchor, Duration)>, Typed);
 
 /// Whether the rows of a due card's block have been on the agent's screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

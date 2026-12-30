@@ -509,7 +509,8 @@ impl Pipe {
     /// The person's wheel went to the agent, which asked for the mouse: a
     /// held block's rows that go soon after are that wheel's.
     pub fn wheel(&mut self, now: Duration) {
-        self.scene.wheel(now);
+        let edge = self.body.edge();
+        self.scene.wheel_over(&self.body.grid, edge, now);
     }
 
     /// Whether a key typed while the last frame is written waits for its

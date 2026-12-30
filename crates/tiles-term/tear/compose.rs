@@ -1042,7 +1042,10 @@ impl Screen {
                 if self.agent.begun() {
                     self.labels.push("wheeled-over-a-block");
                 }
-                self.scene.wheel(self.now);
+                // As the pipe tells it: the grid before the agent moves
+                // its view.
+                let grid = self.term.grid();
+                self.scene.wheel_over(&grid, self.term.cols, self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
                 self.draw();
