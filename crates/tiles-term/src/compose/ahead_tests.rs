@@ -616,6 +616,66 @@ fn a_card_whose_line_went_off_the_top_is_gone() {
     assert!(matches!(made, Err(Refuse::Gone)), "{made:?}");
 }
 
+/// The agent writes on the line its card stands under after a second with
+/// no sign of work, so that the turn was taken for ended: the line is the
+/// one the card stood under, written on, and the card stays under it. Were
+/// it dropped there, a hold begun with the block's first row on that frame
+/// laid the agent's rows against the card's grid and showed a line twice.
+/// Found by the tear model (`composed-screen`, `OpenCode`, a second's pause
+/// after the first letter of the line over the block).
+#[test]
+fn a_card_stays_under_its_line_written_on_after_its_turn_seemed_to_end() {
+    let foot = ["", "  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"];
+    let opencode = |talk: &[String]| {
+        let mut lines: Vec<&str> = talk.iter().map(String::as_str).collect();
+        lines.extend(foot);
+        screen(58, &lines, 12)
+    };
+    let said = |from: u16| (from..=10).map(|i| format!("  line {i}"));
+    let mut talk: Vec<String> = said(2).collect();
+    talk.push("  H".into());
+    let quiet = opencode(&talk);
+    let first = make(&quiet, &look(&quiet, 58, 6), 58, &due(6), Near::default())
+        .expect("made")
+        .expect("a place");
+    let anchor = first
+        .ended
+        .expect("no sign of work: the turn taken for ended");
+    assert_eq!(anchor, (String::from("line 10"), String::from("H")));
+    let mut talk: Vec<String> = said(3).collect();
+    talk.extend(["  Here is the chart.", "  [t"].map(String::from));
+    let written = opencode(&talk);
+    let made = make(
+        &written,
+        &look(&written, 58, 6),
+        58,
+        &due(6),
+        Near {
+            anchor: Some(&anchor),
+            ..Near::default()
+        },
+    )
+    .expect("made")
+    .expect("a place");
+    let rows = text(&made.grid, 58);
+    let tokens = token_rows(&made.grid, "a1b2c3");
+    assert_eq!(tokens.len(), 6, "{rows:#?}");
+    assert_eq!(
+        line_over(&rows, tokens[0]),
+        Some("  Here is the chart."),
+        "{rows:#?}"
+    );
+    for (i, y) in tokens.iter().enumerate() {
+        let n = u16::try_from(i).unwrap() + 1;
+        assert_eq!(rows[*y], token(n, 6, 2), "{rows:#?}");
+    }
+    let said: Vec<&String> = rows.iter().filter(|r| r.starts_with("  line ")).collect();
+    let mut once = said.clone();
+    once.dedup();
+    assert_eq!(said, once, "{rows:#?}");
+    assert_eq!(rows[10..], text(&written, 58)[10..], "{rows:#?}");
+}
+
 /// The block's first row half typed under the conversation: the rows go
 /// from that row, so the block lands where its card stands. Found by the
 /// tear model (`composed-screen`, Pi, a resize while `[t` was typed).

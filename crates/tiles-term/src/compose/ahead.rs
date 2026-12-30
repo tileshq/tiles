@@ -227,11 +227,15 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 }
 
 /// The lowest row over `top` whose line and the line over it are
-/// `anchor`'s.
+/// `anchor`'s, its line as it was or written on since: an agent that
+/// shows no sign of work for a second and then writes on that line goes
+/// on with it, and the card stays under it.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
-    (0..top)
-        .rev()
-        .find(|y| anchor_of(grid, *y, edge) == *anchor && !blank(grid, *y, edge))
+    let (over, line) = anchor;
+    (0..top).rev().find(|y| {
+        let (o, l) = anchor_of(grid, *y, edge);
+        !blank(grid, *y, edge) && o == *over && l.starts_with(line.as_str())
+    })
 }
 
 /// Row `y` left of `edge` as text, a space for each blank cell.

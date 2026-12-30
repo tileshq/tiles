@@ -1517,6 +1517,44 @@ mod tests {
         assert!(s.notes.contains(&"early: stalled"), "{:?}", s.notes);
     }
 
+    /// `OpenCode`'s card placed at its tool's return, the first letter of the
+    /// line over its block typed, then a second with no sign of work, so
+    /// that the agent's turn seems to have ended, and the rest of that line
+    /// with the block's first characters typed in one look: the card stays
+    /// under the line, written on, and no line shows twice, then or as the
+    /// block is typed whole. tear found it (seed 20261230, trial 206): the
+    /// card was dropped and the hold its block began laid the agent's rows
+    /// against the grid the card had been placed on.
+    #[test]
+    fn a_line_written_on_a_second_after_its_card_was_placed_shows_no_line_twice() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 10,
+                intro: 1,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 3 },
+            ScreenAction::Type {
+                ms: 1000,
+                chars: 21,
+            },
+        ]);
+        assert!(s.card_shown(), "the card stays at its place");
+        for a in [
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Look { ms: 5000 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert!(s.card_shown(), "the card whole on its block");
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its
