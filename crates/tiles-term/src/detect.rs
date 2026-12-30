@@ -982,9 +982,10 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
 /// rest of the shell it was started from (herdr 0.9.5, read in a lab on
 /// 29 December 2026). Ghostty's and Warp's are read by `terminal_from_env`
 /// already; Terminal.app is named last, by the bundle macOS starts its
-/// shells from, since a terminal started from one of them keeps it. herdr answers the terminal's questions itself, so these are all
-/// that names it (ADR-236). Only an unknown terminal no override names, in
-/// a herdr pane, is named so.
+/// shells from, since a terminal started from one of them keeps it. herdr
+/// answers the terminal's questions itself, so these are all that names it
+/// (ADR-236). Only an unknown terminal no override names, in a herdr pane,
+/// is named so.
 fn behind_herdr(
     env: &dyn Fn(&str) -> Option<String>,
     multiplexer: Option<Multiplexer>,
