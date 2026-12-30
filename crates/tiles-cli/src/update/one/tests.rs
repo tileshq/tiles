@@ -900,7 +900,9 @@ fn tap_machine(root: &Path, body: &str) {
 /// Not a check of its own: with `TILES_TEST_TAP` naming a [`tap_machine`]
 /// folder, it runs [`super::tap_updated`] there with this process's
 /// environment, as `tiles update` does, so a test can run it in a process
-/// of its own, with an environment of its own or sent a signal.
+/// of its own, with an environment of its own or sent a signal; then, as
+/// it would start brew, a shell that sends itself `SIGHUP` and writes what
+/// it printed to `hup-after`, `carried on` only when the signal is ignored.
 #[test]
 fn tap_pull_in_a_process_of_its_own() {
     let Some(root) = std::env::var_os("TILES_TEST_TAP").map(PathBuf::from) else {
@@ -913,6 +915,11 @@ fn tap_pull_in_a_process_of_its_own() {
         &|k| std::env::var(k).ok(),
     );
     std::fs::write(root.join("updated"), updated.to_string()).unwrap();
+    let after = std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -HUP $$; echo carried on"])
+        .output()
+        .unwrap();
+    std::fs::write(root.join("hup-after"), after.stdout).unwrap();
 }
 
 /// [`tap_pull_in_a_process_of_its_own`] in `root`, with no `GIT_SSH` or
@@ -995,5 +1002,61 @@ fn an_interrupted_update_stops_the_tap_pull_with_what_it_started() {
         let pid = std::fs::read_to_string(root.join(f)).unwrap();
         assert!(ended(&pid), "{f} {pid} still runs");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A `SIGHUP` ignored on entry, as under `nohup tiles update` over ssh,
+/// stays ignored: one sent while the pull runs neither stops the pull nor
+/// ends `tiles update`, which carries on once the pull ends, and a command
+/// it starts afterwards, as it starts brew, ignores `SIGHUP` too.
+#[test]
+fn a_hangup_ignored_on_entry_stays_ignored_through_the_tap_pull() {
+    let root = scratch("tap-nohup");
+    tap_machine(
+        &root,
+        &format!(
+            "[ \"$3\" = config ] && exit 1\necho $$ > '{0}/git.pid'\nwhile [ ! -e '{0}/release' ]; do sleep 0.05; done",
+            root.display()
+        ),
+    );
+    let cmd = tap_process(&root, &[]);
+    let program = cmd.get_program().to_owned();
+    let args: Vec<_> = cmd.get_args().map(ToOwned::to_owned).collect();
+    let mut nohup = std::process::Command::new("/bin/sh");
+    nohup
+        .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+        .arg(program)
+        .args(args)
+        .envs(cmd.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))))
+        .env_remove("GIT_SSH")
+        .env_remove("GIT_SSH_COMMAND")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut update = nohup.spawn().unwrap();
+    let start = std::time::Instant::now();
+    while !root.join("git.pid").exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the pull did not start"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = rustix::process::Pid::from_raw(update.id().try_into().unwrap()).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::HUP).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let early = update.try_wait().unwrap();
+    std::fs::write(root.join("release"), "").unwrap();
+    let status = update.wait().unwrap();
+    assert_eq!(early, None, "tiles update ended on an ignored SIGHUP");
+    assert!(status.success(), "{status}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("updated")).unwrap(),
+        "true"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("hup-after")).unwrap(),
+        "carried on\n"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -510,8 +510,13 @@ fn tap_ssh(git: &Path, tap: &Path, env: &dyn Fn(&str) -> Option<String>) -> Opti
 /// `within` the whole group is stopped ([`stop_pull`]) and the answer is
 /// `false`. A `SIGINT`, `SIGTERM` or `SIGHUP` while it runs, which the
 /// terminal sends to this process alone, stops the group the same way and
-/// exits as the signal would, 128 plus its number; after the pull those
-/// signals act as they did before it.
+/// exits as the signal would, 128 plus its number, unless this process
+/// ignored it on entry ([`ignored_signals`]), as under `nohup`: such a
+/// signal gets no handler and stays ignored during and after the pull, and
+/// for what this process starts next. After the pull the others terminate
+/// as their default does: signal-hook keeps its handler installed once the
+/// flag is unregistered, and the `register_conditional_default` action,
+/// armed once the pull ends, stays to run that default.
 fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option<String>) -> bool {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use std::os::unix::process::CommandExt as _;
@@ -519,8 +524,10 @@ fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let caught = Arc::new(AtomicUsize::new(0));
     let after = Arc::new(AtomicBool::new(false));
+    let ignored = ignored_signals();
     let flags: Vec<_> = [SIGINT, SIGTERM, SIGHUP]
         .into_iter()
+        .filter(|&signal| u32::try_from(signal - 1).is_ok_and(|bit| (ignored >> bit) & 1 == 0))
         .filter_map(|signal| {
             let value = usize::try_from(signal).ok()?;
             signal_hook::flag::register_conditional_default(signal, Arc::clone(&after)).ok()?;
@@ -568,6 +575,22 @@ fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option
         0 => done,
         signal => std::process::exit(128 + i32::try_from(signal).unwrap_or(0)),
     }
+}
+
+/// The signals this process ignores, bit `n - 1` for signal `n`, as `ps -o
+/// ignored=` prints them on macOS and Linux alike; none when `ps` cannot
+/// say.
+fn ignored_signals() -> u64 {
+    Command::new("/bin/ps")
+        .args(["-o", "ignored=", "-p"])
+        .arg(std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| u64::from_str_radix(String::from_utf8_lossy(&o.stdout).trim(), 16).ok())
+        .unwrap_or(0)
 }
 
 /// Stops the pull `child`, the leader of its own process group: the whole
