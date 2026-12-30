@@ -232,8 +232,9 @@ pub struct Precut {
     doomed: Vec<Doomed>,
     /// The loop's clock.
     now: Duration,
-    /// The last picture of each card on screen, sent again while it moves.
-    cuts: BTreeMap<CardId, (Cut, Vec<u8>)>,
+    /// The picture of each cut of each card on screen, by its cut: sent
+    /// again where its band moves, each band of a card in several its own.
+    cuts: BTreeMap<CardId, Vec<(Cut, Vec<u8>)>>,
     /// One card's entrance frames sent ahead, engine frames 1 to this one;
     /// a card with a count of its own, a dashboard, sends its own.
     steps: u8,
@@ -394,21 +395,27 @@ impl Precut {
     fn png(&mut self, band: &Band, art: &mut dyn Art) -> Option<Vec<u8>> {
         let step = frame_of(band).unwrap_or(SETTLED);
         let cut = (step, band.first, band.rows);
-        if let Some((at, png)) = self.cuts.get(&band.card)
-            && *at == cut
-        {
-            return Some(png.clone());
+        if let Some(png) = self.kept(band.card, cut) {
+            return Some(png.to_vec());
         }
         // Made away from the loop (ADR-199): the same bytes.
-        if self.is_made(band.card, cut) {
-            let png = self.take_made(band.card, cut)?;
-            self.cuts.insert(band.card, (cut, png.clone()));
-            return Some(png);
-        }
-        let png = picture(art, band.card, step, band.first, band.rows)
-            .or_else(|| picture(art, band.card, SETTLED, band.first, band.rows))?;
-        self.cuts.insert(band.card, (cut, png.clone()));
+        let png = if self.is_made(band.card, cut) {
+            self.take_made(band.card, cut)?
+        } else {
+            picture(art, band.card, step, band.first, band.rows)
+                .or_else(|| picture(art, band.card, SETTLED, band.first, band.rows))?
+        };
+        let cuts = self.cuts.entry(band.card).or_default();
+        cuts.push((cut, png.clone()));
         Some(png)
+    }
+
+    /// Card `card`'s picture cut so, kept from a band on screen.
+    fn kept(&self, card: CardId, cut: Cut) -> Option<&[u8]> {
+        let cuts = self.cuts.get(&card)?;
+        cuts.iter()
+            .find(|(at, _)| *at == cut)
+            .map(|(_, png)| png.as_slice())
     }
 
     /// Sends `band`'s picture at its cell, and its image id.
@@ -456,10 +463,7 @@ impl Precut {
         // before any band takes a copy to go up over. Nothing is made.
         let mut rest = Vec::new();
         for band in bands.iter().copied() {
-            let kept = self
-                .cuts
-                .get(&band.card)
-                .is_some_and(|(cut, _)| *cut == cut_of(&band));
+            let kept = self.kept(band.card, cut_of(&band)).is_some();
             let same = gone
                 .iter()
                 .enumerate()
@@ -555,10 +559,10 @@ impl Precut {
         !self.had(band.card, cut_of(band)) && self.overdue(band).is_none_or(|t| t > self.now)
     }
 
-    /// Whether card `card`'s picture cut so is had: the last one placed,
-    /// or one made away.
+    /// Whether card `card`'s picture cut so is had: kept from a band on
+    /// screen, or made away.
     fn had(&self, card: CardId, cut: Cut) -> bool {
-        self.cuts.get(&card).is_some_and(|(at, _)| *at == cut) || self.is_made(card, cut)
+        self.kept(card, cut).is_some() || self.is_made(card, cut)
     }
 
     /// Whether card `card`'s picture cut so was made away.
@@ -956,7 +960,16 @@ impl BandSink for Precut {
             out.extend(kitty::delete(image));
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
-        self.cuts.retain(|card, _| cards.contains(card));
+        // A cut no band on screen shows goes.
+        let shown: Vec<(CardId, Cut)> = self
+            .placed
+            .iter()
+            .map(|p| (p.band.card, cut_of(&p.band)))
+            .collect();
+        self.cuts.retain(|card, cuts| {
+            cuts.retain(|(cut, _)| shown.contains(&(*card, *cut)));
+            !cuts.is_empty()
+        });
         // A card shown settled has played its entrance.
         let settled: Vec<CardId> = self
             .reels

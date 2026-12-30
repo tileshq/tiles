@@ -536,7 +536,8 @@ fn a_card_scrolled_at_its_spot_keeps_no_rows_of_its_old_place_under_it() {
 /// A card drawn in two bands changes both in one draw, the draw that moves
 /// its text: each band goes up and its copy goes in that update. A band at
 /// a time, or a copy kept, would show some of the card's rows twice, or
-/// over text that moved.
+/// over text that moved. As `OpenCode` draws a card with its own lines
+/// between, each band keeps the picture of its own cut while it moves.
 #[test]
 fn a_card_in_two_bands_changes_them_in_one_draw() {
     let mut sink = Precut::new(STEPS);
@@ -560,24 +561,43 @@ fn a_card_in_two_bands_changes_them_in_one_draw() {
     );
     assert_eq!(keys(&out, "i")[2], first);
     assert!(!sink.pending());
-    // Both bands moved down a row with their text: each goes up under a
-    // new id, and both copies go in that update.
-    let down = [Band { row: 1, ..top }, Band { row: 4, ..rest }];
-    let ids = keys(&out, "i");
-    let next = draw_at(&mut sink, 1120, &down, &mut art);
-    let sent: Vec<(String, String)> = keys(&next, "a").into_iter().zip(keys(&next, "i")).collect();
-    let of = |a: &str| -> BTreeSet<String> {
-        sent.iter()
-            .filter(|s| s.0 == a)
-            .map(|s| s.1.clone())
-            .collect()
-    };
-    assert_eq!(sent.len(), 4, "{sent:?}");
-    assert_eq!(of("d"), BTreeSet::from([ids[0].clone(), ids[1].clone()]));
-    let new = of("T");
-    assert_eq!(new.len(), 2);
-    assert!(new.iter().all(|i| !ids.contains(i)), "{sent:?}");
-    assert!(!sink.pending());
+    // Both bands moved down a row with their text, twice, a thread making
+    // pictures: each goes up under a new id with the picture of its own
+    // cut it had, never cut again nor owed, and both copies go in that
+    // update.
+    let asked = art.asked;
+    sink.owing(true);
+    let mut was: BTreeSet<String> = keys(&out, "i")[..2].iter().cloned().collect();
+    for (ms, down) in [(1120, 1), (1140, 2)] {
+        let moved = [
+            Band {
+                row: top.row + down,
+                ..top
+            },
+            Band {
+                row: rest.row + down,
+                ..rest
+            },
+        ];
+        let next = draw_at(&mut sink, ms, &moved, &mut art);
+        let sent: Vec<(String, String)> =
+            keys(&next, "a").into_iter().zip(keys(&next, "i")).collect();
+        let of = |a: &str| -> BTreeSet<String> {
+            sent.iter()
+                .filter(|s| s.0 == a)
+                .map(|s| s.1.clone())
+                .collect()
+        };
+        assert_eq!(sent.len(), 4, "at {ms} ms: {sent:?}");
+        assert_eq!(of("d"), was, "both copies freed at {ms} ms");
+        let new = of("T");
+        assert_eq!(new.len(), 2, "at {ms} ms: {sent:?}");
+        assert!(new.is_disjoint(&was), "new ids at {ms} ms: {sent:?}");
+        assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed at {ms} ms");
+        assert!(!sink.pending());
+        was = new;
+    }
+    assert_eq!(art.asked, asked, "each band's cut was cut once");
 }
 
 /// A card whose cut changes at every frame, as it moves past the screen's
