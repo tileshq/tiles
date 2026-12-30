@@ -2783,7 +2783,7 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
         # nightly-gate.py bad tells a timeout by the macOS job having run its full time limit,
         # the push leg's timeout-minutes.
-        self.assertEqual(int(ci["rust-macos"]["timeout-minutes"]), nightly_gate.AFTER_TIMEOUT_MINUTES)
+        self.assertEqual(int(re.search(r"(\d+) }}$", str(ci["rust-macos"]["timeout-minutes"])).group(1)), nightly_gate.AFTER_TIMEOUT_MINUTES)
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
         # A macOS timeout cancels the whole run (run 51273277105), so the job runs in a cancelled run;
         # nightly-gate.py bad tells a timeout from a cancel for want of a runner.
