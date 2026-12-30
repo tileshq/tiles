@@ -140,6 +140,27 @@ mod tests {
         assert!(narrow.iter().all(|r| r.chars().count() <= 10), "{narrow:?}");
     }
 
+    /// SAI-517, seen in OpenCode in herdr in Rex: a chart drawn as text in
+    /// its block's place printed its title, 12 value rows, `… 6 more` and
+    /// its picture's path in the cache, and the reply then gave the numbers
+    /// again. On the text route a chart is one short plain line: its title
+    /// and where the card is, with no value and no file path.
+    #[test]
+    fn a_chart_on_the_text_route_is_one_line_with_no_values_and_no_path() {
+        let values: Vec<String> = (1..=18)
+            .map(|w| format!("week: W{w} · signups: {}", 400 + w))
+            .collect();
+        let png = "/Users/someone/Library/Caches/tiles/cards/a1b2c3.png";
+        let rows = block(&summary("Signups dipped in W3", &values, png), 100);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!(rows[0].starts_with("▍ Signups dipped in W3"), "{rows:?}");
+        for row in &rows {
+            for drawn in ["signups: ", "more", "PNG", "/", ".png"] {
+                assert!(!row.contains(drawn), "{drawn:?} in {rows:?}");
+            }
+        }
+    }
+
     #[test]
     fn summary_caps_values_and_names_the_png() {
         let values: Vec<String> = (0..20).map(|i| format!("W{i}: {i}")).collect();
