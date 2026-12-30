@@ -71,6 +71,9 @@ pub struct Composed {
     first: Replies,
     /// The first round proved the scale, so the server has it from its start.
     proven: bool,
+    /// The scale the server draws at, where the terminal gives its cell in
+    /// CSS pixels (VS Code), so that a cell it answers late is read at it.
+    css_scale: Option<f32>,
 }
 
 impl Composed {
@@ -107,7 +110,11 @@ impl Composed {
     /// round's is: kitty's font size, which proves it with the cell, is the
     /// one it started with, not one zoomed to since.
     fn late(&self, reply: (u16, u16), window: Option<(u16, u16)>, told: Option<u8>) -> CellSize {
-        let (w, h) = input::drawn_cell(reply, window);
+        let (w, h) = match self.css_scale {
+            Some(scale) => tiles_term::detect::cell_px(self.terminal, Some(reply), window, scale)
+                .map_or(reply, |(c, _)| c),
+            None => input::drawn_cell(reply, window),
+        };
         CellSize::Late(w, h, told.or_else(|| self.late_scale(reply, window)))
     }
 
@@ -174,6 +181,17 @@ pub fn choose(
         terminal: detected.terminal,
         first: replies.cloned().unwrap_or_default(),
         proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px()).is_some(),
+        css_scale: (detected.terminal == Terminal::Vscode).then(|| {
+            let env = |k: &str| std::env::var(k).ok();
+            crate::run::scale(
+                replies,
+                &env,
+                detected.terminal,
+                winsize_cell_px(),
+                crate::displays::scale,
+            )
+            .map_or_else(|| tiles_mcp::look_from_env(&env).scale, |(s, _)| s)
+        }),
     };
     if let Some(answer) = late {
         composed.cell = composed.late(answer, winsize_cell_px(), None);
@@ -1395,6 +1413,38 @@ mod tests {
                 "{h:?}"
             );
         }
+    }
+
+    /// VS Code answers `CSI 16 t` in CSS pixels after a font change too, so a
+    /// cell it answers late is read at the scale the server draws at.
+    #[test]
+    fn a_cell_vs_code_answers_late_is_read_at_the_scale() {
+        use super::CellSize;
+        use crate::harness::Harness;
+        use tiles_term::detect::{Replies, Terminal, detect};
+        // Without its device attributes, so the test asks nothing more.
+        let on =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\\x1b[6;14;7t");
+        let env = |k: &str| (k == "TERM_PROGRAM").then(|| "vscode".to_string());
+        let d = detect(&env, Some(&on)).unwrap();
+        let mut session = crate::wrap::Session {
+            raw: crate::wrap::RawGuard(None),
+            typed: Vec::new(),
+        };
+        let mut composed = super::choose(&mut session, Harness::Codex, &d, Some(&on));
+        assert!(composed.css_scale.is_some());
+        composed.css_scale = Some(2.0);
+        assert_eq!(
+            composed.late((8, 16), Some((8, 16)), None),
+            CellSize::Late(16, 32, None)
+        );
+        // Another terminal's late answer is read as before.
+        composed.css_scale = None;
+        composed.terminal = Terminal::Iterm2;
+        assert_eq!(
+            composed.late((7, 13), Some((14, 26)), Some(2)),
+            CellSize::Late(14, 26, Some(2))
+        );
     }
 
     #[test]

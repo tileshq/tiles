@@ -634,11 +634,16 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         ));
     }
     let versions = versions(asking, opencode.as_ref());
+    let track = update::track(
+        &serve::env,
+        tiles_intent::TILES_VERSION,
+        update::installed_here(&serve::env),
+    );
     let update = update::refresh(
         &serve::env,
         tiles_intent::TILES_VERSION,
         update::now(),
-        &update::fetch_latest,
+        &|repo| update::fetch_on(track, repo),
     );
     let reach = serve::reach(sources, false);
     let mut lines = doctor::report(&doctor::Inputs {

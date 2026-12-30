@@ -1,0 +1,46 @@
+# Releases and nightlies
+
+The release workflow, `.github/workflows/release.yml`, has two channels ([ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)). Neither runs until the repository variable `PUBLIC` is `true`.
+
+Both wait on the nightly key. Until `scripts/install.sh` on `main` pins its public half as `nightly_signing_key`, the `gate` job builds no nightly and logs a notice saying so, and a release is any pushed `vX.Y.Z` tag, plain or annotated, as before: `git tag v0.4.1 && git push origin v0.4.1`. The commit that pins the key on `main` turns on the nightlies and the promotion below. The gate reads that pin from `main` through the API, never from the tagged commit, so from then on a tag on a commit that carries this gate needs a promotion, even when that commit's own `install.sh` pins no key. A pushed tag runs the release workflow of the commit it tags: a tag on a commit from before this gate, such as a hotfix branch cut from v0.4.0, or on one whose `release.yml` or `scripts/nightly-gate.py` was changed, runs its own workflow and is not held by this rule.
+
+## Nightly
+
+Every 30 minutes the schedule starts a run whose first job, `gate` (`scripts/nightly-gate.py`), holds no secret and decides whether there is a nightly to build. It makes one only when:
+
+- `main`'s head is the commit the run started at;
+- that commit's CI run on `main` finished green;
+- it is ahead of the newest nightly;
+- the newest nightly and the newest failed nightly run are at least 6 hours old;
+- `install.sh` on `main` pins a nightly key.
+
+Otherwise every other job is skipped, and the gate's log says why. The tag is `v<X.Y.Z>-nightly.<YYYYMMDD>.<run>`, X.Y.Z being the patch after the latest release.
+
+A nightly builds both Macs with the cargo feature `nightly`, which turns on what is in nightly builds before a release has it; the leak check then lets the commands a release leaves out through. It makes no installer package and no Homebrew bottle, and moves no formula. Its jobs use the `nightly` environment, which only `main` can deploy to: the nightly signing key and a second read-only deploy key for the design pack. `SHA256SUMS` is signed with the nightly key under the namespace `tiles-nightly`, and the job stops when that key does not match the one `install.sh` pins. The prerelease is never marked the latest release, so nothing on the stable track sees it. The newest 20 nightlies are kept, with any a release promotes.
+
+To build one now, even inside the 6 hours, such as for a fix:
+
+```sh
+gh workflow run release.yml -f channel=nightly
+```
+
+Dispatched nightlies have a concurrency group of their own, apart from scheduled ones, so a schedule tick never replaces a dispatch that waits behind a running nightly. Within a group GitHub keeps one running and one pending run, and a newer pending run replaces an older one.
+
+## Pausing nightlies and pulling a bad one
+
+1. `gh variable set PAUSE_NIGHTLY --body true` stops scheduled runs; a dispatch still builds.
+2. `gh release delete <tag> --cleanup-tag --yes` pulls the nightly. The nightly track reads the release list, so nothing else needs mending, and a pulled nightly can never be promoted.
+3. Fix forward: merge the fix, dispatch a nightly, then `gh variable delete PAUSE_NIGHTLY`. Testers move on at their next `tiles update`; to go back at once, one runs `tiles update --channel nightly --allow-older <a good nightly tag>` or `tiles update --channel stable`.
+
+## Release
+
+Once `install.sh` on `main` pins the nightly key, a release promotes a nightly that was run. On the Mac that ran it:
+
+```sh
+tiles update --channel nightly v0.4.1-nightly.20260106.1480   # if it is not the one installed
+sh scripts/promote-nightly.sh v0.4.1-nightly.20260106.1480 v0.4.1
+```
+
+The script checks that `tiles --version` prints that nightly, that the nightly is a published prerelease whose `SHA256SUMS.sig` verifies with the nightly key, that its commit is on `main`, and that `v0.4.1` is newer and not yet a tag. It then pushes the annotated tag `v0.4.1` at the nightly's commit, with the message `Promotes v0.4.1-nightly.20260106.1480; run here as tiles 0.4.1-nightly.20260106.1480 on <date>`. `TILES_PROMOTE_DRY_RUN=1` checks without tagging.
+
+The pushed tag starts the release. Its `gate` job checks again that the tag is annotated, names a nightly that is still a published prerelease at the tag's commit, and is newer than it; anything else, a lightweight tag or a tag with a dash among them, makes no release. The release is a fresh build of that commit without the `nightly` feature, signed with the release key in the `release` environment, as before: package, bottles, `SHA256SUMS`, and the formula moved last. For a tag on a commit that carries this gate there is no route to a release that skips a nightly; for a fix, merge it, dispatch a nightly, run it, and promote it.

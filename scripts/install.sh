@@ -28,9 +28,19 @@
 # TILES_ARCHIVE or a tag it installs that tiles in place, as before. It
 # never needs gh.
 #
+# The nightly track: `sh -s nightly` reads the release list once from
+# api.github.com and installs the newest published build, a nightly or a
+# newer release, in place; a nightly's tag, vX.Y.Z-nightly.<date>.<run>,
+# does the same for that build. A nightly's SHA256SUMS is signed with the
+# nightly key pinned below, under its own namespace, so the release key
+# never accepts one and the nightly key never a release. Either way it
+# writes `nightly` to update-track in Tiles' state folder, so that tiles
+# update stays on the nightly track.
+#
 #   curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 #   sh install.sh            # latest release
 #   sh install.sh v0.1.0     # one tag
+#   sh install.sh nightly    # the newest build, on the nightly track
 #   TILES_ARCHIVE=~/Downloads/tiles-v0.1.0-aarch64-apple-darwin.tar.gz \
 #   TILES_SUMS=~/Downloads/SHA256SUMS sh install.sh
 #                            # an archive downloaded another way, with
@@ -45,6 +55,10 @@ set -eu
 # (ADR-056). Releases from v0.3.0 sign with this key (ADR-124);
 # docs/install.md prints the same key.
 signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz5Db8gD5OnKp5I tiles-release'
+# The public half of the nightly key, which signs only nightly builds, under
+# the namespace tiles-nightly. Its private half is a secret only the
+# nightly release job reads. Empty, no nightly checks out.
+nightly_signing_key=''
 repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"
@@ -79,17 +93,18 @@ unquarantine() {
   fi
 }
 tag="${1:-}"
-# Whether a tag or an archive names the release, which may be older.
-named="$tag${TILES_ARCHIVE:-}"
 # The version a tiles prints, from `tiles 0.3.0`, or `tiles 0.1.2 (intent
 # schema 1)` from an earlier release; empty for a file that is not a tiles.
 # Its input is /dev/null, never the pipe this script may be read from.
 version_of() { # <tiles>
   "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
 }
-# Whether version $1 is newer than version $2, each X.Y.Z.
+# Whether version $1 is newer than version $2, each X.Y.Z or a nightly's
+# X.Y.Z-nightly.<date>.<run>, which is older than X.Y.Z and newer than
+# every earlier nightly of it.
 newer() { # <a> <b>
-  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
+  awk -v a="$1" -v b="$2" 'function parts(v, p,   n) { n = index(v, "-nightly."); if (n) { split(substr(v, n + 9), q, "."); v = substr(v, 1, n - 1); p[4] = 0; p[5] = q[1]; p[6] = q[2] } else { p[4] = 1; p[5] = 0; p[6] = 0 } split(v, q, "."); p[1] = q[1]; p[2] = q[2]; p[3] = q[3] }
+    BEGIN { parts(a, x); parts(b, y); for (i = 1; i <= 6; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
 }
 # Next time, one command updates Tiles, however it was installed.
 next_time() {
@@ -115,6 +130,44 @@ checked_tag() { # <tag>
     v[0-9]*) case "$1" in *[!A-Za-z0-9.-]*) ;; *) printf '%s' "$1" ;; esac ;;
   esac
 }
+# The newest tag among a release list's, a release's vX.Y.Z or a nightly's
+# vX.Y.Z-nightly.<8 digits>.<run>; any other tag is left out.
+newest_tag() { # < list
+  newest_tag_best=
+  for t in $(tr ',{}' '\n\n\n' | sed -n 's/^ *"tag_name": *"\([^"]*\)" *$/\1/p'); do
+    case "$t" in
+      v[0-9]*.[0-9]*.[0-9]*-nightly.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*) ;;
+      v[0-9]*.[0-9]*.[0-9]*) case "$t" in *-*) continue ;; esac ;;
+      *) continue ;;
+    esac
+    [ "$(checked_tag "$t")" = "$t" ] || continue
+    if [ -z "$newest_tag_best" ] || newer "${t#v}" "${newest_tag_best#v}"; then newest_tag_best="$t"; fi
+  done
+  printf '%s' "$newest_tag_best"
+}
+# `sh -s nightly`: the newest published build, by one read of the release
+# list, newest first; GitHub lists no draft to a reader with no account.
+track=
+if [ "$tag" = nightly ]; then
+  track=nightly
+  command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+    echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
+    exit 1
+  }
+  tag="$(printf '%s\n' "$list" | newest_tag)"
+  [ -n "$tag" ] || { echo "tiles: the release list of $repo names no release or nightly build" >&2; exit 1; }
+fi
+# A nightly with no nightly key pinned is refused in one line before any of
+# its files is downloaded: its signature could not be checked. The
+# install.sh on the nightly's own release page pins one.
+no_nightly_key() { # <tag or archive> <tag>
+  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/$repo/releases/download/$2/install.sh | sh -s $2, or run this install.sh with no tag for the latest release" >&2
+  exit 1
+}
+case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" "$tag" ;; esac
+# Whether a tag or an archive names the release, which may be older.
+named="$tag${TILES_ARCHIVE:-}"
 # With no tag and no archive named, the latest release's tag is read first,
 # once, from where <releases>/latest redirects (.../tag/<tag>), before brew
 # or a download runs. unread says the read failed.
@@ -297,17 +350,24 @@ else
   from_label=Download
   from_state="$tag"
 fi
-# SHA256SUMS counts only once the release key's signature over it checks out.
+# SHA256SUMS counts only once the signature over it checks out: the release
+# key's for a release, the nightly key's under its own namespace for a
+# nightly, by the archive's name.
 command -v ssh-keygen >/dev/null || { echo "tiles: ssh-keygen is not on PATH, so the signature of SHA256SUMS cannot be checked; not installed" >&2; exit 1; }
-printf 'tiles-release namespaces="tiles-release" %s\n' "$signing_key" > "$work/allowed_signers"
-ssh-keygen -Y verify -f "$work/allowed_signers" -I tiles-release -n tiles-release -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > /dev/null 2>&1 || {
-  echo "tiles: SHA256SUMS is not signed by the Tiles release key; not installed" >&2
+case "$(cd "$work" && ls tiles-*-"$target".tar.gz)" in
+  tiles-v*-nightly.*) [ -n "$nightly_signing_key" ] || { archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"; no_nightly_key "$archive" "$(basename "${archive#tiles-}" "-$target.tar.gz")"; }
+    key="$nightly_signing_key" signer=tiles-nightly which=nightly track=nightly ;;
+  *) key="$signing_key" signer=tiles-release which=release ;;
+esac
+printf '%s namespaces="%s" %s\n' "$signer" "$signer" "$key" > "$work/allowed_signers"
+ssh-keygen -Y verify -f "$work/allowed_signers" -I "$signer" -n "$signer" -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > /dev/null 2>&1 || {
+  echo "tiles: SHA256SUMS is not signed by the Tiles $which key; not installed" >&2
   exit 1
 }
 # The list starts here, so a refusal above stays one line (ADR-056).
 echo "Tiles install"
 step "$done_mark" "$from_label" "$from_state"
-step "$done_mark" Signature "matches the release key"
+step "$done_mark" Signature "matches the $which key"
 archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"
 unquarantine "$work/$archive"
 ( cd "$work" && grep " $archive\$" SHA256SUMS | shasum -a 256 -c - ) >/dev/null 2>&1 || { echo "tiles: $archive does not match SHA256SUMS; not installed" >&2; exit 1; }
@@ -361,6 +421,18 @@ else
     step "$done_mark" Tiles "updated $dest/tiles from $before, $version"
   else
     step "$done_mark" Tiles "installed $dest/tiles, $version"
+  fi
+fi
+# On the nightly track, tiles update stays on it: update-track in Tiles'
+# state folder, as tiles update --channel nightly writes it.
+if [ -n "$track" ]; then
+  state="${TILES_STATE_DIR:-${XDG_STATE_HOME:+$XDG_STATE_HOME/tiles}}"
+  state="${state:-$HOME/.local/state/tiles}"
+  if (umask 077 && mkdir -p "$state" && printf 'nightly\n' > "$state/update-track.$$" && mv -f "$state/update-track.$$" "$state/update-track"); then
+    step "$done_mark" Track "nightly: tiles update installs the newest build; tiles update --channel stable goes back"
+  else
+    rm -f "$state/update-track.$$"
+    step "$note_mark" Track "not kept in $state; run tiles update --channel nightly"
   fi
 fi
 # With the folder off PATH, the tiles setup run next adds it for the
