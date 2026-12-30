@@ -324,7 +324,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$tls/cert.cnf" -keyou
 # parts a second apart, and acme/dead, whose archive stops after its first
 # part. It logs each path it is asked for, and stops by itself after 120 s.
 cat > "$tls/serve.py" <<'SERVE'
-import http.server, os, ssl, sys, threading, time
+import http.server, os, socketserver, ssl, sys, threading, time
 tls, files = sys.argv[1], sys.argv[2]
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -367,7 +367,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body[i:i + step])
             self.wfile.flush()
             time.sleep(60 if repo == "acme/dead" else 1)
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+# HTTPServer's own bind looks up the host's name, which can take many
+# seconds on a Mac with no name for 127.0.0.1; nothing here needs it.
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+server = Server(("127.0.0.1", 0), Handler)
 server.daemon_threads = True
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(os.path.join(tls, "cert.pem"), os.path.join(tls, "key.pem"))
@@ -381,8 +387,8 @@ SERVE
 python3 -I "$tls/serve.py" "$tls" "$work/release" < /dev/null > "$tls/serve.txt" 2>&1 &
 tls_server=$!
 waited=0
-while [ ! -s "$tls/port" ] && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done
-[ -s "$tls/port" ] || { kill "$tls_server" 2>/dev/null; cat "$tls/serve.txt"; echo "FAIL: the local TLS server did not start"; exit 1; }
+while [ ! -s "$tls/port" ] && kill -0 "$tls_server" 2>/dev/null && [ "$waited" -lt 300 ]; do sleep 0.1; waited=$((waited + 1)); done
+[ -s "$tls/port" ] || { kill "$tls_server" 2>/dev/null || true; cat "$tls/serve.txt"; echo "FAIL: the local TLS server did not start in 30 s ($(command -v python3), $(python3 -I -c 'import ssl, sys; print(sys.version.split()[0], ssl.OPENSSL_VERSION)' 2>&1))"; exit 1; }
 printf 'cacert = "%s"\nconnect-to = "github.com:443:127.0.0.1:%s"\n' "$tls/cert.pem" "$(cat "$tls/port")" > "$tls/.curlrc"
 sed -e 's/^meta_secs=.*/meta_secs=3/' "$installer" > "$tls/install-meta3.sh"
 sed -e 's/^slow_secs=.*/slow_secs=2/' "$installer" > "$tls/install-slow2.sh"
