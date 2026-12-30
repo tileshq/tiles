@@ -45,6 +45,7 @@ ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
 ci_checks_passed = load("ci-checks-passed")
+ci_macos_rerun = load("ci-macos-rerun")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
@@ -3947,8 +3948,9 @@ class CiPlan(unittest.TestCase):
         for event in ("push", "schedule", "workflow_dispatch"):
             self.assertFalse(ci_plan.is_outside(event, repo, "", "", []))
 
-    def run_plan(self, files: dict[str, str], event: str = "pull_request", **env: str) -> tuple[str, str]:
-        """Runs the script on a pull request's merge commit that adds `files` to main."""
+    def run_plan(self, files: dict[str, str | None], event: str = "pull_request", main: dict[str, str] | None = None, **env: str) -> tuple[str, str]:
+        """Runs the script on a pull request's merge commit that adds `files` to
+        main, which first holds `main`; a file given None is deleted."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
 
@@ -3959,10 +3961,16 @@ class CiPlan(unittest.TestCase):
         git("config", "user.email", "ci@example.test")
         git("config", "user.name", "CI")
         (root / "Cargo.toml").write_text("[workspace]\n")
+        for name, text in (main or {}).items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
         git("add", "-A")
         git("commit", "-q", "-m", "main")
         git("checkout", "-q", "-b", "change")
         for name, text in files.items():
+            if text is None:
+                (root / name).unlink()
+                continue
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text)
         git("add", "-A")
@@ -3978,25 +3986,105 @@ class CiPlan(unittest.TestCase):
     def test_reads_a_pull_requests_merge_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"})
         self.assertIn("All 1 changed files are docs text", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
         line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
         self.assertIn("crates/x/src/lib.rs is code", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertIn("The macOS leg skips: none of the 2 changed files", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
 
     def test_writes_run_everything_for_the_daily_run(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
         self.assertIn("Running every job: this run has no diff to read.", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
     def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
-        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+
+    # The macOS leg's path filter (ADR-239).
+
+    def test_a_file_in_a_folder_the_macos_leg_reads_runs_it(self):
+        for path in (
+            "crates/tiles-cli/src/main.rs",
+            "crates/tiles-omni/src/config.rs",
+            "adapters/pi/index.ts",
+            "fixtures/compose/a.txt",
+            "scripts/install.sh",
+            "scripts/test_package.sh",
+            "scripts/macos-pkg/Distribution.xml",
+            ".github/workflows/ci.yml",
+            ".github/actions/x/action.yml",
+            ".cargo/config.toml",
+            "docs/install.md",
+            "rust-toolchain.toml",
+            "deny.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "fuzz/Cargo.lock",
+            "crates/tiles-engine/Cargo.toml",
+            "crates/tiles-net/build.rs",
+        ):
+            with self.subTest(path):
+                self.assertTrue(ci_plan.reaches_macos(path, b"nothing about any system\n"))
+                skip, line = ci_plan.macos_plan("pull_request", ["crates/tiles-intent/src/lib.rs", path], lambda _: b"\n")
+                self.assertFalse(skip)
+                self.assertEqual(line, f"The macOS leg runs: {path} can build or test differently on macOS.")
+
+    def test_a_file_that_names_a_platform_in_its_path_or_text_runs_it(self):
+        engine = "crates/tiles-engine/src/text.rs"
+        for text in (
+            b'#[cfg(target_os = "macos")]\nfn fonts() {}\n',
+            b"// The fallback on MacOS differs.\n",
+            b'#[cfg(target_vendor = "apple")]\n',
+            b'#[cfg(not(target_os = "linux"))]\n',
+            b"if std::env::consts::OS == \"x\" {}\n",
+            b"let triple = \"aarch64-apple-darwin\";\n",
+        ):
+            with self.subTest(text):
+                self.assertTrue(ci_plan.reaches_macos(engine, text))
+        self.assertTrue(ci_plan.reaches_macos("crates/tiles-engine/tests/golden-plain/worst-case-macos/bar-dark.png", b"\x89PNG"))
+        self.assertFalse(ci_plan.reaches_macos(engine, b"fn wrap(text: &str) {}\n"))
+        # A file git cannot show either way counts as reaching macOS.
+        self.assertTrue(ci_plan.reaches_macos(engine, None))
+
+    def test_docs_text_never_runs_it_whatever_it_says(self):
+        for path in ("docs/adr/ADR-050-macos-system-fonts-behind-inter.md", "README.md", "CONTRIBUTING.md"):
+            with self.subTest(path):
+                self.assertFalse(ci_plan.reaches_macos(path, b"macOS, Darwin and Apple silicon"))
+
+    def test_only_a_pull_requests_leg_skips(self):
+        neutral = ["crates/tiles-intent/src/lib.rs", "crates/tiles-term/src/scene.rs", "docs/a.md"]
+        skip, line = ci_plan.macos_plan("pull_request", neutral, lambda _: b"fn f() {}\n")
+        self.assertTrue(skip)
+        self.assertEqual(line, "The macOS leg skips: none of the 3 changed files can build or test differently on macOS.")
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            with self.subTest(event):
+                self.assertEqual(ci_plan.macos_plan(event, neutral, lambda _: b"\n")[0], False)
+        for changed in (None, []):
+            with self.subTest(changed):
+                self.assertEqual(ci_plan.macos_plan("pull_request", changed, lambda _: b"\n")[0], False)
+
+    def test_reads_a_files_text_before_and_after_the_pull_request(self):
+        line, outputs = self.run_plan({"crates/tiles-engine/src/text.rs": '#[cfg(target_os = "macos")]\nfn f() {}\n'})
+        self.assertIn("skip-macos=false\n", outputs)
+        self.assertIn("crates/tiles-engine/src/text.rs can build or test differently on macOS", line)
+        old = {"crates/tiles-engine/src/fonts.rs": '#[cfg(target_os = "macos")]\nfn f() {}\n'}
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": None}, main=old)
+        self.assertIn("skip-macos=false\n", outputs)
+        # Taking the macOS code out of a file changes macOS as much.
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": "fn f() {}\n"}, main=old)
+        self.assertIn("skip-macos=false\n", outputs)
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": "fn g() {}\n"}, main={"crates/tiles-engine/src/fonts.rs": "fn f() {}\n"})
+        self.assertIn("skip-macos=true\n", outputs)
+        # A push never skips the leg, whatever it changes.
+        line, outputs = self.run_plan({"crates/tiles-intent/src/lib.rs": "\n"}, event="push", BEFORE="0" * 40)
+        self.assertIn("skip-macos=false\n", outputs)
 
 
 class CiBudget(unittest.TestCase):
@@ -4337,6 +4425,176 @@ def yaml_subset(text: str):
     return doc
 
 
+class CiMacosRerun(unittest.TestCase):
+    """scripts/ci-macos-rerun.py re-runs a macOS job refused a runner, and nothing else (ADR-239)."""
+
+    REPO = "tileshq/tiles"
+    SHA = "b" * 40
+    NOW = datetime.datetime(2026, 12, 29, 9, 0, tzinfo=datetime.timezone.utc)
+
+    @staticmethod
+    def stamp(moment: datetime.datetime) -> str:
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def refused(self, **change) -> dict:
+        # As the jobs API listed run 52465099438's refused job: queued, then
+        # cancelled 15.5 minutes later with no runner and no step.
+        job = {
+            "id": 162303144352, "name": "lint and test (macOS)", "labels": ["macos-15"], "run_attempt": 1,
+            "status": "completed", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": [],
+            "created_at": "2026-12-29T06:32:05Z", "started_at": "2026-12-29T06:32:05Z", "completed_at": "2026-12-29T06:47:32Z",
+        }
+        job.update(change)
+        return job
+
+    @staticmethod
+    def passed(name: str, conclusion: str = "success") -> dict:
+        return {"id": hash(name) % 10**6, "name": name, "labels": ["ubuntu-24.04"], "status": "completed", "conclusion": conclusion,
+                "runner_id": 12, "steps": [{"name": "Set up job"}], "created_at": "2026-12-29T06:32:05Z", "completed_at": "2026-12-29T06:40:00Z"}
+
+    def run_record(self, **change) -> dict:
+        run = {
+            "id": 52465099438, "event": "pull_request", "head_branch": "fm/x", "head_sha": self.SHA, "run_attempt": 1,
+            "run_started_at": "2026-12-29T06:31:50Z", "status": "completed", "conclusion": "failure",
+            "head_repository": {"full_name": self.REPO}, "workflow_id": 437553341,
+        }
+        run.update(change)
+        return run
+
+    def jobs(self, *extra: dict) -> list[dict]:
+        return [self.passed("plan"), self.passed("test (Linux)"), self.refused(), self.passed("checks passed", "failure"), *extra]
+
+    def sweep(self, runs: list[dict], jobs: list[dict], pulls: list[dict] | None = None, tip: str | None = None,
+              newest: int | None = None, broken: set[int] = frozenset()) -> tuple[list[str], list[str]]:
+        """Runs the sweep against a stand-in API; returns its lines and every call made."""
+        calls: list[str] = []
+        repo = f"/repos/{self.REPO}"
+
+        def api(method: str, path: str):
+            calls.append(f"{method} {path}")
+            if method == "POST":
+                return {}
+            if path.startswith(f"{repo}/actions/workflows/ci.yml/runs?"):
+                return {"workflow_runs": runs}
+            for run in runs:
+                if path.startswith(f"{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?"):
+                    if run["id"] in broken:
+                        raise OSError("connection reset")
+                    return {"jobs": jobs, "total_count": len(jobs)}
+            if path.startswith(f"{repo}/pulls?"):
+                return [{"head": {"sha": self.SHA}}] if pulls is None else pulls
+            if path.startswith(f"{repo}/git/ref/heads/"):
+                return {"object": {"sha": tip or self.SHA}}
+            if path.startswith(f"{repo}/actions/workflows/437553341/runs?"):
+                return {"workflow_runs": [{"id": newest or runs[0]["id"]}]}
+            raise AssertionError(f"unexpected call {method} {path}")
+
+        lines = ci_macos_rerun.sweep(api, self.REPO, "ci.yml", {"checks passed"}, self.NOW, datetime.timedelta(hours=24))
+        return lines, calls
+
+    def reruns(self, calls: list[str]) -> list[str]:
+        return [call for call in calls if call.startswith("POST ")]
+
+    def test_re_runs_the_failed_jobs_of_a_refused_run_at_its_branchs_head(self):
+        lines, calls = self.sweep([self.run_record()], self.jobs())
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"])
+        self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): re-ran lint and test (macOS), refused a runner."])
+        # It asked for an open pull request with this head, and for this branch's newest run of the event.
+        self.assertIn(f"GET /repos/{self.REPO}/pulls?head=tileshq%3Afm%2Fx&state=open&per_page=10", calls)
+        self.assertIn(f"GET /repos/{self.REPO}/actions/workflows/437553341/runs?branch=fm%2Fx&event=pull_request&per_page=1", calls)
+        listing = next(call for call in calls if "/workflows/ci.yml/runs?" in call)
+        self.assertIn("status=completed", listing)
+        self.assertIn("created=%3E%3D2026-12-28T09%3A00%3A00Z", listing)
+
+    def test_a_push_to_main_is_re_run_while_main_is_still_at_its_commit(self):
+        run = self.run_record(event="push", head_branch="main")
+        lines, calls = self.sweep([run], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+        self.assertIn(f"GET /repos/{self.REPO}/git/ref/heads/main", calls)
+        lines, calls = self.sweep([run], self.jobs(), tip="c" * 40)
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("main has moved past bbbbbbbbb", lines[0])
+
+    def test_never_re_runs_a_failure_a_timeout_or_a_cancel_by_a_newer_push(self):
+        for job, why in (
+            (self.refused(conclusion="failure", runner_id=31, steps=[{"name": "tests"}]), "no macOS job was refused"),
+            # A timeout: GitHub concludes it cancelled, with a runner and steps.
+            (self.refused(runner_id=31, runner_name="GitHub Actions 31", steps=[{"name": "tests"}]), "no macOS job was refused"),
+            (self.refused(steps=[{"name": "Set up job"}]), "no macOS job was refused"),
+            # A newer push cancels a queued job within minutes, not after 15.
+            (self.refused(completed_at="2026-12-29T06:35:05Z"), "no macOS job was refused"),
+            (self.refused(conclusion="success", runner_id=31, steps=[{"name": "tests"}]), "no macOS job was refused"),
+            # A Linux job refused a runner is not a macOS job.
+            (self.refused(name="test (Linux)", labels=["ubuntu-24.04"]), "no macOS job was refused"),
+        ):
+            with self.subTest(job):
+                jobs = [self.passed("plan"), job, self.passed("checks passed", "failure")]
+                lines, calls = self.sweep([self.run_record()], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertIn(why, lines[0])
+        self.assertTrue(ci_macos_rerun.is_refused(self.refused(runner_id=None)))
+
+    def test_leaves_a_run_with_another_job_failed_or_cancelled_to_a_person(self):
+        for other in (self.passed("test (Linux)", "failure"), self.passed("fuzz (block)", "cancelled"), self.passed("secrets", "timed_out")):
+            with self.subTest(other["name"]):
+                jobs = [job for job in self.jobs() if job["name"] != other["name"]] + [other]
+                lines, calls = self.sweep([self.run_record()], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertIn(f"{other['name']} concluded {other['conclusion']}", lines[0])
+
+    def test_leaves_a_fork_an_unfinished_run_and_a_run_re_run_three_times(self):
+        for run, why in (
+            (self.run_record(head_repository={"full_name": "someone/tiles"}), "not from a branch of this repository"),
+            (self.run_record(head_repository=None), "not from a branch of this repository"),
+            (self.run_record(status="in_progress"), "has not finished"),
+            (self.run_record(run_attempt=4, run_started_at="2026-12-29T07:00:00Z"), "re-run 3 times already"),
+        ):
+            with self.subTest(why):
+                lines, calls = self.sweep([run], self.jobs())
+                self.assertEqual(self.reruns(calls), [])
+                self.assertIn(why, lines[0])
+        lines, calls = self.sweep([self.run_record(run_attempt=3, run_started_at="2026-12-29T08:00:00Z")], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+
+    def test_re_runs_are_twenty_minutes_apart(self):
+        young = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=19)))
+        lines, calls = self.sweep([young], self.jobs())
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("started 19 min ago, under 20", lines[0])
+        old = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=20)))
+        lines, calls = self.sweep([old], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+
+    def test_leaves_a_run_a_newer_push_or_run_replaced(self):
+        lines, calls = self.sweep([self.run_record()], self.jobs(), pulls=[{"head": {"sha": "c" * 40}}])
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("no open pull request has bbbbbbbbb at its head", lines[0])
+        lines, calls = self.sweep([self.run_record()], self.jobs(), pulls=[])
+        self.assertEqual(self.reruns(calls), [])
+        # A labeled event's run of the same head replaces this one.
+        lines, calls = self.sweep([self.run_record()], self.jobs(), newest=52465099999)
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("a newer run of this branch exists", lines[0])
+
+    def test_an_api_error_on_one_run_leaves_it_and_reads_the_rest(self):
+        broken, good = self.run_record(id=1), self.run_record()
+        lines, calls = self.sweep([broken, good], self.jobs(), newest=good["id"], broken={1})
+        self.assertIn("run 1 (pull_request, fm/x, attempt 1): left alone, the API answer could not be read (OSError: connection reset).", lines)
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"])
+
+    def test_reads_only_runs_that_did_not_pass(self):
+        runs = [self.run_record(id=5, conclusion="success"), self.run_record(id=6, conclusion="skipped")]
+        lines, calls = self.sweep(runs, self.jobs())
+        self.assertEqual((lines, self.reruns(calls)), ([], []))
+
+    def test_the_script_exits_0_when_the_api_cannot_be_reached(self):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GITHUB_API_URL": "http://127.0.0.1:9", "GITHUB_REPOSITORY": self.REPO, "GITHUB_TOKEN": "x"}
+        result = subprocess.run([sys.executable, str(HERE / "ci-macos-rerun.py")], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::CI's finished runs could not be read", result.stdout)
+        self.assertIn("nothing was re-run", result.stdout)
+
+
 class CiWorkflow(unittest.TestCase):
     """.github/workflows/ci.yml keeps the ruleset's one required check (ADR-101)."""
 
@@ -4398,6 +4656,54 @@ class CiWorkflow(unittest.TestCase):
                 condition = self.field(block, "if")
                 if condition is not None:
                     self.assertRegex(condition, r"^needs\.gate\.outputs\.channel (==|!=) '(stable|nightly|)'$", job)
+
+    def test_the_macos_leg_runs_on_intel_for_a_pull_request_and_apple_silicon_elsewhere(self):
+        # ADR-239: GitHub refused far fewer Intel requests; main keeps Apple silicon.
+        ci = yaml_subset(self.workflow("ci.yml"))
+        job = ci["jobs"]["rust-macos"]
+        self.assertEqual(job["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}")
+        self.assertEqual(job["timeout-minutes"], "${{ github.event_name == 'pull_request' && 90 || 75 }}")
+        condition = [part.strip() for part in re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1].split("&&")]
+        self.assertNotIn("||", job["if"])
+        self.assertIn("needs.plan.outputs.skip-macos != 'true'", condition)
+        self.assertIn("needs.plan.outputs.skip-build != 'true'", condition)
+        # Main's push runs it whatever the main gate finds: the pull request's leg ran on Intel.
+        self.assertNotIn("main-gate.outputs.skip", job["if"])
+        self.assertEqual(ci["jobs"]["plan"]["outputs"]["skip-macos"], "${{ steps.decide.outputs.skip-macos }}")
+        # No other job, and no other workflow, changed its runner.
+        for name, other in ci["jobs"].items():
+            if name != "rust-macos":
+                self.assertNotIn("macos", json.dumps(other.get("runs-on", "")), name)
+        self.assertIn("rust-macos", ci["jobs"]["checks-passed"]["needs"])
+
+    def test_the_macos_re_run_workflow_runs_mains_script_with_the_least_it_needs(self):
+        doc = yaml_subset(self.workflow("macos-rerun.yml"))
+        self.assertEqual(set(doc), {"name", "on", "permissions", "concurrency", "jobs"})
+        # A schedule and a dispatch start it: no event of a pull request, and
+        # no workflow_run, which would run in main's context on a run's completion.
+        self.assertEqual(set(doc["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(doc["on"]["schedule"], [{"cron": "3,13,23,33,43,53 * * * *"}])
+        ci = yaml_subset(self.workflow("ci.yml"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(doc["concurrency"], {"group": "macos-rerun", "cancel-in-progress": False})
+        self.assertEqual(list(doc["jobs"]), ["rerun"])
+        job = doc["jobs"]["rerun"]
+        self.assertEqual(job["if"], "vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles'")
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "write"})
+        checkout, step = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"], {
+            "ref": "${{ github.event.repository.default_branch }}", "persist-credentials": False,
+            "sparse-checkout": "scripts/ci-macos-rerun.py", "sparse-checkout-cone-mode": False,
+        })
+        self.assertEqual(step["run"], "python3 scripts/ci-macos-rerun.py")
+        self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(step["env"]["WORKFLOW"], "ci.yml")
+        self.assertNotIn("secrets.", self.workflow("macos-rerun.yml"))
+        # The judges it may find failed are the required check alone.
+        judges = {line for line in step["env"]["JUDGES"].splitlines() if line}
+        self.assertEqual(judges, {ci["jobs"]["checks-passed"]["name"]})
+        self.assertEqual(ci["jobs"]["rust-macos"]["name"], "lint and test (macOS)")
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):
         doc = yaml_subset(self.workflow("harness-watch.yml"))
