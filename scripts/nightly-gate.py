@@ -13,6 +13,10 @@ and writes `channel`, `tag`, `sha` and `previous` to $GITHUB_OUTPUT.
                               nightly key
     nightly-gate.py prune     prints the nightly tags past the newest KEEP
                               that no release names, oldest last
+    nightly-gate.py bad SHA   once a job in AFTER_CHECKS failed in SHA's
+                              CI run on push, prints each published
+                              nightly of SHA that no release names, a tab
+                              and the BAD notes to give it; else nothing
 
 A nightly is made only when all of these hold, else the run makes nothing
 and says why:
@@ -20,12 +24,22 @@ and says why:
     one;
   - main's head is the commit this run started at, so the workflow file
     that runs and the source it builds are one commit;
-  - main's head has a CI run on push that finished green;
+  - main's head has a CI run on push whose jobs in NIGHTLY_CHECKS all
+    passed, every leg of a matrix job, and none of whose jobs in
+    AFTER_CHECKS failed; those may still be running, so the macOS tests
+    and the frame model do not hold a nightly back;
   - main's head is ahead of the newest nightly's commit;
   - the newest nightly and the newest failed nightly run are at least
     GAP_HOURS old, unless the run was dispatched by hand.
 Its tag is v<X.Y.Z+1>-nightly.<YYYYMMDD>.<run number>, X.Y.Z being the
 latest release, and it must sort above every nightly already published.
+
+A job in AFTER_CHECKS that fails once a nightly of its commit is published
+makes that nightly bad: `bad` names it, and ci.yml's nightly-bad job and
+release.yml's prune-nightly job turn it back into a draft whose notes say
+BAD. A draft is in no anonymous read of the release list, which is all
+`tiles update --channel nightly` and install.sh read, and this gate and a
+promotion take only published nightlies.
 
 A release tag must be vX.Y.Z, annotated, with a message that starts
 `Promotes v<nightly tag>`; that nightly must be a published prerelease at
@@ -56,6 +70,29 @@ RELEASE = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})")
 NIGHTLY = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})-nightly\.(\d{8})\.(\d{1,9})")
 PROMOTES = re.compile(r"Promotes (v[^\s;]+)")
 NIGHTLY_EVENTS = {"schedule", "workflow_dispatch"}
+PASSED = {"success", "skipped"}
+# The jobs of ci.yml's run on a push to main that a nightly waits for, by the
+# name the jobs API lists them by; a name ending in " (" stands for every leg
+# of a matrix job, whose skipped job is listed unexpanded, as
+# "fuzz (${{ matrix.target }})". These are the Linux checks but the frame
+# model; ci.yml's nightly job needs the same jobs, and test_policy_scripts.py
+# keeps the two lists one.
+NIGHTLY_CHECKS = (
+    "lint (",
+    "test (",
+    "release build",
+    "no network",
+    "add-ons",
+    "licences and advisories",
+    "secrets",
+    "fuzz (",
+    "model tests",
+    "proofs",
+)
+# The jobs a nightly does not wait for, the two longest: the macOS lint and
+# tests, on the one macOS runner, and the frame model's TLC run, 30 to 40
+# minutes. When one fails, the nightly of that commit is bad.
+AFTER_CHECKS = ("lint and test (macOS)", "frame model")
 PIN = re.compile(r"^nightly_signing_key='(.*)'$", re.M)
 
 
@@ -86,7 +123,7 @@ class Facts:
     run_number: int
     now: datetime
     head: str
-    head_ci: str | None  # the newest push CI run's conclusion for the head, None if none finished
+    head_jobs: list[tuple[str, str]] | None  # the newest push CI run on the head: each job's name, and its conclusion or, unfinished, its status; None if it has no such run
     releases: list[dict]  # tag_name, draft, prerelease, published_at
     ahead_of_newest: str | None  # compare status of the newest nightly against the head
     last_failure: datetime | None  # the newest failed nightly run's start
@@ -106,15 +143,41 @@ def latest_release(releases: list[dict]) -> str | None:
     return max(stable, key=version, default=None)
 
 
+def named(name: str, check: str) -> bool:
+    """Whether the job `name` is `check`, or a leg of it when `check` ends in " (" ."""
+    return name.startswith(check) if check.endswith(" (") else name == check
+
+
+def failed_after(jobs: list[tuple[str, str]]) -> list[str]:
+    """The jobs in AFTER_CHECKS that failed."""
+    return [name for name, state in jobs if state == "failure" and any(named(name, c) for c in AFTER_CHECKS)]
+
+
+def checks_held(jobs: list[tuple[str, str]] | None) -> str | None:
+    """Why the Linux checks of a CI run on push hold a nightly back, or None when they pass."""
+    if jobs is None:
+        return "has no CI run on push"
+    for check in NIGHTLY_CHECKS:
+        legs = [state for name, state in jobs if named(name, check)]
+        label = f"{check}...)" if check.endswith(" (") else check
+        if not legs:
+            return f"has no {label} job in its CI run yet"
+        if any(state not in PASSED for state in legs):
+            state = next(state for state in legs if state not in PASSED)
+            return f"has {label} {state} in its CI run"
+    if failed := failed_after(jobs):
+        return f"has {', '.join(failed)} failed in its CI run"
+    return None
+
+
 def decide(f: Facts) -> tuple[dict[str, str] | None, str]:
     """The nightly to make, as outputs, or None, and why in one line."""
     if f.event not in NIGHTLY_EVENTS:
         return None, f"a nightly comes from a schedule or a dispatch, not a {f.event} event"
     if f.head != f.run_sha:
         return None, f"main moved to {f.head[:12]} after this run started at {f.run_sha[:12]}; the next run builds it"
-    if f.head_ci != "success":
-        state = "has no finished CI run on push" if f.head_ci is None else f"has CI {f.head_ci}"
-        return None, f"main's head {f.head[:12]} {state}; a nightly waits for a green one"
+    if held := checks_held(f.head_jobs):
+        return None, f"main's head {f.head[:12]} {held}; a nightly waits for its Linux checks to pass"
     newest = newest_nightly(f.releases)
     if newest is not None and f.ahead_of_newest != "ahead":
         return None, f"main's head is {f.ahead_of_newest or 'not comparable'} against {newest['tag_name']}, so there is nothing new to build"
@@ -209,12 +272,50 @@ def main_pins_nightly_key(repo: str) -> bool:
     return bool(m and m[1])
 
 
+def ci_run(repo: str, sha: str) -> dict | None:
+    """The newest CI run on a push to main at `sha`, finished or not."""
+    runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={sha}&per_page=20")["workflow_runs"]
+    return max(runs, key=lambda r: r["run_number"], default=None)
+
+
+def ci_jobs(repo: str, run: dict | None) -> list[tuple[str, str]] | None:
+    """Each job of `run`, by its latest attempt: its name, and its
+    conclusion or, unfinished, its status. None for no run."""
+    if run is None:
+        return None
+    jobs, page = [], 1
+    while True:
+        listed = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")
+        jobs += [(j["name"], j["conclusion"] if j["status"] == "completed" else j["status"]) for j in listed["jobs"]]
+        if len(jobs) >= listed["total_count"] or not listed["jobs"]:
+            return jobs
+        page += 1
+
+
+def bad(releases: list[dict], sha: str, failed: list[str], named_by_releases: set[str]) -> list[str]:
+    """The published nightlies built at `sha`, which `gh release create
+    --target` records as their target, that no release names, once `failed`
+    names a job; none otherwise."""
+    if not failed:
+        return []
+    return [
+        r["tag_name"]
+        for r in published(releases)
+        if r.get("prerelease") and is_nightly(r["tag_name"]) and r.get("target_commitish") == sha and r["tag_name"] not in named_by_releases
+    ]
+
+
+def bad_notes(failed: list[str], url: str) -> str:
+    """A bad nightly's release notes, which replace its own."""
+    return (
+        f"BAD: {', '.join(failed)} failed on this nightly's commit after it was built ({url}), "
+        "so it is a draft again, which no install reads; superseded by the next nightly."
+    )
+
+
 def nightly_facts(env: dict[str, str]) -> Facts:
     repo = env["GITHUB_REPOSITORY"]
     head = api(f"repos/{repo}/commits/main")["sha"]
-    runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={head}&per_page=20")["workflow_runs"]
-    runs = sorted(runs, key=lambda r: r["run_number"], reverse=True)
-    head_ci = next((r["conclusion"] for r in runs if r["status"] == "completed"), None)
     releases = api(f"repos/{repo}/releases?per_page=100")
     newest = newest_nightly(releases)
     ahead = api(f"repos/{repo}/compare/{newest['tag_name']}...{head}")["status"] if newest else None
@@ -226,7 +327,7 @@ def nightly_facts(env: dict[str, str]) -> Facts:
         run_number=int(env["GITHUB_RUN_NUMBER"]),
         now=datetime.now(timezone.utc),
         head=head,
-        head_ci=head_ci,
+        head_jobs=ci_jobs(repo, ci_run(repo, head)),
         releases=releases,
         ahead_of_newest=ahead,
         last_failure=max(starts, default=None),
@@ -273,6 +374,18 @@ def write_outputs(out: dict[str, str] | None, env: dict[str, str]) -> None:
 def main(argv: list[str]) -> int:
     env = dict(os.environ)
     command = argv[1] if len(argv) == 2 else ""
+    if len(argv) == 3 and argv[1] == "bad" and re.fullmatch(r"[0-9a-f]{40}", argv[2]):
+        repo, sha = env["GITHUB_REPOSITORY"], argv[2]
+        run = ci_run(repo, sha)
+        failed = failed_after(ci_jobs(repo, run) or [])
+        if not failed:
+            print(f"no job a nightly does not wait for failed at {sha[:12]}", file=sys.stderr)
+            return 0
+        releases = api(f"repos/{repo}/releases?per_page=100")
+        for tag in bad(releases, sha, failed, names_of_releases(repo, releases)):
+            if tag_target(repo, tag)[2] == sha:
+                print(f"{tag}\t{bad_notes(failed, run['html_url'])}")
+        return 0
     if command in ("nightly", "stable"):
         try:
             pinned = main_pins_nightly_key(env["GITHUB_REPOSITORY"])
