@@ -489,6 +489,30 @@ fn a_moved_cut_picture_goes_up_under_a_new_id_in_its_own_draw() {
     assert_eq!(keys(&slow, "i")[1], ids[0]);
 }
 
+/// A card redrawn where it stands with the same rows, as when the colour
+/// behind it changes, goes up again under a new id over its copy, which
+/// stays until the new one has been in the terminal a tick (ADR-122):
+/// deleted in the same update, the card would show nowhere on Warp while
+/// it decodes the new one, though nothing moved.
+#[test]
+fn a_card_redrawn_in_place_keeps_its_copy_under_it_a_tick() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
+    let recoloured = Band {
+        surround: Colour::Rgb(1, 2, 3),
+        ..settled(3)
+    };
+    let out = draw_at(&mut sink, 1100, &[recoloured], &mut art);
+    assert_eq!(keys(&out, "a"), ["T"], "the copy stays under it");
+    assert_ne!(keys(&out, "i")[0], first, "a new id");
+    assert!(sink.pending());
+    assert_eq!(draw_at(&mut sink, 1149, &[recoloured], &mut art), [0; 0]);
+    let next = draw_at(&mut sink, 1150, &[recoloured], &mut art);
+    assert_eq!(next, kitty::delete(first.parse().unwrap()));
+    assert!(!sink.pending());
+}
+
 /// A card cut shorter where it stands, as it leaves past the top edge, is
 /// never in two pieces nor over text that moved: its shorter picture goes
 /// up in the draw that cuts it, and the taller copy goes in that update.

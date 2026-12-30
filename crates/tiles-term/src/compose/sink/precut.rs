@@ -12,8 +12,8 @@
 //! - a copy whose picture shows just what the band shows, its card's rows
 //!   cut alike, moves with its band: the picture kept of that cut goes up
 //!   at the band's cell under a new id, nothing made, and the old id goes
-//!   after it in that update; Warp shows the band blank until it has
-//!   decoded it;
+//!   after it in that update where the card moved, so Warp shows the band
+//!   blank until it has decoded it, or waits under it at its own spot;
 //! - at its own place, showing the same card rows, a band's new picture
 //!   goes up above the copy it replaces, and that one is deleted once a copy
 //!   of its card at that row and column has been in the terminal a tick,
@@ -445,7 +445,8 @@ impl Precut {
     /// Shows each of a card's changed `bands` in this draw: a copy of it in
     /// `gone` whose picture shows just what a band shows, that picture
     /// kept, moves to it as a new picture under a new id, the copy gone in
-    /// this update; every other band goes up over the copy at its spot, or
+    /// this update unless it stands at the band's spot, where the new one
+    /// covers it a tick (ADR-122); every other band goes up over the copy at its spot, or
     /// the nearest, which goes in this update unless the new one covers it,
     /// or is owed with that copy gone, unless it stands for it (ADR-237).
     fn each(
@@ -459,7 +460,8 @@ impl Precut {
         // Each copy that shows just a band, the one at its spot first, else
         // the nearest, goes up where the band is from the picture kept of
         // that cut, under a new id since Warp keeps the old copy of a
-        // picture placed again (ADR-004), and goes after it in this update,
+        // picture placed again (ADR-004), and goes after it in this update
+        // where its card moved, or a tick after it at its own spot (ADR-122),
         // before any band takes a copy to go up over. Nothing is made.
         let mut rest = Vec::new();
         for band in bands.iter().copied() {
@@ -474,7 +476,9 @@ impl Precut {
                 Some(at) => {
                     let was = gone.remove(at);
                     let image = self.place(&band, art, out);
-                    if let Some(old) = was.image {
+                    if was.at(&band) {
+                        self.doomed.extend(Doomed::of(&was));
+                    } else if let Some(old) = was.image {
                         out.extend(kitty::delete(old));
                     }
                     self.placed.push(Placed::new(band, image, now));
