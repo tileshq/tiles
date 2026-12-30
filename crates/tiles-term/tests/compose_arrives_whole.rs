@@ -44,7 +44,7 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::scene::When;
-use tiles_term::compose::types::{Art, CardId, Frame, Rec};
+use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
 
 /// The limit: the whole card in view this long after its tool
@@ -420,6 +420,37 @@ impl Arrival {
         }
     }
 
+    /// It stands over the agent's `line` at `now`, if any.
+    fn covers(&mut self, line: Option<&str>, now: Duration) {
+        if let Some(line) = line {
+            self.over += 1;
+            self.first_over
+                .get_or_insert_with(|| format!("{} ms: {line:?}", now.as_millis()));
+        }
+    }
+
+    /// Whether a row of its block is on the `agent`'s screen now; and
+    /// whether one has been, since.
+    fn saw(&mut self, agent: &vt100::Parser) -> bool {
+        let on = !token_rows(agent, self.card).is_empty();
+        self.typed_seen |= on;
+        on
+    }
+
+    /// It stands in `bands` at `now`: away from its block, if a row of the
+    /// block was on the agent's screen before and none is (`on_agent`).
+    fn away(&mut self, on_agent: bool, bands: &[&Band], now: Duration) {
+        if !self.typed_seen || on_agent {
+            return;
+        }
+        self.away += 1;
+        self.first_away.get_or_insert_with(|| {
+            let rows: u16 = bands.iter().map(|b| b.rows).sum();
+            let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
+            format!("{} ms: {rows} rows from row {top}", now.as_millis())
+        });
+    }
+
     /// When it first stood whole, and the frames before or after with it
     /// in part.
     fn judge(&mut self) {
@@ -590,12 +621,7 @@ impl Lab {
         };
         let text = frame_text(f);
         self.dump(f, &text, now);
-        let moved = shift(&self.text_before, &text);
-        for a in &mut self.arrivals {
-            if let Some((_, row)) = &mut a.stood {
-                *row -= moved;
-            }
-        }
+        follow(&mut self.arrivals, &self.text_before, &text);
         let Faults {
             covered,
             twice,
@@ -609,23 +635,13 @@ impl Lab {
             if Some(i) == latest {
                 a.count(&self.agent, twice.as_deref(), drift.as_deref(), now);
             }
-            let on_agent = !token_rows(&self.agent, a.card).is_empty();
-            a.typed_seen |= on_agent;
+            let on_agent = a.saw(&self.agent);
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
                 continue;
             }
-            if a.typed_seen && !on_agent {
-                a.away += 1;
-                a.first_away.get_or_insert_with(|| {
-                    format!(
-                        "{} ms: {rows} rows from row {}",
-                        now.as_millis(),
-                        bands.iter().map(|b| b.row).min().unwrap_or(0)
-                    )
-                });
-            }
+            a.away(on_agent, &bands, now);
             a.first.get_or_insert(now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
@@ -709,20 +725,24 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
-            a.stands(
-                &self.agent,
-                anchor.as_ref().map(|(l, y)| (l.as_str(), *y)),
-                now,
-            );
+            let over = anchor.as_ref().map(|(l, y)| (l.as_str(), *y));
+            a.stands(&self.agent, over, now);
             a.place = Some((head, anchor, between));
-            if let Some(line) = &covered {
-                a.over += 1;
-                a.first_over
-                    .get_or_insert_with(|| format!("{} ms: {line:?}", now.as_millis()));
-            }
+            a.covers(covered.as_deref(), now);
         }
         self.talk_before = talk(&self.agent).into_iter().collect();
         self.text_before = text;
+    }
+}
+
+/// Moves the row each of `arrivals` first stood under with the frame's
+/// lines, from `before` to `now`.
+fn follow(arrivals: &mut [Arrival], before: &[String], now: &[String]) {
+    let moved = shift(before, now);
+    for a in arrivals {
+        if let Some((_, row)) = &mut a.stood {
+            *row -= moved;
+        }
     }
 }
 
