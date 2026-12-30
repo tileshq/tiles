@@ -396,11 +396,11 @@ impl Arrival {
 
     /// The conversation only grows under a card: the line over it at `now`,
     /// `over` and its row, is the one it first stood under or one under
-    /// that, until its block is typed whole on the `agent`'s screen.
+    /// that, until a row of its block is on the `agent`'s screen (from
+    /// then on the card's place is its block's, which the drift and away
+    /// counts judge).
     fn stands(&mut self, agent: &vt100::Parser, over: Option<(&str, i32)>, now: Duration) {
-        let typed = token_rows(agent, self.card)
-            .values()
-            .any(|n| *n == self.rows);
+        let typed = !token_rows(agent, self.card).is_empty();
         let Some((l, y)) = over.filter(|_| !typed) else {
             return;
         };
@@ -740,16 +740,26 @@ impl Lab {
 fn follow(arrivals: &mut [Arrival], before: &[String], now: &[String]) {
     let moved = shift(before, now);
     for a in arrivals {
-        if let Some((_, row)) = &mut a.stood {
-            *row -= moved;
+        match moved {
+            Some(moved) => {
+                if let Some((_, row)) = &mut a.stood {
+                    *row -= moved;
+                }
+            }
+            // The frame before and this one share too few lines to tell
+            // where the line went, so the next line over the card is taken
+            // as its first.
+            None => a.stood = None,
         }
     }
 }
 
 /// How many rows a frame's lines moved up from `before` to `now`, down when
 /// less than nought: the move that puts the most lines of the
-/// conversation on the rows they had, the least move of those.
-fn shift(before: &[String], now: &[String]) -> i32 {
+/// conversation on the rows they had, the least move of those; none when
+/// under two lines are on both, as one line can be the same words written
+/// on another turn.
+fn shift(before: &[String], now: &[String]) -> Option<i32> {
     let n = i32::try_from(before.len().min(now.len())).unwrap_or(0);
     let at = |v: &[String], y: i32| usize::try_from(y).ok().and_then(|y| v.get(y).cloned());
     let mut best: (usize, i32) = (0, 0);
@@ -764,7 +774,7 @@ fn shift(before: &[String], now: &[String]) -> i32 {
             best = (same, k);
         }
     }
-    best.1
+    (best.0 >= 2).then_some(best.1)
 }
 
 /// The agent's rows left of its conversation's edge.
