@@ -235,6 +235,9 @@ pub fn compose(
     card: &mut dyn FnMut(&str) -> Option<Card>,
     now: Duration,
 ) -> Frame {
+    // A card whose tool returned stands where its block will (ADR-238).
+    let ahead = scene.make_ahead(grid, edge, card, now);
+    let grid = ahead.as_ref().unwrap_or(grid);
     let read = Read::of(grid, edge, card);
     // A cut row stands on its own once the scene holds the block's rows.
     let mended = read.mended(grid);

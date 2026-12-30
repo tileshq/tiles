@@ -1,0 +1,743 @@
+//! A card's place made when its chart tool returns (ADR-238).
+//!
+//! The chart server writes the card and returns; the model types the card's
+//! block in its next turn, seconds later. From the card's record on, the
+//! screen shows the agent's grid as it will stand once the block is whole:
+//! the block's rows still to come written as tokens where the agent will
+//! type them, the room for them made from the blank rows the agent will
+//! fill, then by moving the conversation up as the agent's own scroll will.
+//! Nothing is drawn over a line of text: rows come from blank rows or from
+//! moving text. Before the block's first row its place is the
+//! conversation's end, over the agent's live lines (its working line, its
+//! tip, its input box), read again on every frame; once the block is typed
+//! its rows to come follow its typed ones; once it is whole the agent's
+//! grid shows as it is.
+
+use super::frame::{Look, Row, page_of};
+use super::region::{self, Shape};
+use super::types::{CardId, Cell, Colour, Grid, Text, logged_ids};
+use crate::block;
+
+/// A card whose tool returned and whose block is not yet whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Due {
+    /// Its picture's id.
+    pub card: CardId,
+    /// Its id as a token writes it.
+    pub id: String,
+    /// Its rows: the block's.
+    pub rows: u16,
+}
+
+/// How a harness lays a block out, as its last block showed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lay {
+    /// The column of its tokens.
+    pub col: u16,
+    /// Rows between the conversation's last line and the block's first:
+    /// a blank row, and a label or fence.
+    pub over: u16,
+    /// Rows under the block that move with it: a closing fence.
+    pub under: u16,
+}
+
+/// Why no place is made ahead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refuse {
+    /// The person reads above, in Tiles' own scroll or the agent's own
+    /// scrolled view ([`scrolled`]).
+    Scrolled,
+    /// No input box of a known shape: where the conversation ends can not
+    /// be told.
+    NoBox,
+    /// The card is on the screen twice.
+    Copy,
+    /// The screen is too small for any of it.
+    Small,
+    /// The line it stood under went off the screen's top: the card went
+    /// with it.
+    Gone,
+    /// The person wheeled the agent's view away from the line it stands
+    /// under: the card is off the view with it until that line is back.
+    Away,
+}
+
+impl Refuse {
+    /// Its name in the trace.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Scrolled => "ahead: scrolled",
+            Self::NoBox => "ahead: no input box",
+            Self::Copy => "ahead: a copy",
+            Self::Small => "ahead: a small screen",
+            Self::Gone => "ahead: went off the top with its line",
+            Self::Away => "ahead: wheeled away with its line",
+        }
+    }
+}
+
+/// The grid to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    /// The agent's rows where they will stand, and the block's rows to come
+    /// as tokens.
+    pub grid: Grid,
+    /// The agent's row under each shown row; `None` for a row made ahead.
+    pub order: Vec<Option<u16>>,
+    /// The last row made ahead, the rows under the block among them: a
+    /// card due after this one goes under it. `None` when off the top.
+    pub end: Option<u16>,
+    /// The lines the card stands under, where the agent's turn ended with
+    /// no block: from then on it stands under them ([`make`]'s anchor).
+    pub ended: Option<Anchor>,
+}
+
+/// The last line of the conversation a card stands under, and the line
+/// over that one, each trimmed: where it stays once the turn ended with no
+/// block (decision D1 of ADR-238).
+pub type Anchor = (String, String);
+
+/// Where a card stands besides its block's rows.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Near<'a> {
+    /// How the agent lays a block out, as its last block showed it.
+    pub lay: Option<Lay>,
+    /// The lines the card stands under since the agent's turn ended.
+    pub anchor: Option<&'a Anchor>,
+    /// The last row of the place made for the card due before it: it
+    /// goes under that.
+    pub after: Option<u16>,
+    /// The person wheeled the agent's view away from where the
+    /// conversation ends: the card stands under its own line or nowhere.
+    pub wheeled: bool,
+}
+
+/// What stands where.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum From {
+    Live(u16),
+    Blank,
+    Token(u16),
+}
+
+/// The layout a harness of `shape` gives a block, before any of its blocks
+/// was seen: Claude Code writes a `tiles` label over it, Pi a fence over and
+/// under it.
+#[must_use]
+pub fn lay_of(grid: &Grid, foot: u16, shape: Shape, end: u16) -> Lay {
+    let claude =
+        (foot..grid.rows).any(|y| grid.row(y).first().is_some_and(|c| c.text.as_str() == "❯"));
+    match shape {
+        Shape::OpenCode => Lay {
+            col: text_col(grid, end).max(2),
+            over: 1,
+            under: 0,
+        },
+        Shape::Codex => Lay {
+            col: 2,
+            over: 1,
+            under: 0,
+        },
+        Shape::Rules if claude => Lay {
+            col: 2,
+            over: 2,
+            under: 0,
+        },
+        Shape::Rules => Lay {
+            col: 3,
+            over: 2,
+            under: 1,
+        },
+    }
+}
+
+/// The column of row `y`'s text after its bar or bullet.
+fn text_col(grid: &Grid, y: u16) -> u16 {
+    let row = grid.row(y);
+    let mut x = 0;
+    for (i, c) in row.iter().enumerate() {
+        let t = c.text.as_str();
+        if t.trim().is_empty() || t == "┃" || t == "│" || t == "●" || t == "•" {
+            continue;
+        }
+        x = i;
+        break;
+    }
+    u16::try_from(x).unwrap_or(0)
+}
+
+/// Whether row `y` left of `edge` holds no text.
+fn blank(grid: &Grid, y: u16, edge: u16) -> bool {
+    grid.row(y)
+        .iter()
+        .take(usize::from(edge))
+        .all(|c| c.text.is_blank())
+}
+
+/// Whether row `y` is one of an agent's live lines over its box: its
+/// spinner or working line, a tip under it (Claude Code puts a no-break
+/// space before "Tip", so any space counts), or a hint.
+fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
+    let text = row_text(grid, y, edge);
+    let t = text.trim_start();
+    let first = t.chars().next().unwrap_or(' ');
+    let spinner = "✻✽✶✳✢·*⏺⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(first);
+    (spinner && t.contains('…'))
+        || t.strip_prefix('⎿')
+            .is_some_and(|tip| tip.trim_start().starts_with("Tip"))
+        || t.starts_with("• Working")
+        || t.starts_with("◦ Working")
+        || (t.starts_with("──") && t.contains("Working"))
+        || t.starts_with("Working")
+}
+
+/// Whether the view is held up from the conversation's end: Tiles' own
+/// scroll, or the agent's own mark that its view is scrolled, Claude
+/// Code's "Jump to bottom", Codex's "Back to bottom". The end is then not
+/// on screen; the card is made when the person goes back down.
+pub(super) fn scrolled(grid: &Grid, edge: u16) -> bool {
+    grid.up > 0
+        || (0..grid.rows).any(|y| {
+            let t = row_text(grid, y, edge);
+            t.contains("Jump to bottom") || t.contains("Back to bottom")
+        })
+}
+
+/// Whether the agent is at work: a working line, or the words that say
+/// how to stop it (Claude Code's and Codex's "esc to interrupt",
+/// `OpenCode`'s "esc interrupt", Pi's "escape interrupt").
+fn working(grid: &Grid, edge: u16) -> bool {
+    (0..grid.rows).any(|y| {
+        let t = row_text(grid, y, edge);
+        live_line(grid, y, edge)
+            || ["esc interrupt", "esc to interrupt", "escape interrupt"]
+                .iter()
+                .any(|w| t.contains(w))
+    })
+}
+
+/// Row `end` and the line over it, as an [`Anchor`].
+fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
+    let over = (0..end)
+        .rev()
+        .find(|y| !blank(grid, *y, edge))
+        .map_or_else(String::new, |y| row_text(grid, y, edge).trim().to_owned());
+    (over, row_text(grid, end, edge).trim().to_owned())
+}
+
+/// The lowest row over `top` whose line and the line over it are
+/// `anchor`'s.
+fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
+    (0..top)
+        .rev()
+        .find(|y| anchor_of(grid, *y, edge) == *anchor && !blank(grid, *y, edge))
+}
+
+/// Row `y` left of `edge` as text, a space for each blank cell.
+fn row_text(grid: &Grid, y: u16, edge: u16) -> String {
+    grid.row(y)
+        .iter()
+        .take(usize::from(edge))
+        .map(|c| {
+            if c.text.is_blank() {
+                " "
+            } else {
+                c.text.as_str()
+            }
+        })
+        .collect()
+}
+
+/// Rows an input box takes at most.
+const BOX: u16 = 10;
+
+/// The text of row `y` at column `x`.
+fn at(grid: &Grid, y: u16, x: usize) -> &str {
+    grid.row(y).get(x).map_or("", |c| c.text.as_str())
+}
+
+/// The first row of the agent's input box near the screen's foot, read by
+/// its shape alone, the cursor anywhere: the agent moves it while it
+/// writes. `OpenCode`'s `┃` side over `╹▀`, two rules with the input
+/// between (Claude Code, Pi, the working line of Pi's a rule too), or
+/// Codex's `›` line.
+fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
+    let low = grid.rows.saturating_sub(BOX + 4);
+    let edge = usize::from(edge.min(grid.cols));
+    let rule = |y: u16| {
+        let row = grid.row(y);
+        let line = row
+            .iter()
+            .take(edge)
+            .filter(|c| c.text.as_str() == "─")
+            .count();
+        at(grid, y, 0) == "─" && line * 2 > edge
+    };
+    for y in (low..grid.rows).rev() {
+        let row = grid.row(y);
+        if let Some(x) = row.iter().take(edge).position(|c| c.text.as_str() == "╹")
+            && at(grid, y, x + 1) == "▀"
+        {
+            let side = (low..y)
+                .rev()
+                .take_while(|r| at(grid, *r, x) == "┃")
+                .count();
+            return Some(y - u16::try_from(side).ok()?);
+        }
+    }
+    let rules: Vec<u16> = (low..grid.rows).filter(|y| rule(*y)).collect();
+    if let [.., a, b] = rules[..]
+        && b - a <= BOX
+    {
+        // Two rules over the input: the upper is the box's, or the working
+        // line's over it.
+        let mut top = a;
+        if let Some(&c) = rules.iter().rev().nth(2)
+            && a - c <= 2
+        {
+            top = c;
+        }
+        return Some(top);
+    }
+    (low..grid.rows).rev().find(|y| at(grid, *y, 0) == "›")
+}
+
+/// Where the conversation ends over the agent's live lines: the row of its
+/// last line, and the first row of the live lines and box under it.
+fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
+    let mut live = top;
+    let mut y = top;
+    while y > 0 {
+        y -= 1;
+        if blank(grid, y, edge) {
+            continue;
+        }
+        if live_line(grid, y, edge) || hint(grid, y, edge) {
+            live = y;
+            continue;
+        }
+        return Some((y, live));
+    }
+    None
+}
+
+/// The first row of the agent's input box, as its region or its shape
+/// tells.
+fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
+    region::input(grid)
+        .map(|(top, _)| top)
+        .or_else(|| box_top(grid, edge))
+}
+
+/// The row of the conversation's last line, `last` the last row of text
+/// over the agent's live lines: over `OpenCode`'s line under the message
+/// it writes, the block comes over it.
+fn text_end(grid: &Grid, last: u16, edge: u16) -> Option<u16> {
+    if footer(grid, last, edge) {
+        (0..last)
+            .rev()
+            .find(|y| !blank(grid, *y, edge) && !live_line(grid, *y, edge))
+    } else {
+        Some(last)
+    }
+}
+
+/// Whether `grid` holds as many cells as its size says and rows enough to
+/// make a place on.
+fn fits(grid: &Grid) -> bool {
+    grid.rows >= 6 && grid.cells.len() == usize::from(grid.rows) * usize::from(grid.cols)
+}
+
+/// The line the conversation on `grid` ends with, over the agent's live
+/// lines and its box, as an [`Anchor`]: `None` where that can not be told.
+#[must_use]
+pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
+    if !fits(grid) {
+        return None;
+    }
+    let edge = edge.min(grid.cols);
+    let top = box_of(grid, edge)?;
+    let (last, _) = conversation_end(grid, top, edge)?;
+    let end = text_end(grid, last, edge)?;
+    Some(anchor_of(grid, end, edge))
+}
+
+/// Whether `anchor`'s lines stand over the agent's box on `grid`, its last
+/// line there as it was or written on since.
+#[must_use]
+pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
+    if !fits(grid) {
+        return false;
+    }
+    let edge = edge.min(grid.cols);
+    box_of(grid, edge).is_some_and(|top| {
+        (0..top).any(|y| {
+            let (o, l) = anchor_of(grid, y, edge);
+            !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
+        })
+    })
+}
+
+/// The row of a `tiles` fence the model opened with nothing in it yet,
+/// when row `end` shuts it: at most a blank row between them.
+fn own_fence(grid: &Grid, end: u16, edge: u16) -> Option<u16> {
+    let fence = |y: u16| row_text(grid, y, edge).trim().to_owned();
+    if fence(end) != "```" {
+        return None;
+    }
+    let open = (end.saturating_sub(2)..end)
+        .rev()
+        .find(|y| fence(*y) == "```tiles")?;
+    (open + 1..end)
+        .all(|y| blank(grid, y, edge))
+        .then_some(open)
+}
+
+/// Whether row `y` is `OpenCode`'s line under the message it is writing:
+/// its mark and agent, with no time yet.
+fn footer(grid: &Grid, y: u16, edge: u16) -> bool {
+    let text = row_text(grid, y, edge);
+    let t = text.trim();
+    let timed = t.rsplit_once(" · ").is_some_and(|(_, last)| {
+        last.ends_with('s') && last.chars().next().is_some_and(|c| c.is_ascii_digit())
+    });
+    t.starts_with('▣') && !timed
+}
+
+/// Whether row `y` holds text in its right half alone, as Claude Code's
+/// hint over its box (`◐ medium · /effort`): a line of the box's, not of
+/// the conversation, which starts at the left.
+fn hint(grid: &Grid, y: u16, edge: u16) -> bool {
+    let half = usize::from(edge) / 2;
+    let row = grid.row(y);
+    row.iter().take(half).all(|c| c.text.is_blank())
+        && row
+            .iter()
+            .take(usize::from(edge))
+            .any(|c| !c.text.is_blank())
+}
+
+/// Blank rows from `from` down, left of `edge`.
+fn run(grid: &Grid, from: u16, to: u16, edge: u16) -> u16 {
+    let n = (from..to).take_while(|y| blank(grid, *y, edge)).count();
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+/// Whether row `y` moves with a block over it: its closing fence, or
+/// `OpenCode`'s status line.
+fn tail_line(grid: &Grid, y: u16, edge: u16) -> bool {
+    let text = row_text(grid, y, edge);
+    let t = text.trim_start();
+    t.starts_with("```") || t.starts_with('▣')
+}
+
+/// Where a card's rows to come go, and what they are.
+struct Place {
+    /// The row the first of them goes on.
+    at: u16,
+    /// The rows, blank rows around the block among them.
+    rows: Vec<From>,
+    /// How many of them stand typed on the agent's screen already: a row
+    /// half typed.
+    skip: u16,
+    /// The card's id as its tokens write it, and their column.
+    id: String,
+    col: u16,
+    /// The line the card stands under, once the agent's turn ended.
+    ended: Option<Anchor>,
+    /// Where the blank room starts, where lines stand under the place.
+    room_from: Option<u16>,
+}
+
+/// The grid `grid` will be once the block of `due` is whole: `look` is its
+/// rows, `edge` the conversation's last column, `near` where the card
+/// stands besides its block ([`Near`]). `Ok(None)` when its block is whole
+/// already.
+///
+/// # Errors
+///
+/// When where the block will stand can not be told.
+pub fn make(
+    grid: &Grid,
+    look: &Look,
+    edge: u16,
+    due: &Due,
+    near: Near<'_>,
+) -> Result<Option<Made>, Refuse> {
+    if !fits(grid) || look.rows.len() != usize::from(grid.rows) {
+        return Err(Refuse::Small);
+    }
+    let edge = edge.min(grid.cols);
+    if scrolled(grid, edge) {
+        return Err(Refuse::Scrolled);
+    }
+    let pieces: Vec<_> = look
+        .blocks
+        .iter()
+        .filter(|b| b.card.is_some_and(|c| c.id == due.card))
+        .collect();
+    if pieces.iter().any(|b| b.ends()) {
+        return Ok(None);
+    }
+    let place = if let Some(b) = pieces.last() {
+        if pieces.len() > 1 && pieces.iter().all(|p| p.y + p.count < grid.rows) {
+            return Err(Refuse::Copy);
+        }
+        let end = b.y + b.count;
+        let half = look.rows.get(usize::from(end)) == Some(&Row::Typing);
+        let has = b.first + b.count;
+        Place {
+            at: end,
+            rows: (has + 1..=b.total).map(From::Token).collect(),
+            skip: u16::from(half),
+            id: b.id.clone(),
+            col: b.col,
+            ended: None,
+            room_from: None,
+        }
+    } else {
+        untyped(grid, edge, due, near)?
+    };
+    let order = order(grid, edge, &place);
+    let end = order
+        .iter()
+        .rposition(|f| !matches!(f, From::Live(_)))
+        .and_then(|y| u16::try_from(y).ok());
+    let total = pieces.last().map_or(due.rows, |b| b.total);
+    let ended = place.ended;
+    let grid = build(grid, &order, (&place.id, total, place.col), edge);
+    Ok(Some(Made {
+        ended,
+        order: order
+            .iter()
+            .map(|f| match f {
+                From::Live(y) => Some(*y),
+                From::Blank | From::Token(_) => None,
+            })
+            .collect(),
+        grid,
+        end,
+    }))
+}
+
+/// Where the rows of `due`, none of whose block is typed, go: under the
+/// conversation's last line, or the line the card stood under when the
+/// agent's turn ended (`near.anchor`); under the place of the card due
+/// before it (`near.after`) in either case.
+fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, Refuse> {
+    let Near {
+        lay,
+        anchor,
+        after,
+        wheeled,
+    } = near;
+    let top = box_of(grid, edge).ok_or(Refuse::NoBox)?;
+    let (last, _) = conversation_end(grid, top, edge).ok_or(Refuse::NoBox)?;
+    let (end, room_from) = if let Some(anchor) = anchor {
+        // The turn ended with no block: the card stays under the line it
+        // stood under, wherever the conversation took it, the lines that
+        // came since under it.
+        let gone = if wheeled { Refuse::Away } else { Refuse::Gone };
+        let end = anchored(grid, top, edge, anchor).ok_or(gone)?;
+        (end, Some(last + 1))
+    } else if wheeled {
+        // The view's last line is not where the conversation ends.
+        return Err(Refuse::Away);
+    } else {
+        (text_end(grid, last, edge).ok_or(Refuse::NoBox)?, None)
+    };
+    let shape = region::region(grid).map_or(Shape::OpenCode, |r| r.shape);
+    let lay = lay.unwrap_or_else(|| lay_of(grid, top, shape, end));
+    let id = due.id.clone();
+    // Pi draws the block's fence as soon as the model opens it, shut under:
+    // the rows go inside it, the first on its empty line.
+    if let Some(open) = own_fence(grid, end, edge).filter(|_| anchor.is_none()) {
+        return Ok(Place {
+            at: open + 1,
+            rows: (1..=due.rows).map(From::Token).collect(),
+            skip: end - open - 1,
+            id,
+            col: lay.col,
+            ended: None,
+            room_from,
+        });
+    }
+    let ended = (!working(grid, edge)).then(|| anchor_of(grid, end, edge));
+    let text = row_text(grid, end, edge);
+    let line = text.trim();
+    let indent = u16::try_from(text.chars().take_while(|c| *c == ' ').count()).unwrap_or(0);
+    let under = (0..lay.under).map(|_| From::Blank);
+    // A row of the block typed whole with the agent's text beside it, a row
+    // the block does not read as its own (ADR-100): that row stays the
+    // text's, the rows after it go under it, by the id the agent typed.
+    if let Some((typed, n)) = whole_token(line, due.card).filter(|_| anchor.is_none()) {
+        return Ok(Place {
+            at: end + 1,
+            rows: (n + 1..=due.rows).map(From::Token).chain(under).collect(),
+            skip: 0,
+            id: typed.to_owned(),
+            col: indent,
+            ended: None,
+            room_from,
+        });
+    }
+    // A row of the block is being typed: the rows go from there, that row
+    // the one after the row over it, if that is one of the block's.
+    if anchor.is_none() && token_begun(line) {
+        let over = end.checked_sub(1).map(|y| row_text(grid, y, edge));
+        let over = over
+            .as_deref()
+            .and_then(|t| whole_token(t.trim(), due.card));
+        let (id, after) = over.map_or((id, 0), |(typed, n)| (typed.to_owned(), n));
+        return Ok(Place {
+            at: end,
+            rows: (after + 1..=due.rows)
+                .map(From::Token)
+                .chain(under)
+                .collect(),
+            skip: 1,
+            id,
+            col: indent,
+            ended: None,
+            room_from,
+        });
+    }
+    // The fence that opens the block is typed: the rows go right under it.
+    // One that shuts a block over it is the conversation's. Claude Code
+    // writes the fence as its word alone, `tiles`, on the row over the
+    // block's first.
+    let opens = (line.starts_with("```") && line != "```")
+        || (shape == Shape::Rules && line == "tiles" && indent == lay.col);
+    let over = if anchor.is_none() && opens {
+        0
+    } else {
+        lay.over
+    };
+    let mut rows: Vec<From> = (0..over).map(|_| From::Blank).collect();
+    rows.extend((1..=due.rows).map(From::Token));
+    rows.extend(under);
+    Ok(Place {
+        at: after.map_or(end, |a| end.max(a)) + 1,
+        rows,
+        skip: 0,
+        id,
+        col: lay.col,
+        ended,
+        room_from,
+    })
+}
+
+/// The id and row number in `line` if it opens with a whole token of card
+/// `card`: by its own id, or one a log made before ADR-130 recorded it
+/// under.
+fn whole_token(line: &str, card: CardId) -> Option<(&str, u16)> {
+    let id = line.strip_prefix("[tile:")?.get(..6)?;
+    let n = line.get(12..)?.strip_prefix(' ')?.get(..2)?.parse().ok()?;
+    let whole = line.get(15..)?.starts_with('/') && line.get(18..)?.starts_with(']');
+    (whole && n > 0 && logged_ids(id).any(|c| c == card)).then_some((id, n))
+}
+
+/// Whether `line` is a block's first row as it is typed: a token not yet
+/// whole.
+fn token_begun(line: &str) -> bool {
+    !line.is_empty()
+        && ("[tile:".starts_with(line) || (line.starts_with("[tile:") && !line.contains(']')))
+}
+
+/// The agent's rows and `place`'s in the order they will stand. The room:
+/// the blank rows under the place up to what moves with the block, one kept
+/// over that; the blank rows past it, one kept over the next line; then the
+/// blank rows at the screen's foot; then the conversation moved up.
+fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
+    // A half-typed row is one of the rows to come.
+    let need = u16::try_from(place.rows.len())
+        .unwrap_or(u16::MAX)
+        .saturating_sub(place.skip);
+    let from = place.at + place.skip;
+    let mut y = from;
+    let gap = run(grid, y, grid.rows, edge);
+    let mut tail = Vec::new();
+    let mut before_tail = 0;
+    if y + gap < grid.rows && tail_line(grid, y + gap, edge) {
+        before_tail = gap.saturating_sub(1);
+        y += before_tail;
+        if gap > 0 {
+            tail.push(y);
+            y += 1;
+        }
+        while y < grid.rows && tail.len() < 3 && tail_line(grid, y, edge) {
+            tail.push(y);
+            y += 1;
+        }
+    }
+    // The lines between the card's place and the room move down with it.
+    let kept = y;
+    let y = place.room_from.filter(|r| *r > y).unwrap_or(y);
+    let first = run(grid, y, grid.rows, edge);
+    let (room_a, foot_run) = if y + first >= grid.rows {
+        (first, 0)
+    } else {
+        let n = (0..grid.rows)
+            .rev()
+            .take_while(|y| blank(grid, *y, edge))
+            .count();
+        (first.saturating_sub(1), u16::try_from(n).unwrap_or(0))
+    };
+    let used_gap = need.min(before_tail);
+    let used_a = (need - used_gap).min(room_a);
+    let used_b = (need - used_gap - used_a).min(foot_run);
+    let up = need - used_gap - used_a - used_b;
+    let mut order: Vec<From> = (0..place.at).map(From::Live).collect();
+    order.extend(place.rows.iter().copied());
+    order.extend((from + used_gap..from + before_tail).map(From::Live));
+    order.extend(tail.iter().map(|y| From::Live(*y)));
+    order.extend((kept..y).map(From::Live));
+    order.extend((y + used_a..grid.rows - used_b).map(From::Live));
+    let up = usize::from(up).min(order.len());
+    order.drain(..up);
+    order.truncate(usize::from(grid.rows));
+    order
+}
+
+/// `grid` with its conversation's rows in `order`, the cursor with them:
+/// what stands right of `edge`, a side panel, stays on its rows.
+fn build(grid: &Grid, order: &[From], (id, total, col): (&str, u16, u16), edge: u16) -> Grid {
+    let page = page_of(&grid.cells);
+    let mut out = grid.clone();
+    let edge = usize::from(edge.min(grid.cols));
+    let blank = vec![Cell::blank(page); usize::from(grid.cols)];
+    for (y, from) in (0..grid.rows).zip(order.iter().map(Some).chain(std::iter::repeat(None))) {
+        let row = match from {
+            Some(From::Live(from)) => grid.row(*from).to_vec(),
+            Some(From::Token(n)) => token_row(grid.cols, page, id, *n, total, col),
+            Some(From::Blank) | None => blank.clone(),
+        };
+        let at = usize::from(y) * usize::from(grid.cols);
+        out.cells[at..at + edge].clone_from_slice(&row[..edge]);
+    }
+    let at = order
+        .iter()
+        .position(|f| *f == From::Live(grid.cursor.row))
+        .and_then(|y| u16::try_from(y).ok());
+    match at {
+        Some(y) => out.cursor.row = y,
+        None => out.cursor.shown = false,
+    }
+    out
+}
+
+/// Row `n` of a block of `total` rows of card `id`, as a token at `col`.
+fn token_row(cols: u16, page: Colour, id: &str, n: u16, total: u16, col: u16) -> Vec<Cell> {
+    let mut row = vec![Cell::blank(page); usize::from(cols)];
+    let token = format!("[tile:{id} {n:02}/{total:02}]");
+    debug_assert_eq!(token.chars().count(), block::TOKEN_LEN);
+    for (cell, c) in row.iter_mut().skip(usize::from(col)).zip(token.chars()) {
+        cell.text = Text::new(c.encode_utf8(&mut [0; 4]));
+    }
+    row
+}
+
+#[cfg(test)]
+#[path = "ahead_tests.rs"]
+mod tests;

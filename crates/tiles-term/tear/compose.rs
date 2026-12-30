@@ -80,7 +80,11 @@ const COVER: &[(&str, f64)] = &[
     ("given-up-at-the-stall-after-a-resize", 15.0),
     ("redrawn-for-a-new-size", 50.0),
     ("wheeled-over-a-block", 50.0),
+    (AT_RETURN, 8.0),
 ];
+/// A trial whose card's place is made from its tool's return, as `tiles run`
+/// makes it (ADR-238).
+const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -974,13 +978,21 @@ impl Screen {
                 } else {
                     Layout::Pi
                 };
-                let when = if when == 0 {
-                    When::ByDefault
-                } else {
-                    When::Always
+                // `tiles run`'s own: the card's place made from its tool's
+                // return, before its block (ADR-238), else held to its last
+                // row. Appended, so that a pinned token keeps its choice.
+                let (when, ahead) = match when {
+                    0 => (When::ByDefault, false),
+                    1 => (When::Always, false),
+                    _ => (When::Never, true),
                 };
                 let agent = Agent::new(layout, usize::from(said), intro, n, rows);
                 self.begin(when, agent, cols);
+                if ahead {
+                    self.scene.ahead_cards(true);
+                    self.scene.expect(CARD);
+                    self.labels.push(AT_RETURN);
+                }
                 self.draw();
                 self.look()
             }
@@ -1030,7 +1042,10 @@ impl Screen {
                 if self.agent.begun() {
                     self.labels.push("wheeled-over-a-block");
                 }
-                self.scene.wheel(self.now);
+                // As the pipe tells it: the grid before the agent moves
+                // its view.
+                let grid = self.term.grid();
+                self.scene.wheel_over(&grid, self.term.cols, self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
                 self.draw();
@@ -1176,7 +1191,7 @@ impl Test for ScreenTest {
                             "layout",
                             g::frequency([(3, g::constant(0)), (1, g::constant(1))]),
                         ),
-                        ("when", g::int(0, 1)),
+                        ("when", g::int(0, 2)),
                         ("n", g::element([6, 10, 16, 22])),
                         ("said", g::element([1, 10, 40, 80])),
                         ("intro", g::int(0, 2)),

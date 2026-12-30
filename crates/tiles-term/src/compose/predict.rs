@@ -1,5 +1,6 @@
-//! The final layout from a block's first row (`TILES_COMPOSE_EARLY`,
-//! [`super::scene::When`]).
+//! The final layout from a block's first row ([`super::scene::When`]),
+//! which `tiles run` no longer turns on: its cards stand at their tools'
+//! return (ADR-238).
 //!
 //! The first row of a block names how many there are, and a harness makes
 //! room for the rest in one way: what stands under the block moves down into
