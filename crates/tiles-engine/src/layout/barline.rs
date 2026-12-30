@@ -132,9 +132,10 @@ struct Scales {
 /// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
 /// line of the `line` measure in a series colour of its own on a
-/// zero-anchored right-hand axis sharing the columns' gridlines. A named line
-/// keeps its category slot after its columns and is drawn firm (red on a bad
-/// finding), and the columns keep their series colours (ADR-240).
+/// zero-anchored right-hand axis sharing the columns' gridlines. A line takes
+/// the third category slot when its columns use fewer than three slots, and
+/// the slot after its columns otherwise; a named line is drawn firm (red on a
+/// bad finding), and the columns keep their series colours (ADR-240).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -171,9 +172,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
 
     // Colours (ADR-240): columns keep their series colours, or beside a
     // single-series bar-line's named category the named one takes the
-    // highlight and the rest slot 2; the line always takes the categorical
-    // slot right after its columns, firm when the highlight names it, red on
-    // a bad finding.
+    // highlight and the rest slot 2; the line takes the third categorical
+    // slot below three column series and the slot right after them otherwise,
+    // firm when the highlight names it, red on a bad finding.
     let (mut colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
     if !grouped
@@ -202,11 +203,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     } else {
         series.len().max(1)
     };
-    let line_slot = if !grouped && x_hl_any {
-        2
-    } else {
-        column_series
-    };
+    let line_slot = column_series.max(2);
     let line_i = line_slot % c.pal.series;
     let line_slot_color = (Emphasis::Series(line_i), c.pal.categorical[line_i]);
     let (line_color, line_width) = if line_named {

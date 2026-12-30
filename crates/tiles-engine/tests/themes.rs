@@ -15,8 +15,10 @@
 //! a context grey, and no series takes a text or axis colour. A value
 //! written in a series colour stands 4.5:1 as text does, and the house
 //! series after the accent keep out of yellow, lime, green and mint, the
-//! line of a two-series bar-line apart from both its columns by hue
-//! (ADR-163, ADR-241).
+//! line of a two-series bar-line apart from both its columns by hue, and at
+//! every column count the line stands 10 apart from each of its columns in
+//! three visions and apart from the accent by 40 degrees of hue or 15 of
+//! lightness (ADR-163, ADR-241).
 // The formulas keep the published papers' one-letter names and averages.
 #![allow(
     clippy::many_single_char_names,
@@ -561,6 +563,14 @@ const VETOED_HUES: std::ops::RangeInclusive<f64> = 78.0..=212.0;
 /// ADR-163: least hue angle between a two-series bar-line's line (`cat_3`,
 /// ADR-240) and each of the columns it crosses (`cat_1`, `cat_2`).
 const LINE_HUE_GAP: f64 = 60.0;
+/// ADR-241: least `CIELCh` hue gap from the accent that keeps a bar-line's
+/// line apart from it when the two stand under `LINE_ACCENT_LIGHTNESS_GAP`
+/// in lightness.
+const LINE_ACCENT_HUE_GAP: f64 = 40.0;
+/// ADR-241: least `CIELCh` lightness gap from the accent that keeps a
+/// bar-line's line apart from it when the two stand under
+/// `LINE_ACCENT_HUE_GAP` in hue.
+const LINE_ACCENT_LIGHTNESS_GAP: f64 = 15.0;
 
 /// Every way the series of `p` after the accent leave ADR-241's limits.
 fn band_failures(p: &Palette) -> Vec<String> {
@@ -580,6 +590,60 @@ fn band_failures(p: &Palette) -> Vec<String> {
                 "{}: cat_3 is {gap:.0} degrees from cat_{}",
                 p.name,
                 column + 1
+            ));
+        }
+    }
+    failures
+}
+
+/// Every way `p`'s bar-line line, at each column count `n`, misses
+/// ADR-241's limits against its columns and the accent.
+fn line_failures(p: &Palette) -> Vec<String> {
+    let mut failures = Vec::new();
+    let cat = &p.categorical;
+    let (accent_lightness, _, accent_hue) = lch(cat[0]);
+    for n in 1..cat.len() {
+        let line = cat[n.max(2)];
+        for (j, column) in cat[..n].iter().enumerate() {
+            for (vision, d) in [
+                (
+                    "normal vision",
+                    ciede2000(lab(linear(line)), lab(linear(*column))),
+                ),
+                (
+                    "deuteranopia",
+                    ciede2000(
+                        lab(simulate(line, &MACHADO_DEUTAN)),
+                        lab(simulate(*column, &MACHADO_DEUTAN)),
+                    ),
+                ),
+                (
+                    "protanopia",
+                    ciede2000(
+                        lab(simulate(line, &MACHADO_PROTAN)),
+                        lab(simulate(*column, &MACHADO_PROTAN)),
+                    ),
+                ),
+            ] {
+                if d < MIN_SEPARATION {
+                    failures.push(format!(
+                        "{}: at {n} column series the line cat_{} is {d:.1} from cat_{} with {vision}",
+                        p.name,
+                        n.max(2) + 1,
+                        j + 1
+                    ));
+                }
+            }
+        }
+        let (line_lightness, _, line_hue) = lch(line);
+        let hue_gap = (line_hue - accent_hue).abs();
+        let hue_gap = hue_gap.min(360.0 - hue_gap);
+        let lightness_gap = (line_lightness - accent_lightness).abs();
+        if hue_gap < LINE_ACCENT_HUE_GAP && lightness_gap < LINE_ACCENT_LIGHTNESS_GAP {
+            failures.push(format!(
+                "{}: at {n} column series the line cat_{} is {hue_gap:.0} degrees of hue and {lightness_gap:.1} of lightness from the accent",
+                p.name,
+                n.max(2) + 1
             ));
         }
     }
@@ -617,6 +681,43 @@ fn a_mint_series_or_a_line_near_its_columns_leaves_the_band_limits() {
     let failures = band_failures(&blue_line);
     assert!(
         failures.iter().any(|f| f.contains("degrees from cat_2")),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn the_bar_line_line_stands_apart_from_its_columns_at_every_count() {
+    for (file, p) in house_and_plain_themes() {
+        let failures = line_failures(&p);
+        assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
+    }
+}
+
+#[test]
+fn a_line_near_its_column_or_the_accent_fails() {
+    let p = themes_in("plain/tokens.json")
+        .into_iter()
+        .find(|p| p.name == "light")
+        .unwrap();
+    assert_eq!(line_failures(&p), Vec::<String>::new());
+    let mut near_column = p.clone();
+    near_column.categorical[2] = Rgba::parse("#2d7b76").unwrap();
+    let failures = line_failures(&near_column);
+    assert!(
+        failures.iter().any(|f| {
+            f.starts_with("light: at 1 column series")
+                && f.contains("with normal vision")
+                && f.contains("from cat_1")
+        }),
+        "{failures:?}"
+    );
+    let mut near_accent = p;
+    near_accent.categorical[2] = Rgba::parse("#5f7270").unwrap();
+    let failures = line_failures(&near_accent);
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.starts_with("light: at 1 column series") && f.contains("from the accent")),
         "{failures:?}"
     );
 }

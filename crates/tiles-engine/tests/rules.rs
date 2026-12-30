@@ -3885,7 +3885,7 @@ fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
             "M4 {theme}: the named bad line is firm"
         );
     }
-    // A one-series bar-line naming its line: column slot 1, line slot 2.
+    // A one-series bar-line naming its line: column slot 1, line slot 3.
     let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
         .iter()
         .enumerate()
@@ -3916,12 +3916,107 @@ fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
         };
         assert_eq!(
             (line.emphasis, line.color),
-            (Emphasis::Series(1), pal.categorical[1]),
-            "ADR-240 one-series bar-line {theme}: named line keeps slot 2"
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-240 one-series bar-line {theme}: named line keeps slot 3"
         );
         assert!(
             (width - token_marks.line_width_named).abs() < 1e-6,
             "M4 {theme}: the named line is firm"
+        );
+    }
+}
+
+#[test]
+fn adr240_a_bar_line_line_takes_the_third_slot_below_three_column_series() {
+    let token_marks = engine().tokens().marks.clone();
+    let series = engine().tokens().palette(Theme::default()).series;
+    for n in 1..series {
+        let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
+        let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar", "Apr"]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let mut row = serde_json::json!({"month": m, "rate": 5 + i});
+                for (k, name) in names.iter().enumerate() {
+                    row[name] = serde_json::json!(100 + 10 * k + i);
+                }
+                row
+            })
+            .collect();
+        let v = intent(
+            "bar-line",
+            &serde_json::json!({"x": "month", "y": names, "line": "rate"}),
+            &rows,
+        );
+        for (s, pal) in in_every_theme(&v) {
+            let theme = s.theme.name();
+            let i = n.max(2);
+            let line = s
+                .marks()
+                .find(|m| matches!(m.shape, Shape::Line { .. }))
+                .expect("a line");
+            assert_eq!(
+                (line.emphasis, line.color),
+                (Emphasis::Series(i), pal.categorical[i]),
+                "ADR-240 {theme}: {n} column series draw the line in slot {}",
+                i + 1
+            );
+            let columns: Vec<Rgba> = s
+                .marks()
+                .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+                .map(|m| m.color)
+                .collect();
+            assert!(!columns.is_empty(), "ADR-240 {theme}: {n} column series");
+            for c in columns {
+                assert_ne!(line.color, c, "ADR-240 {theme}: {n} column series");
+            }
+        }
+    }
+    // A one-series card naming the line keeps index 2, drawn at the named
+    // width, and one naming a month also keeps index 2.
+    let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            serde_json::json!({"week": w, "orders": 100 + i, "refund rate": 2.0 + f64::from(u32::try_from(i).unwrap()) * 0.5})
+        })
+        .collect();
+    let fields = serde_json::json!({"x": "week", "y": "orders", "line": "refund rate"});
+    let mut named_line = intent("bar-line", &fields, &rows);
+    named_line["title"] = "Refund rate rose".into();
+    named_line["highlight"] = serde_json::json!(["refund rate"]);
+    for (s, pal) in in_every_theme(&named_line) {
+        let theme = s.theme.name();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        let Shape::Line { width, .. } = line.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-240 one-series bar-line {theme}: named line keeps index 2"
+        );
+        assert!(
+            (width - token_marks.line_width_named).abs() < 1e-6,
+            "M4 {theme}: the named line is firm"
+        );
+    }
+    let mut named_month = intent("bar-line", &fields, &rows);
+    named_month["title"] = "W3 rose".into();
+    named_month["highlight"] = serde_json::json!(["W3"]);
+    for (s, pal) in in_every_theme(&named_month) {
+        let theme = s.theme.name();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-240 one-series bar-line {theme}: a named month keeps the line in index 2"
         );
     }
 }
