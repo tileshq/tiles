@@ -270,13 +270,13 @@ fi
 # formula list is fetched or changed. A tap that cannot fast-forward (a
 # commit of the user's own, no network, no git), or whose pull takes longer
 # than tap_secs, is left as it was, and brew upgrades as it always does,
-# auto-update included. The pull's ssh, unless GIT_SSH_COMMAND or the
-# tap's core.sshCommand names the user's own, is one that fails at once
-# rather than ask for a passphrase or a host key, as tiles update's is.
+# auto-update included. The pull's ssh, unless GIT_SSH_COMMAND, the tap's
+# core.sshCommand or GIT_SSH names the user's own, is one that fails at
+# once rather than ask for a passphrase or a host key, as tiles update's is.
 brew_upgrade() {
   tap="$("$brew" --repository 2>/dev/null < /dev/null)/Library/Taps/tileshq/homebrew-tap"
   tap_ssh=
-  if [ -z "${GIT_SSH_COMMAND+set}" ] && command -v git >/dev/null && ! git -C "$tap" config --get core.sshCommand < /dev/null > /dev/null 2>&1; then
+  if [ -z "${GIT_SSH_COMMAND+set}" ] && [ -z "${GIT_SSH+set}" ] && command -v git >/dev/null && ! git -C "$tap" config --get core.sshCommand < /dev/null > /dev/null 2>&1; then
     tap_ssh="GIT_SSH_COMMAND=ssh -o BatchMode=yes"
   fi
   if [ -d "$tap/.git" ] && command -v git >/dev/null && within_tap_secs env GIT_TERMINAL_PROMPT=0 ${tap_ssh:+"$tap_ssh"} git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
@@ -289,8 +289,14 @@ brew_upgrade() {
 # at most for it: past that the whole group, git and the git fetch and ssh
 # it started, is sent TERM, so git removes its lock files, and this fails.
 # A shell with no job control here runs it in its own group, and only the
-# command is sent TERM.
+# command is sent TERM. An INT, TERM or HUP while it runs, which a terminal
+# sends to this script alone, sends the group TERM the same way, and the
+# script exits as the signal would: 130, 143 or 129.
 within_tap_secs() { # <command...>
+  tap_job= tap_dog=
+  trap 'tap_stopped 2' INT
+  trap 'tap_stopped 15' TERM
+  trap 'tap_stopped 1' HUP
   case "$-" in *m*) tap_m= ;; *) tap_m=yes; set -m 2>/dev/null || true ;; esac
   "$@" &
   tap_job=$!
@@ -301,17 +307,29 @@ within_tap_secs() { # <command...>
     sleep "$tap_secs" &
     tap_sleep=$!
     wait "$tap_sleep"
-    if kill -TERM -- -"$tap_job" 2>/dev/null; then
-      kill -CONT -- -"$tap_job" 2>/dev/null
-    else
-      kill "$tap_job" 2>/dev/null
-    fi
+    tap_term
   ) < /dev/null > /dev/null 2>&1 &
   tap_dog=$!
   if wait "$tap_job"; then tap_done=0; else tap_done=1; fi
+  trap - INT TERM HUP
   kill "$tap_dog" 2>/dev/null || true
   wait "$tap_dog" 2>/dev/null || true
   return "$tap_done"
+}
+# Sends the tap pull's process group TERM, or the pull alone when it has
+# no group of its own.
+tap_term() {
+  if kill -TERM -- -"$tap_job" 2>/dev/null; then
+    kill -CONT -- -"$tap_job" 2>/dev/null || true
+  else
+    kill "$tap_job" 2>/dev/null || true
+  fi
+}
+# The script stopped by signal <number> while the tap pull runs.
+tap_stopped() { # <number>
+  [ -z "$tap_job" ] || tap_term
+  [ -z "$tap_dog" ] || kill "$tap_dog" 2>/dev/null || true
+  exit $((128 + $1))
 }
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then

@@ -875,3 +875,125 @@ fn the_tap_pull_runs_an_ssh_that_asks_nothing_unless_the_user_names_one() {
     assert_eq!(seen(&|_| None), "unset");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A Homebrew prefix in `root` with Tiles' tap and a `brew` that answers
+/// `--repository`, and a fake `git` in `root` running `body`.
+fn tap_machine(root: &Path, body: &str) {
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    for (file, text) in [
+        (
+            prefix.join("bin/brew"),
+            format!(
+                "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+                prefix.display()
+            ),
+        ),
+        (root.join("git"), format!("#!/bin/sh\n{body}\n")),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Not a check of its own: with `TILES_TEST_TAP` naming a [`tap_machine`]
+/// folder, it runs [`super::tap_updated`] there with this process's
+/// environment, as `tiles update` does, so a test can run it in a process
+/// of its own, with an environment of its own or sent a signal.
+#[test]
+fn tap_pull_in_a_process_of_its_own() {
+    let Some(root) = std::env::var_os("TILES_TEST_TAP").map(PathBuf::from) else {
+        return;
+    };
+    let updated = super::tap_updated(
+        &root.join("opt/homebrew/bin/brew"),
+        &root.join("git"),
+        std::time::Duration::from_secs(60),
+        &|k| std::env::var(k).ok(),
+    );
+    std::fs::write(root.join("updated"), updated.to_string()).unwrap();
+}
+
+/// [`tap_pull_in_a_process_of_its_own`] in `root`, with no `GIT_SSH` or
+/// `GIT_SSH_COMMAND` but `vars`.
+fn tap_process(root: &Path, vars: &[(&str, &str)]) -> std::process::Command {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args([
+        "--exact",
+        "update::one::tests::tap_pull_in_a_process_of_its_own",
+        "--test-threads=1",
+        "--nocapture",
+    ])
+    .env("TILES_TEST_TAP", root)
+    .env_remove("GIT_SSH")
+    .env_remove("GIT_SSH_COMMAND")
+    .envs(vars.iter().copied())
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    cmd
+}
+
+/// Git runs `GIT_SSH` when neither `GIT_SSH_COMMAND` nor `core.sshCommand`
+/// names an ssh, so a user's `GIT_SSH`, such as a wrapper that picks a key,
+/// is left to run: the pull gets no `GIT_SSH_COMMAND`, which git would run
+/// instead, and the user's `GIT_SSH` as it was.
+#[test]
+fn a_users_git_ssh_is_left_to_run_the_tap_pull() {
+    let root = scratch("tap-git-ssh");
+    tap_machine(
+        &root,
+        &format!(
+            "case \"$3\" in\n  config) exit 1 ;;\n  pull) printf '%s|%s' \"${{GIT_SSH_COMMAND-unset}}\" \"${{GIT_SSH-unset}}\" > '{}/ssh.seen' ;;\nesac",
+            root.display()
+        ),
+    );
+    let status = tap_process(&root, &[("GIT_SSH", "/keys/wrapper")])
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("updated")).unwrap(),
+        "true"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("ssh.seen")).unwrap(),
+        "unset|/keys/wrapper"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Ctrl-C reaches `tiles update` alone, not the pull in its own process
+/// group: while the pull runs, a `SIGINT` stops the pull with every process
+/// it started and `tiles update` exits as a shell reports a `SIGINT`, 130.
+#[test]
+fn an_interrupted_update_stops_the_tap_pull_with_what_it_started() {
+    let root = scratch("tap-interrupted");
+    tap_machine(
+        &root,
+        &format!(
+            "[ \"$3\" = config ] && exit 1\nsleep 300 &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait",
+            root.display()
+        ),
+    );
+    let mut update = tap_process(&root, &[]).spawn().unwrap();
+    let start = std::time::Instant::now();
+    while !root.join("git.pid").exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the pull did not start"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = rustix::process::Pid::from_raw(update.id().try_into().unwrap()).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+    let status = update.wait().unwrap();
+    assert_eq!(status.code(), Some(130), "{status}");
+    assert!(!root.join("updated").exists());
+    for f in ["git.pid", "child.pid"] {
+        let pid = std::fs::read_to_string(root.join(f)).unwrap();
+        assert!(ended(&pid), "{f} {pid} still runs");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

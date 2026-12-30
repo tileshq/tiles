@@ -616,14 +616,14 @@ took=$(($(date +%s) - start))
 ! kill -0 "$(cat "$work/gitchild.pid")" 2>/dev/null || { kill "$(cat "$work/gitchild.pid")"; echo "FAIL: a process the tap pull that hangs started still runs"; exit 1; }
 # The tap pull's ssh fails at once rather than ask for a passphrase or a
 # host key, unless the user names one of their own: GIT_SSH_COMMAND is
-# passed on as it is, and with the tap's core.sshCommand set none is set.
-# A git that records the GIT_SSH_COMMAND its pull sees runs the real git
-# for the rest.
+# passed on as it is, and with the tap's core.sshCommand or GIT_SSH set
+# none is set, GIT_SSH left as it was. A git that records the
+# GIT_SSH_COMMAND and GIT_SSH its pull sees runs the real git for the rest.
 realgit="$(command -v git)"
 mkdir -p "$work/sshgit"
 cat > "$work/sshgit/git" <<EOF
 #!/bin/sh
-if [ "\$3" = pull ]; then printf '%s\n' "\${GIT_SSH_COMMAND-unset}" > "$work/gitssh.txt"; exit 1; fi
+if [ "\$3" = pull ]; then printf '%s|%s\n' "\${GIT_SSH_COMMAND-unset}" "\${GIT_SSH-unset}" > "$work/gitssh.txt"; exit 1; fi
 exec "$realgit" "\$@"
 EOF
 chmod +x "$work/sshgit/git"
@@ -633,13 +633,36 @@ tap_ssh() { # <label> <what the pull sees> <env arguments...>
   tap_label="$1" tap_seen="$2"
   shift 2
   PATH="$work/sshgit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE "$@" sh "$installer" > "$work/hbssh.txt" 2>&1 < /dev/null || { cat "$work/hbssh.txt"; echo "FAIL: $tap_label: install.sh failed"; exit 1; }
-  [ "$(cat "$work/gitssh.txt")" = "$tap_seen" ] || { cat "$work/gitssh.txt"; echo "FAIL: $tap_label: the tap pull did not see GIT_SSH_COMMAND=$tap_seen"; exit 1; }
+  [ "$(cat "$work/gitssh.txt")" = "$tap_seen" ] || { cat "$work/gitssh.txt"; echo "FAIL: $tap_label: the tap pull did not see GIT_SSH_COMMAND|GIT_SSH $tap_seen"; exit 1; }
 }
-tap_ssh "no ssh named" "ssh -o BatchMode=yes" -u GIT_SSH_COMMAND
-tap_ssh "the user's GIT_SSH_COMMAND" "ssh -i /keys/mine" "GIT_SSH_COMMAND=ssh -i /keys/mine"
+tap_ssh "no ssh named" "ssh -o BatchMode=yes|unset" -u GIT_SSH_COMMAND -u GIT_SSH
+tap_ssh "the user's GIT_SSH_COMMAND" "ssh -i /keys/mine|unset" -u GIT_SSH "GIT_SSH_COMMAND=ssh -i /keys/mine"
+tap_ssh "the user's GIT_SSH" "unset|/keys/wrapper" -u GIT_SSH_COMMAND GIT_SSH=/keys/wrapper
 git -C "$hb2/Library/Taps/tileshq/homebrew-tap" config core.sshCommand "ssh -i /keys/tap"
-tap_ssh "the tap's core.sshCommand" unset -u GIT_SSH_COMMAND
+tap_ssh "the tap's core.sshCommand" "unset|unset" -u GIT_SSH_COMMAND -u GIT_SSH
 git -C "$hb2/Library/Taps/tileshq/homebrew-tap" config --unset core.sshCommand
+# Ctrl-C reaches install.sh alone, not the tap pull in its own process
+# group: an INT while the pull runs stops the pull with what it started,
+# and install.sh exits 130 with no brew run. It starts under job control,
+# as from a terminal, so it does not ignore INT as a background job would.
+brewed2 4.0.0
+rm -f "$work/brew2.log" "$work/git.pid" "$work/gitchild.pid"
+sed 's/^tap_secs=.*/tap_secs=30/' "$installer" > "$work/install-tap30.sh"
+set -m
+PATH="$work/hanggit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$work/install-tap30.sh" > "$work/hbint.txt" 2>&1 < /dev/null &
+interrupted=$!
+set +m
+waited=0
+while [ ! -s "$work/git.pid" ] && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done
+[ -s "$work/git.pid" ] || { kill "$interrupted"; cat "$work/hbint.txt"; echo "FAIL: the tap pull did not start"; exit 1; }
+kill -INT "$interrupted"
+if wait "$interrupted"; then said=0; else said=$?; fi
+[ "$said" = 130 ] || { cat "$work/hbint.txt"; echo "FAIL: install.sh interrupted during the tap pull exited $said, not 130"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran after install.sh was interrupted"; exit 1; }
+sleep 0.5
+for f in git gitchild; do
+  ! kill -0 "$(cat "$work/$f.pid")" 2>/dev/null || { kill "$(cat "$work/$f.pid")"; echo "FAIL: $f of the interrupted tap pull still runs"; exit 1; }
+done
 
 # The nightly track: a nightly's archive installs only with the nightly
 # key's signature under its namespace, tiles-nightly, and keeps the nightly
@@ -770,4 +793,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request that follows no other, a renamed one's followed, each read giving up connecting after 10 s, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs is stopped with what it started, the tap pull's ssh asking nothing unless GIT_SSH_COMMAND or core.sshCommand names the user's own, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request that follows no other, a renamed one's followed, each read giving up connecting after 10 s, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs is stopped with what it started, the tap pull's ssh asking nothing unless GIT_SSH_COMMAND, core.sshCommand or GIT_SSH names the user's own, an interrupted install.sh stops the tap pull with what it started and exits 130, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"
