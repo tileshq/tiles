@@ -6178,13 +6178,18 @@ fn a_box_the_agent_moves_under_a_kept_layout_stands_where_the_agent_has_it_at_th
 /// rows and says so; the agent draws nothing for it, so 3 blank rows stand
 /// under its screen. A row typed shows the card ahead, which lays the box out
 /// lower, at the foot, with room over it for the block's rows to come. The
-/// window then says it is 60 columns wide, and the agent draws nothing more:
-/// the layout kept at that resize shows the box's rules as wide as the old
-/// size cut them, the window shows the agent's as wide as the new one does.
+/// window then reports a width of 60 columns once or twice. The agent draws
+/// nothing more. The kept layout still shows 58 columns of each rule, while
+/// the window now shows all 60 on the agent's screen.
 /// When the block stalls, the whole box stands where that room put it, the
 /// cursor in it.
 #[test]
 fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
+    check_pi_box_after_width_reports(1);
+    check_pi_box_after_width_reports(2);
+}
+
+fn check_pi_box_after_width_reports(reports: u16) {
     let rule = "─".repeat(60);
     // The agent's 16-row screen cut at `cols`: `k` rows of a 6-row block
     // typed, and `part` characters of the next.
@@ -6217,29 +6222,36 @@ fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
     assert_eq!(s.bands.len(), 1, "{s:#?}");
     let at = work(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
     assert!(at > 14, "the box's line at {at}, the agent's at 14");
-    lab.scene.resized();
     (lab.cols, lab.edge) = (60, 60);
-    let s = lab.step(&draw(60, 2, 0));
-    assert!(
-        lab.scene.notes().contains(&"early: kept at a resize"),
-        "{:?}",
-        lab.scene.notes()
-    );
-    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    for report in 1..=reports {
+        lab.scene.resized();
+        let s = lab.step(&draw(60, 2, 0));
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "report {report} of {reports}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(
+            work(&s),
+            Some(at),
+            "report {report} of {reports}: {:#?}",
+            s.text
+        );
+    }
     let s = lab.at(grew(&lab) + MOST, &draw(60, 2, 0));
     assert!(
         lab.scene.notes().contains(&"early: stalled"),
-        "{:?}",
+        "{reports} reports: {:?}",
         lab.scene.notes()
     );
-    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    assert_eq!(work(&s), Some(at), "{reports} reports: {:#?}", s.text);
     assert_eq!(
         s.text[at - 3..at],
         [rule.clone(), String::new(), rule.clone()],
-        "{:#?}",
+        "{reports} reports: {:#?}",
         s.text
     );
-    assert_eq!(s.cursor, Some(at as u16 - 2));
+    assert_eq!(s.cursor, Some(at as u16 - 2), "{reports} reports");
 }
 
 /// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
