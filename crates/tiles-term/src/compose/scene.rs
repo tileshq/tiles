@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::ahead::{self as made_ahead, Anchor, Due, Lay, Near, Refuse};
-use super::frame::{Block, Card, Look, Row, Show, boxed_at, is_box};
+use super::ahead::{self as made_ahead, Anchor, Due, Lay, Near, Refuse, Says};
+use super::frame::{Block, Card, Look, Read, Row, Show, boxed_at, is_box};
 use super::predict::{self, Plan};
 use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
@@ -124,6 +124,155 @@ pub enum When {
     ByDefault,
     /// Every agent's whose screen can be told; the rest as by default.
     Always,
+}
+
+/// A grid made ahead, and its read.
+#[derive(Debug)]
+struct MadeRead {
+    grid: Grid,
+    read: Read,
+    /// The agent's row under each row, `None` for a row made ahead.
+    under: Vec<Option<u16>>,
+    /// What each row was made of, from the grid it was made from.
+    rows: Vec<made_ahead::From>,
+    /// What its rows made ahead are drawn with.
+    drawn: made_ahead::Drawn,
+}
+
+/// The lines a card stands under from this frame on, `ended` the lines its
+/// place was made under where the agent's turn ended with no block, `kept`
+/// those it stood under and since when, `anchored` whether it stays under
+/// them by now. Once the turn has ended so for [`TURN_IDLE`], the card stays
+/// under the line it stands under (decision D1 of ADR-238).
+fn still_kept(
+    ended: Option<Anchor>,
+    kept: Option<(Anchor, Duration)>,
+    anchored: bool,
+    now: Duration,
+) -> Option<(Anchor, Duration)> {
+    match (ended, kept) {
+        (Some(ended), Some((was, since))) if ended == was || anchored => Some((was, since)),
+        (Some(ended), _) => Some((ended, now)),
+        (None, _) if !anchored => None,
+        (None, kept) => kept,
+    }
+}
+
+impl MadeRead {
+    /// What each row says, the agent's saying `said` ([`made_ahead::says`]):
+    /// a row made ahead says nothing.
+    fn says(&self, said: &[Says]) -> Vec<Says> {
+        (0..usize::from(self.grid.rows))
+            .map(|y| self.under.get(y).copied().flatten())
+            .map(|y| y.map_or_else(Says::default, |y| said[usize::from(y)]))
+            .collect()
+    }
+}
+
+/// Grids made ahead kept to make the next in.
+const SPARE: usize = 4;
+
+/// `m`, a grid made from `on`, read where its rows differ from those of
+/// `on` (whose read is `on_read`) and of `last`, the grid made in its turn
+/// the frame before; `before` is the agent's row under each row of `on`,
+/// `None` when `on` is the agent's grid.
+fn read_made(
+    m: made_ahead::Made,
+    (on, on_read, before): (&Grid, &Read, Option<&[Option<u16>]>),
+    last: Option<&MadeRead>,
+    card: &mut dyn FnMut(&str) -> Option<Card>,
+) -> MadeRead {
+    let under: Vec<Option<u16>> = match before {
+        None => m.order.clone(),
+        Some(before) => m
+            .order
+            .iter()
+            .map(|r| r.and_then(|r| before.get(usize::from(r)).copied().flatten()))
+            .collect(),
+    };
+    let made = (&m.grid, m.rows.as_slice(), &m.drawn);
+    let same = same_rows((on, on_read), made, last);
+    let read = Read::of_same(&m.grid, m.drawn.edge, card, &same);
+    MadeRead {
+        grid: m.grid,
+        read,
+        under,
+        rows: m.rows,
+        drawn: m.drawn,
+    }
+}
+
+/// For each row of `made`, a grid made from `on` (whose read is `on_read`)
+/// with each row made as `rows` says and drawn with `drawn`: a read and
+/// its row that are the same row, so that it is not read again. Left of the
+/// edge a row copied is the row of `on` it is copied from, and a row made
+/// ahead is one of `last`'s, the grid made in its turn the frame before,
+/// made alike and drawn with the same: the one after the last found, else
+/// any. Right of it, each is looked at.
+fn same_rows<'a>(
+    (on, on_read): (&Grid, &'a Read),
+    (made, rows, drawn): (&Grid, &[made_ahead::From], &made_ahead::Drawn),
+    last: Option<&'a MadeRead>,
+) -> Vec<Option<(&'a Read, u16)>> {
+    use made_ahead::From;
+    let at = usize::from(drawn.edge.min(made.cols));
+    let right = |grid: &Grid, x: u16, y: u16| {
+        grid.cols == made.cols && x < grid.rows && grid.row(x)[at..] == made.row(y)[at..]
+    };
+    let last = last.filter(|l| l.drawn == *drawn);
+    let theirs: Vec<(u16, From)> = last
+        .into_iter()
+        .flat_map(|l| (0..).zip(l.rows.iter().copied()))
+        .filter(|(_, f)| !matches!(f, From::Live(_)))
+        .collect();
+    let mut next = 0;
+    (0..made.rows)
+        .zip(
+            rows.iter()
+                .copied()
+                .map(Some)
+                .chain(std::iter::repeat(None)),
+        )
+        .map(|(y, row)| match row? {
+            From::Live(x) => {
+                let same = right(on, x, y);
+                debug_assert!(!same || on.row(x) == made.row(y));
+                same.then_some((on_read, x))
+            }
+            made_as => {
+                let last = last?;
+                let alike = |k: usize| theirs[k].1 == made_as && right(&last.grid, theirs[k].0, y);
+                let k = (next..theirs.len())
+                    .chain(0..next.min(theirs.len()))
+                    .find(|k| alike(*k))?;
+                next = k + 1;
+                debug_assert_eq!(last.grid.row(theirs[k].0), made.row(y));
+                Some((&last.read, theirs[k].0))
+            }
+        })
+        .collect()
+}
+
+/// The agent's grid of a frame, kept so that the next reads only the rows
+/// that changed ([`Scene::ahead`]).
+#[derive(Debug, Default)]
+struct Seen {
+    /// The grid, in cells kept from frame to frame.
+    grid: Grid,
+    /// The conversation's last column it was read left of.
+    edge: u16,
+    /// Its read, once the frame that showed it gave it back.
+    read: Option<Read>,
+    /// What each of its rows says.
+    said: Vec<Says>,
+}
+
+/// What [`Scene::ahead`] made of a frame's grid.
+pub(super) struct MadeAhead {
+    /// The grid made ahead; `None` for the agent's own.
+    pub grid: Option<Grid>,
+    /// The read of the grid to show, where it was made on the way.
+    pub read: Option<Read>,
 }
 
 /// What [`Scene::arrange`] shows.
@@ -833,6 +982,16 @@ pub struct Scene {
     /// The agent's row under each row of the grid made ahead; empty when
     /// the agent's own grid was arranged.
     made: Vec<Option<u16>>,
+    /// Grids made ahead before, their cells to make the next in.
+    spare: Vec<Grid>,
+    /// The grids made ahead in the last frame, in turn, the one it showed
+    /// last ([`Scene::shown_ahead`]).
+    last_made: Vec<MadeRead>,
+    /// How the grid [`Scene::ahead`] gave last was made, till it comes
+    /// back ([`Scene::shown_ahead`]).
+    shown_made: Option<(Vec<made_ahead::From>, made_ahead::Drawn)>,
+    /// The agent's grid as the last place made ahead read it.
+    seen: Option<Seen>,
     /// How this agent lays a block out, from its last block seen.
     lay: Option<Lay>,
     /// Cards whose place could not be made ahead, already in the trace.
@@ -949,6 +1108,10 @@ impl Default for Scene {
             ahead_on: false,
             dues: VecDeque::new(),
             made: Vec::new(),
+            spare: Vec::new(),
+            last_made: Vec::new(),
+            shown_made: None,
+            seen: None,
             lay: None,
             ahead_refused: VecDeque::new(),
             at_end: None,
@@ -1295,9 +1458,27 @@ impl Scene {
         card: &mut dyn FnMut(&str) -> Option<Card>,
         now: Duration,
     ) -> Option<Grid> {
+        self.ahead(grid, edge, card, now).grid
+    }
+
+    /// [`Scene::make_ahead`], with the read of the grid to show where it
+    /// was made on the way: the agent's grid is read once, and each grid
+    /// made from it only where its rows differ. The grid made is in cells
+    /// of a frame before, given back with [`Scene::shown_ahead`].
+    pub(super) fn ahead(
+        &mut self,
+        grid: &Grid,
+        edge: u16,
+        card: &mut dyn FnMut(&str) -> Option<Card>,
+        now: Duration,
+    ) -> MadeAhead {
         self.made.clear();
+        let none = MadeAhead {
+            grid: None,
+            read: None,
+        };
         if !self.ahead_on {
-            return None;
+            return none;
         }
         // No card due and the view not wheeled: nothing to follow, and no
         // cost on the frames of a session with no chart. A wheel takes the
@@ -1305,16 +1486,19 @@ impl Scene {
         if self.dues.is_empty() && !self.ahead_wheeled && !follows(self.wheel, now) {
             self.at_end = None;
             self.view_end = None;
-            return None;
+            return none;
         }
         let wheeled = self.follow_end(grid, edge, now);
         if self.dues.is_empty() {
-            return None;
+            return none;
         }
-        let look = super::frame::read(grid, edge, card);
+        let (read, said) = self.read_agent(grid, edge, card);
+        let look = read.look();
         self.learn(grid, &look);
-        let held = wheeled || made_ahead::scrolled(grid, edge);
-        let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
+        let held = wheeled || grid.up > 0 || said.iter().any(|s| s.scrolled);
+        // The grids made in turn, the last made so far; and its rows.
+        let mut chain: Vec<MadeRead> = Vec::new();
+        let mut made_look = None;
         let mut after = None;
         let mut i = 0;
         while let Some((due, kept, _)) = self.dues.get(i).cloned() {
@@ -1351,38 +1535,25 @@ impl Scene {
                 after,
                 wheeled,
             };
-            let made_look;
-            let (on, on_look) = match &made {
-                Some((g, _)) => {
-                    made_look = super::frame::read(g, edge, card);
-                    (g, &made_look)
+            // A row made ahead says nothing; the agent's say what they did.
+            let made_said: Vec<Says>;
+            let (on, on_read, on_look, on_said) = match (chain.last(), &made_look) {
+                (Some(m), Some(l)) => {
+                    made_said = m.says(&said);
+                    (&m.grid, &m.read, l, made_said.as_slice())
                 }
-                None => (grid, &look),
+                _ => (grid, &read, &look, said.as_slice()),
             };
-            match made_ahead::make(on, on_look, edge, &due, near) {
-                Ok(Some(m)) => {
-                    // The agent's turn ended with no block: once it has
-                    // stood so for [`TURN_IDLE`], the card stays under the
-                    // line it stands under (decision D1 of ADR-238).
-                    let kept = match (m.ended, kept) {
-                        (Some(ended), Some((was, since))) if ended == was || anchored => {
-                            Some((was, since))
-                        }
-                        (Some(ended), _) => Some((ended, now)),
-                        (None, _) if !anchored => None,
-                        (None, kept) => kept,
-                    };
-                    self.dues[i].1 = kept;
+            let into = self.spare.pop().unwrap_or_default();
+            match made_ahead::make_in(on, (on_look, on_said), edge, &due, near, into) {
+                Ok(Some(mut m)) => {
+                    self.dues[i].1 = still_kept(m.ended.take(), kept, anchored, now);
                     after = m.end;
-                    let order = match made.take() {
-                        None => m.order,
-                        Some((_, before)) => m
-                            .order
-                            .iter()
-                            .map(|r| r.and_then(|r| before.get(usize::from(r)).copied().flatten()))
-                            .collect(),
-                    };
-                    made = Some((m.grid, order));
+                    let before = chain.last().map(|c| c.under.as_slice());
+                    let last = self.last_made.get(chain.len());
+                    let next = read_made(m, (on, on_read, before), last, card);
+                    made_look = Some(next.read.look());
+                    chain.push(next);
                     i += 1;
                 }
                 Ok(None) | Err(Refuse::Gone) => {
@@ -1398,9 +1569,117 @@ impl Scene {
                 }
             }
         }
-        let (grid, order) = made?;
+        self.made_ahead(chain, read)
+    }
+
+    /// What [`Scene::ahead`] gives: the last grid of `chain`, the grids made
+    /// in turn this frame, and its read; else none, and `read`, the agent's.
+    fn made_ahead(&mut self, mut chain: Vec<MadeRead>, read: Read) -> MadeAhead {
+        // The grids made in their turn the frame before have been read from.
+        for was in std::mem::take(&mut self.last_made) {
+            self.keep(was.grid);
+        }
+        let Some(MadeRead {
+            grid: made,
+            read: read_made,
+            under: order,
+            rows,
+            drawn,
+        }) = chain.pop()
+        else {
+            // The agent's own grid shows: it is read already, and given
+            // back with the frame ([`Scene::shown_ahead`]).
+            return MadeAhead {
+                grid: None,
+                read: Some(read),
+            };
+        };
+        // The one shown comes back with the frame.
+        self.last_made = chain;
         self.made = order;
-        Some(grid)
+        self.shown_made = Some((rows, drawn));
+        if let Some(seen) = &mut self.seen {
+            seen.read = Some(read);
+        }
+        MadeAhead {
+            grid: Some(made),
+            read: Some(read_made),
+        }
+    }
+
+    /// The agent's `grid` read left of `edge`, and what each of its rows
+    /// says: a row the same as in the grid of the frame before is not read
+    /// again.
+    fn read_agent(
+        &mut self,
+        grid: &Grid,
+        edge: u16,
+        card: &mut dyn FnMut(&str) -> Option<Card>,
+    ) -> (Read, Vec<Says>) {
+        let mut seen = self.seen.take().unwrap_or_default();
+        let before = seen.read.take().filter(|_| {
+            (seen.edge, seen.grid.rows, seen.grid.cols) == (edge, grid.rows, grid.cols)
+        });
+        let same: Vec<bool> = (0..grid.rows)
+            .map(|y| before.is_some() && seen.grid.row(y) == grid.row(y))
+            .collect();
+        let said: Vec<Says> = (0..grid.rows)
+            .map(|y| match seen.said.get(usize::from(y)) {
+                Some(s) if same[usize::from(y)] => *s,
+                _ => made_ahead::says(grid, y, edge),
+            })
+            .collect();
+        let rows: Vec<_> = same
+            .iter()
+            .zip(0..)
+            .map(|(same, y)| before.as_ref().filter(|_| *same).map(|r| (r, y)))
+            .collect();
+        let read = Read::of_same(grid, edge, card, &rows);
+        if before.is_some() && seen.grid.cells.len() == grid.cells.len() {
+            // Only the rows that changed are kept again.
+            let cols = usize::from(grid.cols);
+            for y in (0..grid.rows).filter(|y| !same[usize::from(*y)]) {
+                let at = usize::from(y) * cols;
+                seen.grid.cells[at..at + cols].copy_from_slice(grid.row(y));
+            }
+            made_ahead::fields(grid, &mut seen.grid);
+        } else {
+            made_ahead::copy(grid, &mut seen.grid);
+        }
+        seen.edge = edge;
+        seen.said.clone_from(&said);
+        self.seen = Some(seen);
+        (read, said)
+    }
+
+    /// The grid [`Scene::ahead`] made that a frame showed, or none, and the
+    /// read [`Scene::ahead`] gave of what it showed: the next frame's grid
+    /// is made in its cells, and rows the same as its are not read again.
+    pub(super) fn shown_ahead(&mut self, made: Option<Grid>, read: Read) {
+        match made {
+            Some(made) => {
+                let (rows, drawn) = self.shown_made.take().unwrap_or_default();
+                self.last_made.push(MadeRead {
+                    grid: made,
+                    read,
+                    under: self.made.clone(),
+                    rows,
+                    drawn,
+                });
+            }
+            None => {
+                if let Some(seen) = &mut self.seen {
+                    seen.read = Some(read);
+                }
+            }
+        }
+    }
+
+    /// Takes back a grid [`Scene::ahead`] made, its cells for the next.
+    fn keep(&mut self, grid: Grid) {
+        if self.spare.len() < SPARE {
+            self.spare.push(grid);
+        }
     }
 
     /// Due card `i`, its block's rows on the agent's screen or not (`on`):
