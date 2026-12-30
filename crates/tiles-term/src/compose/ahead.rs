@@ -367,7 +367,8 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 
 /// Row `y` and the line over it, as an [`Anchor`]; where `y` is a left
 /// border alone, the last row of a bordered block, the line over it also
-/// names the first line of the conversation over that block.
+/// names the first line with text over that block (not a border alone)
+/// and how far it stands from the block.
 fn end_anchor(grid: &Grid, y: u16, edge: u16) -> Anchor {
     let base = anchor_of(grid, y, edge);
     if row_text(grid, y, edge).trim() != "┃" {
@@ -385,12 +386,19 @@ fn end_anchor(grid: &Grid, y: u16, edge: u16) -> Anchor {
     while top > 0 && at(grid, top - 1, side) == "┃" {
         top -= 1;
     }
-    let Some(over) = (0..top).rev().find(|row| !blank(grid, *row, edge)) else {
+    let Some(over) = (0..top)
+        .rev()
+        .find(|row| !blank(grid, *row, edge) && row_text(grid, *row, edge).trim() != "┃")
+    else {
         return base;
     };
     let (line_over, line) = base;
     (
-        format!("{line_over}\n{}", row_text(grid, over, edge).trim()),
+        format!(
+            "{line_over}\n{}\n{}",
+            row_text(grid, over, edge).trim(),
+            top - over - 1
+        ),
         line,
     )
 }

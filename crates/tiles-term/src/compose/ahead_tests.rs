@@ -2311,3 +2311,44 @@ fn the_end_over_queued_prompts_is_a_line_of_the_conversation() {
     let e = opencode2(&bordered(), None, "", &[], 16);
     assert!(shows(&e, 50, &end_of(&e, 50).unwrap()));
 }
+
+/// With prompts queued under a conversation that ends in a bordered block,
+/// the end is told with the block's last line with text and how far it
+/// stands from the dock, so a view wheeled up to another block's padding
+/// row no longer reads as still at the end before `OpenCode`'s mark comes.
+#[test]
+fn the_end_over_queued_prompts_under_a_bordered_block_is_its_last_line() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = talk(&[
+        "",
+        "  ┃",
+        "  ┃  First question",
+        "  ┃",
+        "",
+        "  ┃",
+        "  ┃  Second answer part",
+        "  ┃",
+    ]);
+    let at = Duration::from_millis;
+    let end = opencode2_queued(&all, None, "", 1);
+    let anchor = end_of(&end, 50).expect("end");
+    assert!(shows(&end, 50, &anchor));
+    // The view moved up four lines: its last row is the first block's
+    // padding row, the border alone, right over the blank mark's row.
+    let moved = opencode2_queued(&all, Some(all.len() - 7 - 4), "", 1);
+    assert_eq!(text(&moved, 50)[6], "  ┃");
+    assert!(!shows(&moved, 50, &anchor));
+    // Up one row: the block's last line with text is now right over the
+    // mark's row, one row nearer the dock.
+    let one = opencode2_queued(&all, Some(all.len() - 7 - 1), "", 1);
+    assert!(!shows(&one, 50, &anchor));
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    scene.wheel_over(&end, 50, at(0));
+    scene.expect(CARD);
+    assert_eq!(scene.make_ahead(&moved, 50, &mut card, at(20)), None);
+}
