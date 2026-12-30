@@ -1,6 +1,6 @@
 # CI checks-passed fixtures
 
-GitHub API answers for `scripts/ci-checks-passed.py` (ADR-180), keyed by request path, trimmed to the fields the script reads: each job's name, status and conclusion, and in `refused-macos-carried-pr-434.json` also each job's labels, a macOS job's runner, steps and times, the run's event and head commit, and the head commit's statuses (ADR-239, amended 2026-12-30). `CiChecksPassed` and `CiChecksPassedMacVerdict` in `scripts/test_policy_scripts.py` replay them and refuse any call a file does not record.
+GitHub API answers for `scripts/ci-checks-passed.py` (ADR-180), keyed by request path, trimmed to the fields the script reads: each job's name, status and conclusion, and in `refused-macos-carried-pr-434.json` also each job's labels, a macOS job's runner, steps and times, the run's event, head commit, `created_at` and `run_started_at`, and the head commit's statuses (ADR-239, amended 2026-12-30). `CiChecksPassed` and `CiChecksPassedMacVerdict` in `scripts/test_policy_scripts.py` replay them and refuse any call a file does not record.
 
 | File | Case | Source |
 |---|---|---|

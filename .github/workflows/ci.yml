@@ -881,8 +881,9 @@ jobs:
   # `mac-verdict` commit status on the run's head commit is `success`: a Mac
   # verdict a maintainer set after judging a batch's logs from Apple silicon
   # at that exact head (ADR-239, amended 2026-12-30). A status is per commit,
-  # so a new push has none. Once the status is set, re-run this one job, not
-  # the failed jobs, which would queue the macOS job again:
+  # so a new push has none, and one set before the run was created is not
+  # read. Once the status is set, re-run this one job, not the failed jobs,
+  # which would queue the macOS job again:
   #   gh run rerun <run id> --job <this job's id in the newest attempt>
   checks-passed:
     name: checks passed

@@ -13,10 +13,10 @@ ADVISORY, which may still be running beside it.
 One cancelled job may pass (ADR-239, amended 2026-12-30): a pull request's
 macOS job that GitHub refused a runner, as scripts/ci-macos-rerun.py tells a
 refusal, when the newest commit status with the context `mac-verdict` on the
-run's own head commit is `success`, was not set by a workflow, and its
-description names an arm64 machine and a batch. A macOS job that ran and
-failed, or was cancelled any other way, never passes this way, and a run of
-any other event never reads the status.
+run's own head commit is `success`, was not set by a workflow, was set no
+earlier than the run was created, and its description reads `<machine> arm64
+batch <id>`. A macOS job that ran and failed, or was cancelled any other way,
+never passes this way, and a run of any other event never reads the status.
 
 Anything it cannot read, an API error or a list that lacks this job, fails
 the check: a required check that cannot see the jobs does not pass them.
@@ -44,9 +44,8 @@ VERDICT = "mac-verdict"
 # A status set with a workflow's token: no run of CI may pass itself.
 WORKFLOW_BOT = "github-actions[bot]"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-ARM = re.compile(r"(?<![\w-])arm64(?![\w-])")
+DESCRIBED = re.compile(r"\S+ arm64 batch \S+")
 NOT_ARM = re.compile(r"x86_64|x86-64|amd64|intel|rosetta", re.IGNORECASE)
-BATCH = re.compile(r"(?<![\w-])batch \S")
 
 
 def _rerun_rules():
@@ -143,6 +142,9 @@ class MacVerdict:
             return False, f"a {VERDICT} status stands in only on a pull request's run, and this is a run of {event}"
         if not FULL_SHA.fullmatch(sha):
             return False, f"this run names no head commit ({sha!r})"
+        created = rules.when(run.get("created_at"))
+        if created is None:
+            return False, f"this run names no time it was created ({run.get('created_at')!r})"
         # Newest first, as GitHub lists a commit's statuses.
         statuses = self.api(f"/repos/{self.repo}/commits/{sha}/statuses?per_page=100")
         status = next((one for one in statuses if one.get("context") == VERDICT), None)
@@ -153,8 +155,13 @@ class MacVerdict:
             return False, f"the {VERDICT} status on {sha} is {state} ({text})"
         if (status.get("creator") or {}).get("login") == WORKFLOW_BOT:
             return False, f"the {VERDICT} status on {sha} was set by a workflow, which may not pass a run"
-        if not ARM.search(text) or NOT_ARM.search(text) or not BATCH.search(text):
-            return False, f"the {VERDICT} status on {sha} does not name an arm64 machine and a batch ({text!r})"
+        set_at = rules.when(status.get("created_at"))
+        if set_at is None:
+            return False, f"the {VERDICT} status on {sha} names no time it was set ({status.get('created_at')!r})"
+        if set_at < created:
+            return False, f"the {VERDICT} status on {sha} was set at {status['created_at']}, before this run was created at {run['created_at']}"
+        if not DESCRIBED.fullmatch(text) or NOT_ARM.search(text):
+            return False, f"the {VERDICT} status on {sha} does not read <machine> arm64 batch <id> ({text!r})"
         return True, f"the {VERDICT} status on {sha} stands in for it: {text}"
 
     def __call__(self, job: dict) -> str | None:

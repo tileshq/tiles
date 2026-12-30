@@ -4961,10 +4961,64 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set by a workflow, which may not pass a run"))
 
     def test_the_description_must_name_an_arm64_machine_and_a_batch(self):
-        for description in ("", "mac-a batch 7", "mac-a arm64", "mac-a x86_64 batch 7", "mac-a arm64 under Rosetta batch 7", "mac-a arm64e batch 7", "mac-a arm64 batch"):
+        rejected = (
+            "",
+            "mac-a batch 7",
+            "mac-a arm64",
+            "arm64 batch 7",
+            "batch 7 arm64",
+            "mac-a x86_64 batch 7",
+            "intel-mac arm64 batch 7",
+            "mac-a arm64 under Rosetta batch 7",
+            "mac-a arm64e batch 7",
+            "mac-a arm64 batch",
+        )
+        for description in rejected:
             with self.subTest(description):
                 found, _ = self.judge(self.with_status(self.status(description=description)))
-                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} does not name an arm64 machine and a batch ({description!r})"))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} does not read <machine> arm64 batch <id> ({description!r})"))
+
+    def test_a_status_set_before_the_run_was_created_does_not_stand_in(self):
+        # The run record's created_at, 2026-12-29T04:07:27Z, as recorded.
+        for created in ("2026-12-29T04:07:26Z", "2026-12-28T18:00:00Z"):
+            with self.subTest(created):
+                found, notes = self.judge(self.with_status(self.status(created=created)))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set at {created}, before this run was created at 2026-12-29T04:07:27Z"))
+                self.assertEqual(notes, [])
+        found, _ = self.judge(self.with_status(self.status(created="2026-12-29T04:07:27Z")))
+        self.assertEqual(found, [])
+
+    def test_a_push_back_to_an_older_commit_does_not_revive_its_status(self):
+        # The status was set on HEAD while it was the head; the pull request
+        # moved to OTHER, then a force-push made HEAD its head again, and this
+        # run, created after that push, was refused its macOS job.
+        old_verdict = self.status(created="2026-12-28T12:00:00Z")
+        found, notes = self.judge(self.with_status(old_verdict))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set at 2026-12-28T12:00:00Z, before this run was created at 2026-12-29T04:07:27Z"))
+        self.assertEqual(notes, [])
+        # A verdict set again on HEAD after this run's refusal stands in.
+        found, _ = self.judge(self.with_status(self.status(created="2026-12-29T05:30:00Z"), old_verdict))
+        self.assertEqual(found, [])
+
+    def test_a_status_set_before_a_later_attempt_started_still_stands_in(self):
+        # Set after the run was created (04:07:27Z) but before attempt 2
+        # started (run_started_at 04:47:27Z): the run's created_at is the bound.
+        case = self.with_status(self.status(created="2026-12-29T04:30:00Z"))
+        self.assertEqual(case["responses"][self.RUN]["run_started_at"], "2026-12-29T04:47:27Z")
+        found, notes = self.judge(case)
+        self.assertEqual(found, [])
+        self.assertEqual(len(notes), 1)
+
+    def test_a_status_or_run_with_no_time_fails(self):
+        for created in (None, ""):
+            with self.subTest(status_created=created):
+                found, _ = self.judge(self.with_status(self.status(created=created)))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} names no time it was set ({created!r})"))
+        case = self.with_status(self.status())
+        del case["responses"][self.RUN]["created_at"]
+        found, _ = self.judge(case)
+        self.assertEqual(found, self.refused_because("this run names no time it was created (None)"))
+        self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
 
     def test_only_a_pull_requests_run_reads_the_status(self):
         for event in ("push", "schedule", "workflow_dispatch"):
