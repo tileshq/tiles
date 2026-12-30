@@ -1,6 +1,6 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Scale, Target, Tone, Total, Unit,
-    parse, parse_request,
+    Against, Cell, ClaimKind, Intent, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Scale, Target,
+    Tone, Total, Unit, parse, parse_request,
 };
 
 const GOOD: &str = r#"{
@@ -1137,6 +1137,52 @@ fn times_and_sizes_are_units_read_from_their_words() {
             )]
         );
     }
+}
+
+/// What a scorecard's change is set against is read from its words
+/// (ADR-223): `first` in any letter case as the first row, and any other
+/// value left out with a note, so the card still draws its
+/// change against the row before the last. A call without the key reads as
+/// it did before the key.
+#[test]
+fn the_row_a_change_is_against_is_read_from_its_words() {
+    let card = |against: &str| {
+        format!(
+            r#"{{"v":1,"form":"big-number","title":"Monthly recurring revenue","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"month","y":"mrr"}},{against}
+            "data":{{"rows":[{{"month":"Sep","mrr":368000}},{{"month":"Dec","mrr":412000}}]}}}}"#
+        )
+    };
+    let sent = |value: &str| parse(&card(&format!(r#""against":{value},"#))).unwrap();
+    let none = parse(&card("")).unwrap();
+    assert_eq!((none.against, none.notes.len()), (None, 0));
+    let i = sent("\"first\"");
+    assert_eq!((i.against, i.notes.len()), (Some(Against::First), 0));
+    assert_eq!(
+        Intent { against: None, ..i },
+        none,
+        "the key changes nothing else of the intent"
+    );
+    assert_eq!(sent("null"), none);
+    let i = sent("\" First \"");
+    assert_eq!((i.against, i.notes.len()), (Some(Against::First), 0));
+    for word in ["the first row", "previous", "Sep"] {
+        let i = sent(&format!("\"{word}\""));
+        assert_eq!(i.against, None);
+        assert_eq!(
+            i.notes,
+            [format!(
+                "Tiles set the change against the row before the last, since \"{word}\" is not a \
+                 row it takes (first)."
+            )]
+        );
+    }
+    let i = sent("0");
+    assert_eq!(i.against, None);
+    assert_eq!(
+        i.notes,
+        ["Tiles set the change against the row before the last, since against was not text."]
+    );
 }
 
 #[test]
@@ -2624,7 +2670,7 @@ const ONE_SOURCE: &str = "data holds exactly one of rows, omni, warehouse or fil
 const SEND_KEYS: &str = "send v, form, title, claim, fields and data as keys of this object \
                          itself, not nested under another key, and optionally subtitle, \
                          highlight, unit, line_unit, scale, note, axis, total, today, target, \
-                         step and quadrants";
+                         step, quadrants and against";
 
 /// [`GOOD`] with the value at `path` set to `value`, or taken out when
 /// `value` is `None`. A path names keys and list indexes from the card down.
@@ -3272,6 +3318,7 @@ fn no_refusal_of_a_cards_shape_is_in_serdes_words() {
             "quadrants",
             serde_json::json!({ "x": 1, "y": 300, "top_right": "Busy weeks" }),
         ),
+        ("against", serde_json::json!("first")),
     ] {
         full[key] = value;
     }

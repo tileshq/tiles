@@ -9875,6 +9875,188 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
     assert!(e.tile_width(&column, &Options::default()).is_err());
 }
 
+/// MRR over a quarter, September to December, as a scorecard's intent:
+/// $368K to $412K, with `month` as its period column unless `periods` is
+/// false.
+fn quarter_of_mrr(periods: bool) -> serde_json::Value {
+    let mut v = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "Monthly recurring revenue",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": "mrr" },
+        "unit": "usd",
+        "data": { "rows": [
+            { "month": "Sep", "mrr": 368_000 },
+            { "month": "Oct", "mrr": 384_400 },
+            { "month": "Nov", "mrr": 398_200 },
+            { "month": "Dec", "mrr": 412_000 }
+        ] }
+    });
+    if !periods {
+        v["fields"].as_object_mut().unwrap().remove("x");
+    }
+    v
+}
+
+/// The value lines of `v` drawn as a scorecard among others, at a card's
+/// default width: its number, its change, and what the change is against.
+fn scorecard_lines(v: &serde_json::Value) -> Vec<String> {
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let scene = engine()
+        .scene_aligned(&intent, &Options::default(), among)
+        .unwrap();
+    texts(&scene, Part::Value)
+}
+
+/// With nothing said of it, a scorecard's change is against the row before
+/// the last: named by that row's period, or as the previous row where the
+/// card has no period column. The change is written with its sign. A big
+/// number alone writes its number and no change.
+#[test]
+fn a_scorecard_change_is_against_the_row_before_when_nothing_is_said() {
+    assert_eq!(
+        scorecard_lines(&quarter_of_mrr(true)),
+        ["$412K", "+$13.8K (+3.5%)", " vs Nov"]
+    );
+    assert_eq!(
+        scorecard_lines(&quarter_of_mrr(false)),
+        ["$412K", "+$13.8K (+3.5%)", " vs the previous row"]
+    );
+    let alone = scene_of(&quarter_of_mrr(true)).unwrap();
+    assert_eq!(texts(&alone, Part::Value), ["$412K"]);
+}
+
+/// `v` with `"against": "first"`, which sets a scorecard's change against
+/// its first row.
+fn against_first(mut v: serde_json::Value) -> serde_json::Value {
+    v["against"] = "first".into();
+    v
+}
+
+/// Asked for the change over a quarter, a scorecard writes it against its
+/// first row: `"against": "first"` sets the change of the last row against
+/// the first row that holds a number, named by its period, or as the first
+/// row where the card has no period column (ADR-223). The key is read with
+/// no note, moves nothing else on the scorecard, and leaves a big number
+/// alone as it is.
+#[test]
+fn a_scorecard_change_is_against_its_first_row_when_asked() {
+    let quarter = against_first(quarter_of_mrr(true));
+    let read = tiles_intent::parse(&quarter.to_string()).unwrap();
+    assert_eq!(read.notes, [] as [&str; 0], "the key is one Tiles takes");
+    assert_eq!(
+        scorecard_lines(&quarter),
+        ["$412K", "+$44K (+12%)", " vs Sep"]
+    );
+    assert_eq!(
+        scorecard_lines(&against_first(quarter_of_mrr(false))),
+        ["$412K", "+$44K (+12%)", " vs the first row"]
+    );
+
+    // A first row with no number is not a row to set a change against:
+    // the change is against the first that holds one.
+    let mut gap = quarter.clone();
+    gap["data"]["rows"][0]["mrr"] = serde_json::Value::Null;
+    assert_eq!(
+        scorecard_lines(&gap),
+        ["$412K", "+$27.6K (+7.2%)", " vs Oct"]
+    );
+
+    // With two rows the first row is the row before.
+    let mut two = quarter.clone();
+    two["data"]["rows"].as_array_mut().unwrap().drain(..2);
+    assert_eq!(
+        scorecard_lines(&two),
+        ["$412K", "+$13.8K (+3.5%)", " vs Nov"]
+    );
+
+    // A percentage changes by points, against the first row as well.
+    let mut churn = quarter.clone();
+    churn["unit"] = "percent".into();
+    for (row, rate) in [2.6, 2.4, 2.3, 2.1].into_iter().enumerate() {
+        churn["data"]["rows"][row]["mrr"] = rate.into();
+    }
+    assert_eq!(scorecard_lines(&churn)[1..], ["\u{2212}0.5 pts", " vs Sep"]);
+
+    // Only the change and what it is against differ from the scorecard
+    // drawn without the key.
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let scorecard = |v: &serde_json::Value| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.scene_aligned(&intent, &Options::default(), among)
+            .unwrap()
+    };
+    let (asked, plain) = (scorecard(&quarter), scorecard(&quarter_of_mrr(true)));
+    assert!((asked.height - plain.height).abs() < 0.01);
+    let differing: Vec<&str> = asked
+        .items
+        .iter()
+        .zip(&plain.items)
+        .filter(|(a, b)| a != b)
+        .filter_map(|(a, _)| a.text())
+        .collect();
+    assert_eq!(asked.items.len(), plain.items.len());
+    assert_eq!(differing, ["+$44K (+12%)", " vs Sep"]);
+
+    // A big number alone writes no change, so the key changes nothing.
+    let alone = scene_of(&quarter).unwrap();
+    assert_eq!(texts(&alone, Part::Value), ["$412K"]);
+    assert_eq!(alone, scene_of(&quarter_of_mrr(true)).unwrap());
+}
+
+/// Only a big number sets a change against a row: every other form
+/// refuses `against`, naming the form that takes it, and the mend leaves
+/// it out with a note. The schema a model reads names that form and no
+/// other.
+#[test]
+fn only_a_big_number_takes_against() {
+    let e = engine();
+    let mut takes = Vec::new();
+    for form in e.forms() {
+        let v = against_first(fixture(&form.name));
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(err) => {
+                assert_eq!(
+                    err.to_string(),
+                    format!(
+                        "against: form {} draws no change against a row; drop against, or use \
+                         big-number",
+                        form.name
+                    )
+                );
+                e.mend(&mut intent);
+                let left_out = format!(
+                    "Form {} draws no change against a row, so Tiles left against out.",
+                    form.name
+                );
+                assert!(intent.notes.contains(&left_out), "{:?}", intent.notes);
+                e.scene(&intent, &Options::default())
+                    .unwrap_or_else(|err| panic!("{} once mended: {err}", form.name));
+            }
+        }
+    }
+    assert_eq!(takes, ["big-number"]);
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let description = schema["properties"]["against"]["description"]
+        .as_str()
+        .expect("the schema describes against");
+    assert!(
+        description.starts_with("Optional, for big-number: "),
+        "{description}"
+    );
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [

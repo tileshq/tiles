@@ -14,6 +14,7 @@
 - `big-number-sparkline` covers sparkline.
 - `big-number-highlight-ignored` draws a card with a highlight the same as one without: the big number has nothing to colour, so it ignores the highlight rather than refusing it.
 - `big-number-compact` draws a big number among other cards of a `chart` row compact: the one-line title, the number, its change line and a 26 px sparkline under them, no period labels and no default subtitle. A lone big number is the gallery card above. Driven through `mcp-server`'s row.
+- `big-number-against` sets a scorecard's change against its first row: with `"against": "first"`, rows from Sep to Dec read `+$44K (+12%) vs Sep` under the number, not `+$13.8K (+3.5%) vs Nov`. A lone big number draws the same with and without the key, and another form refuses it. Driven through `mcp-server`'s row.
 - `big-number-thousands` writes a headline between 10,000 and a million with a K step: 262000 reads 262K.
 - `big-number-count` writes a headline under 10,000 in full: 1284 reads 1,284, not 1.28K.
 
@@ -38,6 +39,7 @@ Preconditions:
 - **Highlight ignored.** Add `"highlight": ["Q3 26"]` to the fixture and render it with name `big-number-highlight-ignored`. Exit 0, and `card.png` is byte for byte the light card. Through the MCP server the result text adds `Form big-number has no category to colour, so Tiles ignored highlight.`
 - **Thousands.** Change the fixture's `arr` values to 249000 and 262000 (two rows) with `"unit": "usd"`, name `big-number-thousands`. Exit 0; the card reads $262K, with no change line. With 999600 as the last value it reads $1M, not $1,000K.
 - **Count.** Run `verify/cli/scripts/drive.sh <run> big-number-count render crates/tiles-engine/tests/intents/big-number-count.json -o '$OUT/card.png' --theme light`. Exit 0; the card reads 1,284 over a sparkline that starts at `11 months ago`, with no K and no change line. With 9999 as the last value it reads 9,999, and with 10000 it reads 10K.
+- **Against the first row.** Write a big-number intent titled `MRR` with `"unit": "usd"` and four rows, `Sep` 368000, `Oct` 384400, `Nov` 398200 and `Dec` 412000, a second big-number intent under `row`, and `"dashboard": {"title": "Q4"}`. Drive it with `verify/cli/scripts/drive-mcp.sh <run> big-number-previous <file> TILES_DRAW=block TILES_COLS=200` and open the PNG `cards.txt` names: under $412K the first scorecard reads `+$13.8K (+3.5%) vs Nov`. Add `"against": "first"` to the first intent and drive it with name `big-number-against`: the line reads `+$44K (+12%) vs Sep`, and nothing else on the picture moves. Render the first intent alone with `tiles render`, with and without the key: the two PNGs are byte for byte the same, with no change line. Put `"against": "first"` on the column fixture and render it: exit 1 and `against: form column draws no change against a row; drop against, or use big-number`.
 
 ## Gotchas
 

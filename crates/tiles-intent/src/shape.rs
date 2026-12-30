@@ -25,7 +25,7 @@ pub(crate) const FILE_KEYS: [&str; 1] = ["path"];
 /// What a refusal of the whole card asks for (ADR-045).
 pub(crate) const SEND_KEYS: &str = "send v, form, title, claim, fields and data as keys of this \
      object itself, not nested under another key, and optionally subtitle, highlight, unit, \
-     line_unit, scale, note, axis, total, today, target, step and quadrants";
+     line_unit, scale, note, axis, total, today, target, step, quadrants and against";
 
 /// What every refusal of `data`'s own keys says `data` holds.
 const ONE_SOURCE: &str = "data holds exactly one of rows, omni, warehouse or file";

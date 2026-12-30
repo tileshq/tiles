@@ -1,6 +1,6 @@
 {
   "name": "big-number",
-  "summary": "One headline number: the last row's value over a sparkline of the rows, which names where it starts, with an optional target.",
+  "summary": "One headline number: the last row's value over a sparkline of the rows, which names where it starts, with an optional target. Among other cards it is a scorecard that writes its change against the row before the last; against: \"first\" sets the change against the first row, for the change over every row sent.",
   "layout": "kpi",
   "width": { "min": 35, "max": 48, "per_point": 0.5 },
   "roles": [

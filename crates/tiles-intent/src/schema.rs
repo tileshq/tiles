@@ -15,9 +15,10 @@ use crate::source::{
     MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_QUARTER_CHARS,
-    MAX_ROWS, MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS,
-    MAX_Y_MEASURES, MEASURES_TOLD_APART, QUARTERS, SCHEMA_VERSION, Scale, Tone, Unit,
+    Against, ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS,
+    MAX_QUARTER_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS,
+    MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, QUARTERS, SCHEMA_VERSION, Scale, Tone,
+    Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -309,6 +310,11 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         },
         "description": "Scatter only: two dashed rules that cut the plot into four quarters at an x and a y value, each quarter optionally named in its corner. The rules are drawn even where every point sits on one side",
     });
+    schema["properties"]["against"] = json!({
+        "type": "string",
+        "enum": Against::ALL.iter().map(|a| a.name()).collect::<Vec<_>>(),
+        "description": "Optional, for big-number: first sets a scorecard's change against its first row, not the row before the last, for the change over every row sent: rows from Sep to Dec read \"+$44K (+12%) vs Sep\". Send the rows of the span the change is over, such as a quarter",
+    });
     schema
 }
 
@@ -411,12 +417,10 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         },
     });
     let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
-    props["scale"] = json!({
-        "description": format!(
-            "{}. Tiles reads a word for a log scale as log and draws an even scale for any other",
-            said(&props["scale"])
-        ),
-    });
+    for (key, read) in READ_TOO {
+        let was = said(&props[key]);
+        props[key] = json!({ "description": format!("{was}. Tiles reads {read} for any other") });
+    }
     for key in ["unit", "line_unit"] {
         props[key] = json!({
             "description": format!(
@@ -434,6 +438,20 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
     });
     schema
 }
+
+/// The keys with a short list of values of which Tiles reads other words
+/// too, each with what it reads: [`taken_schema`] keeps their descriptions
+/// alone and says so.
+const READ_TOO: [(&str, &str); 2] = [
+    (
+        "scale",
+        "a word for a log scale as log and draws an even scale",
+    ),
+    (
+        "against",
+        "first in any letter case as first and sets the change against the row before the last",
+    ),
+];
 
 /// The `data.warehouse` branch of the schema.
 fn warehouse_branch() -> Value {
@@ -523,7 +541,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{FormEntry, RoleEntry, forms_text, intent_schema, taken_schema};
-    use crate::{ClaimKind, MAX_ROWS, Tone, Unit, parse, parse_request};
+    use crate::{Against, ClaimKind, MAX_ROWS, Tone, Unit, parse, parse_request};
 
     fn forms() -> Vec<FormEntry> {
         vec![FormEntry {
@@ -553,6 +571,7 @@ mod tests {
             "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
             "target": { "value": 300, "label": "Goal" }, "step": true,
             "quadrants": { "x": 1, "y": 300, "top_right": "Busy weeks" },
+            "against": "first",
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -953,6 +972,19 @@ mod tests {
             let mut intent = full();
             intent["line_unit"] = json!(unit.name());
             assert_eq!(parse(&intent.to_string()).unwrap().line_unit, Some(unit));
+        }
+    }
+
+    #[test]
+    fn every_listed_row_to_set_a_change_against_parses() {
+        let schema = intent_schema(&forms());
+        let rows = schema["properties"]["against"]["enum"].as_array().unwrap();
+        assert_eq!(rows.len(), Against::ALL.len());
+        for row in Against::ALL {
+            let mut intent = full();
+            intent["against"] = json!(row.name());
+            assert!(rows.contains(&json!(row.name())));
+            assert_eq!(parse(&intent.to_string()).unwrap().against, Some(row));
         }
     }
 

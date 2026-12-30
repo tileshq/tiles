@@ -497,6 +497,44 @@ fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A scorecard among others whose change is set against its first row
+/// (ADR-223): MRR from September to December, $368K to $412K, reads
+/// `+$44K (+12%) vs Sep` under its number, not the change since November.
+/// At a scorecard's least width as a card, in every theme, at scale 1.
+#[test]
+fn a_scorecard_against_its_first_row_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let card = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "MRR",
+        "claim": {"kind": "change", "tone": "good"},
+        "fields": {"x": "month", "y": "mrr"}, "unit": "usd", "against": "first",
+        "data": {"rows": [
+            {"month": "Sep", "mrr": 368_000},
+            {"month": "Oct", "mrr": 384_400},
+            {"month": "Nov", "mrr": 398_200},
+            {"month": "Dec", "mrr": 412_000},
+        ]},
+    });
+    let intent = tiles_intent::parse(&card.to_string()).expect("the scorecard should parse");
+    let among = Align {
+        compact: true,
+        among: true,
+        ..Align::default()
+    };
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: tiles_engine::MIN_WIDTH,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene_aligned(&intent, &opts, among)
+            .expect("the scorecard should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("big-number-against-first-{}", theme.name()), &png);
+    }
+}
+
 /// The multi-line fixture's card with the series it names left out, as a
 /// pane draws a card whose legend hid that series: laid out against the
 /// card with every series, the two lines left keep the greys they had
