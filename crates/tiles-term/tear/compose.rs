@@ -24,10 +24,11 @@
 //!   then: [`MOST`] after the block last grew. What the agent has typed is
 //!   the agent's own, not read back from the screen: the block grew when a
 //!   piece of it typed past the furthest one seen comes into view, and, once
-//!   [`REDRAW`] has passed since the first look at a resize, when the last
-//!   row of the block in view is another (the person's wheel). So the card
-//!   is never given up while a row typed since the last look is in view,
-//!   and a resize loses no typed row and types none.
+//!   [`REDRAW`] has passed since the first look at a resize (one seen before
+//!   the card's first frame included), when the last row of the block in
+//!   view is another (the person's wheel). So the card is never given up
+//!   while a row typed since the last look is in view, and a resize loses no
+//!   typed row and types none.
 //!
 //! The faults found on main are masked as known bugs, each only where its
 //! own failure can show: the frame must have the fault's shape, on the
@@ -80,7 +81,11 @@ const COVER: &[(&str, f64)] = &[
     ("given-up-at-the-stall-after-a-resize", 15.0),
     ("redrawn-for-a-new-size", 50.0),
     ("wheeled-over-a-block", 50.0),
+    (AT_RETURN, 8.0),
 ];
+/// A trial whose card's place is made from its tool's return, as `tiles run`
+/// makes it (ADR-238).
+const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -501,6 +506,19 @@ pub struct Screen {
     labels: Vec<&'static str>,
     /// The window changed size under the card shown ahead now.
     resized_ahead: bool,
+    /// The last resize, until a card's first frame takes it, as the
+    /// scene's own: a card shown within [`REDRAW`] of its first look is
+    /// shown at a resize.
+    told: Option<Told>,
+}
+
+/// A resize that the next card shown ahead is to know of.
+#[derive(Clone, Copy, Debug)]
+enum Told {
+    /// Its first look is still to come.
+    Unseen,
+    /// Until when the agent may be drawing its screen for it, in ms.
+    Until(u64),
 }
 
 impl Screen {
@@ -534,6 +552,7 @@ impl Screen {
             notes: Vec::new(),
             labels: Vec::new(),
             resized_ahead: false,
+            told: None,
         }
     }
 
@@ -574,6 +593,7 @@ impl Screen {
     pub fn resized(&mut self) {
         self.scene.resized();
         self.word = true;
+        self.told = Some(Told::Unseen);
         if let Early::Ahead(a) = &mut self.early {
             a.resized = true;
         }
@@ -842,6 +862,9 @@ impl Screen {
         let resized = !up && self.sized.is_some_and(|s| s != size);
         if !up {
             self.sized = Some(size);
+            if resized || matches!(self.told, Some(Told::Unseen)) {
+                self.told = Some(Told::Until(now + ms(REDRAW)));
+            }
         }
         let ends = view.last == Some(self.n);
         // A look that reads the block: live, a row of it in view, not whole.
@@ -852,12 +875,19 @@ impl Screen {
         match &mut self.early {
             Early::Before => {
                 if let Some(&(_, first, n)) = shot.bands.first().filter(|_| !had_band) {
+                    // A resize whose REDRAW is not over is one under the
+                    // card: a change in view until then is the agent's
+                    // drawing for the new size.
+                    let redraw = match self.told.take() {
+                        Some(Told::Until(t)) if t > now => t,
+                        _ => now,
+                    };
                     self.early = if reads && first == 0 && n == self.n && !stalled {
                         Early::Ahead(Ahead {
                             grew: now,
                             seen: typed,
                             end: view.text.clone(),
-                            redraw: now,
+                            redraw,
                             resized: false,
                         })
                     } else {
@@ -974,13 +1004,21 @@ impl Screen {
                 } else {
                     Layout::Pi
                 };
-                let when = if when == 0 {
-                    When::ByDefault
-                } else {
-                    When::Always
+                // `tiles run`'s own: the card's place made from its tool's
+                // return, before its block (ADR-238), else held to its last
+                // row. Appended, so that a pinned token keeps its choice.
+                let (when, ahead) = match when {
+                    0 => (When::ByDefault, false),
+                    1 => (When::Always, false),
+                    _ => (When::Never, true),
                 };
                 let agent = Agent::new(layout, usize::from(said), intro, n, rows);
                 self.begin(when, agent, cols);
+                if ahead {
+                    self.scene.ahead_cards(true);
+                    self.scene.expect(CARD);
+                    self.labels.push(AT_RETURN);
+                }
                 self.draw();
                 self.look()
             }
@@ -1030,7 +1068,10 @@ impl Screen {
                 if self.agent.begun() {
                     self.labels.push("wheeled-over-a-block");
                 }
-                self.scene.wheel(self.now);
+                // As the pipe tells it: the grid before the agent moves
+                // its view.
+                let grid = self.term.grid();
+                self.scene.wheel_over(&grid, self.term.cols, self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
                 self.draw();
@@ -1176,7 +1217,7 @@ impl Test for ScreenTest {
                             "layout",
                             g::frequency([(3, g::constant(0)), (1, g::constant(1))]),
                         ),
-                        ("when", g::int(0, 1)),
+                        ("when", g::int(0, 2)),
                         ("n", g::element([6, 10, 16, 22])),
                         ("said", g::element([1, 10, 40, 80])),
                         ("intro", g::int(0, 2)),
@@ -1437,6 +1478,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A card shown ahead at 0 ms, within [`REDRAW`] of the window's word
+    /// of a resize, then the person's wheel at 1000 ms with nothing more
+    /// typed: the redraw time is over by then, so the wheel's change in
+    /// view is the block growing and the stall is [`MOST`] after it, at
+    /// 5000 ms, not 4000 ms. It fails if the window a resize gives the
+    /// card's first frame is stretched past [`REDRAW`], in the scene or in
+    /// the check, and a random trial seldom builds this sequence.
+    #[test]
+    fn a_wheel_after_the_redraw_time_of_a_resize_at_a_cards_first_frame_moves_the_stall() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 15 },
+            ScreenAction::Word { ms: 0 },
+            ScreenAction::Type { ms: 0, chars: 10 },
+        ]);
+        assert!(s.card_shown(), "the card shown ahead at 0 ms");
+        for a in [
+            ScreenAction::Wheel { ms: 1000, by: 1 },
+            ScreenAction::Look { ms: 3990 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert_eq!(ms(s.now), 4990);
+        assert!(!s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+        s.act(&ScreenAction::Look { ms: 20 })
+            .expect("the trial's looks pass");
+        assert!(s.notes.contains(&"early: stalled"), "{:?}", s.notes);
     }
 
     /// A block that takes no row after its card's first frame, the card in

@@ -8,7 +8,7 @@
 //! pull requests and raises it in the nightly run.
 
 use proptest::prelude::*;
-use tiles_term::input::{Event, Key, MAX_PASTE, Mouse, MouseKind, Parser, Paste};
+use tiles_term::input::{Event, Key, MAX_PARAMS, MAX_PASTE, Mouse, MouseKind, Parser, Paste};
 
 /// What begins and ends a paste (mode 2004).
 const PASTE_START: &[u8] = b"\x1b[200~";
@@ -160,8 +160,84 @@ fn sent(event: &Event, alt: bool) -> Vec<u8> {
     }
 }
 
+/// `report`, a control sequence, with zeros put before its last
+/// number (or after its `ESC [` when it has none) until it holds
+/// `len` parameter and intermediate bytes.
+fn padded(report: &[u8], len: usize) -> Vec<u8> {
+    assert!(len >= report.len() - 3);
+    let pad = len - (report.len() - 3);
+    let body = &report[2..report.len() - 1];
+    let at = body.iter().rposition(u8::is_ascii_digit).map_or(2, |last| {
+        let mut start = last;
+        while start > 0 && body[start - 1].is_ascii_digit() {
+            start -= 1;
+        }
+        2 + start
+    });
+    let mut out = Vec::with_capacity(report.len() + pad);
+    out.extend_from_slice(&report[..at]);
+    out.extend(std::iter::repeat_n(b'0', pad));
+    out.extend_from_slice(&report[at..]);
+    out
+}
+
+/// A control sequence longer than the parser keeps: more than
+/// [`MAX_PARAMS`] parameter and intermediate bytes before its final
+/// byte. Half are a report or key the pane knows, padded with zeros,
+/// so only their length keeps them from being read; the rest are
+/// many parameters or one long one, ended by any final byte.
+fn overlong() -> impl Strategy<Value = Vec<u8>> {
+    let known = (event(), any::<bool>(), 1..=3 * MAX_PARAMS)
+        .prop_filter(
+            "a padded sequence is a control sequence",
+            |(event, alt, _)| {
+                !matches!(event, Event::Paste(_)) && sent(event, *alt).starts_with(b"\x1b[")
+            },
+        )
+        .prop_map(|(event, alt, over)| padded(&sent(&event, alt), MAX_PARAMS + over));
+    let raw = (
+        prop::sample::select(vec![
+            &b""[..],
+            b"<",
+            b"<0;5;",
+            b"?",
+            b"?1016;",
+            b"6;24;",
+            b"200",
+            b"5",
+        ]),
+        prop::sample::select(vec![
+            &b"0"[..],
+            b"1",
+            b"9",
+            b";",
+            b"1;",
+            b"0;",
+            b"?",
+            b" ",
+            b"$",
+        ]),
+        prop_oneof![prop::sample::select(b"MmA~ytcIO".to_vec()), 0x40u8..=0x7e,],
+        1..=3 * MAX_PARAMS,
+    )
+        .prop_map(|(lead, fill, last, over)| {
+            let want = MAX_PARAMS + over;
+            let mut params = lead.to_vec();
+            while params.len() < want {
+                let take = (want - params.len()).min(fill.len());
+                params.extend_from_slice(&fill[..take]);
+            }
+            let mut bytes = b"\x1b[".to_vec();
+            bytes.extend_from_slice(&params);
+            bytes.push(last);
+            bytes
+        });
+    prop_oneof![known, raw]
+}
+
 /// Pieces of a stream from a terminal: whole reports and replies, the
-/// bytes that begin, cut or end a sequence, and any byte at all.
+/// bytes that begin, cut or end a sequence, any byte at all, and some
+/// control sequences longer than the parser keeps.
 fn piece() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
         (event(), any::<bool>()).prop_map(|(e, alt)| sent(&e, alt)),
@@ -195,6 +271,7 @@ fn piece() -> impl Strategy<Value = Vec<u8>> {
             b"\x18",
         ])
         .prop_map(<[u8]>::to_vec),
+        overlong(),
     ]
 }
 
@@ -224,6 +301,38 @@ proptest! {
             parser.feed(std::slice::from_ref(b), &mut one_by_one);
         }
         prop_assert_eq!(&one_by_one, &whole);
+    }
+
+    /// A control sequence longer than the parser keeps is read to its end
+    /// and dropped, however its bytes are cut between reads, and every
+    /// key, report and paste before and after it is read as it was sent.
+    #[test]
+    fn an_overlong_sequence_is_dropped_whole_however_it_is_cut(
+        before in prop::collection::vec((event(), any::<bool>()), 0..4),
+        long in overlong(),
+        after in prop::collection::vec((event(), any::<bool>()), 0..4),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+    ) {
+        let all = |events: &[(Event, bool)]| -> Vec<u8> {
+            events.iter().flat_map(|(e, alt)| sent(e, *alt)).collect()
+        };
+        let bytes = [&all(&before)[..], &long, &all(&after)].concat();
+        let mut want: Vec<Event> = before.iter().map(|(e, _)| e.clone()).collect();
+        want.extend(after.iter().map(|(e, _)| e.clone()));
+        prop_assert_eq!(&Parser::new().parse(&bytes), &want);
+        prop_assert_eq!(&read_cut(&bytes, &cuts), &want);
+        let mut parser = Parser::new();
+        let mut one_by_one = Vec::new();
+        for b in &bytes {
+            parser.feed(std::slice::from_ref(b), &mut one_by_one);
+        }
+        prop_assert_eq!(&one_by_one, &want);
+        for at in 0..=bytes.len() {
+            let mut parser = Parser::new();
+            let mut read = parser.parse(&bytes[..at]);
+            parser.feed(&bytes[at..], &mut read);
+            prop_assert_eq!(&read, &want, "cut at {}", at);
+        }
     }
 
     /// Every report, key and reply the pane knows is read back as the one

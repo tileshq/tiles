@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-09f66cadb820507026449192d83e95f59a5bb983c93783a302b79b850f4fa826
+374dd4b14a5e8eaf3e128652c938ae0fd72cea28fa65c004615bfddac83f4738
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
@@ -198,6 +198,24 @@ Either way it first checks `SHA256SUMS.sig` against the release key `install.sh`
 At most once a day, `tiles run` and `tiles doctor` ask GitHub whether a newer release exists and print one line before the harness starts and again after it exits: `Tiles v0.1.5 is available; run tiles update`. A harness typed at a wired prompt does not wait for that answer; the line shows on a later launch once the check has saved it. The check is one anonymous request to `api.github.com` carrying only `User-Agent: tiles/<version>` and `Accept: application/json` ([ADR-032](adr/ADR-032-update-command-and-harness-versions.md)). `TILES_UPDATE_CHECK=off` (or `0`, `false`, `no`) turns the check off, and `tiles doctor` shows the value it read and how long ago the check last ran. Tiles never updates itself; only `tiles update`, `brew upgrade tileshq/tap/tiles` or a newer package replaces the binary.
 
 `tiles run` also names a harness version Tiles was not proved on, before the harness starts and again after it exits: `Tiles was proved on Claude Code 2.1.354, and this is 2.2.0; if a card misdraws, run tiles check`. From a wired prompt it prints that line only when the harness has already answered `--version`, so the harness never waits on it. `tiles check` fails that harness's `version:` line, and `tiles doctor` prints each harness's version beside the newest one Tiles was proved on.
+
+## Nightly builds
+
+Besides releases, the release workflow publishes nightly builds of `main`, for testing what comes next. Until `install.sh` on `main` pins the nightly key, no nightly is published, and `tiles update --channel nightly` finds nothing newer than the latest release. A nightly is a prerelease named `v<X.Y.Z>-nightly.<date>.<run>`, where X.Y.Z is the patch after the latest release, so it sorts above that release and below the next one. One is made after each merge to `main`, once that commit's Linux checks pass; its macOS tests may still be running then, and a nightly they fail is withdrawn, the next one superseding it ([release.md](release.md#nightly)). Nightlies carry what is not in a release yet, may break, and are only for a `tiles` that `install.sh` installed; the newest 20 are kept.
+
+Nothing reaches a nightly unless you ask for it: `tiles update`, `install.sh` and the daily notice never name a nightly on the stable track. To follow nightlies, with a `tiles` that `install.sh` installed:
+
+```sh
+tiles update --channel nightly   # installs the newest nightly, and follows nightlies from then on
+tiles update                      # then: the newest nightly, or a release newer than it
+tiles update --channel stable    # back to the latest release, even when it is older than the nightly
+```
+
+or install one straight away with `curl -fsSL https://github.com/tileshq/tiles/releases/download/<tag>/install.sh | sh -s nightly`, where `<tag>` is any nightly's name from the [releases page](https://github.com/tileshq/tiles/releases): a nightly's own `install.sh` pins the nightly key, which the latest release's may not yet. The track is kept in `update-track` in Tiles' state folder (`$TILES_STATE_DIR`, else `$XDG_STATE_HOME/tiles`, else `~/.local/state/tiles`), and `tiles doctor` says when you are on it. A `tiles` from Homebrew, cargo or the package refuses the nightly track and names the commands that switch it to an `install.sh` install first, ending with that line. A `tiles` or `install.sh` from a release made before nightlies existed knows neither `--channel` nor `nightly`, and one from a release whose `install.sh` pins no nightly key refuses every nightly, since it cannot check one's signature; until a newer release ships, take a nightly with the `install.sh` on that nightly's own release page, as above. Such a `tiles` on the nightly track says so, with that line for the nightly filled in, `curl -fsSL https://github.com/tileshq/tiles/releases/download/v<nightly>/install.sh | sh -s v<nightly>`, or `tiles update --channel stable` for the latest release (`install.sh` with no tag), in its daily notice and `tiles update --check`, and when `tiles update` or `install.sh` refuses the nightly; a newer release is still announced with `run tiles update`.
+
+Each nightly's `SHA256SUMS` is signed with the Tiles nightly key under the namespace `tiles-nightly`, a key of its own that `install.sh` pins beside the release key. A nightly signed with the release key, or a release signed with the nightly key, is refused. `tiles update` and `install.sh` check it the same way as a release's; to check one by hand, run the commands [above](#checking-a-download-by-hand) with `tiles-nightly` in place of `tiles-release` and the nightly key's public half from `install.sh`'s `nightly_signing_key` line.
+
+Once nightlies are published, a release made by the current release workflow is a fresh build of the commit of a nightly that was run first ([release.md](release.md), [ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)).
 
 ## Removing it
 

@@ -441,6 +441,12 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
     let mut pipe = Pipe::new(size, f0, made, panel);
     pipe.scene.entrance(Some((10, 50)), 8);
     pipe.scene.early(when);
+    // `tiles run`'s own: each card's place made from its record, its
+    // tool's return (ADR-238).
+    if std::env::var_os("TILES_GATE_AHEAD").is_some() {
+        pipe.scene.early(When::Never);
+        pipe.scene.ahead_cards(true);
+    }
     let mut deck = Cards::default();
     let mut direct = vt100::Parser::new(size.0, size.1, 0);
     let mut inside = false;
@@ -724,7 +730,7 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
 }
 
 #[test]
-#[ignore = "logs are not in the repository: TILES_GATE=<logs, : between>"]
+#[ignore = "logs are not in the repository: TILES_GATE=<logs, : between>, TILES_GATE_AHEAD for tiles run's own"]
 fn the_early_card_at_every_last_row() {
     let always = std::env::var("TILES_GATE_ALWAYS").is_ok();
     let when = if always {

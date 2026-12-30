@@ -11,7 +11,9 @@ The push to main skips the heavy jobs only when the GitHub API shows all of:
      ref the pull request's CI checked out had that same tree.
   4. The newest run of this workflow for that head, on the pull_request
      event, completed with success, and every one of its jobs but this gate
-     succeeded (none cancelled or skipped).
+     and the macOS leg and the jobs that run only on a push succeeded (none
+     cancelled or skipped). Main runs the macOS leg whatever this gate says
+     (ADR-239), so the pull request's may have skipped.
 
 Anything else, an API error or a missing field included, means run every
 job. The script always exits 0 and writes `skip=true` or `skip=false` to
@@ -34,6 +36,13 @@ from typing import Callable
 # This gate's own job in ci.yml, skipped on every pull_request run, by its
 # `name:`, which is how the jobs API lists it (its key is `main-gate`).
 GATE_JOB = "main gate"
+# ci.yml's jobs that run only on a push to main, by their `name:`: a
+# pull_request run always lists them skipped, so they say nothing about the
+# tree it tested.
+PUSH_ONLY_JOBS = {"dispatch a nightly", "mark a failed nightly"}
+
+# The macOS leg, by its `name:`: main runs it whatever this gate says (ADR-239).
+MACOS_JOB = "lint and test (macOS)"
 
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -108,7 +117,7 @@ def proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
     )
 
     listed = api(f"/repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
-    jobs = [job for job in listed["jobs"] if job["name"] != GATE_JOB]
+    jobs = [job for job in listed["jobs"] if job["name"] not in {GATE_JOB, MACOS_JOB} | PUSH_ONLY_JOBS]
     require(listed["total_count"] == len(listed["jobs"]), f"run {run['html_url']} has more jobs than one page lists")
     require(bool(jobs), f"run {run['html_url']} lists no jobs")
     for job in jobs:

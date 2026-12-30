@@ -20,6 +20,7 @@
 use std::path::PathBuf;
 
 use tiles_omni::{Login, OmniConfig, SecretStore};
+use tiles_term::compose::route::Choice;
 use tiles_term::detect::{self, Replies};
 
 use crate::harness::Harness;
@@ -115,6 +116,47 @@ pub(crate) fn graphics_answer(r: &Replies, env: &dyn Fn(&str) -> Option<String>)
     }
 }
 
+/// Which way a chart goes under the multiplexer between Tiles and the
+/// terminal, and why, by the `choice` `tiles run` draws `d` with (ADR-236):
+/// its picture passes through to the terminal, or it opens in the window
+/// beside it, or it is drawn as text. `None` where no multiplexer is
+/// between.
+pub(crate) fn multiplexer_line(
+    d: &detect::Detected,
+    choice: Choice,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    use detect::Multiplexer;
+    let between = d.multiplexer?;
+    let name = between.name();
+    let why = match (between, choice) {
+        (_, Choice::Compose(_)) if d.terminal == detect::Terminal::Unknown => {
+            return Some(format!(
+                "{name}: pictures pass through to the terminal (nothing names it, so Tiles \
+                 sends cut pictures; if charts stay blank, set TILES_TERMINAL or \
+                 TILES_ROUTE=text)"
+            ));
+        }
+        (_, Choice::Compose(_)) => {
+            return Some(format!(
+                "{name}: pictures pass through to {}",
+                d.terminal.name()
+            ));
+        }
+        (Multiplexer::Tmux, Choice::Text(_)) => {
+            "Tiles sends no pictures through tmux, which passes them only with allow-passthrough"
+        }
+        (Multiplexer::Screen, Choice::Text(_)) => "GNU screen passes no pictures",
+        (Multiplexer::Herdr, Choice::Text(why)) => why,
+    };
+    let goes = if crate::companion::wanted(detect::Route::Text, env) {
+        "charts open in the window beside the terminal"
+    } else {
+        "charts are drawn as text in the terminal"
+    };
+    Some(format!("{name}: {goes}, because {why}"))
+}
+
 /// The terminal, its answers and the cell size cards are drawn for.
 fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
@@ -122,8 +164,9 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let mut cards = None;
     let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
     let terminal = match detect::detect(i.env, i.replies).map(drawn) {
-        Ok(d) => {
+        Ok((d, choice)) => {
             out.push(format!("terminal: {d}"));
+            out.extend(multiplexer_line(&d, choice, i.env).map(|l| format!("  {l}")));
             cards = crate::companion::text_route_line(&d, i.env);
             d.terminal
         }
@@ -309,6 +352,18 @@ fn network_line(update: bool, omni: Option<&str>, sources: &[String]) -> String 
     }
 }
 
+/// The update check's line, cut at 600 characters rather than the 200 of
+/// the others: on the nightly track it runs past 200 and must keep the way
+/// back to releases at its end.
+fn update_line(
+    env: &dyn Fn(&str) -> Option<String>,
+    current: &str,
+    state: Option<&crate::update::State>,
+    now: u64,
+) -> String {
+    tiles_term::sanitize::line(&crate::update::doctor_line(env, current, state, now), 600)
+}
+
 /// The report, line by line.
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
@@ -328,7 +383,17 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     }));
     let current = tiles_intent::TILES_VERSION;
     out.extend(i.update.and_then(|state| {
-        crate::update::notice(current, state, crate::update::installed_here(i.env))
+        let installed = crate::update::installed_here(i.env);
+        let track = crate::update::track(i.env, current, installed);
+        let repo = crate::update::repo(i.env).ok()?;
+        crate::update::notice(
+            current,
+            state,
+            installed,
+            track,
+            &repo,
+            crate::update::nightly_key(),
+        )
     }));
     out.extend(terminal_lines(i));
     out.push(format!(
@@ -361,12 +426,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     }
     out.push(line);
     out.extend(stale_lines(i, &data_tools));
-    out.push(clean(&crate::update::doctor_line(
-        i.env,
-        current,
-        i.update,
-        crate::update::now(),
-    )));
+    out.push(update_line(i.env, current, i.update, crate::update::now()));
     let sources: Vec<String> = i.network.iter().map(|h| clean(h)).collect();
     out.push(network_line(
         i.update.is_some(),
@@ -582,6 +642,28 @@ mod tests {
         assert_eq!(
             text[network],
             "network: only the daily update check (api.github.com)"
+        );
+    }
+
+    /// On the nightly track the update-check line runs past the 200
+    /// characters other lines are cut at, and still ends with the track
+    /// and the way back to releases.
+    #[test]
+    fn the_nightly_update_line_keeps_its_track_whole() {
+        use crate::update::{State, Version};
+        let env = |_: &str| None;
+        let t = 1_792_436_886;
+        let state = State {
+            checked: Some(t),
+            latest: Version::parse_release("9.9.9-nightly.20260102.7"),
+        };
+        let line = super::update_line(&env, "0.4.1-nightly.20260101.6", Some(&state), t + 60);
+        assert!(line.chars().count() > 200, "{line}");
+        assert!(
+            line.ends_with(
+                "seen v9.9.9-nightly.20260102.7; on the nightly track (tiles update --channel stable leaves it)"
+            ),
+            "{line}"
         );
     }
 
@@ -807,7 +889,7 @@ mod tests {
 
     /// What `tiles run` draws with is what doctor reports: Konsole, which
     /// Tiles does not know, by the kitty graphics it answered, and a herdr
-    /// pane as text, though herdr passes kitty graphics on.
+    /// pane whose terminal nothing names by the pictures herdr passes on.
     #[test]
     fn doctor_reports_the_route_tiles_run_draws_with() {
         let konsole = run_answered(
@@ -834,10 +916,191 @@ mod tests {
             .find(|l| l.starts_with("terminal: "))
             .unwrap_or_default();
         assert!(
-            terminal.starts_with("terminal: unknown inside herdr, route text (")
-                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            terminal.starts_with("terminal: unknown inside herdr, route kitty-precut (")
+                && terminal.ends_with("; herdr passes kitty graphics through)"),
             "{herdr}"
         );
+    }
+
+    /// One line says which way a chart goes under the multiplexer, and why.
+    #[test]
+    fn doctor_says_which_way_a_chart_goes_under_a_multiplexer() {
+        let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\\x1b[6;16;8t\x1b[?62;22c";
+        let line = |vars: &[(&str, &str)], answers: &[u8]| {
+            let text = run_answered(vars, &Store(None), None, answers, (8, 16));
+            let lines: Vec<&str> = text.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.starts_with("terminal: "))
+                .unwrap_or_else(|| panic!("{text}"));
+            let next = lines.get(at + 1).copied().unwrap_or_default();
+            (next.to_string(), text)
+        };
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        let rex = [pane[0], pane[1], ("REX_BLOCK", "b1")];
+        let (got, text) = line(&rex, herdr);
+        assert_eq!(got, "  herdr: pictures pass through to rex", "{text}");
+        assert!(
+            text.contains(
+                "terminal: rex inside herdr, route kitty-precut (REX_* left in the herdr pane)"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("  pictures: "), "{text}");
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let (got, text) = line(&pane, herdr);
+        assert_eq!(
+            got,
+            "  herdr: pictures pass through to the terminal (nothing names it, so Tiles sends \
+             cut pictures; if charts stay blank, set TILES_TERMINAL or TILES_ROUTE=text)",
+            "{text}"
+        );
+        let apple = [
+            pane[0],
+            pane[1],
+            ("__CFBundleIdentifier", "com.apple.Terminal"),
+        ];
+        let (got, text) = line(&apple, herdr);
+        assert_eq!(
+            got,
+            format!("  herdr: {window}, because the terminal herdr runs in shows no pictures"),
+            "{text}"
+        );
+        let off = b"\x1bP>|libghostty\x1b\\\x1b[?62;22c";
+        let (got, text) = line(&rex, off);
+        assert_eq!(
+            got,
+            format!("  herdr: {window}, because herdr's own kitty graphics are off"),
+            "{text}"
+        );
+        let tmux = [
+            ("TERM", "tmux-256color"),
+            ("TERM_PROGRAM", "tmux"),
+            ("TMUX", "/t,1,0"),
+            ("REX_BLOCK", "b1"),
+        ];
+        let (got, text) = line(&tmux, b"\x1bP>|tmux 3.4\x1b\\\x1b[?62;22c");
+        assert_eq!(
+            got,
+            format!(
+                "  tmux: {window}, because Tiles sends no pictures through tmux, which passes them \
+                 only with allow-passthrough"
+            ),
+            "{text}"
+        );
+        let plain = run(&[("TERM_PROGRAM", "WarpTerminal")], &Store(None));
+        for name in ["herdr: ", "tmux: ", "screen: "] {
+            assert!(!plain.contains(&format!("  {name}")), "{plain}");
+        }
+    }
+
+    /// The multiplexer line gives the reason `tiles run` draws as text by,
+    /// the one the terminal line gives: a first round cut short by the
+    /// time-out in a herdr pane is not herdr's kitty graphics being off.
+    #[test]
+    fn doctor_says_why_a_multiplexer_pane_is_drawn_as_text_as_tiles_run_does() {
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        let cut = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\";
+        let text = run_answered(&pane, &Store(None), None, cut, (8, 16));
+        assert!(
+            text.contains("drawn as text: the terminal did not answer in time"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "\n  herdr: {window}, because the terminal did not answer in time\n"
+            )),
+            "{text}"
+        );
+    }
+
+    /// Where no terminal was asked, as when a tool runs `tiles doctor`, the
+    /// line says what `tiles run` decides once one answers: a route the
+    /// person forces is still held back by a multiplexer that passes no
+    /// pictures, and herdr in a terminal nothing names passes them, with no
+    /// time-out, since nothing was asked.
+    #[test]
+    fn doctor_does_not_pass_a_forced_route_a_multiplexer_holds_back() {
+        let window = if cfg!(target_os = "macos") {
+            "charts open in the window beside the terminal"
+        } else {
+            "charts are drawn as text in the terminal"
+        };
+        let unasked = |vars: &[(&str, &str)]| {
+            let map: HashMap<String, String> = vars
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect();
+            let env = move |k: &str| map.get(k).cloned();
+            report(&Inputs {
+                env: &env,
+                set: &|k| env(k).is_some_and(|v| !v.trim().is_empty()),
+                replies: None,
+                not_asked: Some("not a terminal"),
+                window: None,
+                displays: crate::displays::none,
+                which: &|_| None,
+                secrets: &Store(None),
+                cache: Ok(PathBuf::from("/c")),
+                dirs: None,
+                opencode: None,
+                reduce_motion: None,
+                versions: &[],
+                update: None,
+                data_tools: Vec::new(),
+                codex_timeout: None,
+                network: Vec::new(),
+                setup: Vec::new(),
+                copies: Vec::new(),
+            })
+            .join("\n")
+        };
+        let tmux = unasked(&[
+            ("TERM", "tmux-256color"),
+            ("TERM_PROGRAM", "tmux"),
+            ("TMUX", "/t,1,0"),
+            ("TILES_ROUTE", "kitty-precut"),
+        ]);
+        assert!(
+            tmux.contains(&format!(
+                "\n  tmux: {window}, because Tiles sends no pictures through tmux, which passes \
+                 them only with allow-passthrough\n"
+            )),
+            "{tmux}"
+        );
+        let herdr = unasked(&[
+            ("TERM", "xterm-256color"),
+            ("TERM_PROGRAM", "herdr"),
+            ("REX_BLOCK", "b1"),
+            ("TILES_ROUTE", "sixel"),
+        ]);
+        assert!(
+            herdr.contains(&format!(
+                "\n  herdr: {window}, because herdr passes no sixel\n"
+            )),
+            "{herdr}"
+        );
+        assert!(!tmux.contains("pictures pass through"), "{tmux}");
+        assert!(!herdr.contains("pictures pass through"), "{herdr}");
+        let unnamed = unasked(&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")]);
+        assert!(
+            unnamed.contains(
+                "\n  herdr: pictures pass through to the terminal (nothing names it, so Tiles \
+                 sends cut pictures; if charts stay blank, set TILES_TERMINAL or \
+                 TILES_ROUTE=text)\n"
+            ),
+            "{unnamed}"
+        );
+        assert!(!unnamed.contains("did not answer in time"), "{unnamed}");
     }
 
     #[test]
