@@ -60,6 +60,31 @@ signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz
 # nightly release job reads. Empty, no nightly checks out.
 nightly_signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3n2V446qtJx+cYp2l9dWJwbU/20OiYdtt0GCR7LoIK tiles-nightly'
 repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
+# The longest curl may take to connect, in seconds, as tiles update's
+# CONNECT_SECS: offline, a read fails then rather than at curl's own limit.
+connect_secs=10
+# The longest a small read may take in all, in seconds: the latest
+# release's redirect, SHA256SUMS and its signature. Each is a few KB, so one
+# that takes longer is a server trickling it, not a slow link. The release
+# list and the archive have no such limit.
+meta_secs=120
+# A transfer slower than slow_bytes a second for slow_secs seconds stops,
+# as tiles update's SLOW_BYTES and SLOW_SECS: one that has stalled fails
+# then. The release list and the archive rely on this alone, so a slow but
+# steady link finishes them.
+slow_bytes=1024
+slow_secs=30
+# Most requests the read of the latest release makes: one, and one more for
+# each renamed repository's redirect to its new releases/latest.
+max_hops=5
+# The longest git pull in Tiles' tap may take, in seconds, as tiles
+# update's TAP_PULL: past it the pull is stopped and brew upgrades as it
+# always does.
+tap_secs=60
+# The longest the tap pull, sent TERM at that limit or on an interruption,
+# has to end with what it started, in seconds, as tiles update's TAP_PULL_GRACE:
+# past it what is left of them is sent KILL.
+tap_grace=2
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"
 case "$(uname -s)-$(uname -m)" in
@@ -86,15 +111,17 @@ step() { # <mark> <label> <state>
 }
 quarantine=com.apple.quarantine
 # Removes the quarantine flag from the file itself, never through a symlink
-# (xattr -s); a file without one is left as it is.
+# (xattr -s); a file without one is left as it is. Fails, saying so, when
+# the flag stays.
 unquarantine() {
   if xattr -s -p "$quarantine" "$1" >/dev/null 2>&1; then
-    xattr -s -d "$quarantine" "$1" || { echo "tiles: cannot remove the $quarantine flag from $1; not installed" >&2; exit 1; }
+    xattr -s -d "$quarantine" "$1" || { echo "tiles: cannot remove the $quarantine flag from $1; not installed" >&2; return 1; }
   fi
 }
 tag="${1:-}"
-# The version a tiles prints, from `tiles 0.3.0`, or `tiles 0.1.2 (intent
-# schema 1)` from an earlier release; empty for a file that is not a tiles.
+# The version a tiles prints, from `tiles 0.4.0`, or from an earlier release
+# `tiles 0.3.3 (chart schema 1)` or `tiles 0.3.1 (intent schema 1)`; empty
+# for a file that is not a tiles.
 # Its input is /dev/null, never the pipe this script may be read from.
 version_of() { # <tiles>
   "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
@@ -123,11 +150,13 @@ set_up() { # <tiles>
     "$1" setup --yes < /dev/null || true
   fi
 }
-# $1 when it is a tag: v, a digit, then letters, digits, dots and dashes
-# only, so it names no other path; else nothing.
+# $1 when it is a tag tiles update takes too: a release's vX.Y.Z or a
+# nightly's vX.Y.Z-nightly.<8 digits>.<run>, each number of one to nine
+# digits, so it names no other path; else nothing.
 checked_tag() { # <tag>
   case "$1" in
-    v[0-9]*) case "$1" in *[!A-Za-z0-9.-]*) ;; *) printf '%s' "$1" ;; esac ;;
+    *[!A-Za-z0-9.-]*) ;;
+    *) if printf '%s\n' "$1" | grep -Eqx 'v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-nightly\.[0-9]{8}\.[0-9]{1,9})?'; then printf '%s' "$1"; fi ;;
   esac
 }
 # The newest tag among a release list's, a release's vX.Y.Z or a nightly's
@@ -151,7 +180,7 @@ track=
 if [ "$tag" = nightly ]; then
   track=nightly
   command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
-  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
     echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
     exit 1
   }
@@ -168,14 +197,30 @@ no_nightly_key() { # <tag or archive> <tag>
 case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" "$tag" ;; esac
 # Whether a tag or an archive names the release, which may be older.
 named="$tag${TILES_ARCHIVE:-}"
+# The tag <releases>/latest redirects to (.../tag/<tag>), read from the
+# redirect itself: one request that follows no redirect, even with a
+# ~/.curlrc that says to (location), so the release's page, a whole HTML
+# page, is never downloaded. A renamed repository's releases/latest redirects to
+# its new one first, which is asked in turn, max_hops requests at most.
+latest_tag() {
+  latest_url="$releases/latest"
+  latest_hops=0
+  while [ "$latest_hops" -lt "$max_hops" ]; do
+    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
+    case "$latest_to" in
+      */releases/latest) latest_url="$latest_to"; latest_hops=$((latest_hops + 1)) ;;
+      *) checked_tag "${latest_to##*/}"; return 0 ;;
+    esac
+  done
+  return 1
+}
 # With no tag and no archive named, the latest release's tag is read first,
-# once, from where <releases>/latest redirects (.../tag/<tag>), before brew
-# or a download runs. unread says the read failed.
+# once, before brew or a download runs. unread says the read failed.
 latest=
 unread=
 if [ -z "$named" ]; then
-  if command -v curl >/dev/null && latest="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest" < /dev/null)"; then
-    latest="$(checked_tag "${latest##*/}")"
+  if command -v curl >/dev/null && latest="$(latest_tag)"; then
+    :
   else
     latest=
     unread=yes
@@ -238,15 +283,110 @@ fi
 # Tiles' tap alone is up to date: git fast-forwards that one clone to its
 # remote, and nothing else, so no other tap, no Homebrew file and no
 # formula list is fetched or changed. A tap that cannot fast-forward (a
-# commit of the user's own, no network, no git) is left as it was, and brew
-# upgrades as it always does, auto-update included.
+# commit of the user's own, no network, no git), or whose pull takes longer
+# than tap_secs, is left as it was, and brew upgrades as it always does,
+# auto-update included. The pull's ssh, unless GIT_SSH_COMMAND, the tap's
+# core.sshCommand or GIT_SSH names the user's own, is one that fails at
+# once rather than ask for a passphrase or a host key, as tiles update's is.
 brew_upgrade() {
   tap="$("$brew" --repository 2>/dev/null < /dev/null)/Library/Taps/tileshq/homebrew-tap"
-  if [ -d "$tap/.git" ] && command -v git >/dev/null && GIT_TERMINAL_PROMPT=0 git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
+  tap_ssh=
+  if [ -z "${GIT_SSH_COMMAND+set}" ] && [ -z "${GIT_SSH+set}" ] && command -v git >/dev/null && ! git -C "$tap" config --get core.sshCommand < /dev/null > /dev/null 2>&1; then
+    tap_ssh="GIT_SSH_COMMAND=ssh -o BatchMode=yes"
+  fi
+  if [ -d "$tap/.git" ] && command -v git >/dev/null && within_tap_secs env GIT_TERMINAL_PROMPT=0 ${tap_ssh:+"$tap_ssh"} git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
     HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade tileshq/tap/tiles < /dev/null
   else
     "$brew" upgrade tileshq/tap/tiles < /dev/null
   fi
+}
+# Runs a command in a process group of its own and waits tap_secs seconds
+# at most for it: past that the whole group, git and the git fetch and ssh
+# it started, is ended as tap_end says, and this fails, even when the
+# command then exits 0, or has exited while a process it started runs on.
+# A shell with no job control here runs it in its own group, and only the
+# command is sent the signals. An INT, TERM or HUP while it runs, which a
+# terminal sends to this script alone, ends the group the same way, and the
+# script exits as the signal would: 130, 143 or 129.
+within_tap_secs() { # <command...>
+  tap_job= tap_dog= tap_group=
+  rm -f "$work/tap-late" "$work/tap-reaped"
+  trap 'tap_stopped 2' INT
+  trap 'tap_stopped 15' TERM
+  trap 'tap_stopped 1' HUP
+  case "$-" in *m*) tap_m= ;; *) tap_m=yes; set -m 2>/dev/null || true ;; esac
+  "$@" &
+  tap_job=$!
+  [ -z "$tap_m" ] || set +m
+  # Not reaped yet, the command still leads a group of its own, if it got
+  # one, which outlives it while a process it started runs.
+  ! kill -0 -- -"$tap_job" 2>/dev/null || tap_group=yes
+  tap_watch "$tap_secs"
+  tap_dog=$!
+  if wait "$tap_job"; then tap_done=0; else tap_done=1; fi
+  : > "$work/tap-reaped"
+  kill "$tap_dog" 2>/dev/null || true
+  wait "$tap_dog" 2>/dev/null || true
+  trap - INT TERM HUP
+  [ ! -e "$work/tap-late" ] || tap_done=1
+  return "$tap_done"
+}
+# Starts the tap pull's watchdog in the background: after <seconds>, unless
+# sent TERM first, it notes the time-out and ends the pull as tap_end says,
+# so the wait for the pull always ends.
+tap_watch() { # <seconds>
+  (
+    tap_sleep=
+    trap 'kill $tap_sleep 2>/dev/null; exit 0' TERM
+    sleep "$1" &
+    tap_sleep=$!
+    wait "$tap_sleep"
+    trap '' TERM
+    : > "$work/tap-late"
+    tap_end
+  ) < /dev/null > /dev/null 2>&1 &
+}
+# Sends the tap pull <signal>: its process group, or the pull alone when it
+# has no group of its own and is not reaped yet. Fails when nothing is left
+# to send it to.
+tap_signal() { # <signal>
+  if [ -n "$tap_group" ]; then
+    kill -"$1" -- -"$tap_job" 2>/dev/null
+  else
+    [ ! -e "$work/tap-reaped" ] && kill -"$1" "$tap_job" 2>/dev/null
+  fi
+}
+# Ends the tap pull: TERM, so git removes its lock files, and CONT, so a
+# stopped process gets it; then, once nothing is left of it or at most
+# tap_grace seconds later, KILL to whatever is left, the pull's own
+# processes included when the pull itself has exited.
+tap_end() {
+  tap_signal TERM || true
+  tap_signal CONT || true
+  tap_left="$tap_grace"
+  while [ "$tap_left" -gt 0 ] && tap_signal 0; do
+    sleep 1
+    tap_left=$((tap_left - 1))
+  done
+  tap_signal KILL || true
+}
+# The script stopped by signal <number> while the tap pull runs: a
+# watchdog with no time left ends the pull as at its time limit, the pull
+# and both watchdogs are reaped, and the script exits. Another signal
+# meanwhile does not cut that short.
+tap_stopped() { # <number>
+  trap '' INT TERM HUP
+  if [ -n "$tap_job" ]; then
+    tap_first="$tap_dog"
+    [ -z "$tap_first" ] || kill "$tap_first" 2>/dev/null || true
+    tap_watch 0
+    tap_dog=$!
+    wait "$tap_job" 2>/dev/null || true
+    : > "$work/tap-reaped"
+    [ -z "$tap_first" ] || wait "$tap_first" 2>/dev/null || true
+    wait "$tap_dog" 2>/dev/null || true
+  fi
+  exit $((128 + $1))
 }
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
@@ -324,9 +464,10 @@ if [ -n "${TILES_ARCHIVE:-}" ]; then
   from_state="from TILES_ARCHIVE"
 else
   command -v curl >/dev/null || { echo "tiles: curl is not installed; download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2; exit 1; }
-  # HTTPS only, failing on an HTTP error rather than saving its page.
-  fetch() { # <url> <file>
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1" || {
+  # HTTPS only, failing on an HTTP error rather than saving its page, or
+  # past [seconds] in all when they are given.
+  fetch() { # <url> <file> [seconds]
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" ${3:+--max-time "$3"} --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
       echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
@@ -342,8 +483,8 @@ else
   tag="$(checked_tag "$tag")"
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
-  fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
+  fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS" "$meta_secs"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
     echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
     exit 1
   }
@@ -369,11 +510,11 @@ echo "Tiles install"
 step "$done_mark" "$from_label" "$from_state"
 step "$done_mark" Signature "matches the $which key"
 archive="$(cd "$work" && ls tiles-*-"$target".tar.gz)"
-unquarantine "$work/$archive"
+unquarantine "$work/$archive" || exit 1
 ( cd "$work" && grep " $archive\$" SHA256SUMS | shasum -a 256 -c - ) >/dev/null 2>&1 || { echo "tiles: $archive does not match SHA256SUMS; not installed" >&2; exit 1; }
 step "$done_mark" Checksum "matches SHA256SUMS"
 tar -xzf "$work/$archive" -C "$work"
-unquarantine "$work/${archive%.tar.gz}/tiles"
+unquarantine "$work/${archive%.tar.gz}/tiles" || exit 1
 mkdir -p "$dest"
 # A tiles already here is updated in place; the step says from which version.
 # The new one is written beside it under a temporary name and must run and
@@ -395,7 +536,8 @@ else
     if [ -e "$dest/tiles" ]; then echo "tiles: $dest/tiles is kept as it was" >&2; fi
   }
   install -m 0755 "$work/${archive%.tar.gz}/tiles" "$new" || { kept; echo "tiles: cannot write $new; free some space, or set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
-  unquarantine "$new"
+  # The flag left on the new tiles: the old one is kept, as on any failure.
+  unquarantine "$new" || { kept; exit 1; }
   # A binary macOS stops prints nothing: Gatekeeper kills an unsigned one, and
   # endpoint security software on a managed laptop may delete it.
   if ! version="$("$new" --version 2>/dev/null < /dev/null)" || [ -z "$version" ]; then
