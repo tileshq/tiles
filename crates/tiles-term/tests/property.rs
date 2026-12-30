@@ -91,8 +91,9 @@ fn random_text_through_every_path_comes_out_plain() {
         for l in fallback::summary(&s, &values, &text(&mut rng, 40)) {
             assert!(plain(&l), "seed {seed}: summary {l:?}");
         }
-        let place = text(&mut rng, 40);
-        let drawn = fallback::line(&s, &place);
+        // The title stands in for the place too, so the random draws after
+        // it are main's.
+        let drawn = fallback::line(&s, &s);
         assert!(plain(&drawn), "seed {seed}: line {drawn:?}");
         let rows = u16::try_from(rng.below(120)).unwrap();
         let cols = rng.below(300);
