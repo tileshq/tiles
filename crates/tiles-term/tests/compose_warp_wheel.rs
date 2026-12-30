@@ -617,7 +617,7 @@ impl Lab {
             return;
         }
         if let Some(job) = self.pipe.ahead(&mut self.cards) {
-            self.making = Some((self.now + make, job.run()));
+            self.making = Some((self.now + make, job.run().took(make)));
         }
     }
 
