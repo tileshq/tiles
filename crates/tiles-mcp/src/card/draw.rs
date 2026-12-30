@@ -164,7 +164,9 @@ fn too_tall(shape: &[usize], rows: u16) -> Refusal {
     ))
 }
 
-/// The cards packed to the terminal's width and painted, with `heading`
+/// The cards packed to the terminal's width and painted, on fewer cells
+/// where the picture is taller than the rows it may take
+/// ([`Look::most_rows`]), with `heading`
 /// above them where it keeps the picture within the rows it may cover
 /// (ADR-138): its bar gives back the rows it is over, and no more, and
 /// where even its least bar cannot, the cards are painted without it.
@@ -193,7 +195,8 @@ fn picture(
                 .collect()
         })
         .collect();
-    let fitted = |tall: u16, heading: Option<&Heading>| match look.card_rows() {
+    let charts: usize = rows.iter().map(Vec::len).sum();
+    let fitted = |tall: u16, heading: Option<&Heading>| match look.most_rows(charts) {
         Some(most) => fit_rows(tall, &rows, heading, painter, look, most),
         None => Ok((tall, 1.0)),
     };

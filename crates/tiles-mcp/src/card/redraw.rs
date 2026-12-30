@@ -148,6 +148,9 @@ fn draw_saved(
                 .filter(|r| (2.0..=1000.0).contains(r))
                 .map(|r| r as u16),
             screen_rows: None,
+            chart_rows: num(geometry, "chart_rows")
+                .filter(|r| (1.0..=1000.0).contains(r))
+                .map(|r| r as u16),
             cell_px: (w as f32, h as f32),
             scale: scale as f32,
             frames: 0,

@@ -16,7 +16,7 @@ mod asked;
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// An agent that calls `tiles_chart` once the file `ask` is there and notes
-/// the block's row count.
+/// the card's columns, as the cache keeps them, with its block's row count.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import sys
 if sys.argv[1:2] in (["--version"], ["--help"]):
@@ -28,7 +28,8 @@ old = termios.tcgetattr(0)
 tty.setraw(0)
 os.write(1, b"\x1b[?1049hAGENT-UP")
 tiles = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["mcp"]["tiles"]
-server = subprocess.Popen(tiles["command"], env={**os.environ, **tiles.get("environment", {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+env = {**os.environ, **tiles.get("environment", {})}
+server = subprocess.Popen(tiles["command"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def ask(n, method, params):
     server.stdin.write((json.dumps(dict(jsonrpc="2.0", id=n, method=method, params=params)) + "\n").encode())
     server.stdin.flush()
@@ -41,8 +42,10 @@ while not os.path.exists(lab + "/ask"):
     time.sleep(0.02)
 intent = json.load(open(os.environ["INTENT"]))
 text = "".join(c.get("text", "") for c in ask(2, "tools/call", dict(name="tiles_chart", arguments=intent))["result"]["content"])
+card, rows = text.split("[tile:")[1].split(" ")[0], text.split("[tile:")[1].split("/")[1][:2]
+cols = json.load(open(os.path.join(env["TILES_CACHE_DIR"], "cards", card + ".json")))["cols"]
 with open(lab + "/notes", "a") as f:
-    f.write("card %s\n" % text.split("[tile:")[1].split("/")[1][:2])
+    f.write("card %dx%s\n" % (cols, rows))
 termios.tcsetattr(0, termios.TCSADRAIN, old)
 os.write(1, b"\x1b[?1049l")
 "#;
@@ -71,9 +74,11 @@ impl Drop for Lab {
     }
 }
 
-/// The first card's rows, and the session's file for the server.
+/// The first card's columns and rows, and the session's file for the server.
+/// A single chart in this agent's conversation is held to 16 rows, so a
+/// card drawn for another cell or scale shows in its columns.
 struct Seen {
-    rows: u16,
+    cells: (u16, u16),
     noted: String,
 }
 
@@ -191,13 +196,15 @@ fn session(name: &str, answers: &[u8], with: With) -> Seen {
     child.wait().unwrap();
     drop(pty);
     read.join().unwrap();
-    let rows = notes()
+    let notes = notes();
+    let cells = notes
         .lines()
         .find_map(|l| l.strip_prefix("card "))
-        .and_then(|r| r.trim().parse().ok())
-        .unwrap_or(0);
+        .and_then(|c| c.trim().split_once('x'))
+        .and_then(|(cols, rows)| cols.parse().ok().zip(rows.parse().ok()))
+        .unwrap_or((0, 0));
     Seen {
-        rows,
+        cells,
         noted: at_card,
     }
 }
@@ -234,16 +241,16 @@ fn both(name: &str, with: With) -> [Seen; 2] {
 fn a_cell_answered_late_on_a_1x_display_draws_the_card_an_answer_in_time_draws() {
     let [in_time, late] = both("proved", With::default());
     assert!(
-        in_time.rows > 0 && late.rows > 0,
-        "{} {}",
-        in_time.rows,
-        late.rows
+        in_time.cells.1 > 0 && late.cells.1 > 0,
+        "{:?} {:?}",
+        in_time.cells,
+        late.cells
     );
     assert_eq!(
-        late.rows, in_time.rows,
-        "a 1x kitty whose cell came late drew {} rows (server told {:?}); its cell in time drew {} \
-         (server told {:?})",
-        late.rows, late.noted, in_time.rows, in_time.noted
+        late.cells, in_time.cells,
+        "a 1x kitty whose cell came late drew {:?} cells (server told {:?}); its cell in time \
+         drew {:?} (server told {:?})",
+        late.cells, late.noted, in_time.cells, in_time.noted
     );
 }
 
@@ -264,12 +271,12 @@ fn a_cell_answered_late_keeps_the_scale_the_person_set() {
         "a late cell told the server a scale over the person's TILES_SCALE: {:?}",
         late.noted
     );
-    assert!(late.rows > 0, "{}", late.rows);
+    assert!(late.cells.1 > 0, "{:?}", late.cells);
     assert_eq!(
-        late.rows, in_time.rows,
-        "with TILES_SCALE=2 a kitty whose cell came late drew {} rows (server told {:?}); its \
-         cell in time drew {} (server told {:?})",
-        late.rows, late.noted, in_time.rows, in_time.noted
+        late.cells, in_time.cells,
+        "with TILES_SCALE=2 a kitty whose cell came late drew {:?} cells (server told {:?}); \
+         its cell in time drew {:?} (server told {:?})",
+        late.cells, late.noted, in_time.cells, in_time.noted
     );
 }
 
@@ -292,5 +299,5 @@ fn a_later_cell_keeps_the_scale_told_with_the_first_late_cell() {
         "server told {:?}",
         late.noted
     );
-    assert!(late.rows > 0, "{}", late.rows);
+    assert!(late.cells.1 > 0, "{:?}", late.cells);
 }

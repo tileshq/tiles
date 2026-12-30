@@ -16,8 +16,9 @@ mod asked;
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// An agent that calls `chart` once each of the files `c1`, `c2` and
-/// `c3` is there, noting each card's rows (or that it was refused), and
-/// reads everything typed at it.
+/// `c3` is there, noting each card's columns, as the cache keeps them, and
+/// its block's rows (or that it was refused), and reads everything typed at
+/// it.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import sys
 if sys.argv[1:2] in (["--version"], ["--help"]):
@@ -32,7 +33,8 @@ old = termios.tcgetattr(0)
 tty.setraw(0)
 os.write(1, b"\x1b[?1049hAGENT-UP")
 tiles = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["mcp"]["tiles"]
-server = subprocess.Popen(tiles["command"], env={**os.environ, **tiles.get("environment", {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+env = {**os.environ, **tiles.get("environment", {})}
+server = subprocess.Popen(tiles["command"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def ask(n, method, params):
     server.stdin.write((json.dumps(dict(jsonrpc="2.0", id=n, method=method, params=params)) + "\n").encode())
     server.stdin.flush()
@@ -45,8 +47,12 @@ def chart(n):
     intent = json.load(open(os.environ["INTENT"]))
     intent["title"] += " %d" % n
     text = "".join(c.get("text", "") for c in ask(n + 1, "tools/call", dict(name="chart", arguments=intent))["result"]["content"])
-    rows = text.split("[tile:")[1].split("/")[1].split("]")[0].split("x")[0] if "[tile:" in text else "refused"
-    note("card %d %s" % (n, rows))
+    cells = "refused"
+    if "[tile:" in text:
+        card, rows = text.split("[tile:")[1].split(" ")[0], text.split("[tile:")[1].split("/")[1].split("]")[0]
+        cols = json.load(open(os.path.join(env["TILES_CACHE_DIR"], "cards", card + ".json")))["cols"]
+        cells = "%dx%s" % (cols, rows)
+    note("card %d %s" % (n, cells))
 def typed(until, limit):
     end = time.time() + limit
     while time.time() < end and not until():
@@ -128,8 +134,9 @@ fn told(cache: &Path) -> Option<String> {
         })
 }
 
-/// Each card's rows ("refused" when it was) and the cells the server was
-/// told, in order.
+/// Each card's columns and rows ("refused" when it was) and the cells the
+/// server was told, in order. A single chart in this agent's conversation is
+/// held to 16 rows, so a card drawn for another cell shows in its columns.
 #[derive(Debug, PartialEq, Eq)]
 struct Seen {
     cards: [String; 3],
@@ -270,7 +277,11 @@ fn a_cell_answered_in_points_draws_the_cards_of_its_device_pixels() {
     for (unit, when, seen) in &runs {
         eprintln!("{unit:?} {when:?}: {seen:?}");
         assert!(
-            seen.cards.iter().all(|c| c.parse::<u16>().is_ok()),
+            seen.cards.iter().all(|c| c
+                .split_once('x')
+                .is_some_and(
+                    |(cols, rows)| cols.parse::<u16>().is_ok() && rows.parse::<u16>().is_ok()
+                )),
             "{unit:?} {when:?}: every card drawn, none refused: {seen:?}"
         );
     }

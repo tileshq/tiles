@@ -61,6 +61,12 @@ pub struct Look {
     /// cells (kitty's placeholder route): a card asked for the pane that is
     /// drawn in the conversation instead is fitted to it (ADR-203).
     pub screen_rows: Option<u16>,
+    /// The most rows a single chart takes in a conversation whose model
+    /// types a line of its reply for each of a card's rows, so a taller
+    /// chart is longer in showing whole ([`CHART_ROWS`]): a taller one is
+    /// drawn smaller ([`Look::most_rows`]). Several cards on one picture
+    /// are not held to it.
+    pub chart_rows: Option<u16>,
     /// One cell in device pixels: width, height.
     pub cell_px: (f32, f32),
     /// Device pixels per CSS pixel.
@@ -109,6 +115,7 @@ impl Default for Look {
             term_cols: 100,
             term_rows: None,
             screen_rows: None,
+            chart_rows: None,
             cell_px: (16.0, 32.0),
             scale: 2.0,
             frames: 0,
@@ -124,6 +131,13 @@ impl Default for Look {
 /// Rows a card leaves under it for the harness's input box and the
 /// reply's first lines ([`Look::card_rows`]).
 pub const REPLY_ROWS: u16 = 10;
+
+/// Rows a single chart is held to in `OpenCode`'s conversation
+/// ([`Look::chart_rows`]). Its model types one line of the card's block
+/// for each of the card's rows before the picture is whole, about a fifth
+/// of a second a line as measured in December 2026, so a block of this
+/// many lines is typed in about three and a half seconds.
+pub const CHART_ROWS: u16 = 16;
 
 /// Narrowest and widest card, in columns; a form whose width opts in with
 /// `wide_single` may ask past the widest, up to its own `max`
@@ -214,6 +228,16 @@ impl Look {
     pub fn card_rows(&self) -> Option<u16> {
         self.term_rows
             .map(|r| r.saturating_sub(REPLY_ROWS).max(r / 2).max(1))
+    }
+
+    /// The most rows the picture of `charts` cards may take: the rows the
+    /// terminal shows ([`Look::card_rows`]), and for a single chart no more
+    /// than the session holds one to ([`Look::chart_rows`]). `None` where
+    /// neither holds it.
+    #[must_use]
+    pub fn most_rows(&self, charts: usize) -> Option<u16> {
+        let single = self.chart_rows.filter(|_| charts == 1);
+        self.card_rows().into_iter().chain(single).min()
     }
 }
 

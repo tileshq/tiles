@@ -97,7 +97,9 @@ pub fn cell_px_from(v: &str) -> Option<(f32, f32)> {
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
 /// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
 /// card's block to its text, [`TEXT_BLOCK_ENV`]) and `TILES_SESSION` (the
-/// `tiles run` session's hex token), each ignored when absent or out of range.
+/// `tiles run` session's hex token), each ignored when absent or out of range;
+/// and the rows a single chart is held to in the session's conversation
+/// ([`chart_rows_from_env`]).
 #[must_use]
 pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     let mut look = Look {
@@ -117,6 +119,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     };
     look.term_rows = rows("TILES_ROWS");
     look.screen_rows = rows(SCREEN_ROWS_ENV);
+    look.chart_rows = chart_rows_from_env(env);
     if let Some(cell) = env("TILES_CELL_PX").as_deref().and_then(cell_px_from) {
         look.cell_px = cell;
     }
@@ -149,6 +152,18 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
         look.scale = s;
     }
     look
+}
+
+/// The rows a single chart is held to in the conversation
+/// ([`card::Look::chart_rows`]): [`card::CHART_ROWS`] in a session `tiles
+/// run` started for `OpenCode` ([`HARNESS_ENV`]) that draws over blocks
+/// (`TILES_DRAW`), whose model types a line of its reply for each row of a
+/// card. Any other session holds a chart to none.
+#[must_use]
+pub fn chart_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<u16> {
+    let typed = env(HARNESS_ENV).as_deref() == Some("opencode")
+        && instructions::Draw::from_name(env("TILES_DRAW").as_deref()) == instructions::Draw::Block;
+    typed.then_some(card::CHART_ROWS)
 }
 
 /// The `tiles run` session `TILES_SESSION` names in `env`: its hex token,
