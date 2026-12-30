@@ -9,12 +9,14 @@
 //! too close measure 8.0 to 9.5 in CIEDE2000, so a pair here must measure 10
 //! or more. The context greys of the lines beside a named line stand 3:1 too,
 //! stay 8 apart and carry no colour (ADR-047); no house or plain category
-//! is red, orange or magenta, each replaced one stays 10 apart from its
-//! neighbours with tritanopia too, no category sits near a context grey,
-//! and no series takes a text or axis colour. A value written in a series
-//! colour stands 4.5:1 as text does, and the house series after the accent
-//! keep to a band of blue-to-violet hues, the line apart from its columns by
-//! hue and, on Obsidian and light, from the accent by lightness (ADR-163).
+//! reads as the bad red: a warm one stands 15 apart from it with normal
+//! vision and each colour blindness (ADR-241). Each replaced category stays
+//! 10 apart from its neighbours with tritanopia too, no category sits near
+//! a context grey, and no series takes a text or axis colour. A value
+//! written in a series colour stands 4.5:1 as text does, and the house
+//! series after the accent keep out of yellow, lime, green and mint, the
+//! line of a two-series bar-line apart from both its columns by hue
+//! (ADR-163, ADR-241).
 // The formulas keep the published papers' one-letter names and averages.
 #![allow(
     clippy::many_single_char_names,
@@ -196,13 +198,13 @@ fn house_and_plain_themes() -> Vec<(&'static str, Palette)> {
     themes
 }
 
-/// ADR-047, ADR-163: the categorical slots, counted from 1, that took a new
-/// colour, by tokens file and theme. The house themes keep only the accent
-/// in slot 1 from before ADR-163's palette.
+/// ADR-047, ADR-163, ADR-241: the categorical slots, counted from 1, that
+/// took a new colour, by tokens file and theme. The house themes keep only
+/// the accent in slot 1 from before ADR-163's palette.
 const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
-    ("tokens.json", "obsidian", &[2, 3, 4, 5]),
-    ("tokens.json", "light", &[2, 3, 4, 5]),
-    ("tokens.json", "dark", &[2, 3, 4, 5]),
+    ("tokens.json", "obsidian", &[2, 3, 4, 5, 6]),
+    ("tokens.json", "light", &[2, 3, 4, 5, 6]),
+    ("tokens.json", "dark", &[2, 3, 4, 5, 6]),
     ("plain/tokens.json", "dark", &[3, 4, 6]),
     ("plain/tokens.json", "light", &[3, 4, 6]),
 ];
@@ -218,6 +220,12 @@ fn each_replaced_category_stays_apart_from_its_neighbours_with_tritanopia() {
             .unwrap_or_else(|| panic!("{file}: {} lists no replaced slots", p.name));
         let cat = &p.categorical;
         for &s in *slots {
+            assert!(
+                s <= cat.len(),
+                "{file} {}: slot {s} was replaced but the theme has {} categories",
+                p.name,
+                cat.len()
+            );
             for n in [s - 1, s + 1] {
                 if n == 0 || n > cat.len() {
                     continue;
@@ -236,23 +244,94 @@ fn each_replaced_category_stays_apart_from_its_neighbours_with_tritanopia() {
     }
 }
 
-/// ADR-047: red means a bad finding (K2), so no house or plain category is
-/// red or reads as one: no colour of hue angle under 78 degrees (red,
-/// orange) or over 312 (magenta, pink), unless it is a grey.
-#[test]
-fn no_category_is_red_orange_or_magenta() {
-    for (file, p) in house_and_plain_themes() {
-        for (i, c) in p.categorical.iter().enumerate() {
-            let (_, chroma, hue) = lch(*c);
-            assert!(
-                chroma < CONTEXT_CHROMA || (78.0..=312.0).contains(&hue),
-                "{file} {}: cat_{} {} has hue {hue:.0}, chroma {chroma:.0}",
-                p.name,
-                i + 1,
-                c.hex()
-            );
+/// ADR-241: least CIEDE2000 distance between a warm category and the
+/// theme's bad red, with normal vision and with each colour blindness.
+const BAD_SEPARATION: f64 = 15.0;
+
+/// ADR-241: the hues, in degrees of `CIELCh`, outside which a category is
+/// warm: red, orange, apricot, rose or magenta. ADR-047 kept every category
+/// inside them.
+const COOL_HUES: std::ops::RangeInclusive<f64> = 78.0..=312.0;
+
+/// Every warm category of `p` that reads as its bad red (ADR-047, ADR-241):
+/// one of hue outside `COOL_HUES` that carries colour and stands under
+/// `BAD_SEPARATION` from `bad` with normal vision or a colour blindness.
+fn bad_red_failures(p: &Palette) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (i, c) in p.categorical.iter().enumerate() {
+        let (_, chroma, hue) = lch(*c);
+        if chroma < CONTEXT_CHROMA || COOL_HUES.contains(&hue) {
+            continue;
+        }
+        for (kind, d) in [
+            (
+                "normal vision",
+                ciede2000(lab(linear(*c)), lab(linear(p.bad))),
+            ),
+            (
+                "deuteranopia",
+                ciede2000(
+                    lab(simulate(*c, &MACHADO_DEUTAN)),
+                    lab(simulate(p.bad, &MACHADO_DEUTAN)),
+                ),
+            ),
+            (
+                "protanopia",
+                ciede2000(
+                    lab(simulate(*c, &MACHADO_PROTAN)),
+                    lab(simulate(p.bad, &MACHADO_PROTAN)),
+                ),
+            ),
+            (
+                "tritanopia",
+                ciede2000(
+                    lab(simulate(*c, &MACHADO_TRITAN)),
+                    lab(simulate(p.bad, &MACHADO_TRITAN)),
+                ),
+            ),
+        ] {
+            if d < BAD_SEPARATION {
+                failures.push(format!(
+                    "{}: cat_{} is {d:.1} from bad with {kind}",
+                    p.name,
+                    i + 1
+                ));
+            }
         }
     }
+    failures
+}
+
+/// ADR-047, ADR-241: red means a bad finding (K2), so no house or plain
+/// category reads as red: a category of hue under 78 degrees or over 312
+/// (red, orange, apricot, rose, magenta) stands at least `BAD_SEPARATION`
+/// from the theme's bad red with normal vision and each colour blindness.
+#[test]
+fn no_category_reads_as_the_bad_red() {
+    for (file, p) in house_and_plain_themes() {
+        let failures = bad_red_failures(&p);
+        assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
+    }
+}
+
+#[test]
+fn a_warm_category_near_the_bad_red_fails() {
+    let mut p = themes_in("plain/tokens.json")
+        .into_iter()
+        .find(|p| p.name == "light")
+        .unwrap();
+    assert_eq!(bad_red_failures(&p), Vec::<String>::new());
+    // A plum far from the red, then an orange-red beside it.
+    p.categorical[4] = Rgba::parse("#6b2a5c").unwrap();
+    assert_eq!(bad_red_failures(&p), Vec::<String>::new());
+    p.categorical[4] = Rgba::parse("#b8321c").unwrap();
+    let failures = bad_red_failures(&p);
+    assert!(
+        failures.iter().any(
+            |f| f.starts_with("light: cat_5 is ") && f.ends_with("from bad with normal vision")
+        ),
+        "{failures:?}"
+    );
 }
 
 /// ADR-047: why a theme's categories break the context-grey rule. A slot
@@ -454,58 +533,49 @@ fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
     );
 }
 
-/// ADR-163: the house themes whose series after the accent take palette A4,
-/// dark with shades of its own.
+/// ADR-163, ADR-241: the house themes, whose series after the accent keep
+/// out of the owner's vetoed hues.
 const BAND_THEMES: [(&str, &str); 3] = [
     ("tokens.json", "obsidian"),
     ("tokens.json", "light"),
     ("tokens.json", "dark"),
 ];
-/// ADR-163: the `CIELCh` hues those series keep to, about 212 to 312
-/// degrees, blue to violet: no red, orange or magenta (ADR-047), and no
-/// yellow, lime, green or mint. The floor sits at 210 so that the
-/// fallback palette's pale ice series 4 still passes.
-const BAND_HUES: std::ops::RangeInclusive<f64> = 210.0..=312.0;
-/// ADR-163: least hue angle between a bar-line's line (`cat_3`) and the
-/// columns it crosses (`cat_2`).
+/// ADR-241: the `CIELCh` hues no house series after the accent takes when
+/// it carries colour: yellow, lime, green and mint.
+const VETOED_HUES: std::ops::RangeInclusive<f64> = 78.0..=212.0;
+/// ADR-163: least hue angle between a two-series bar-line's line (`cat_3`,
+/// ADR-240) and each of the columns it crosses (`cat_1`, `cat_2`).
 const LINE_HUE_GAP: f64 = 60.0;
-/// ADR-163: least contrast between the line and the accent's columns
-/// (`cat_1`), whose hue family it shares, so lightness tells them apart.
-const LINE_OVER_ACCENT: f64 = 2.0;
-/// ADR-163: the themes whose line stands `LINE_OVER_ACCENT` over the accent:
-/// palette A4, which names no shades for dark.
-const LINE_OVER_ACCENT_THEMES: [(&str, &str); 2] =
-    [("tokens.json", "obsidian"), ("tokens.json", "light")];
 
-/// Every way the series of `p` after the accent leave ADR-163's limits; the
-/// line's contrast over the accent counts only `over_accent`.
-fn band_failures(p: &Palette, over_accent: bool) -> Vec<String> {
+/// Every way the series of `p` after the accent leave ADR-241's limits.
+fn band_failures(p: &Palette) -> Vec<String> {
     let mut failures = Vec::new();
     let cat = &p.categorical;
     for (i, c) in cat.iter().enumerate().skip(1) {
         let (_, chroma, hue) = lch(*c);
-        if chroma >= CONTEXT_CHROMA && !BAND_HUES.contains(&hue) {
+        if chroma >= CONTEXT_CHROMA && VETOED_HUES.contains(&hue) {
             failures.push(format!("{}: cat_{} has hue {hue:.0}", p.name, i + 1));
         }
     }
-    let gap = (lch(cat[2]).2 - lch(cat[1]).2).abs();
-    let gap = gap.min(360.0 - gap);
-    if gap < LINE_HUE_GAP {
-        failures.push(format!("{}: cat_3 is {gap:.0} degrees from cat_2", p.name));
-    }
-    let r = contrast(cat[2], cat[0]);
-    if over_accent && r < LINE_OVER_ACCENT {
-        failures.push(format!("{}: cat_3 is {r:.2}:1 over cat_1", p.name));
+    for column in [0, 1] {
+        let gap = (lch(cat[2]).2 - lch(cat[column]).2).abs();
+        let gap = gap.min(360.0 - gap);
+        if gap < LINE_HUE_GAP {
+            failures.push(format!(
+                "{}: cat_3 is {gap:.0} degrees from cat_{}",
+                p.name,
+                column + 1
+            ));
+        }
     }
     failures
 }
 
 #[test]
-fn the_house_series_keep_to_the_blue_to_violet_band_and_the_line_stands_apart() {
+fn the_house_series_keep_out_of_yellow_to_mint_and_the_line_stands_apart() {
     for (file, p) in house_and_plain_themes() {
         if BAND_THEMES.contains(&(file, p.name.as_str())) {
-            let over = LINE_OVER_ACCENT_THEMES.contains(&(file, p.name.as_str()));
-            let failures = band_failures(&p, over);
+            let failures = band_failures(&p);
             assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
         }
     }
@@ -517,36 +587,23 @@ fn a_mint_series_or_a_line_near_its_columns_leaves_the_band_limits() {
         .into_iter()
         .find(|p| p.name == "light")
         .unwrap();
-    for (i, hex) in ["#1d6f8f", "#3f2370", "#2a5a73", "#3d4f9a"]
+    for (i, hex) in ["#1d6f8f", "#6b2a5c", "#2a5a73", "#3d4f9a"]
         .into_iter()
         .enumerate()
     {
         p.categorical[i + 1] = Rgba::parse(hex).unwrap();
     }
-    assert!(
-        band_failures(&p, true).is_empty(),
-        "{:?}",
-        band_failures(&p, true)
-    );
+    assert!(band_failures(&p).is_empty(), "{:?}", band_failures(&p));
     let mut mint = p.clone();
     mint.categorical[3] = Rgba::parse("#3f8f80").unwrap();
-    assert_eq!(band_failures(&mint, true), ["light: cat_4 has hue 179"]);
-    let mut blue_line = p.clone();
+    assert_eq!(band_failures(&mint), ["light: cat_4 has hue 179"]);
+    let mut blue_line = p;
     blue_line.categorical[2] = Rgba::parse("#2b6a9a").unwrap();
-    let failures = band_failures(&blue_line, true);
+    let failures = band_failures(&blue_line);
     assert!(
-        failures.iter().any(|f| f.contains("degrees from cat_2"))
-            && failures.iter().any(|f| f.contains("over cat_1")),
+        failures.iter().any(|f| f.contains("degrees from cat_2")),
         "{failures:?}"
     );
-    let mut pale_line = p;
-    pale_line.categorical[2] = Rgba::parse("#6a4fa8").unwrap();
-    let r = contrast(pale_line.categorical[2], pale_line.categorical[0]);
-    assert_eq!(
-        band_failures(&pale_line, true),
-        [format!("light: cat_3 is {r:.2}:1 over cat_1")]
-    );
-    assert_eq!(band_failures(&pale_line, false), Vec::<String>::new());
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a
