@@ -1,6 +1,6 @@
 # ADR-239: A pull request's macOS leg runs on Intel and skips what macOS cannot see, and a run GitHub refused a runner is re-run
 
-- Status: Accepted; amends [ADR-188](ADR-188-macos-runs-the-rust-gate-in-one-job.md) (the job's runner and limit on a pull request), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) (the plan's fourth output) and [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md) (a push to main runs the macOS job whatever the main gate finds)
+- Status: Accepted; amends [ADR-188](ADR-188-macos-runs-the-rust-gate-in-one-job.md) (the job's runner and limit on a pull request), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) (the plan's fourth output) and [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md) (a push to main runs the macOS job whatever the main gate finds); amended 2026-12-30 (below): on a pull request, a `mac-verdict` commit status set on the run's own head commit after a batch on an Apple-silicon Mac passed stands in for a macOS job GitHub refused a runner, and for nothing else, which amends [ADR-180](ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)
 - Date: 2026-12-30
 - Decision: On a pull request, `lint and test (macOS)` runs on `macos-15-intel` and skips when no changed file can build or test differently on macOS, while a push to main, the daily run and a run by hand keep `macos-15`; a new workflow re-runs a CI macOS job GitHub cancelled for want of a runner, on a run still at its branch's head, up to three times a run, 20 minutes apart
 
@@ -56,3 +56,32 @@ The workflow starts on a schedule, not on a run's completion (`workflow_run`), a
 - The re-run counts every attempt, a re-run by hand included, toward its three. A refused run with another job failed is left for a person.
 - A schedule runs the workflow file on main, so the re-runs start once this record's change is merged. A refusal waits up to 10 minutes, and as long again as GitHub delays a scheduled run, before its re-run.
 - Tests: `CiPlan` in `scripts/test_policy_scripts.py` checks each kind of file the filter runs or skips, the content check, and that only a pull request skips; `CiMacosRerun` checks each condition above against recorded job shapes; `CiMainGate` checks that a skipped macOS job on the pull request still lets main skip; `CiWorkflow` checks the job's runner, limit and condition per event, and the re-run workflow's triggers, token and checkout.
+
+## Amendment, 2026-12-30: a Mac verdict stands in for a refused macOS job
+
+Intel lowered the refusals but did not end them, and a pull request whose macOS job GitHub keeps turning away waits hours for a verdict, with three re-runs spent. On 30 December the maintainer decided that the Apple-silicon Macs the project runs CI's macOS steps on by hand, cloud Mac machines and a work MacBook, are legitimate Mac machines: when GitHub refuses a pull request's macOS runner, the required `checks passed` accepts a `mac-verdict` commit status in place of the refused GitHub macOS leg. There is no waiver and no automatic pass.
+
+What the maintainer's side does before it sets the status, outside CI:
+
+- It sets the status only after judging the logs the batch pushed back, never from an agent's summary of them.
+- The batch checked out the pull request's exact head commit and checked it with `git rev-parse`.
+- The machine is Apple silicon: a batch on x86_64 or under Rosetta is VOID. It ran CI's full macOS steps, clippy with warnings as errors and `cargo test --workspace` with `--no-fail-fast`.
+- The status's description names the machine, its arch and the batch id, as `<machine> arm64 batch <id>`.
+
+What `checks passed` does (`scripts/ci-checks-passed.py`):
+
+- A cancelled job passes only when all of these hold. It is a macOS job that GitHub refused a runner, as `scripts/ci-macos-rerun.py`'s test of a refusal tells it, which the gate loads: cancelled with no runner and no step, at least 14 minutes after it was queued. The run is a pull request's. The newest commit status with the context `mac-verdict` on the run's own head commit, as the API's record of the run gives it, is `success`. That status was not set with a workflow's token (`github-actions[bot]`), so no run of CI can pass itself. Its description names an `arm64` machine and a batch, and no x86_64, Intel or Rosetta. Anything else, a status that cannot be read among them, fails the check, and the job's error says which condition failed; a status that stood in is named in a notice.
+- A macOS job that ran is never replaced: one that failed, timed out, or was cancelled after a runner took it fails the check whatever status is set, and so does a cancel sooner than a refusal comes, a person's or a newer push's.
+- A re-run that leaves out the refused job lists it again under the new attempt, with the new attempt's `created_at` and its first `completed_at`, so its own times no longer show the wait. For such a record the gate reads the earlier attempts and judges the record with the same name and `completed_at`, as seen on #434's run 52446258119.
+- Any later push clears it: a status belongs to one commit, and a push makes a new head whose run reads that head's statuses alone. A status on any other commit is never read.
+- GitHub's macOS still runs first: the status is read only when the run's macOS job was queued and refused. A job the path filter skipped passes as before, and `macos-rerun.yml` re-runs a refusal as before.
+- The first step's `needs` check reads `toJSON(needs)` and no longer fails on the macOS job's `cancelled`, which it leaves to the step above; any other job failed or cancelled, or the macOS job failed, still fails it.
+- The job's token gains `statuses: read`, and nothing that writes.
+
+Re-evaluation is a re-run of `checks passed` alone, once the status is set: `gh run rerun <run id> --job <checks passed job id in the newest attempt>`. A re-run of the failed jobs would queue the macOS job again. A run whose macOS job is still queued needs nothing: its `checks passed` reads the status when it runs. A `status` event trigger was not added: it would start a workflow with `actions: write` on every status of every commit, where one documented command does the same. After that one-job re-run, `macos-rerun.yml` leaves the run alone, since the carried record of the macOS job does not show a refusal by its own times.
+
+Consequences:
+
+- A pull request can merge with no GitHub macOS run at its head; its macOS verdict is the maintainer's Mac's, on Apple silicon, while main's push still runs GitHub's macOS job.
+- Anyone who can write to the repository can set a commit status; the check trusts them as it trusts them to merge. A fork's run has a read-only token.
+- Tests: `CiChecksPassedMacVerdict` in `scripts/test_policy_scripts.py` replays #434's recorded run and checks a refusal with a `success` status, with none, with `failure`, `error` and `pending`, with the status on another commit or another context, set by a workflow, or with a description that names no arm64 machine or no batch; a macOS job that ran and failed, timed out or was cancelled with a runner, with a `success` status; a run of another event; the first step's `needs` check; and the step as CI runs it.

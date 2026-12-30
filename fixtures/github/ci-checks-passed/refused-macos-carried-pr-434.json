@@ -1,0 +1,499 @@
+{
+  "run": {
+    "repo": "example/tiles",
+    "run_id": "52446258119",
+    "attempt": "2"
+  },
+  "passes": false,
+  "says": "lint and test (macOS) concluded cancelled",
+  "responses": {
+    "/repos/example/tiles/actions/runs/52446258119/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 29,
+      "jobs": [
+        {
+          "name": "lint (Linux)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "plan",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (block)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "model tests",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (terminal_replies)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (pane_line)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (intent)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (update_release)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (pane_input)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "no network",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (warehouse_rows)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (warehouse_source)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (wrap_input)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "title and description",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "secrets",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "release build",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "main gate",
+          "status": "completed",
+          "conclusion": "skipped",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (compose_stream)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "bench",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "licences and advisories",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "add-ons",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "proofs",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "frame model",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "recorded sessions",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (file_rows)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "lint and test (macOS)",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "labels": [
+            "macos-15"
+          ],
+          "runner_id": null,
+          "created_at": "2026-12-29T04:38:50Z",
+          "completed_at": "2026-12-29T04:22:43Z",
+          "steps": []
+        },
+        {
+          "name": "test (Linux)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "checks passed",
+          "status": "completed",
+          "conclusion": "failure",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "time budget",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        }
+      ]
+    },
+    "/repos/example/tiles/actions/runs/52446258119/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 29,
+      "jobs": [
+        {
+          "name": "plan",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "title and description",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "licences and advisories",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "main gate",
+          "status": "completed",
+          "conclusion": "skipped",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "bench",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "recorded sessions",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "lint and test (macOS)",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "labels": [
+            "macos-15"
+          ],
+          "runner_id": 0,
+          "created_at": "2026-12-29T04:07:36Z",
+          "completed_at": "2026-12-29T04:22:43Z",
+          "steps": []
+        },
+        {
+          "name": "secrets",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "release build",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "lint (Linux)",
+          "status": "completed",
+          "conclusion": "failure",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "proofs",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "add-ons",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "test (Linux)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "model tests",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "frame model",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (pane_input)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (warehouse_source)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (update_release)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (pane_line)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (warehouse_rows)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (intent)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (compose_stream)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (block)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (terminal_replies)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (wrap_input)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "fuzz (file_rows)",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "no network",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "time budget",
+          "status": "completed",
+          "conclusion": "success",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        },
+        {
+          "name": "checks passed",
+          "status": "completed",
+          "conclusion": "failure",
+          "labels": [
+            "ubuntu-24.04"
+          ]
+        }
+      ]
+    },
+    "/repos/example/tiles/actions/runs/52446258119": {
+      "id": 52446258119,
+      "event": "pull_request",
+      "head_sha": "3bb08b518beb7e05b7c7112b6561a4b16c73d3ef"
+    },
+    "/repos/example/tiles/commits/3bb08b518beb7e05b7c7112b6561a4b16c73d3ef/statuses?per_page=100": []
+  }
+}
