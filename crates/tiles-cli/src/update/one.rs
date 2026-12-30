@@ -25,12 +25,22 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use tiles_mcp::source::Source;
 use tiles_term::sanitize;
 
 use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
 use crate::copies::{self, Copies, Other, Place};
+
+/// The longest the `git pull` in Tiles' tap may take ([`tap_updated`]):
+/// past it, the pull and every process it started, such as an `ssh` that
+/// waits for a passphrase or a stalled download, are stopped, and `brew
+/// upgrade` runs as it always does.
+const TAP_PULL: Duration = Duration::from_secs(60);
+/// How long a pull stopped at [`TAP_PULL`] has to end on `SIGTERM`, so
+/// `git` can remove its lock files, before it is killed.
+const TAP_PULL_GRACE: Duration = Duration::from_secs(2);
 
 /// `p` in a line, cleaned.
 fn shown(p: &Path) -> String {
@@ -390,29 +400,39 @@ pub(super) fn set_up_with(kept: &Path, tools: bool) -> Vec<String> {
 }
 
 /// [`settle`] and [`rewire`] on this machine once `kept` is current, where
-/// `running` is the `tiles` that ran `tiles update`, as `PATH` names it,
-/// and `updated` says the update changed `kept`. [`rewire`] sets up with
-/// `kept` too when a copy was moved aside or `running` is another file, as
-/// a coding tool may be set up with that one. Nothing when `kept` does not
-/// run, and no [`rewire`] when `kept`, Homebrew's, is behind a copy of
-/// Tiles' own that stays.
+/// `running` is the `tiles` that ran `tiles update`, as `path`, the
+/// `PATH`, names it, and `updated` says the update changed `kept`.
+/// [`rewire`] sets up with `kept` too when a copy was moved aside or
+/// `running` is another file, as a coding tool may be set up with that
+/// one. Nothing when `kept` does not run, and no [`rewire`] when `kept`,
+/// Homebrew's, is behind a copy of Tiles' own that stays. `kept`, which
+/// the update may just have installed, is given as long to say its version
+/// as a new `tiles` is ([`super::NEW_PATIENCE`]), so a slow first launch
+/// is not read as version 0.0.0.
 pub(super) fn after(
     kept: &Path,
     running: &Path,
     updated: bool,
     env: &dyn Fn(&str) -> Option<String>,
+    path: &OsStr,
     sources: &[&dyn Source],
 ) -> Vec<String> {
     if !runs(kept) {
         return Vec::new();
     }
-    let path = std::env::var_os("PATH").unwrap_or_default();
     let settled = settle(
         kept,
-        &path,
+        path,
         &own_places(env),
         rustix::process::geteuid().as_raw(),
-        &|p| crate::opencode::ask_with(p, &["--version"], copies::PATIENCE),
+        &|p| {
+            let patience = if p == kept {
+                super::NEW_PATIENCE
+            } else {
+                copies::PATIENCE
+            };
+            crate::opencode::ask_with(p, &["--version"], patience)
+        },
     );
     if settled.behind {
         return settled.lines;
@@ -425,7 +445,7 @@ pub(super) fn after(
     let other = running != kept && (id(running).is_none() || id(running) != id(kept));
     let changed = updated || other || !settled.moved.is_empty();
     let mut out = settled.lines;
-    out.extend(rewire(kept, changed, env, &path, sources));
+    out.extend(rewire(kept, changed, env, path, sources));
     out
 }
 
@@ -434,8 +454,9 @@ pub(super) fn after(
 /// tileshq/homebrew-tap`, fetches its own remote and fast-forwards, and
 /// touches no other tap, no Homebrew file and no formula list. A clone
 /// with a commit of the user's own, no network or no `git` leaves the tap
-/// as it was and answers `false`.
-fn tap_updated(brew: &Path) -> bool {
+/// as it was and answers `false`, as does a pull that takes longer than
+/// `within` ([`pulled`]). `git` is the `git` to run.
+fn tap_updated(brew: &Path, git: &Path, within: Duration) -> bool {
     let Some(repository) = Command::new(brew)
         .arg("--repository")
         .stdin(Stdio::null())
@@ -449,17 +470,56 @@ fn tap_updated(brew: &Path) -> bool {
         return false;
     };
     let tap = Path::new(&repository).join("Library/Taps/tileshq/homebrew-tap");
-    tap.join(".git").is_dir()
-        && Command::new("git")
-            .arg("-C")
-            .arg(&tap)
-            .args(["pull", "--quiet", "--ff-only", "--no-rebase"])
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
+    tap.join(".git").is_dir() && pulled(git, &tap, within)
+}
+
+/// Whether `git pull --ff-only` in `tap` succeeded within `within`. The
+/// pull runs in a process group of its own, so an `ssh` it starts cannot
+/// read the terminal, and past `within` the whole group is sent `SIGTERM`,
+/// so `git` removes its lock files, then `SIGKILL` once `git` ended or
+/// [`TAP_PULL_GRACE`] passed, and the answer is `false`.
+fn pulled(git: &Path, tap: &Path, within: Duration) -> bool {
+    use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+    use std::os::unix::process::CommandExt as _;
+    let Ok(mut child) = Command::new(git)
+        .arg("-C")
+        .arg(tap)
+        .args(["pull", "--quiet", "--ff-only", "--no-rebase"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+    else {
+        return false;
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if start.elapsed() < within => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => break,
+        }
+    }
+    let group = Pid::from_child(&child);
+    let _ = kill_process_group(group, Signal::TERM);
+    // A process stopped for reading the terminal ends on SIGTERM only once
+    // it runs again.
+    let _ = kill_process_group(group, Signal::CONT);
+    // git is not reaped until the group is killed, so the group's id stays
+    // this pull's.
+    let ended = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    let start = Instant::now();
+    while start.elapsed() < TAP_PULL_GRACE && matches!(waitid(WaitId::Pid(group), ended), Ok(None))
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = kill_process_group(group, Signal::KILL);
+    let _ = child.wait();
+    false
 }
 
 /// `brew upgrade tileshq/tap/tiles` in this terminal, with Homebrew's own
@@ -469,7 +529,7 @@ fn tap_updated(brew: &Path) -> bool {
 fn brew_upgrade(brew: &Path) -> std::io::Result<ExitStatus> {
     let mut upgrade = Command::new(brew);
     upgrade.args(["upgrade", "tileshq/tap/tiles"]);
-    if tap_updated(brew) {
+    if tap_updated(brew, Path::new("git"), TAP_PULL) {
         upgrade.env("HOMEBREW_NO_AUTO_UPDATE", "1");
     }
     upgrade.status()
@@ -480,8 +540,8 @@ fn brew_upgrade(brew: &Path) -> std::io::Result<ExitStatus> {
 /// told nothing was installed, settles the copies and sets up a coding
 /// tool found since from `sources`, one line saying there is nothing to do
 /// when it changed nothing; else [`brew_upgrade`] in this terminal, then
-/// [`after`]. A named release is refused: Homebrew installs the latest one
-/// only.
+/// [`after`], each with `path`, the `PATH`. A named release is refused:
+/// Homebrew installs the latest one only.
 ///
 /// # Errors
 ///
@@ -491,6 +551,7 @@ pub(super) fn by_brew(
     brewed: &Path,
     running: &Path,
     env: &dyn Fn(&str) -> Option<String>,
+    path: &OsStr,
     latest: &dyn Fn() -> Option<Version>,
     sources: &[&dyn Source],
 ) -> Result<Vec<String>, String> {
@@ -508,7 +569,7 @@ pub(super) fn by_brew(
     if let Some(v) = latest()
         && ask(copies::PATIENCE).as_deref().and_then(Version::parse) == Some(v)
     {
-        let rest = after(brewed, running, false, env, sources);
+        let rest = after(brewed, running, false, env, path, sources);
         let first = format!(
             "tiles at {} is already {v}, the latest release",
             shown(brewed)
@@ -547,7 +608,7 @@ pub(super) fn by_brew(
     let mut out = vec![format!("tiles at {} is {version}", shown(brewed))];
     // brew upgrade links a new Cellar folder when it installed a release.
     let updated = fs::canonicalize(brewed).ok() != before;
-    out.extend(after(brewed, running, updated, env, sources));
+    out.extend(after(brewed, running, updated, env, path, sources));
     Ok(out)
 }
 

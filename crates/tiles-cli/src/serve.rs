@@ -204,7 +204,9 @@ fn omni_login(cli: bool) -> Login<OmniConfig> {
     )
 }
 
-/// The login of a command a person runs, the Omni CLI's included.
+/// The login of a command a person runs, the Omni CLI's included. Only
+/// the pane, which no optimised build has, asks for it.
+#[cfg(debug_assertions)]
 pub(crate) fn own_login() -> Result<OmniConfig, String> {
     omni_login(true).into_result().map_err(|e| e.to_string())
 }

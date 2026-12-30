@@ -1,7 +1,6 @@
 //! [`super`] against fake filesystems: Homebrew's layout in a temporary
 //! prefix, `tiles` copies that are shell scripts naming a version, and
-//! never the real Homebrew or home; the real `PATH` is only read, by
-//! [`by_brew`] with no home, which moves and rewires nothing.
+//! never the real Homebrew, home or `PATH`.
 
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -730,7 +729,10 @@ fn with_the_kept_tiles_off_path_no_copy_of_tiles_own_on_path_is_moved() {
 }
 
 /// Homebrew's tiles just upgraded can take more than 5 s to answer
-/// `--version` on its first launch; the update still names its version.
+/// `--version`, here on every launch; the update still names its version,
+/// and settles the copies on the `PATH` it is given against that version,
+/// never 0.0.0: a newer copy of Tiles' own stays, with Homebrew's tap
+/// behind it.
 #[test]
 fn a_brew_upgrade_slow_to_say_its_version_is_named() {
     let root = scratch("brew-slow");
@@ -742,11 +744,81 @@ fn a_brew_upgrade_slow_to_say_its_version_is_named() {
     )
     .unwrap();
     tiles(&prefix.join("bin/brew"), "");
-    let out = by_brew(&Args::default(), &kept, &kept, &|_| None, &|| None, &[]).unwrap();
+    let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.5");
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let on = path(&[prefix.join("bin"), root.join("home/.local/bin")]);
+    let out = by_brew(&Args::default(), &kept, &kept, &env, &on, &|| None, &[]).unwrap();
     assert_eq!(
-        out.first(),
-        Some(&format!("tiles at {} is version 0.3.4", kept.display())),
-        "{out:?}"
+        out,
+        [
+            format!("tiles at {} is version 0.3.4", kept.display()),
+            format!(
+                "the other tiles, {}, version 0.3.5, is left: Homebrew's tiles, {}, version 0.3.4, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release",
+                local.display(),
+                kept.display()
+            ),
+            format!("a terminal runs {}, version 0.3.4", kept.display()),
+        ]
     );
+    assert!(local.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Whether process `pid` has ended, given two seconds to be reaped.
+fn ended(pid: &str) -> bool {
+    let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        if rustix::process::test_kill_process(pid).is_err() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+/// A pull of Tiles' tap that hangs, as an ssh waiting for a passphrase or
+/// a stalled download does, is stopped at its time limit with every
+/// process it started, one that ignores SIGTERM included, and the tap
+/// counts as not brought up to date, so brew upgrades as it always does.
+#[test]
+fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
+    let root = scratch("tap-hangs");
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    let brew = prefix.join("bin/brew");
+    std::fs::create_dir_all(brew.parent().unwrap()).unwrap();
+    std::fs::write(
+        &brew,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+            prefix.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let git = root.join("git");
+    std::fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\n( trap '' TERM; exec sleep 300 ) &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let start = std::time::Instant::now();
+    assert!(!super::tap_updated(
+        &brew,
+        &git,
+        std::time::Duration::from_secs(1)
+    ));
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    for f in ["git.pid", "child.pid"] {
+        let pid = std::fs::read_to_string(root.join(f)).unwrap();
+        assert!(ended(&pid), "{f} {pid} still runs");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
