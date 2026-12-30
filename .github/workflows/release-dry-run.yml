@@ -1,11 +1,10 @@
-# Release dry run (ADR-183): a pull request that changes how a release is
-# built, signed or packed runs release.yml's macOS jobs step for step, on the
-# runners release.yml takes when RELEASE_ARM64_CROSS is "true", which a
-# nightly always takes (all Intel, the arm64 binary cross-compiled), with
-# none of its secrets and nothing published. Design pack 3 needs the
-# `release` environment's deploy key, which only `v*` tags may use, so there
-# is no design-pack job, and the builds take the plain set, as CI does, and
-# skip the pack's leak needles. The Apple secrets live there too, so
+# Release dry run (ADR-183, ADR-243): a pull request that changes how a
+# release is built, signed or packed runs release.yml's macOS jobs step for
+# step, on the runners release.yml takes (each target natively, the rest on
+# Apple silicon), with none of its secrets and nothing published. Design
+# pack 3 needs the `release` environment's deploy key, which only `v*` tags
+# may use, so there is no design-pack job, and the builds take the plain
+# set, as CI does, and skip the pack's leak needles. The Apple secrets live there too, so
 # sign-macos.sh passes the tarballs through unsigned: codesign and notarytool
 # do not run here. One step release.yml lacks hands each built binary to the
 # architecture check under the other target, which must refuse it. It builds
@@ -56,7 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-intel
+          - runner: macos-15
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -121,7 +120,7 @@ jobs:
 
   bottle-tag:
     if: vars.PUBLIC == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 5
     permissions:
       contents: read
@@ -139,7 +138,7 @@ jobs:
 
   sign:
     needs: build
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     permissions:
       contents: read
@@ -181,7 +180,7 @@ jobs:
 
   package:
     needs: [sign, bottle-tag]
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read

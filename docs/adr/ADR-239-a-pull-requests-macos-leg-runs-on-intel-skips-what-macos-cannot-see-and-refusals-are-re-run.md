@@ -1,6 +1,6 @@
 # ADR-239: A pull request's macOS leg runs on Intel and skips what macOS cannot see, and a run GitHub refused a runner is re-run
 
-- Status: Accepted; amends [ADR-188](ADR-188-macos-runs-the-rust-gate-in-one-job.md) (the job's runner and limit on a pull request), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) (the plan's fourth output) and [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md) (a push to main runs the macOS job whatever the main gate finds)
+- Status: Accepted; amends [ADR-188](ADR-188-macos-runs-the-rust-gate-in-one-job.md) (the job's runner and limit on a pull request), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) (the plan's fourth output) and [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md) (a push to main runs the macOS job whatever the main gate finds); amended by [ADR-243](ADR-243-every-macos-job-but-the-intel-build-runs-on-apple-silicon-and-a-refused-one-is-re-run.md): the leg runs on `macos-15` for every event again, with a 75-minute limit; its path filter and re-runs stay
 - Date: 2026-12-30
 - Decision: On a pull request, `lint and test (macOS)` runs on `macos-15-intel` and skips when no changed file can build or test differently on macOS, while a push to main, the daily run and a run by hand keep `macos-15`; a new workflow re-runs a CI macOS job GitHub cancelled for want of a runner, on a run still at its branch's head, up to three times a run, 20 minutes apart
 
