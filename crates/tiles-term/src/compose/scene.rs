@@ -77,6 +77,18 @@ pub const SCROLLED: Duration = Duration::from_millis(100);
 /// moves its view in about 150 ms.
 pub const FOLLOWS: Duration = Duration::from_millis(500);
 
+/// The trace's line for a hold that ran its length: the person's wheel
+/// moved the block's rows out of the agent's view (`shrunk`), its rows
+/// stalled (`long`, a block as tall as the view), or its four seconds and
+/// more are over.
+fn over_note(shrunk: bool, long: bool) -> &'static str {
+    match (shrunk, long) {
+        (true, _) => "hold: scrolled",
+        (false, true) => "hold: stalled",
+        (false, false) => "hold: 4 s",
+    }
+}
+
 /// Whether `t` is at most [`FOLLOWS`] after the person's `wheel`.
 fn follows(wheel: Option<Duration>, t: Duration) -> bool {
     wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS)
@@ -564,20 +576,22 @@ impl Still {
         key.filter(|t| self.asked.is_some_and(|a| *t >= a))
     }
 
-    /// The earliest of the ways the hold is given up before its length:
-    /// the person's stop, the agent's line right under the block (`under`),
-    /// or the person's answer (`answered`).
+    /// The earliest of the ways the hold is given up before its length,
+    /// with the trace's line that names it: the person's stop, the agent's
+    /// line right under the block (`under`), or the person's answer
+    /// (`answered`).
     fn given_up(
         &self,
         under: Option<(u64, Duration)>,
         answered: Option<Duration>,
-    ) -> Option<Duration> {
+    ) -> Option<(Duration, &'static str)> {
         let ways = [
-            self.stop.map(|t| t.max(self.grew) + INTERRUPTED),
-            under.map(|(_, t)| t.max(self.grew) + TEXT_UNDER),
-            answered,
+            self.stop
+                .map(|t| (t.max(self.grew) + INTERRUPTED, "hold: stopped")),
+            under.map(|(_, t)| (t.max(self.grew) + TEXT_UNDER, "hold: text under")),
+            answered.map(|t| (t, "hold: a key")),
         ];
-        ways.into_iter().flatten().min()
+        ways.into_iter().flatten().min_by_key(|(t, _)| *t)
     }
 
     /// The hold's block has `typed` rows in view at `now`. Fewer than it had
@@ -3409,8 +3423,9 @@ impl Scene {
         }
     }
 
-    /// The hold of `g` on a grid of `rows` is over: `over` its length, or the
-    /// person's key answered text under it ([`Scene::keyed`]). The
+    /// The hold of `g` on a grid of `rows` is over: `over` its length, or
+    /// given up another way, as the person's key answered text under it
+    /// ([`Scene::keyed`]); `note`, the trace's line, names which. The
     /// person's wheel in the agent's own view changes nothing of it: a block
     /// scrolled in its hold is held, blank or revealed as one never scrolled,
     /// its card whole and entering with its last row.
@@ -3420,19 +3435,14 @@ impl Scene {
         };
         // Its place would be the conversation's whole view.
         let fills = still.fills(g, rows);
+        self.note(note);
         if !over || g.id.is_empty() {
             // The person's key answered text the agent drew under it, or
             // it was given up another way: it shows as far as it is typed,
             // its bullet and the harness's label over it with it.
-            self.note(if self.keyed {
-                "hold: a key"
-            } else {
-                "hold: stalled"
-            });
             self.give_up(&g.id);
             return;
         }
-        self.note(note);
         if fills {
             // Its rows stalled, or the hold's four seconds are over, and a
             // blank place would be a blank screen: it shows as far as it is
@@ -3533,7 +3543,7 @@ impl Scene {
         let asked = still.asked.is_some() && !w.scrolled;
         let answered = still.answered(key).filter(|_| asked);
         let other = still.given_up(under, answered);
-        let ends = [other, w.shrunk]
+        let ends = [other.map(|(t, _)| t), w.shrunk]
             .into_iter()
             .flatten()
             .fold(most, Duration::min);
@@ -3544,12 +3554,9 @@ impl Scene {
             // Past its length, and not given up another way.
             let shrunk = w.shrunk.is_some_and(|t| now >= t);
             let past = shrunk || now >= most;
-            let over = g.whole.is_none() && past && other.is_none_or(|o| now < o);
-            let note = match (shrunk, long) {
-                (true, _) => "hold: scrolled",
-                (false, true) => "hold: stalled",
-                (false, false) => "hold: 4 s",
-            };
+            let given = other.filter(|(o, _)| now >= *o);
+            let over = g.whole.is_none() && past && given.is_none();
+            let note = given.map_or(over_note(shrunk, long), |(_, n)| n);
             self.hold_over(g, grid.rows, over, note);
             return None;
         }
