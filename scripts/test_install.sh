@@ -176,6 +176,30 @@ stopped silent 'exit 0' "did not run and printed no version"
 stopped killed 'kill -9 $$' "did not run and printed no version"
 stopped removed 'rm -f "$0"; kill -9 $$' "was removed as soon as it was written"
 refused other-version 'echo "tiles 6.6.6 (intent schema 1)"' "printed version 6.6.6, not the release's 5.0.0"
+# A quarantine flag that stays on the new tiles, as when xattr -d fails on
+# it, installs nothing: the working tiles is left byte for byte, nothing is
+# left beside it, and the line every other failure prints says it was kept.
+real_xattr="$(command -v xattr)"
+qx="$work/qx"
+mkdir -p "$qx/fake" "$qx/bin"
+cat > "$qx/fake/xattr" <<XATTR
+#!/bin/sh
+for f; do :; done
+case "\$f" in
+  */.tiles.new.*) case " \$* " in *" -d "*) echo "xattr: [Errno 1] Operation not permitted: '\$f'" >&2; exit 1 ;; *) exit 0 ;; esac ;;
+esac
+exec "$real_xattr" "\$@"
+XATTR
+chmod +x "$qx/fake/xattr"
+printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$qx/bin/tiles"
+chmod +x "$qx/bin/tiles"
+cp -p "$qx/bin/tiles" "$qx/working"
+if PATH="$qx/fake:$PATH" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$qx/bin" sh "$installer" > "$qx/out.txt" 2>&1; then
+  cat "$qx/out.txt"; echo "FAIL: a new tiles that kept its quarantine flag was installed"; exit 1
+fi
+grep -q "^tiles: cannot remove the com.apple.quarantine flag from $qx/bin/\.tiles\.new\.[0-9]*; not installed\$" "$qx/out.txt" || { cat "$qx/out.txt"; echo "FAIL: a quarantine flag that stays is not named"; exit 1; }
+grep -qxF "tiles: $qx/bin/tiles is kept as it was" "$qx/out.txt" || { cat "$qx/out.txt"; echo "FAIL: a quarantine flag that stays: not said that the old tiles was kept"; exit 1; }
+cmp -s "$qx/working" "$qx/bin/tiles" && [ "$(ls -A "$qx/bin")" = tiles ] || { ls -la "$qx/bin"; echo "FAIL: a quarantine flag that stays: the working tiles was changed or a file was left"; exit 1; }
 
 # SHA256SUMS counts only with the release key's signature over it: one
 # rewritten for another archive under the old signature, one signed by another
@@ -240,6 +264,8 @@ while [ \$# -gt 0 ]; do
   esac
   shift
 done
+# A renamed repository's releases/latest redirects to the new one's.
+case "\$url" in */acme/renamed/releases/latest) printf '%s' https://github.com/acme/new/releases/latest; exit 0 ;; esac
 case "\$url" in */latest) [ -n "\$effective" ] && printf '%s' "\${url%/latest}/tag/v5.0.0"; exit 0 ;; esac
 # A file under a folder named for its tag is that release's; else the one
 # release's. With no -o, as for the release list, it prints the file.
@@ -259,6 +285,17 @@ grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/ti
 grep -q "https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS not downloaded"; exit 1; }
 ! grep -q "api.github.com" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the stable install read the release list"; exit 1; }
 grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS.sig\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS.sig not downloaded over HTTPS"; exit 1; }
+# The latest release's tag comes from the redirect alone: one request that
+# follows nothing, so the release's page is never downloaded. Every read
+# gives up connecting after 10 s, as tiles update's does.
+[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 1 ] && grep -q -- "^--proto =https --proto-redir =https --tlsv1.2 --connect-timeout 10 -fsS -o /dev/null -w %{redirect_url} https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the latest release was not read from its redirect in one request"; exit 1; }
+! grep -v -- "--connect-timeout 10 " "$work/curl.log" || { echo "FAIL: a read with no connect timeout"; exit 1; }
+# A renamed repository's redirect to its new releases/latest is followed,
+# once.
+: > "$work/curl.log"
+PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binren" TILES_RELEASES_REPO=acme/renamed sh "$installer" > "$work/outren.txt"
+grep -q "(installed $work/binren/tiles, tiles 5.0.0" "$work/outren.txt" || { cat "$work/outren.txt"; echo "FAIL: a renamed repository's latest release not installed"; exit 1; }
+[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 2 ] && grep -q " https://github.com/acme/new/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: a renamed repository's redirect not followed once"; exit 1; }
 
 # TILES_RELEASES_REPO names another releases repository, as it does for
 # tiles update (ADR-032); TILES_REPO still works when it is unset.
@@ -278,6 +315,15 @@ if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin7" sh "$installer" 'v0/../
   echo "FAIL: a tag with a slash was used"; exit 1
 fi
 grep -q "no release tag to install" "$work/out7.txt" || { cat "$work/out7.txt"; echo "FAIL: bad tag not named"; exit 1; }
+# Only the tags tiles update takes: vX.Y.Z and a nightly's; a prerelease or
+# a short tag downloads nothing.
+for t in v5.0.0-rc.1 v5.0 v5.0.0.1 v5.0.0-nightly.2026010.1; do
+  : > "$work/curl.log"
+  if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin7" sh "$installer" "$t" > "$work/out7.txt" 2>&1; then
+    echo "FAIL: tag $t was used"; exit 1
+  fi
+  grep -q "no release tag to install" "$work/out7.txt" && [ ! -s "$work/curl.log" ] || { cat "$work/out7.txt" "$work/curl.log"; echo "FAIL: tag $t not refused before any download"; exit 1; }
+done
 if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin8" sh "$installer" v9.9.9 > "$work/out8.txt" 2>&1; then
   echo "FAIL: a missing release installed"; exit 1
 fi
@@ -550,6 +596,22 @@ mine="$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)"
 PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$installer" > "$work/hbmine.txt" 2>&1 < /dev/null || { cat "$work/hbmine.txt"; echo "FAIL: install.sh with a tap of the user's own failed"; exit 1; }
 [ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does when Tiles' tap cannot fast-forward"; exit 1; }
 [ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$mine" ] || { echo "FAIL: a tap with the user's own commit was rewritten"; exit 1; }
+# A tap pull that hangs, as an ssh asking for a passphrase does, is stopped
+# once it has taken tap_secs (2 s in this copy), and brew upgrades as it
+# always does.
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+mkdir -p "$work/hanggit"
+printf '#!/bin/sh\necho $$ > "%s/git.pid"\nexec sleep 30\n' "$work" > "$work/hanggit/git"
+chmod +x "$work/hanggit/git"
+sed 's/^tap_secs=.*/tap_secs=2/' "$installer" > "$work/install-tap2.sh"
+! cmp -s "$installer" "$work/install-tap2.sh" || { echo "FAIL: install.sh names no tap_secs"; exit 1; }
+start="$(date +%s)"
+PATH="$work/hanggit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$work/install-tap2.sh" > "$work/hbhang.txt" 2>&1 < /dev/null || { cat "$work/hbhang.txt"; echo "FAIL: install.sh with a tap pull that hangs failed"; exit 1; }
+took=$(($(date +%s) - start))
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does after a tap pull that hangs"; exit 1; }
+[ "$took" -lt 20 ] || { echo "FAIL: a tap pull that hangs held install.sh $took s"; exit 1; }
+! kill -0 "$(cat "$work/git.pid")" 2>/dev/null || { echo "FAIL: the tap pull that hangs still runs"; exit 1; }
 
 # The nightly track: a nightly's archive installs only with the nightly
 # key's signature under its namespace, tiles-nightly, and keeps the nightly
@@ -680,4 +742,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request, a renamed one's followed, each read giving up connecting after 10 s, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs is stopped, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"
