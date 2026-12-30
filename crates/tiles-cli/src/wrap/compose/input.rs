@@ -501,11 +501,15 @@ fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
             Some(n) => Seq::Whole(n, What::Quiet),
             None => Seq::Whole(2, What::Key),
         },
-        [0x1b, 0x15 | 0x04, ..] => Seq::Whole(2, What::Scroll),
+        // Ctrl-Alt with u, d, b, f, y, e or g: `OpenCode`'s half page,
+        // page, line and last-message keys.
+        [0x1b, 0x15 | 0x04 | 0x02 | 0x06 | 0x19 | 0x05 | 0x07, ..] => Seq::Whole(2, What::Scroll),
         [0x1b, b'O', b'H' | b'F', ..] => Seq::Whole(3, What::Scroll),
         [0x1b, _, ..] => Seq::Whole(2, What::Key),
+        // Ctrl-G: `OpenCode`'s first-message key.
+        [0x07, ..] => Seq::Whole(1, What::Scroll),
         _ => {
-            let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
+            let n = data.iter().position(|b| matches!(b, 0x03 | 0x07 | 0x1b));
             Seq::Whole(n.unwrap_or(data.len()), What::Key)
         }
     }
@@ -610,12 +614,23 @@ fn key(body: &[u8], last: u8) -> What {
         b'u' if code == 99 && mods == 4 => What::Interrupt(Stop::CtrlC),
         // modifyOtherKeys: `CSI 27 ; modifiers ; code ~`
         b'~' if code == 27 && part(2, 0) == Some(99) && mods == 4 => What::Interrupt(Stop::CtrlC),
-        b'~' if code == 27 && matches!(part(2, 0), Some(100 | 117)) && mods == 6 => What::Scroll,
+        // `OpenCode`'s scroll keys: Ctrl-Alt with u, d, b, f, y, e or g,
+        // Ctrl-G, the page and line keys, and Home or Alt-Home and End.
+        b'~' if code == 27 && part(2, 0).is_some_and(scroll_letter) && mods == 6 => What::Scroll,
+        b'~' if code == 27 && part(2, 0) == Some(103) && mods == 4 => What::Scroll,
         b'~' if matches!(code, 1 | 4..=8) && mods == 0 => What::Scroll,
         b'H' | b'F' if code <= 1 && mods == 0 => What::Scroll,
-        b'u' if matches!(code, 100 | 117) && mods == 6 => What::Scroll,
+        b'H' if code <= 1 && mods == 2 => What::Scroll,
+        b'u' if scroll_letter(code) && mods == 6 => What::Scroll,
+        b'u' if code == 103 && mods == 4 => What::Scroll,
         _ => What::Key,
     }
+}
+
+/// Whether `code` is a letter `OpenCode` scrolls its view with under
+/// Ctrl-Alt: b, d, e, f, g, u or y.
+fn scroll_letter(code: u32) -> bool {
+    matches!(code, 98 | 100 | 101 | 102 | 103 | 117 | 121)
 }
 
 /// The cell's size, width first, in an answer to `CSI 16 t`.
@@ -948,7 +963,7 @@ mod tests {
     /// other key, and a release.
     #[test]
     fn opencodes_scroll_keys_are_told_as_its_wheel_and_reach_it() {
-        let keys: &[&[u8]] = &[
+        let base: &[&[u8]] = &[
             b"\x1b[5~",
             b"\x1b[6~",
             b"\x1b[H",
@@ -967,6 +982,11 @@ mod tests {
             b"\x1b[100;7u",
             b"\x1b[27;7;117~",
         ];
+        let keys: Vec<&[u8]> = base
+            .iter()
+            .copied()
+            .chain(OPENCODE_SCROLLS.iter().flat_map(|(_, up, down)| [*up, *down]))
+            .collect();
         let others: &[&[u8]] = &[
             b"\x1b[A",
             b"\x1b[3~",
@@ -979,7 +999,7 @@ mod tests {
         ];
         for mouse in [Mouse::Cells, Mouse::Off] {
             let view = view(mouse);
-            for key in keys {
+            for key in &keys {
                 assert_eq!(
                     Input::twice().feed(key, false, &view),
                     [Act::Wheel, Act::Agent(key.to_vec())],
@@ -1171,36 +1191,56 @@ mod tests {
         })
     }
 
-    /// A card due as the person reads above with `OpenCode`'s Page Up is
-    /// off their view with its line, not under an old message, and stands
-    /// under its line again once Page Down brings the view back.
+    /// `OpenCode`'s default keys that move its view up and back down
+    /// (its keybinds: messages page, half page, line, first and last), in
+    /// their plain, kitty-protocol and modifyOtherKeys forms.
+    const OPENCODE_SCROLLS: &[(&str, &[u8], &[u8])] = &[
+        ("page up / page down", b"\x1b[5~", b"\x1b[6~"),
+        ("ctrl+alt+b / ctrl+alt+f", b"\x1b\x02", b"\x1b\x06"),
+        ("ctrl+alt+u / ctrl+alt+d", b"\x1b\x15", b"\x1b\x04"),
+        ("ctrl+alt+y / ctrl+alt+e", b"\x1b\x19", b"\x1b\x05"),
+        ("ctrl+g / ctrl+alt+g", b"\x07", b"\x1b\x07"),
+        ("home / end", b"\x1b[H", b"\x1b[F"),
+        ("alt+home / end", b"\x1b[1;3H", b"\x1b[4~"),
+        ("kitty ctrl+g / ctrl+alt+g", b"\x1b[103;5u", b"\x1b[103;7u"),
+        ("kitty ctrl+alt+b / ctrl+alt+f", b"\x1b[98;7u", b"\x1b[102;7u"),
+        ("kitty ctrl+alt+y / ctrl+alt+e", b"\x1b[121;7u", b"\x1b[101;7u"),
+        ("other keys ctrl+alt+b / ctrl+alt+f", b"\x1b[27;7;98~", b"\x1b[27;7;102~"),
+    ];
+
+    /// A card due as the person reads above with any of `OpenCode`'s
+    /// scroll keys is off their view with its line, not under an old
+    /// message, and stands under its line again once the matching key
+    /// brings the view back.
     #[test]
     fn a_card_due_as_opencode_s_page_up_moves_its_view_stands_under_no_old_message() {
         use tiles_term::compose::{facts::Facts, route::Sink, sink};
         const LINE: &str = "     Here it is.";
         let ms = Duration::from_millis;
-        let facts = Facts::default();
-        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
-        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
-        pipe.scene.ahead_cards(true);
-        let mut input = Input::twice();
-        let mut deck = Due::default();
-        pipe.feed(&opencode_at(0), ms(0));
-        let _ = pipe.frame(&mut deck, ms(0));
-        assert_eq!(under(&pipe), None, "no card due");
-        deck.fresh.push(0x00a1_b2c3);
-        let _ = pipe.frame(&mut deck, ms(100));
-        assert_eq!(under(&pipe).as_deref(), Some(LINE), "due");
-        assert_eq!(input.take(b"\x1b[5~", &mut pipe, ms(200)), b"\x1b[5~");
-        pipe.feed(&opencode_at(15), ms(350));
-        for at in [350, 1500, 3000] {
-            let _ = pipe.frame(&mut deck, ms(at));
-            assert_eq!(under(&pipe), None, "read above, {at} ms");
+        for (name, up, down) in OPENCODE_SCROLLS {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.ahead_cards(true);
+            let mut input = Input::twice();
+            let mut deck = Due::default();
+            pipe.feed(&opencode_at(0), ms(0));
+            let _ = pipe.frame(&mut deck, ms(0));
+            assert_eq!(under(&pipe), None, "{name}: no card due");
+            deck.fresh.push(0x00a1_b2c3);
+            let _ = pipe.frame(&mut deck, ms(100));
+            assert_eq!(under(&pipe).as_deref(), Some(LINE), "{name}: due");
+            assert_eq!(input.take(up, &mut pipe, ms(200)), *up, "{name}: up passes");
+            pipe.feed(&opencode_at(15), ms(350));
+            for at in [350, 1500, 3000] {
+                let _ = pipe.frame(&mut deck, ms(at));
+                assert_eq!(under(&pipe), None, "{name}: read above, {at} ms");
+            }
+            assert_eq!(input.take(down, &mut pipe, ms(3100)), *down, "{name}: down passes");
+            pipe.feed(&opencode_at(0), ms(3250));
+            let _ = pipe.frame(&mut deck, ms(3250));
+            assert_eq!(under(&pipe).as_deref(), Some(LINE), "{name}: back at the end");
         }
-        assert_eq!(input.take(b"\x1b[6~", &mut pipe, ms(3100)), b"\x1b[6~");
-        pipe.feed(&opencode_at(0), ms(3250));
-        let _ = pipe.frame(&mut deck, ms(3250));
-        assert_eq!(under(&pipe).as_deref(), Some(LINE), "back at the end");
     }
 
     #[test]
