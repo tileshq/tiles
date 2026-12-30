@@ -240,12 +240,13 @@ const VIEW_MARKS: [&str; 2] = ["Jump to latest ↓", "Loading session history…
 /// are queued, `OpenCode`'s queued-prompt dock stands between the mark's
 /// row and the box. `Some(false)` where the row right over the box's own
 /// first row (`┃` alone) is blank and on the screen's background, as at
-/// the end, under no row with a left border (`┃`); `None` where neither
-/// can be told: no box, the agent's list over that row, or a dialog's rows
-/// on it, or the blank row under the queued-prompt dock, whose mark's row
-/// is not read: a list's rows look like the dock's border, and a row read
-/// over them could be one of the conversation's. An agent that keeps no
-/// such row (`OpenCode` before 2.0) never shows the mark.
+/// the end: the mark's row, or the blank row under the dock, whose mark's
+/// row over it would show the mark were the view up, whatever row of the
+/// conversation or the dock is over it. `None` where neither can be told:
+/// no box, the agent's list over that row (`OpenCode` draws its list right
+/// over the box, so a list over the mark's row is over that row too), or a
+/// dialog's rows on it. An agent that keeps no such row (`OpenCode` before
+/// 2.0) never shows the mark.
 #[must_use]
 pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
     if !fits(grid) {
@@ -283,14 +284,7 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
         .iter()
         .take(usize::from(edge))
         .all(|c| c.text.is_blank() && c.style.bg == ground);
-    let docked = over.checked_sub(1).is_some_and(|y| {
-        grid.row(y)
-            .iter()
-            .take(usize::from(edge))
-            .find(|c| !c.text.is_blank())
-            .is_some_and(|c| c.text.as_str() == "┃")
-    });
-    (own && plain && !docked).then_some(false)
+    (own && plain).then_some(false)
 }
 
 /// Whether the agent is at work: a working line, or the words that say
