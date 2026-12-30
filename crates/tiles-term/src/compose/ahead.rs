@@ -183,8 +183,7 @@ fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
     let first = t.chars().next().unwrap_or(' ');
     let spinner = "✻✽✶✳✢·*⏺⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(first);
     (spinner && t.contains('…'))
-        || t
-            .strip_prefix('⎿')
+        || t.strip_prefix('⎿')
             .is_some_and(|tip| tip.trim_start().starts_with("Tip"))
         || t.starts_with("• Working")
         || t.starts_with("◦ Working")
@@ -603,8 +602,12 @@ fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, R
         });
     }
     // The fence that opens the block is typed: the rows go right under it.
-    // One that shuts a block over it is the conversation's.
-    let over = if anchor.is_none() && line.starts_with("```") && line != "```" {
+    // One that shuts a block over it is the conversation's. Claude Code
+    // writes the fence as its word alone, `tiles`, on the row over the
+    // block's first.
+    let opens = (line.starts_with("```") && line != "```")
+        || (shape == Shape::Rules && line == "tiles" && indent == lay.col);
+    let over = if anchor.is_none() && opens {
         0
     } else {
         lay.over

@@ -827,8 +827,9 @@ pub struct Scene {
     /// Cards whose tool returned and whose block is not yet whole, in the
     /// order their tools returned, each with its place made ahead under the
     /// one before it; with the lines each stands under since the agent's
-    /// turn ended with no block, and since when.
-    dues: VecDeque<(CardId, Option<(Anchor, Duration)>)>,
+    /// turn ended with no block, and since when; and whether its block's
+    /// rows have been on the agent's screen.
+    dues: VecDeque<(CardId, Option<(Anchor, Duration)>, Typed)>,
     /// The agent's row under each row of the grid made ahead; empty when
     /// the agent's own grid was arranged.
     made: Vec<Option<u16>>,
@@ -1248,11 +1249,11 @@ impl Scene {
     pub fn expect(&mut self, card: CardId) {
         if !self.entered.contains(&card) {
             remember(&mut self.expected, card);
-            if self.ahead_on && self.dues.iter().all(|(c, _)| *c != card) {
+            if self.ahead_on && self.dues.iter().all(|(c, _, _)| *c != card) {
                 if self.dues.len() >= REMEMBERED {
                     self.dues.pop_front();
                 }
-                self.dues.push_back((card, None));
+                self.dues.push_back((card, None, Typed::Not));
             }
         }
     }
@@ -1310,7 +1311,7 @@ impl Scene {
         let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
         let mut after = None;
         let mut i = 0;
-        while let Some((due, kept)) = self.dues.get(i).cloned() {
+        while let Some((due, kept, typed)) = self.dues.get(i).cloned() {
             let id = format!("{due:06x}");
             let Some(found) = card(&id) else {
                 self.dues.remove(i);
@@ -1321,6 +1322,29 @@ impl Scene {
                 id,
                 rows: found.rows,
             };
+            // A card whose block's rows have been on the agent's screen
+            // stands with them, never again at the conversation's end:
+            // while none is there (a block stopped part-way, gone off the
+            // top), it is off the view with them; gone for [`TURN_IDLE`]
+            // with no wheel to bring them back, it is due no more.
+            let on = look
+                .blocks
+                .iter()
+                .any(|b| b.card.is_some_and(|c| c.id == due.card));
+            let typed = match (on, typed) {
+                (true, _) => Typed::On,
+                (false, Typed::On) => Typed::Off(now),
+                (false, typed) => typed,
+            };
+            self.dues[i].2 = typed;
+            if let Typed::Off(since) = typed {
+                if !wheeled && !follows(self.wheel, now) && now >= since + TURN_IDLE {
+                    self.dues.remove(i);
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
             let anchor = kept
                 .as_ref()
                 .filter(|(_, since)| now >= *since + TURN_IDLE)
@@ -3371,6 +3395,17 @@ fn kept(
         after
     };
     next.min(picks)
+}
+
+/// Whether the rows of a due card's block have been on the agent's screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typed {
+    /// Not yet.
+    Not,
+    /// They are now.
+    On,
+    /// They were, and none has been since then.
+    Off(Duration),
 }
 
 /// Adds `item`, at most [`REMEMBERED`] of them.
