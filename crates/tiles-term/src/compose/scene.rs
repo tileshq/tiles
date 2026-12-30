@@ -1829,12 +1829,13 @@ impl Scene {
     /// before, as the person's wheel takes the view back down; where no
     /// mark came yet for a wheel, or the person's key or click went in
     /// [`FOLLOWS`] before (`OpenCode` takes its mark off at a click on it,
-    /// or at Enter, and moves its view after), once that is past. Until
-    /// then the view is off the end after a key, and after a wheel once the
-    /// line the conversation ended with at the wheel is off the view (not
-    /// `back`): a notch past the end moves nothing. No frame tells it while
-    /// the agent may still be `drawing` for a new size, or its list or a
-    /// dialog stands over that row.
+    /// or at Enter, and moves its view after), once that is past. Where no
+    /// mark has stood since the wheel, the view is off the end only once
+    /// the line the conversation ended with at the wheel is off the view
+    /// (not `back`), whatever the row says or a key: a notch past the end
+    /// moves nothing. No frame tells it while the agent may still be
+    /// `drawing` for a new size, or its list or a dialog stands over that
+    /// row.
     fn follow_mark(
         &mut self,
         mark: Option<bool>,
@@ -1855,13 +1856,13 @@ impl Scene {
                     .filter(|w| !self.view_marked && follows(Some(*w), now));
                 if let Some(t) = key.into_iter().chain(wheel).max() {
                     self.view_wake = Some(t + FOLLOWS + Duration::from_millis(1));
-                    return key.is_some() || !back;
+                } else {
+                    (self.ahead_wheeled, self.view_marked) = (false, false);
                 }
-                (self.ahead_wheeled, self.view_marked) = (false, false);
             }
             _ => {}
         }
-        self.ahead_wheeled
+        self.ahead_wheeled && (self.view_marked || !back)
     }
 
     /// How the agent laid out the block typed from its first row on

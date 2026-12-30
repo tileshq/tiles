@@ -1720,6 +1720,55 @@ fn notches_past_the_end_keep_the_card_standing() {
     }
 }
 
+/// Back at the bottom by `OpenCode` 2's mark, a notch past the end, then
+/// the person types in the box, key after key, or opens its list over the
+/// mark's row: the view never left the end, and the card standing there
+/// stays on every frame.
+#[test]
+fn keys_after_a_notch_past_the_end_keep_the_card_standing() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let before = more(0);
+    let written = more(20);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&before, None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode2(&written, Some(8), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.wheel_over(&up, 50, at(2900));
+    let back = opencode2(&written, None, "", &[], 16);
+    let made = scene
+        .make_ahead(&back, 50, &mut card, at(3050))
+        .expect("back");
+    stands_under(&made, "     more 20");
+    scene.wheel_over(&back, 50, at(3100));
+    for key in [3200, 3500, 3800, 4100] {
+        scene.touched(at(key));
+        for ms in [key + 50, key + 250] {
+            let made = scene.make_ahead(&back, 50, &mut card, at(ms));
+            stands_under(&made.expect("typing"), "     more 20");
+        }
+    }
+    scene.touched(at(4400));
+    let mut listed = opencode2(&written, None, "", &[], 16);
+    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
+    for x in 0..50 {
+        listed.cells[11 * 50 + x] = item.cells[x];
+    }
+    assert_eq!(view_mark(&listed, 50), None);
+    for ms in [4450, 4700, 5200] {
+        let made = scene.make_ahead(&listed, 50, &mut card, at(ms));
+        stands_under(&made.expect("its list open"), "     more 20");
+    }
+}
+
 /// `OpenCode` 1, which draws no mark: the person wheels up and the window
 /// is resized, then the view comes back to the end with no wheel (Enter on
 /// a new prompt) once the agent has drawn for the new size, more than a
