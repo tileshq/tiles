@@ -778,12 +778,11 @@ fn ended(pid: &str) -> bool {
     false
 }
 
-/// A pull of Tiles' tap that hangs, as an ssh waiting for a passphrase or
-/// a stalled download does, is stopped at its time limit with every
-/// process it started, one that ignores SIGTERM included, and the tap
+/// A pull of Tiles' tap that hangs, as on a stalled download, is stopped
+/// at its time limit, a `git` that ignores SIGTERM included, and the tap
 /// counts as not brought up to date, so brew upgrades as it always does.
 #[test]
-fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
+fn a_tap_pull_that_hangs_is_stopped_at_its_time_limit() {
     let root = scratch("tap-hangs");
     let prefix = root.join("opt/homebrew");
     std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
@@ -802,7 +801,7 @@ fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
     std::fs::write(
         &git,
         format!(
-            "#!/bin/sh\n[ \"$3\" = config ] && exit 1\n( trap '' TERM; exec sleep 300 ) &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait\n",
+            "#!/bin/sh\n[ \"$3\" = config ] && exit 1\ntrap '' TERM\necho $$ > '{0}/git.pid'\ni=0\nwhile [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done\n",
             root.display()
         ),
     )
@@ -817,10 +816,8 @@ fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
     ));
     let took = start.elapsed();
     assert!(took < std::time::Duration::from_secs(10), "{took:?}");
-    for f in ["git.pid", "child.pid"] {
-        let pid = std::fs::read_to_string(root.join(f)).unwrap();
-        assert!(ended(&pid), "{f} {pid} still runs");
-    }
+    let pid = std::fs::read_to_string(root.join("git.pid")).unwrap();
+    assert!(ended(&pid), "git {pid} still runs");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -968,40 +965,6 @@ fn a_users_git_ssh_is_left_to_run_the_tap_pull() {
         std::fs::read_to_string(root.join("ssh.seen")).unwrap(),
         "unset|/keys/wrapper"
     );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// Ctrl-C reaches `tiles update` alone, not the pull in its own process
-/// group: while the pull runs, a `SIGINT` stops the pull with every process
-/// it started and `tiles update` exits as a shell reports a `SIGINT`, 130.
-#[test]
-fn an_interrupted_update_stops_the_tap_pull_with_what_it_started() {
-    let root = scratch("tap-interrupted");
-    tap_machine(
-        &root,
-        &format!(
-            "[ \"$3\" = config ] && exit 1\nsleep 300 &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait",
-            root.display()
-        ),
-    );
-    let mut update = tap_process(&root, &[]).spawn().unwrap();
-    let start = std::time::Instant::now();
-    while !root.join("git.pid").exists() {
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(20),
-            "the pull did not start"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let pid = rustix::process::Pid::from_raw(update.id().try_into().unwrap()).unwrap();
-    rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
-    let status = update.wait().unwrap();
-    assert_eq!(status.code(), Some(130), "{status}");
-    assert!(!root.join("updated").exists());
-    for f in ["git.pid", "child.pid"] {
-        let pid = std::fs::read_to_string(root.join(f)).unwrap();
-        assert!(ended(&pid), "{f} {pid} still runs");
-    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

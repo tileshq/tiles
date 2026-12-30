@@ -34,9 +34,8 @@ use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
 use crate::copies::{self, Copies, Other, Place};
 
 /// The longest the `git pull` in Tiles' tap may take ([`tap_updated`]):
-/// past it, the pull and every process it started, such as an `ssh` that
-/// waits for a passphrase or a stalled download, are stopped, and `brew
-/// upgrade` runs as it always does.
+/// past it, as when a download stalls, `git` is stopped ([`stop_pull`])
+/// and `brew upgrade` runs as it always does.
 const TAP_PULL: Duration = Duration::from_secs(60);
 /// How long a pull stopped at [`TAP_PULL`] has to end on `SIGTERM`, so
 /// `git` can remove its lock files, before it is killed.
@@ -505,41 +504,18 @@ fn tap_ssh(git: &Path, tap: &Path, env: &dyn Fn(&str) -> Option<String>) -> Opti
 }
 
 /// Whether `git pull --ff-only` in `tap` succeeded within `within`. The
-/// pull runs with [`tap_ssh`]'s `GIT_SSH_COMMAND`, in a process group of
-/// its own, so an `ssh` it starts cannot read the terminal, and past
-/// `within` the whole group is stopped ([`stop_pull`]) and the answer is
-/// `false`. A `SIGINT`, `SIGTERM` or `SIGHUP` while it runs, which the
-/// terminal sends to this process alone, stops the group the same way and
-/// exits as the signal would, 128 plus its number, unless this process
-/// ignored it on entry ([`ignored_signals`]), as under `nohup`: such a
-/// signal gets no handler and stays ignored during and after the pull, and
-/// for what this process starts next. After the pull the others terminate
-/// as their default does: signal-hook keeps its handler installed once the
-/// flag is unregistered, and the `register_conditional_default` action,
-/// armed once the pull ends, stays to run that default.
+/// pull runs with [`tap_ssh`]'s `GIT_SSH_COMMAND`, in this process's own
+/// process group, so a terminal's Ctrl-C or hangup reaches `git` as it
+/// reaches `tiles update`, and a signal ignored on entry, as under
+/// `nohup`, stays ignored by both. Past `within` it is stopped
+/// ([`stop_pull`]) and the answer is `false`.
 fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option<String>) -> bool {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-    use std::os::unix::process::CommandExt as _;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let caught = Arc::new(AtomicUsize::new(0));
-    let after = Arc::new(AtomicBool::new(false));
-    let ignored = ignored_signals();
-    let flags: Vec<_> = [SIGINT, SIGTERM, SIGHUP]
-        .into_iter()
-        .filter(|&signal| u32::try_from(signal - 1).is_ok_and(|bit| (ignored >> bit) & 1 == 0))
-        .filter_map(|signal| {
-            let value = usize::try_from(signal).ok()?;
-            signal_hook::flag::register_conditional_default(signal, Arc::clone(&after)).ok()?;
-            signal_hook::flag::register_usize(signal, Arc::clone(&caught), value).ok()
-        })
-        .collect();
     let mut pull = Command::new(git);
     match tap_ssh(git, tap, env) {
         Some(ssh) => pull.env("GIT_SSH_COMMAND", ssh),
         None => pull.env_remove("GIT_SSH_COMMAND"),
     };
-    let done = match pull
+    let Ok(mut child) = pull
         .arg("-C")
         .arg(tap)
         .args(["pull", "--quiet", "--ff-only", "--no-rebase"])
@@ -547,72 +523,35 @@ fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()
-    {
-        Ok(mut child) => {
-            let start = Instant::now();
-            loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status.success(),
-                    Ok(None) if start.elapsed() < within && caught.load(Ordering::SeqCst) == 0 => {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    _ => {
-                        stop_pull(&mut child);
-                        break false;
-                    }
-                }
+    else {
+        return false;
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if start.elapsed() < within => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                stop_pull(&mut child);
+                return false;
             }
         }
-        Err(_) => false,
-    };
-    after.store(true, Ordering::SeqCst);
-    for id in flags {
-        signal_hook::low_level::unregister(id);
-    }
-    match caught.load(Ordering::SeqCst) {
-        0 => done,
-        signal => std::process::exit(128 + i32::try_from(signal).unwrap_or(0)),
     }
 }
 
-/// The signals this process ignores, bit `n - 1` for signal `n`, as `ps -o
-/// ignored=` prints them on macOS and Linux alike; none when `ps` cannot
-/// say.
-fn ignored_signals() -> u64 {
-    Command::new("/bin/ps")
-        .args(["-o", "ignored=", "-p"])
-        .arg(std::process::id().to_string())
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| u64::from_str_radix(String::from_utf8_lossy(&o.stdout).trim(), 16).ok())
-        .unwrap_or(0)
-}
-
-/// Stops the pull `child`, the leader of its own process group: the whole
-/// group is sent `SIGTERM`, so `git` removes its lock files, then
-/// `SIGKILL` once `git` ended or [`TAP_PULL_GRACE`] passed, and `git` is
-/// reaped.
+/// Stops the pull `child`, `git` alone: `SIGTERM`, so `git` removes its
+/// lock files, then `SIGKILL` once [`TAP_PULL_GRACE`] passed, and `git` is
+/// reaped. A process `git` started, such as an `ssh`, is not signalled
+/// and runs until it ends by itself, as when it next writes to `git`.
 fn stop_pull(child: &mut std::process::Child) {
-    use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
-    let group = Pid::from_child(child);
-    let _ = kill_process_group(group, Signal::TERM);
-    // A process stopped for reading the terminal ends on SIGTERM only once
-    // it runs again.
-    let _ = kill_process_group(group, Signal::CONT);
-    // git is not reaped until the group is killed, so the group's id stays
-    // this pull's.
-    let ended = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    use rustix::process::{Pid, Signal, kill_process};
+    let _ = kill_process(Pid::from_child(child), Signal::TERM);
     let start = Instant::now();
-    while start.elapsed() < TAP_PULL_GRACE && matches!(waitid(WaitId::Pid(group), ended), Ok(None))
-    {
+    while start.elapsed() < TAP_PULL_GRACE && matches!(child.try_wait(), Ok(None)) {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = kill_process_group(group, Signal::KILL);
+    let _ = child.kill();
     let _ = child.wait();
 }
 
