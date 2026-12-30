@@ -41,6 +41,10 @@ const TAP_PULL: Duration = Duration::from_secs(60);
 /// How long a pull stopped at [`TAP_PULL`] has to end on `SIGTERM`, so
 /// `git` can remove its lock files, before it is killed.
 const TAP_PULL_GRACE: Duration = Duration::from_secs(2);
+/// The `ssh` the tap pull runs when the user names none: one that fails at
+/// once where it would ask for a passphrase or a host key, rather than
+/// wait out [`TAP_PULL`].
+const TAP_SSH: &str = "ssh -o BatchMode=yes";
 
 /// `p` in a line, cleaned.
 fn shown(p: &Path) -> String {
@@ -455,8 +459,14 @@ pub(super) fn after(
 /// touches no other tap, no Homebrew file and no formula list. A clone
 /// with a commit of the user's own, no network or no `git` leaves the tap
 /// as it was and answers `false`, as does a pull that takes longer than
-/// `within` ([`pulled`]). `git` is the `git` to run.
-fn tap_updated(brew: &Path, git: &Path, within: Duration) -> bool {
+/// `within` ([`pulled`]). `git` is the `git` to run; `env` reads the
+/// environment.
+fn tap_updated(
+    brew: &Path,
+    git: &Path,
+    within: Duration,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> bool {
     let Some(repository) = Command::new(brew)
         .arg("--repository")
         .stdin(Stdio::null())
@@ -470,18 +480,42 @@ fn tap_updated(brew: &Path, git: &Path, within: Duration) -> bool {
         return false;
     };
     let tap = Path::new(&repository).join("Library/Taps/tileshq/homebrew-tap");
-    tap.join(".git").is_dir() && pulled(git, &tap, within)
+    tap.join(".git").is_dir() && pulled(git, &tap, within, env)
+}
+
+/// The `GIT_SSH_COMMAND` the pull in `tap` runs with: the user's own, read
+/// by `env`; none when the tap's git config names a `core.sshCommand`;
+/// else [`TAP_SSH`].
+fn tap_ssh(git: &Path, tap: &Path, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env("GIT_SSH_COMMAND").or_else(|| {
+        let named = Command::new(git)
+            .arg("-C")
+            .arg(tap)
+            .args(["config", "--get", "core.sshCommand"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        (!named).then(|| TAP_SSH.to_string())
+    })
 }
 
 /// Whether `git pull --ff-only` in `tap` succeeded within `within`. The
-/// pull runs in a process group of its own, so an `ssh` it starts cannot
-/// read the terminal, and past `within` the whole group is sent `SIGTERM`,
+/// pull runs with [`tap_ssh`]'s `GIT_SSH_COMMAND`, in a process group of
+/// its own, so an `ssh` it starts cannot read the terminal, and past
+/// `within` the whole group is sent `SIGTERM`,
 /// so `git` removes its lock files, then `SIGKILL` once `git` ended or
 /// [`TAP_PULL_GRACE`] passed, and the answer is `false`.
-fn pulled(git: &Path, tap: &Path, within: Duration) -> bool {
+fn pulled(git: &Path, tap: &Path, within: Duration, env: &dyn Fn(&str) -> Option<String>) -> bool {
     use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
     use std::os::unix::process::CommandExt as _;
-    let Ok(mut child) = Command::new(git)
+    let mut pull = Command::new(git);
+    match tap_ssh(git, tap, env) {
+        Some(ssh) => pull.env("GIT_SSH_COMMAND", ssh),
+        None => pull.env_remove("GIT_SSH_COMMAND"),
+    };
+    let Ok(mut child) = pull
         .arg("-C")
         .arg(tap)
         .args(["pull", "--quiet", "--ff-only", "--no-rebase"])
@@ -526,10 +560,10 @@ fn pulled(git: &Path, tap: &Path, within: Duration) -> bool {
 /// auto-update, which fetches every tap and Homebrew itself, off
 /// (`HOMEBREW_NO_AUTO_UPDATE=1`) once [`tap_updated`] brought Tiles' tap
 /// up to date; else as brew always runs it, auto-update included.
-fn brew_upgrade(brew: &Path) -> std::io::Result<ExitStatus> {
+fn brew_upgrade(brew: &Path, env: &dyn Fn(&str) -> Option<String>) -> std::io::Result<ExitStatus> {
     let mut upgrade = Command::new(brew);
     upgrade.args(["upgrade", "tileshq/tap/tiles"]);
-    if tap_updated(brew, Path::new("git"), TAP_PULL) {
+    if tap_updated(brew, Path::new("git"), TAP_PULL, env) {
         upgrade.env("HOMEBREW_NO_AUTO_UPDATE", "1");
     }
     upgrade.status()
@@ -592,7 +626,8 @@ pub(super) fn by_brew(
         shown(brewed)
     );
     let before = fs::canonicalize(brewed).ok();
-    let status = brew_upgrade(&brew).map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
+    let status =
+        brew_upgrade(&brew, env).map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
     if !status.success() {
         return Err(format!(
             "{BREW_UPGRADE} failed ({}); nothing else was changed. Fix what brew printed above and run tiles update again, or set TILES_BIN_DIR to update a copy of your own",

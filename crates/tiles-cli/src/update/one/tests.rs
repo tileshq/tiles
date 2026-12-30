@@ -802,7 +802,7 @@ fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
     std::fs::write(
         &git,
         format!(
-            "#!/bin/sh\n( trap '' TERM; exec sleep 300 ) &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait\n",
+            "#!/bin/sh\n[ \"$3\" = config ] && exit 1\n( trap '' TERM; exec sleep 300 ) &\necho $! > '{0}/child.pid'\necho $$ > '{0}/git.pid'\nwait\n",
             root.display()
         ),
     )
@@ -812,7 +812,8 @@ fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
     assert!(!super::tap_updated(
         &brew,
         &git,
-        std::time::Duration::from_secs(1)
+        std::time::Duration::from_secs(1),
+        &|_| None
     ));
     let took = start.elapsed();
     assert!(took < std::time::Duration::from_secs(10), "{took:?}");
@@ -820,5 +821,57 @@ fn a_tap_pull_that_hangs_is_stopped_with_what_it_started() {
         let pid = std::fs::read_to_string(root.join(f)).unwrap();
         assert!(ended(&pid), "{f} {pid} still runs");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The tap pull runs an `ssh` that fails at once rather than ask for a
+/// passphrase or a host key, unless the user names an ssh of their own in
+/// `GIT_SSH_COMMAND`, which the pull runs as it is, or in the tap's
+/// `core.sshCommand`, which git reads itself. A fake `git` answers `config
+/// --get core.sshCommand` as git does, the value and success when it is set,
+/// failure when not, and records the `GIT_SSH_COMMAND` its pull sees.
+#[test]
+fn the_tap_pull_runs_an_ssh_that_asks_nothing_unless_the_user_names_one() {
+    let root = scratch("tap-ssh");
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    let brew = prefix.join("bin/brew");
+    std::fs::create_dir_all(brew.parent().unwrap()).unwrap();
+    std::fs::write(
+        &brew,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+            prefix.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let git = root.join("git");
+    std::fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\ncase \"$3\" in\n  config) [ -f '{0}/ssh-config' ] && cat '{0}/ssh-config' && exit 0; exit 1 ;;\n  pull) printf '%s' \"${{GIT_SSH_COMMAND-unset}}\" > '{0}/ssh.seen' ;;\nesac\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let seen = |env: &dyn Fn(&str) -> Option<String>| {
+        let _ = std::fs::remove_file(root.join("ssh.seen"));
+        assert!(super::tap_updated(
+            &brew,
+            &git,
+            std::time::Duration::from_secs(10),
+            env
+        ));
+        std::fs::read_to_string(root.join("ssh.seen")).unwrap()
+    };
+    assert_eq!(seen(&|_| None), "ssh -o BatchMode=yes");
+    assert_eq!(
+        seen(&|k| (k == "GIT_SSH_COMMAND").then(|| "ssh -i /keys/mine".to_string())),
+        "ssh -i /keys/mine"
+    );
+    std::fs::write(root.join("ssh-config"), "ssh -i /keys/tap\n").unwrap();
+    assert_eq!(seen(&|_| None), "unset");
     let _ = std::fs::remove_dir_all(&root);
 }

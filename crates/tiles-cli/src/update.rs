@@ -939,16 +939,21 @@ impl Curl {
 }
 
 /// Fetches `url` with `curl`, [`Context::curl`], following its redirects,
-/// into `to`; or, with `to` `None`, asks it once, following no redirect
-/// and downloading no page, only to learn where it redirects, and returns
+/// into `to`; or, with `to` `None`, asks it once, following no redirect,
+/// even with a `~/.curlrc` that says to (`location`), and downloading no
+/// page, only to learn where it redirects, and returns
 /// that, empty when it does not. HTTPS only, redirects included, unless
 /// `host`, [`Context::host`], is a test's `http://`; failing on an HTTP
 /// error rather than saving its page, as `scripts/install.sh` does; no
 /// file larger than a release file.
 fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
     let mut cmd = Command::new(curl);
-    cmd.arg(if to.is_some() { "-fsSL" } else { "-fsS" })
-        .args(["--connect-timeout", CONNECT_SECS])
+    if to.is_some() {
+        cmd.arg("-fsSL");
+    } else {
+        cmd.args(["-fsS", "--no-location"]);
+    }
+    cmd.args(["--connect-timeout", CONNECT_SECS])
         .args([
             "--speed-limit",
             SLOW_BYTES,

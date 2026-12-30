@@ -876,6 +876,37 @@ fn a_renamed_releases_repository_is_followed_to_its_latest_tag() {
     assert_eq!(e, format!("{host}/acme/none/releases/latest is not there"));
 }
 
+#[test]
+fn a_curlrc_that_follows_redirects_does_not_hide_the_latest_tag() {
+    // `location` in ~/.curlrc is curl's -L: the read of releases/latest
+    // must still stop at its redirect and read the tag from it, not land on
+    // the tag's page.
+    use tiles_net::loopback::{Answer, Server};
+    let server = Server::start(|path| match path {
+        "/acme/x/releases/latest" => Answer::redirect("/acme/x/releases/tag/v9.9.7"),
+        "/acme/x/releases/tag/v9.9.7" => Answer::new("200 OK", b"a release page"),
+        _ => Answer::new("404 Not Found", b"Not Found"),
+    });
+    let root = scratch("curlrc-location");
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".curlrc"), "location\n").unwrap();
+    let curl = root.join("curl");
+    script(
+        &curl,
+        &format!(
+            "unset CURL_HOME XDG_CONFIG_HOME\nHOME='{}' exec {CURL} \"$@\"",
+            home.display()
+        ),
+    );
+    assert_eq!(
+        super::latest_by_page(&curl, &server.base, "acme/x"),
+        Ok(Version::release(9, 9, 7))
+    );
+    assert_eq!(server.requests(), ["/acme/x/releases/latest"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// [`elsewhere`]'s line for the macOS package's `tiles`.
 fn package_line() -> String {
     elsewhere(&Args::default(), Installed::Package).unwrap()
@@ -1185,7 +1216,7 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     );
     assert_eq!(
         std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
-        "-fsS --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{redirect_url} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n",
+        "-fsS --no-location --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{redirect_url} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n",
         "the latest release is read from its redirect alone, following none"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");

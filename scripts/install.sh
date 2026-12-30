@@ -183,14 +183,15 @@ case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_n
 # Whether a tag or an archive names the release, which may be older.
 named="$tag${TILES_ARCHIVE:-}"
 # The tag <releases>/latest redirects to (.../tag/<tag>), read from the
-# redirect itself: one request, and the release's page, a whole HTML page,
-# is never downloaded. A renamed repository's releases/latest redirects to
+# redirect itself: one request that follows no redirect, even with a
+# ~/.curlrc that says to (location), so the release's page, a whole HTML
+# page, is never downloaded. A renamed repository's releases/latest redirects to
 # its new one first, which is asked in turn, max_hops requests at most.
 latest_tag() {
   latest_url="$releases/latest"
   latest_hops=0
   while [ "$latest_hops" -lt "$max_hops" ]; do
-    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsS -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
+    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
     case "$latest_to" in
       */releases/latest) latest_url="$latest_to"; latest_hops=$((latest_hops + 1)) ;;
       *) checked_tag "${latest_to##*/}"; return 0 ;;
@@ -269,27 +270,42 @@ fi
 # formula list is fetched or changed. A tap that cannot fast-forward (a
 # commit of the user's own, no network, no git), or whose pull takes longer
 # than tap_secs, is left as it was, and brew upgrades as it always does,
-# auto-update included.
+# auto-update included. The pull's ssh, unless GIT_SSH_COMMAND or the
+# tap's core.sshCommand names the user's own, is one that fails at once
+# rather than ask for a passphrase or a host key, as tiles update's is.
 brew_upgrade() {
   tap="$("$brew" --repository 2>/dev/null < /dev/null)/Library/Taps/tileshq/homebrew-tap"
-  if [ -d "$tap/.git" ] && command -v git >/dev/null && within_tap_secs env GIT_TERMINAL_PROMPT=0 git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
+  tap_ssh=
+  if [ -z "${GIT_SSH_COMMAND+set}" ] && command -v git >/dev/null && ! git -C "$tap" config --get core.sshCommand < /dev/null > /dev/null 2>&1; then
+    tap_ssh="GIT_SSH_COMMAND=ssh -o BatchMode=yes"
+  fi
+  if [ -d "$tap/.git" ] && command -v git >/dev/null && within_tap_secs env GIT_TERMINAL_PROMPT=0 ${tap_ssh:+"$tap_ssh"} git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
     HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade tileshq/tap/tiles < /dev/null
   else
     "$brew" upgrade tileshq/tap/tiles < /dev/null
   fi
 }
-# Runs a command and waits tap_secs seconds at most for it: past that it is
-# sent TERM, so git removes its lock files, and this fails.
+# Runs a command in a process group of its own and waits tap_secs seconds
+# at most for it: past that the whole group, git and the git fetch and ssh
+# it started, is sent TERM, so git removes its lock files, and this fails.
+# A shell with no job control here runs it in its own group, and only the
+# command is sent TERM.
 within_tap_secs() { # <command...>
+  case "$-" in *m*) tap_m= ;; *) tap_m=yes; set -m 2>/dev/null || true ;; esac
   "$@" &
   tap_job=$!
+  [ -z "$tap_m" ] || set +m
   (
     tap_sleep=
     trap 'kill $tap_sleep 2>/dev/null; exit 0' TERM
     sleep "$tap_secs" &
     tap_sleep=$!
     wait "$tap_sleep"
-    kill "$tap_job" 2>/dev/null
+    if kill -TERM -- -"$tap_job" 2>/dev/null; then
+      kill -CONT -- -"$tap_job" 2>/dev/null
+    else
+      kill "$tap_job" 2>/dev/null
+    fi
   ) < /dev/null > /dev/null 2>&1 &
   tap_dog=$!
   if wait "$tap_job"; then tap_done=0; else tap_done=1; fi
