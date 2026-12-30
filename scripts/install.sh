@@ -63,15 +63,15 @@ repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 # The longest curl may take to connect, in seconds, as tiles update's
 # CONNECT_SECS: offline, a read fails then rather than at curl's own limit.
 connect_secs=10
-# The longest a small read may take in all, in seconds: the release list,
-# the latest release's redirect, SHA256SUMS and its signature. Each is a few
-# KB, so one that takes longer is a server trickling it, not a slow link.
-# The archive has no such limit.
+# The longest a small read may take in all, in seconds: the latest
+# release's redirect, SHA256SUMS and its signature. Each is a few KB, so one
+# that takes longer is a server trickling it, not a slow link. The release
+# list and the archive have no such limit.
 meta_secs=120
 # A transfer slower than slow_bytes a second for slow_secs seconds stops,
 # as tiles update's SLOW_BYTES and SLOW_SECS: one that has stalled fails
-# then. The archive relies on this alone, so a slow but steady link
-# finishes it.
+# then. The release list and the archive rely on this alone, so a slow but
+# steady link finishes them.
 slow_bytes=1024
 slow_secs=30
 # Most requests the read of the latest release makes: one, and one more for
@@ -180,7 +180,7 @@ track=
 if [ "$tag" = nightly ]; then
   track=nightly
   command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
-  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
     echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
     exit 1
   }
