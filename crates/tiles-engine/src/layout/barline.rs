@@ -140,8 +140,7 @@ struct Scales {
 /// the slot after its columns otherwise; a named line is drawn firm (red on a
 /// bad finding), and the columns keep their series colours (ADR-240). The
 /// line's values and right-hand ticks are written in its colour, or in muted
-/// text (ink if muted is under the floor too) where that colour stands under
-/// the 4.5:1 text floor on the card.
+/// text where that colour stands under the 4.5:1 text floor on the card.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -182,8 +181,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // slot below three column series and the slot right after them otherwise,
     // firm when the highlight names it, red on a bad finding. The line's
     // values and right-hand ticks are written in its colour, or in muted
-    // text (ink if muted is under the floor too) where that colour stands
-    // under the 4.5:1 text floor on the card.
+    // text where that colour stands under the 4.5:1 text floor on the card.
     let (mut colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
     if !grouped
@@ -227,10 +225,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
     let line_text = if line_color.1.contrast(c.pal.card) >= LINE_TEXT_CONTRAST {
         line_color
-    } else if c.pal.muted.contrast(c.pal.card) >= LINE_TEXT_CONTRAST {
-        (Emphasis::Muted, c.pal.muted)
     } else {
-        (Emphasis::Ink, c.pal.ink)
+        // Muted meets the text floor in every theme (the themes test checks it).
+        (Emphasis::Muted, c.pal.muted)
     };
     // The values are placed clear of the line as the call drew it: a focus
     // that names the line, or takes the accent off it, draws it firm or thin
@@ -728,8 +725,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     c.items.splice(grid_from..grid_to, cut);
 
     // Right-hand axis: the line's ticks on the shared gridlines, in the line's
-    // colour, or in muted text (ink if muted is under the floor too) where
-    // that colour stands under the 4.5:1 text floor on the card.
+    // colour, or in muted text where that colour stands under the 4.5:1 text
+    // floor on the card.
     for v in &scales.rticks {
         c.text(
             Part::AxisLabel,

@@ -14434,15 +14434,12 @@ fn line_points(s: &Scene) -> Vec<(f32, f32)> {
 }
 
 /// The role and colour a bar-line's values and right-hand ticks take: the
-/// line's own where it meets the 4.5:1 text floor on the card, else muted,
-/// else ink.
+/// line's own where it meets the 4.5:1 text floor on the card, else muted.
 fn bar_line_text(pal: &Palette, line: (Emphasis, Rgba)) -> (Emphasis, Rgba) {
     if line.1.contrast(pal.card) >= 4.5 {
         line
-    } else if pal.muted.contrast(pal.card) >= 4.5 {
-        (Emphasis::Muted, pal.muted)
     } else {
-        (Emphasis::Ink, pal.ink)
+        (Emphasis::Muted, pal.muted)
     }
 }
 
