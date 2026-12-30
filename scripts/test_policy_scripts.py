@@ -1390,21 +1390,35 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     """A workflow value as GitHub Actions resolves it, for the part of its
     expression language the release workflows use: `vars.<name>` (an unset
     variable is ''), the other context names given in `context` (such as
-    `github.repository`), string literals, `==` and `!=` (strings compare
+    `github.repository`), string literals, `!`, `==` and `!=` (strings compare
     without case), `&&` and `||` (each gives one of its operands, as GitHub's
-    do) and parentheses. A value that is not one whole `${{ }}` expression
-    comes back unchanged."""
+    do), parentheses and `contains()`. `needs.*.<field>` is the list of each
+    `needs.<job>.<field>` in `context`. The status functions read the run as
+    GitHub documents them: always() is true; cancelled() is true when context
+    `run` is 'cancelled'; success() when the run is not cancelled and every
+    needed job's result is success; failure() when one of them is failure.
+    A value that is not one whole `${{ }}` expression comes back unchanged."""
     context = context or {}
     if not isinstance(value, str):
         return value
     whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
     if not whole:
         return value
-    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S", whole[1])
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.*-]*|\S", whole[1])
+    cancelled = context.get("run") == "cancelled"
+    results = [v for k, v in context.items() if re.fullmatch(r"needs\.[\w-]+\.result", k)]
+    status = {
+        "always": True,
+        "cancelled": cancelled,
+        "success": not cancelled and all(r == "success" for r in results),
+        "failure": any(r == "failure" for r in results),
+    }
     at = 0
 
     def take() -> str:
         nonlocal at
+        if at == len(tokens):
+            raise ValueError(f"ends early: {value}")
         at += 1
         return tokens[at - 1]
 
@@ -1418,8 +1432,30 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
             if take() != ")":
                 raise ValueError(f"unclosed ( in {value}")
             return inner
+        if token == "!":
+            return not primary()
+        if peek() == "(" and re.fullmatch(r"[A-Za-z]+", token):
+            take()
+            args = []
+            while peek() not in (")", None):
+                if args and take() != ",":
+                    raise ValueError(f"not in the subset: {token}() in {value}")
+                args.append(either())
+            if take() != ")":
+                raise ValueError(f"unclosed ( in {value}")
+            if token in status and not args:
+                return status[token]
+            if token == "contains" and len(args) == 2:
+                search, item = args
+                if isinstance(search, list):
+                    return any(str(x).lower() == str(item).lower() for x in search)
+                return str(item).lower() in str(search).lower()
+            raise ValueError(f"not in the subset: {token}() in {value}")
         if token.startswith("'"):
             return token[1:-1].replace("''", "'")
+        field = re.fullmatch(r"needs\.\*\.(\w+)", token)
+        if field:
+            return [v for k, v in context.items() if re.fullmatch(rf"needs\.[\w-]+\.{field[1]}", k)]
         if token.startswith("vars."):
             return variables.get(token[len("vars."):], "")
         if token in ("true", "false"):
@@ -1555,6 +1591,26 @@ class ReleaseArm64Switch(unittest.TestCase):
         self.assertTrue(github_job_runs("vars.X == 'true' && github.repository == 'o/s' || true", {}, repository))
         with self.assertRaises(ValueError):
             github_job_runs("github.repository == github.actor", {}, repository)
+        # The status functions as GitHub documents them, for a job that needs a and b.
+        passed = {"needs.a.result": "success", "needs.b.result": "success"}
+        failed = {**passed, "needs.b.result": "failure"}
+        cancelled = {**passed, "needs.b.result": "cancelled", "run": "cancelled"}
+        for context, (always, was_cancelled, success, failure) in (
+            (passed, (True, False, True, False)),
+            (failed, (True, False, False, True)),
+            (cancelled, (True, True, False, False)),
+        ):
+            self.assertEqual(github_job_runs("always()", {}, context), always, context)
+            self.assertEqual(github_job_runs("${{ cancelled() }}", {}, context), was_cancelled, context)
+            self.assertEqual(github_job_runs("!cancelled()", {}, context), not was_cancelled, context)
+            self.assertEqual(github_job_runs("success()", {}, context), success, context)
+            self.assertEqual(github_job_runs("failure()", {}, context), failure, context)
+        self.assertTrue(github_job_runs("contains(needs.*.result, 'FAILURE')", {}, failed))
+        self.assertFalse(github_job_runs("!contains(needs.*.result, 'failure') && always()", {}, failed))
+        self.assertTrue(github_job_runs("contains('refs/heads/main', 'heads')", {}, {}))
+        for unknown in ("hashFiles('x')", "always('x')", "contains('a')", "contains('a', 'b'"):
+            with self.assertRaises(ValueError, msg=unknown):
+                github_job_runs(unknown, {}, passed)
 
 
 class ReleaseDryRun(unittest.TestCase):
@@ -2691,13 +2747,9 @@ class NightlyChannel(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((root / "gh.args").read_text().splitlines(), ["workflow", "run", "release.yml", "--repo", "tileshq/tiles", "--ref", "main", "-f", "channel=nightly"])
-        condition = (
-            dispatch["if"]
-            .replace("!cancelled()", "true")
-            .replace("!contains(needs.*.result, 'failure')", "no_failure")
-            .replace("!contains(needs.*.result, 'cancelled')", "no_cancel")
-        )
-        push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles", "no_failure": True, "no_cancel": True}
+        push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
+        push.update({f"needs.{need}.result": "success" for need in dispatch["needs"]})
+        heavy_skipped = {f"needs.{need}.result": "skipped" for need in dispatch["needs"] if need not in ("main-gate", "plan")}
         public = {"PUBLIC": "true"}
         cases = [
             (public, push, True),
@@ -2707,11 +2759,15 @@ class NightlyChannel(unittest.TestCase):
             (public, {**push, "github.event_name": "schedule"}, False),
             (public, {**push, "github.ref": "refs/heads/side"}, False),
             (public, {**push, "github.repository": "someone/tiles"}, False),
-            (public, {**push, "no_failure": False}, False),
-            (public, {**push, "no_cancel": False}, False),
+            (public, {**push, "needs.rust-test.result": "failure"}, False),
+            (public, {**push, "needs.rust-test.result": "cancelled"}, False),
+            # A macOS timeout cancels the whole run (run 51273277105), and a cancelled run dispatches nothing.
+            (public, {**push, "run": "cancelled"}, False),
+            # The main gate skipped the heavy jobs of a tree its pull request passed (ADR-055).
+            (public, {**push, **heavy_skipped}, True),
         ]
         for variables, context, runs in cases:
-            self.assertEqual(github_job_runs(condition, variables, context), runs, (variables, context))
+            self.assertEqual(github_job_runs(dispatch["if"], variables, context), runs, (variables, context))
         # The release workflow takes that dispatch as a nightly.
         self.assertEqual(self.jobs()["on"]["workflow_dispatch"]["inputs"]["channel"]["default"], "nightly")
 
@@ -2724,17 +2780,24 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(set(marker["needs"]), {"rust-macos"})
         self.assertEqual(marker["permissions"], {"contents": "write", "actions": "read"})
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
-        # A timeout cancels the whole run, so the job runs always(); nightly-gate.py bad tells a
-        # timeout by the macOS job having run its full time limit, the push leg's timeout-minutes.
-        self.assertTrue(marker["if"].startswith("${{ always() && "), marker["if"])
+        # nightly-gate.py bad tells a timeout by the macOS job having run its full time limit,
+        # the push leg's timeout-minutes.
         self.assertEqual(int(ci["rust-macos"]["timeout-minutes"]), nightly_gate.AFTER_TIMEOUT_MINUTES)
-        condition = marker["if"].replace("always()", "true")
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
-        # A cancelled macOS job may have timed out; nightly-gate.py bad tells that from a cancel for want of a runner.
-        for macos, runs in (("failure", True), ("success", False), ("cancelled", True), ("skipped", False)):
-            context = {**push, "needs.rust-macos.result": macos}
-            self.assertEqual(github_job_runs(condition, {}, context), runs, macos)
-            self.assertFalse(github_job_runs(condition, {}, {**context, "github.event_name": "pull_request"}))
+        # A macOS timeout cancels the whole run (run 51273277105), so the job runs in a cancelled run;
+        # nightly-gate.py bad tells a timeout from a cancel for want of a runner.
+        cases = (
+            ("failure", "running", True),
+            ("success", "running", False),
+            ("skipped", "running", False),
+            ("cancelled", "cancelled", True),
+            ("failure", "cancelled", True),
+            ("success", "cancelled", False),
+        )
+        for macos, run, runs in cases:
+            context = {**push, "needs.rust-macos.result": macos, "run": run}
+            self.assertEqual(github_job_runs(marker["if"], {}, context), runs, (macos, run))
+            self.assertFalse(github_job_runs(marker["if"], {}, {**context, "github.event_name": "pull_request"}))
         title = "Mark each nightly of this commit bad when a job it did not wait for failed"
         ours = next(step for step in marker["steps"] if step.get("name") == title)
         prune = [ReleaseDryRun.label(step) for step in release["prune-nightly"]["steps"]]
