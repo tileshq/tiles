@@ -14,16 +14,18 @@ Anything it cannot read, an API error or a list that lacks this job, fails
 the check: a required check that cannot see the jobs does not pass them.
 
 A skipped job passes, but the macOS job, named in MACOS, must have run and
-passed on a pull request (ADR-191). It may skip only when the event says,
-with the literal `true` in DRAFT, that the pull request is a draft, which
-cannot merge, or when the plan skipped it (SKIP_MACOS `true`: docs text alone,
-ADR-064, or no file macOS can see differently, ADR-239). A draft state the
-event does not hold needs macOS.
+passed on a pull request (ADR-191). It may skip only when the pull request is
+a draft now, which cannot merge, or when the plan skipped it (SKIP_MACOS
+`true`: docs text alone, ADR-064, or no file macOS can see differently,
+ADR-239). The check reads the draft state live from the API, not from the
+event: a re-run of a draft's run replays the draft event after the pull
+request is ready. Only the JSON boolean true is a draft, and a pull request
+it cannot read fails the check.
 
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
 GITHUB_TOKEN, SELF (this job's name), ADVISORY (one job name a line), EVENT
-(github.event_name), DRAFT (github.event.pull_request.draft), SKIP_MACOS (the
-plan's skip-macos output) and MACOS (the macOS job's name).
+(github.event_name), PR_NUMBER (github.event.pull_request.number), SKIP_MACOS
+(the plan's skip-macos output) and MACOS (the macOS job's name).
 """
 
 from __future__ import annotations
@@ -67,12 +69,18 @@ def problems(jobs: list[dict], own: str, advisory: set[str]) -> list[str]:
     return found
 
 
-def unrun_macos(jobs: list[dict], event: str, draft: str, skip_macos: str, macos: str) -> list[str]:
+def draft_now(api: Api, repo: str, number: str) -> object:
+    """The pull request's draft field as the API holds it now."""
+    return api(f"/repos/{repo}/pulls/{number}")["draft"]
+
+
+def unrun_macos(jobs: list[dict], event: str, draft: object, skip_macos: str, macos: str) -> list[str]:
     """The line that keeps the check from passing when macOS did not run but had to; none means pass.
 
+    `draft` is the pull request's draft field read live; only True lets macOS skip.
     A macOS job that ran and did not pass is `problems`' to report.
     """
-    if event != "pull_request" or draft == "true" or skip_macos == "true":
+    if event != "pull_request" or draft is True or skip_macos == "true":
         return []
     must = "and it must run on a pull request that is not a draft unless the plan skips it"
     found = [job for job in jobs if job["name"] == macos]
@@ -101,23 +109,28 @@ def main() -> int:
     env = os.environ
     own = env.get("SELF", "checks passed")
     advisory = {line.strip() for line in env.get("ADVISORY", "").splitlines() if line.strip()}
+    api = github(env.get("GITHUB_API_URL", "https://api.github.com"), env.get("GITHUB_TOKEN", ""))
+    repo = env.get("GITHUB_REPOSITORY", "")
+    event = env.get("EVENT", "")
     try:
-        jobs = jobs_of(
-            github(env.get("GITHUB_API_URL", "https://api.github.com"), env.get("GITHUB_TOKEN", "")),
-            env.get("GITHUB_REPOSITORY", ""),
-            env.get("GITHUB_RUN_ID", ""),
-            env.get("GITHUB_RUN_ATTEMPT", "1"),
-        )
+        jobs = jobs_of(api, repo, env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_RUN_ATTEMPT", "1"))
         found = problems(jobs, own, advisory)
-        found += unrun_macos(jobs, env.get("EVENT", ""), env.get("DRAFT", ""), env.get("SKIP_MACOS", ""), env.get("MACOS", MACOS))
     except Exception as error:
         print(f"::error::The jobs of this run attempt could not be read ({type(error).__name__}: {error}).")
         return 1
+    draft = None
+    if event == "pull_request":
+        try:
+            draft = draft_now(api, repo, env.get("PR_NUMBER", ""))
+        except Exception as error:
+            print(f"::error::The pull request's draft state could not be read ({type(error).__name__}: {error}).")
+            return 1
+    found += unrun_macos(jobs, event, draft, env.get("SKIP_MACOS", ""), env.get("MACOS", MACOS))
     for line in found:
         print(f"::error::{line}.")
     if found:
         return 1
-    if env.get("EVENT") == "pull_request" and env.get("DRAFT") == "true":
+    if event == "pull_request" and draft is True:
         print(f"A draft pull request: {env.get('MACOS', MACOS)} may skip until it is marked ready.")
     checked = sum(1 for job in jobs if job["name"] != own and job["name"] not in advisory)
     print(f"All {checked} jobs of this run attempt but this one and the advisory ones passed or were skipped.")

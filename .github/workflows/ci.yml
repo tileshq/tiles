@@ -8,9 +8,11 @@
 #
 # A draft pull request runs every job but lint and test (macOS); marking it
 # ready starts a run with every job. On a pull request that is not a draft,
-# `checks passed` fails unless that job ran and passed or the plan skipped it.
-# A draft run's green `checks passed` can still stand on a ready pull request
-# until the ready run's own finishes (ADR-191).
+# `checks passed` fails unless that job ran and passed or the plan skipped it;
+# it reads the draft state live from the API, so a re-run of a draft's run
+# after the pull request is ready needs macOS too. A draft run's green
+# `checks passed` can still stand on a pull request just marked ready until
+# the ready run's own finishes (ADR-191).
 name: CI
 
 on:
@@ -887,13 +889,12 @@ jobs:
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
   # job of this run attempt, legs one by one, from the API (ADR-180). On a
-  # pull request whose event says it is not a draft, it fails unless lint and
-  # test (macOS) ran and passed or the plan skipped it; it reads the draft
-  # state from the event, and one it cannot read needs macOS. A draft run's
-  # green check can still stand on a ready pull request until the ready run's
-  # own finishes: when a draft that passed is marked ready with no new push,
-  # and when an old draft run is re-run, which replays the draft event
-  # (ADR-191).
+  # pull request that is not a draft, it fails unless lint and test (macOS)
+  # ran and passed or the plan skipped it. It reads the draft state live from
+  # the API, not from the event, which a re-run of a draft's run replays
+  # after the pull request is ready, and fails when it cannot read it. A
+  # draft run's green check can still stand on a pull request marked ready
+  # with no new push until the ready run's own finishes (ADR-191).
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -903,6 +904,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
         env:
@@ -935,7 +937,7 @@ jobs:
             time budget
             bench
           EVENT: ${{ github.event_name }}
-          DRAFT: ${{ github.event.pull_request.draft }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           SKIP_MACOS: ${{ needs.plan.outputs.skip-macos }}
           MACOS: lint and test (macOS)
         run: python3 scripts/ci-checks-passed.py
