@@ -129,8 +129,10 @@ impl Composed {
 /// How the run is composed: by the sink [`route`] takes for the harness in
 /// the terminal that answered `replies`. Only a terminal shown pictures is
 /// asked the second round of questions: others may print them. Keys typed
-/// while it answers are kept in `session` with the first round's. Why a
-/// terminal is drawn as text goes to the trace only.
+/// while it answers are kept in `session` with the first round's: an
+/// answer the first round's wait cut is read again with this round's, so
+/// its rest, there, makes it whole. Why a terminal is drawn as text goes
+/// to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
@@ -158,7 +160,7 @@ pub fn choose(
         } else {
             Vec::new()
         };
-        session.typed.extend(input::typed(&answers));
+        session.kept.read(&answers, tiles_term::detect::Wait::Live);
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
             late = Some(answer);
@@ -1380,7 +1382,7 @@ mod tests {
             .unwrap();
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
-                typed: Vec::new(),
+                kept: tiles_term::detect::Kept::default(),
             };
             super::choose(&mut session, h, &d, r).sink
         };
@@ -1427,7 +1429,7 @@ mod tests {
         let d = detect(&env, Some(&on)).unwrap();
         let mut session = crate::wrap::Session {
             raw: crate::wrap::RawGuard(None),
-            typed: Vec::new(),
+            kept: tiles_term::detect::Kept::default(),
         };
         let mut composed = super::choose(&mut session, Harness::Codex, &d, Some(&on));
         assert!(composed.css_scale.is_some());
