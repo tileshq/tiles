@@ -1498,9 +1498,11 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     return result
 
 
-def github_job_runs(condition: str, variables: dict[str, str], context: dict[str, str]) -> bool:
+def github_job_runs(condition: str | bool, variables: dict[str, str], context: dict[str, str]) -> bool:
     """Whether GitHub starts a job with this `if`, which may be bare or one
     whole `${{ }}`: an empty string or false skips it, any other value runs it."""
+    if isinstance(condition, bool):
+        return condition
     if not re.fullmatch(r"\s*\$\{\{.*\}\}\s*", condition):
         condition = "${{ " + condition + " }}"
     return bool(github_expression(condition, variables, context))
@@ -1538,22 +1540,32 @@ RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": 
 TARGET_ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 
 
+def release_job_legs(job: dict, variables: dict[str, str], context: dict[str, str]):
+    matrix = job.get("strategy", {}).get("matrix", {"include": [{}]})
+    for leg in matrix["include"]:
+        fields = {f"matrix.{k}": github_expression(v, variables, context) for k, v in leg.items()}
+        yield fields, github_expression(job["runs-on"], variables, context | fields)
+
+
 class ReleaseArm64Switch(unittest.TestCase):
-    """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
+    """release.yml builds and signs a release on Apple silicon unless RELEASE_ARM64_CROSS is "true",
+    and a nightly on Intel always (ADR-183, amended 2026-12-30)."""
 
     SWITCH = "RELEASE_ARM64_CROSS"
     ARM64_JOBS = ("bottle-tag", "sign", "package")
+    # The jobs a nightly runs on macOS; bottle-tag and package are a release's alone.
+    NIGHTLY_JOBS = ("build aarch64-apple-darwin", "build x86_64-apple-darwin", "sign")
 
-    def runners(self, variables: dict[str, str]) -> dict[str, str]:
-        """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
+    def runners(self, variables: dict[str, str], channel: str = "stable") -> dict[str, str]:
+        """Each macOS job's runner label, and each build leg's by its target, under these repository
+        variables, for a run of this channel."""
         jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        context = {"needs.gate.outputs.channel": channel}
         out = {}
-        for leg in jobs["build"]["strategy"]["matrix"]["include"]:
-            leg = {k: github_expression(v, variables) for k, v in leg.items()}
-            self.assertEqual(jobs["build"]["runs-on"], "${{ matrix.runner }}")
-            out[f"build {leg['target']}"] = leg["runner"]
+        for fields, runner in release_job_legs(jobs["build"], variables, context):
+            out[f"build {fields['matrix.target']}"] = runner
         for name in self.ARM64_JOBS:
-            out[name] = github_expression(jobs[name]["runs-on"], variables)
+            out[name] = github_expression(jobs[name]["runs-on"], variables, context)
         for name, label in out.items():
             self.assertIn(label, RUNNER_ARCH, name)
         return out
@@ -1579,6 +1591,19 @@ class ReleaseArm64Switch(unittest.TestCase):
             self.runners({})["build x86_64-apple-darwin"],
             self.runners({self.SWITCH: "true"})["build x86_64-apple-darwin"],
         )
+
+    def test_a_nightly_always_cross_builds_arm64_on_intel(self):
+        # GitHub's Apple silicon pool turned nightlies away outright on 30 Dec 2026, so a nightly
+        # never waits for one, whatever the variable says. A release without the variable still
+        # builds and signs arm64 natively on macos-15.
+        for variables in ({}, {self.SWITCH: "false"}, {self.SWITCH: "true"}):
+            runners = self.runners(variables, "nightly")
+            for name in self.NIGHTLY_JOBS:
+                self.assertEqual(runners[name], "macos-15-intel", (variables, name))
+        stable = self.runners({}, "stable")
+        self.assertEqual(stable["build aarch64-apple-darwin"], "macos-15")
+        self.assertEqual(stable["sign"], "macos-15")
+        self.assertEqual(stable["build x86_64-apple-darwin"], "macos-15-intel")
 
     def test_reads_expressions_as_github_does(self):
         expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
@@ -1651,7 +1676,7 @@ class ReleaseDryRun(unittest.TestCase):
         else:
             yield key, node
 
-    def sandbox(self) -> tuple[Path, Path, Path]:
+    def sandbox(self, host: str = "x86_64-apple-darwin") -> tuple[Path, Path, Path]:
         """A checkout whose scripts are this repository's, a runner temp folder, and lipo, file and rustc stand-ins."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
@@ -1660,7 +1685,7 @@ class ReleaseDryRun(unittest.TestCase):
         (work / "scripts").symlink_to(HERE)
         temp = root / "temp"
         temp.mkdir()
-        return work, temp, tool_stubs(root)
+        return work, temp, tool_stubs(root, host)
 
     @staticmethod
     def run_step(step: dict, work: Path, path: str, env: dict[str, str]):
@@ -1722,19 +1747,14 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertIn(path, paths)
 
     def test_mirrors_each_release_step(self):
-        # The dry run takes the cross path: release.yml's runners with RELEASE_ARM64_CROSS "true".
+        # The dry run takes the cross path: release.yml's runners for a release with
+        # RELEASE_ARM64_CROSS "true", which are also a nightly's.
         release, dry = self.workflows()
         cross = {ReleaseArm64Switch.SWITCH: "true"}
+        stable = {"needs.gate.outputs.channel": "stable"}
         for name in self.MACOS_JOBS:
             ours, theirs = dry["jobs"][name], release["jobs"][name]
-            matrix = (theirs.get("strategy") or {}).get("matrix")
-            if matrix:
-                matrix = {"include": [{k: github_expression(v, cross) for k, v in leg.items()} for leg in matrix["include"]]}
-            self.assertEqual((ours.get("strategy") or {}).get("matrix"), matrix, name)
-            runs_on = theirs.get("runs-on")
-            if runs_on != "${{ matrix.runner }}":  # the matrix, compared above, names that one
-                runs_on = github_expression(runs_on, cross)
-            self.assertEqual(ours.get("runs-on"), runs_on, f"{name}.runs-on")
+            self.assertEqual(list(release_job_legs(ours, {}, {})), list(release_job_legs(theirs, cross, stable)), name)
             for key in ("timeout-minutes", "outputs"):
                 self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
             kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY | self.NIGHTLY_ONLY]
@@ -1808,6 +1828,51 @@ class ReleaseDryRun(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, f"{case}: {result.stderr}")
                     self.assertIn(f"as {leg['target']} needs", result.stdout, case)
+
+    def test_release_checks_reject_the_wrong_architecture_or_version_on_both_channels(self):
+        """ADR-183 requires the target's architecture and the full tag, even on an Intel cross-build."""
+        release, dry = self.workflows()
+        job = release["jobs"]["build"]
+        steps = {self.label(s): s for s in job["steps"]}
+        arch = steps["The binary is its target's architecture, by lipo -info and file"]
+        version = steps["tiles --version prints the tag"]
+        channels = (("stable", dry["env"]["TAG"]), ("nightly", "v0.4.1-nightly.20261230.1480"))
+        settings = ({}, {ReleaseArm64Switch.SWITCH: "false"}, {ReleaseArm64Switch.SWITCH: "true"})
+        for (channel, tag), variables in itertools.product(channels, settings):
+            gate = {"needs.gate.outputs.channel": channel, "needs.gate.outputs.tag": tag}
+            for fields, runner in release_job_legs(job, variables, gate):
+                with self.subTest(channel=channel, variables=variables, target=fields["matrix.target"]):
+                    self.check_binary_steps(arch, version, variables, gate | fields, runner)
+
+    def check_binary_steps(self, arch, version, variables, context, runner):
+        target = context["matrix.target"]
+        host = "aarch64-apple-darwin" if RUNNER_ARCH[runner] == "arm64" else "x86_64-apple-darwin"
+        work, temp, stubs = self.sandbox(host)
+        binary = work / "target" / target / "release" / "tiles"
+        binary.parent.mkdir(parents=True)
+        context["runner.temp"] = str(temp)
+        expected = TARGET_ARCH[target]
+        swapped = "x86_64" if expected == "arm64" else "arm64"
+        for step in (arch, version):
+            self.assertTrue(github_job_runs(step.get("if", "success()"), variables, context), self.label(step))
+            self.assertFalse(github_expression(step.get("continue-on-error", False), variables, context))
+            env = {k: github_expression(v, variables, context) for k, v in step["env"].items()}
+            for valid in (True, False):
+                ran = temp / f"ran-{valid}"
+                env["RAN"] = str(ran)
+                stamp = context["needs.gate.outputs.tag"][1:] if valid else "0.4.1-nightly.20261230.1479"
+                if step is arch:
+                    seen = expected if valid else swapped
+                    binary.write_text(f"{seen}:{seen}")
+                elif target == host:
+                    binary.write_bytes(CheckReleaseVersion.prints(f"tiles {stamp}"))
+                else:
+                    binary.write_bytes(CheckReleaseVersion.stamped(f"tiles-release-version={stamp};".encode()))
+                binary.chmod(0o755)
+                result = self.run_step(step, work, f"{stubs}:/usr/bin:/bin", env)
+                self.assertEqual(result.returncode, 0 if valid else 1, f"{self.label(step)}: {result.stdout}{result.stderr}")
+                if step is version:
+                    self.assertEqual(ran.exists(), target == host)
 
     def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
         import tarfile
@@ -2908,7 +2973,10 @@ class NightlyChannel(unittest.TestCase):
             for flag in ("--prerelease", "--latest=false", "--generate-notes"):
                 self.assertIn(flag, args)
             self.assertEqual(args[args.index("--target") + 1], self.HEAD)
-            self.assertTrue(args[args.index("--notes") + 1].startswith("Nightly build of main for testing; opt in with `tiles update --channel nightly`"))
+            notes = args[args.index("--notes") + 1]
+            self.assertTrue(notes.startswith("Nightly build of main for testing; opt in with `tiles update --channel nightly`"))
+            # Every nightly's arm64 binary is cross-built on Intel (ReleaseArm64Switch), and its notes say so.
+            self.assertIn(f"tiles-{tag}-aarch64-apple-darwin.tar.gz, is arm64 cross-built on an Intel Mac runner.", notes)
             if start:
                 self.assertEqual(args[args.index("--notes-start-tag"):args.index("--notes-start-tag") + 2], start)
             else:
@@ -2954,6 +3022,8 @@ class ReleaseNotes(unittest.TestCase):
     def test_the_by_hand_command_is_one_code_span(self):
         notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
         self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        # A release builds arm64 natively unless the switch is on, so its notes never claim a cross build.
+        self.assertNotIn("cross-built", notes)
         self.assertIn(f"then run `{self.COMMAND}`. ", notes)
         self.assertEqual(notes.count("`"), 2, notes)
         self.assertEqual(self.hazards(notes), [], notes)
