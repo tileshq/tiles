@@ -1348,18 +1348,7 @@ impl Scene {
                 }
                 None => (grid, &look),
             };
-            // The agent wrote on the line the card stood under: its turn
-            // went on, and the card follows the conversation's end again.
-            if kept
-                .as_ref()
-                .is_some_and(|(a, _)| made_ahead::written_on(on, edge, a))
-            {
-                kept = None;
-            }
-            let anchor = kept
-                .as_ref()
-                .filter(|(_, since)| now >= *since + TURN_IDLE)
-                .map(|(a, _)| a);
+            let anchor = anchor_of(&mut kept, on, edge, now);
             let anchored = anchor.is_some();
             let near = Near {
                 lay: self.lay,
@@ -3452,6 +3441,26 @@ fn kept(
 /// ended with no block and since when, and whether its block's rows have
 /// been on the agent's screen.
 type DueCard = (CardId, Option<(Anchor, Duration)>, Typed);
+
+/// The line a due card stands under (`kept`), once it has stood so for
+/// [`TURN_IDLE`]. The agent wrote on that line on `on`: its turn went on,
+/// `kept` is dropped and the card follows the conversation's end again.
+fn anchor_of<'a>(
+    kept: &'a mut Option<(Anchor, Duration)>,
+    on: &Grid,
+    edge: u16,
+    now: Duration,
+) -> Option<&'a Anchor> {
+    if kept
+        .as_ref()
+        .is_some_and(|(a, _)| made_ahead::written_on(on, edge, a))
+    {
+        *kept = None;
+    }
+    kept.as_ref()
+        .filter(|(_, since)| now >= *since + TURN_IDLE)
+        .map(|(a, _)| a)
+}
 
 /// Whether the rows of a due card's block have been on the agent's screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
