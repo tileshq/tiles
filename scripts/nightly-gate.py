@@ -30,7 +30,9 @@ and says why:
     do not hold a nightly back;
   - main's head is ahead of the newest nightly's commit;
   - the newest nightly and the newest failed nightly run are at least
-    GAP_HOURS old, unless the run was dispatched by hand.
+    GAP_HOURS old, unless the run was dispatched by hand;
+  - on the schedule, no dispatched run of release.yml is unfinished, so a
+    tick never builds beside the nightly a merge or a hand dispatched.
 Its tag is v<X.Y.Z+1>-nightly.<YYYYMMDD>.<run number>, X.Y.Z being the
 latest release, and it must sort above every nightly already published.
 
@@ -71,6 +73,7 @@ NIGHTLY = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})-nightly\.(\d{8})\.(\d{1,
 PROMOTES = re.compile(r"Promotes (v[^\s;]+)")
 NIGHTLY_EVENTS = {"schedule", "workflow_dispatch"}
 PASSED = {"success", "skipped"}
+UNFINISHED = {"queued", "waiting", "pending", "requested", "in_progress"}
 # The jobs of ci.yml's run on a push to main that a nightly waits for, by the
 # name the jobs API lists them by; a name ending in " (" stands for every leg
 # of a matrix job, whose skipped job is listed unexpanded, as
@@ -127,6 +130,7 @@ class Facts:
     releases: list[dict]  # tag_name, draft, prerelease, published_at
     ahead_of_newest: str | None  # compare status of the newest nightly against the head
     last_failure: datetime | None  # the newest failed nightly run's start
+    dispatched: list[tuple[str, str]]  # each unfinished dispatched release.yml run: its URL and status
 
 
 def published(releases: list[dict]) -> list[dict]:
@@ -182,6 +186,9 @@ def decide(f: Facts) -> tuple[dict[str, str] | None, str]:
     if newest is not None and f.ahead_of_newest != "ahead":
         return None, f"main's head is {f.ahead_of_newest or 'not comparable'} against {newest['tag_name']}, so there is nothing new to build"
     if f.event == "schedule":
+        if f.dispatched:
+            url, status = f.dispatched[0]
+            return None, f"the dispatched run {url} is {status}; it builds the newest nightly, so this tick does not"
         gap = timedelta(hours=GAP_HOURS)
         if newest is not None and f.now - when(newest["published_at"]) < gap:
             return None, f"{newest['tag_name']} is under {GAP_HOURS} h old"
@@ -321,6 +328,7 @@ def nightly_facts(env: dict[str, str]) -> Facts:
     ahead = api(f"repos/{repo}/compare/{newest['tag_name']}...{head}")["status"] if newest else None
     failed = api(f"repos/{repo}/actions/workflows/release.yml/runs?status=failure&per_page=30")["workflow_runs"]
     starts = [when(r["run_started_at"] or r["created_at"]) for r in failed if r["event"] in NIGHTLY_EVENTS]
+    dispatches = api(f"repos/{repo}/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=30")["workflow_runs"]
     return Facts(
         event=env["GITHUB_EVENT_NAME"],
         run_sha=env["GITHUB_SHA"],
@@ -331,6 +339,7 @@ def nightly_facts(env: dict[str, str]) -> Facts:
         releases=releases,
         ahead_of_newest=ahead,
         last_failure=max(starts, default=None),
+        dispatched=[(r["html_url"], r["status"]) for r in dispatches if r["status"] in UNFINISHED],
     )
 
 

@@ -2065,6 +2065,7 @@ class NightlyChannel(unittest.TestCase):
             ],
             ahead_of_newest="ahead",
             last_failure=None,
+            dispatched=[],
         )
         base.update(change)
         return nightly_gate.Facts(**base)
@@ -2104,6 +2105,8 @@ class NightlyChannel(unittest.TestCase):
             "behind": dict(ahead_of_newest="behind"),
             "a nightly under 6 h old": dict(releases=recent),
             "a failure under 6 h ago": dict(last_failure=hours(5)),
+            # GitHub's run statuses short of completed, for a merge's dispatch still building.
+            **{f"a dispatched run {status}": dict(dispatched=[("https://github.com/tileshq/tiles/actions/runs/7", status)]) for status in ("queued", "waiting", "pending", "requested", "in_progress")},
             "a run number that sorts lower": dict(run_number=1, releases=recent[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1470", "draft": False, "prerelease": True, "published_at": hours(7).isoformat()}]),
         }
         for name, change in cases.items():
@@ -2111,8 +2114,8 @@ class NightlyChannel(unittest.TestCase):
                 out, why = nightly_gate.decide(self.facts(**change))
                 self.assertIsNone(out, why)
                 self.assertTrue(why)
-        # A dispatch skips only the gap, for a hotfix.
-        for change in (dict(releases=recent), dict(last_failure=hours(1))):
+        # A dispatch skips only the gap, for a hotfix, and is never held by another dispatch.
+        for change in (dict(releases=recent), dict(last_failure=hours(1)), dict(dispatched=[("https://github.com/tileshq/tiles/actions/runs/7", "in_progress")])):
             out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", **change))
             self.assertIsNotNone(out, why)
         for change in (dict(head_jobs=self.jobs_with(**{"test (Linux)": "failure"})), dict(ahead_of_newest="identical")):
@@ -2265,6 +2268,10 @@ class NightlyChannel(unittest.TestCase):
                 {"event": "push", "run_started_at": stamp(1), "created_at": stamp(1)},
                 {"event": "schedule", "run_started_at": stamp(7), "created_at": stamp(7)},
             ]},
+            # A merge's dispatched nightly that already finished.
+            "repos/tileshq/tiles/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=30": {"workflow_runs": [
+                {"id": 7007, "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "html_url": "https://github.com/tileshq/tiles/actions/runs/7007"},
+            ]},
             "repos/tileshq/tiles/git/ref/tags/v0.4.1": {"object": {"type": "tag", "sha": "t" * 40}},
             "repos/tileshq/tiles/git/ref/tags/v0.4.0": {"object": {"type": "commit", "sha": "d" * 40}},
             f"repos/tileshq/tiles/git/tags/{'t' * 40}": {"message": "Promotes v0.4.1-nightly.20260101.7; run here\n", "object": {"sha": self.HEAD}},
@@ -2319,6 +2326,17 @@ class NightlyChannel(unittest.TestCase):
         result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout)
+        # While that dispatched run is still building, a tick makes nothing; a dispatch still builds.
+        dispatched = answers["repos/tileshq/tiles/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=30"]["workflow_runs"][0]
+        dispatched.update(status="in_progress", conclusion=None)
+        (root / "answers.json").write_text(json.dumps(answers))
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual((result.returncode, out), (0, "channel=\ntag=\nsha=\nprevious=\n"), result.stderr)
+        self.assertIn("https://github.com/tileshq/tiles/actions/runs/7007 is in_progress", result.stdout)
+        result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout + result.stderr)
+        dispatched.update(status="completed", conclusion="success")
+        (root / "answers.json").write_text(json.dumps(answers))
         result, out = gate("nightly", GITHUB_EVENT_NAME="schedule", GITHUB_SHA="c" * 40)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")

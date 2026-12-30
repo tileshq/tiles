@@ -12,7 +12,7 @@ Each merge to `main` dispatches a nightly: once the push's CI run passed its Lin
 - that commit's CI run on `main` passed its Linux checks: lint, the Linux tests, the release build, no network, add-ons, licences and advisories, secrets, every fuzz target, the model tests, the proofs and the frame model, each passed or skipped;
 - the macOS job has not failed on it; it may still be running, and is not waited for;
 - it is ahead of the newest nightly;
-- on the schedule only, the newest nightly and the newest failed nightly run are at least 6 hours old;
+- on the schedule only, the newest nightly and the newest failed nightly run are at least 6 hours old, and no dispatched run of the release workflow is queued, waiting or in progress, so a tick never builds beside a merge's nightly;
 - `install.sh` on `main` pins a nightly key.
 
 Otherwise every other job is skipped, and the gate's log says why. The tag is `v<X.Y.Z>-nightly.<YYYYMMDD>.<run>`, X.Y.Z being the patch after the latest release.
