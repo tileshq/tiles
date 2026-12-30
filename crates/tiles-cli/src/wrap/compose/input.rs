@@ -99,7 +99,10 @@ impl View {
         } else {
             Mouse::Off
         };
-        let same = (0..rows).all(|r| row(r) == Some(r));
+        // Only the agent's own reports are mapped to its rows: Tiles' own
+        // and none need no map, so a pointer's motion costs no row walk.
+        let mapped = !matches!(mouse, Mouse::Own | Mouse::Off);
+        let same = !mapped || (0..rows).all(|r| row(r) == Some(r));
         let rows = if same { 0 } else { rows };
         Self {
             mouse,
@@ -330,6 +333,10 @@ impl Input {
     /// Takes one read. `full` says the read filled its buffer, so its last
     /// sequence may go on in the next.
     fn feed(&mut self, bytes: &[u8], full: bool, view: &View) -> Vec<Act> {
+        // Most reads hold nothing back: read them where they are.
+        if self.held.is_empty() {
+            return self.read(bytes, Some(full), view);
+        }
         let mut data = std::mem::take(&mut self.held);
         data.extend_from_slice(bytes);
         self.read(&data, Some(full), view)
@@ -1988,10 +1995,13 @@ mod tests {
         assert_eq!(of(false, &[1002, 1005], 20), Mouse::Utf8);
         assert_eq!(of(false, &[1002, 1006, 1016], 20), Mouse::Pixels(20));
         assert_eq!(of(false, &[1002, 1006, 1016], 0), Mouse::Cells);
-        // Rows in their own order are no map; a held block's are one.
-        let rows = |row: fn(u16) -> Option<u16>| View::of(true, |_| false, 0, 3, row).rows;
+        // Rows in their own order are no map; a held block's are one, for
+        // the agent's reports; Tiles' own need none.
+        let rows = |row: fn(u16) -> Option<u16>| View::of(false, |n| n == 1000, 0, 3, row).rows;
         assert_eq!(rows(Some), []);
         assert_eq!(rows(|r| (r != 1).then_some(r)), [Some(0), None, Some(2)]);
+        let own = View::of(true, |_| false, 0, 3, |r| (r != 1).then_some(r));
+        assert_eq!((own.mouse, own.rows), (Mouse::Own, vec![]));
         // An encoding alone is not asking.
         assert_eq!(of(true, &[1006], 20), Mouse::Own);
     }

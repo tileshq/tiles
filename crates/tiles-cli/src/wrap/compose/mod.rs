@@ -793,7 +793,7 @@ pub fn run(
             if let Some(hover) = &mut hover
                 && let Some((col, row)) = input.pointed()
             {
-                hover.pointer(&mut screen.pipe, col, row, Instant::now());
+                hover.pointer(&mut screen.pipe, col, row, Instant::now);
             }
             if batch.elapsed() >= BATCH {
                 break;
@@ -824,7 +824,7 @@ pub fn run(
         if let Some(hover) = &mut hover
             && let Some((col, row)) = input.pointed()
         {
-            hover.pointer(&mut screen.pipe, col, row, Instant::now());
+            hover.pointer(&mut screen.pipe, col, row, Instant::now);
         }
         // The terminal's theme changed: its colours are asked, then the agent
         // is told.

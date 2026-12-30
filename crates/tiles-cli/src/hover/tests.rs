@@ -360,8 +360,8 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     let mut hover = Hover::with(Some(tx), true);
     let at = std::time::Instant::now();
     // Not yet known: nothing asked.
-    hover.pointer(&mut pipe, 3, 2, at);
-    hover.pointer(&mut pipe, 4, 2, at);
+    hover.pointer(&mut pipe, 3, 2, || at);
+    hover.pointer(&mut pipe, 4, 2, || at);
     assert!(asked(&rx).is_empty());
     assert_eq!(
         hover.take_trace(),
@@ -381,7 +381,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
             laid: Ok(((30, 4), (16.0, 32.0))),
         },
     );
-    hover.pointer(&mut pipe, 3, 2, at);
+    hover.pointer(&mut pipe, 3, 2, || at);
     assert!(asked(&rx).is_empty());
     let trace = hover.take_trace();
     assert!(
@@ -400,16 +400,16 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
             laid: Ok(((30, 4), (8.0, 16.0))),
         },
     );
-    hover.pointer(&mut pipe, 3, 2, at);
-    hover.pointer(&mut pipe, 3, 2, at);
+    hover.pointer(&mut pipe, 3, 2, || at);
+    hover.pointer(&mut pipe, 3, 2, || at);
     let asks = asked(&rx);
     assert_eq!(asks.len(), 1);
     assert_eq!((asks[0].col, asks[0].row), (3, 1));
     // Off the card, on its text: nothing.
-    hover.pointer(&mut pipe, 3, 0, at);
+    hover.pointer(&mut pipe, 3, 0, || at);
     assert!(asked(&rx).is_empty());
     // An answer to an ask overtaken is dropped; the latest is shown.
-    hover.pointer(&mut pipe, 4, 2, at);
+    hover.pointer(&mut pipe, 4, 2, || at);
     let latest = asked(&rx).pop().unwrap();
     let answer = |a: &super::Asked| Done::Bubble {
         asked: Box::new(AskedPublic(a.clone())),
@@ -507,7 +507,7 @@ fn motion_storm_costs_the_loop_little() {
             if motion {
                 let _ = input.take(&reports[ms as usize], &mut pipe, now);
                 if let Some((c, r)) = input.pointed() {
-                    hover.pointer(&mut pipe, c, r, Instant::now());
+                    hover.pointer(&mut pipe, c, r, Instant::now);
                 }
                 while rx.try_recv().is_ok() {}
             }
@@ -520,13 +520,14 @@ fn motion_storm_costs_the_loop_little() {
         started.elapsed()
     };
     let (mut with, mut without) = (Vec::new(), Vec::new());
-    for _ in 0..9 {
+    for _ in 0..15 {
         without.push(run(false));
         with.push(run(true));
     }
+    // The least of each: a busy host only ever adds to a run's time.
     with.sort();
     without.sort();
-    let (w, wo) = (with[4], without[4]);
+    let (w, wo) = (with[0], without[0]);
     let per = (w.saturating_sub(wo)).as_secs_f64() * 1e6 / 10_000.0;
     let rise = (w.as_secs_f64() / wo.as_secs_f64() - 1.0) * 100.0;
     println!(

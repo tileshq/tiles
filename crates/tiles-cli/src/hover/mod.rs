@@ -449,10 +449,11 @@ impl Hover {
         pipe.hover(None);
     }
 
-    /// The pointer moved onto screen cell (`col`, `row`), its report read
-    /// at `at`: the bubble for the mark there is asked of the drawing
-    /// thread, and the one shown goes where no card that answers is there.
-    pub fn pointer(&mut self, pipe: &mut Pipe, col: u16, row: u16, at: Instant) {
+    /// The pointer moved onto screen cell (`col`, `row`): the bubble for
+    /// the mark there is asked of the drawing thread, stamped with `at`,
+    /// the clock read only then, and the one shown goes where no card that
+    /// answers is there.
+    pub fn pointer(&mut self, pipe: &mut Pipe, col: u16, row: u16, at: impl FnOnce() -> Instant) {
         let epoch = pipe.hover_epoch();
         let band = pipe.shown().and_then(|f| {
             f.bands
@@ -516,7 +517,7 @@ impl Hover {
             seq: self.seq,
             band,
             epoch,
-            at,
+            at: at(),
         }));
     }
 
