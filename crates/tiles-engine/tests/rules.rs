@@ -654,7 +654,7 @@ fn dots(s: &Scene) -> Vec<(f32, f64)> {
             let value: f64 = tip
                 .rsplit(' ')
                 .next()
-                .and_then(|v| v.parse().ok())
+                .and_then(|v| v.replace('\u{2212}', "-").parse().ok())
                 .unwrap_or_else(|| panic!("a tip ending in its value: {tip:?}"));
             (cx, value)
         })
@@ -662,7 +662,7 @@ fn dots(s: &Scene) -> Vec<(f32, f64)> {
 }
 
 #[test]
-fn m10_a_dot_plot_sets_each_dot_from_zero() {
+fn m2_a_dot_plot_sets_each_dot_from_zero() {
     // A dot's distance along the row reads as its value, so two hours sit
     // half as far along as four: the scale starts at zero.
     for width in [640.0, 432.0] {
@@ -683,11 +683,321 @@ fn m10_a_dot_plot_sets_each_dot_from_zero() {
         for (cx, v) in dots {
             assert!(
                 (cx - s.plot.left - f32_of(v) * k).abs() < 0.5,
-                "M10 at {width} px: the dot for {v} sits {} px along, not {} (its share of {top}'s)",
+                "M2 at {width} px: the dot for {v} sits {} px along, not {} (its share of {top}'s)",
                 cx - s.plot.left,
                 f32_of(v) * k
             );
         }
+    }
+}
+
+/// The dot-plot fixture far from zero (temperatures), with its rows
+/// replaced by `rows` of (name, value) and the first named.
+fn dot_plot_of(rows: &[(&str, f64)]) -> serde_json::Value {
+    let mut v = fixture("dot-plot-far");
+    v["data"]["rows"] = rows
+        .iter()
+        .map(|(name, value)| serde_json::json!({ "ward": name, "temperature": value }))
+        .collect();
+    v["highlight"] = serde_json::json!([rows[0].0]);
+    v["title"] = format!("{} leads the rows", rows[0].0).into();
+    v
+}
+
+/// Mean ratings out of five, every one well above zero.
+fn ratings() -> serde_json::Value {
+    let mut v = dot_plot_of(&[
+        ("Search", 4.8),
+        ("Checkout", 4.6),
+        ("Orders", 4.5),
+        ("Account", 4.3),
+        ("Help", 4.1),
+    ]);
+    v["subtitle"] = "Mean rating out of 5".into();
+    v
+}
+
+/// Dot plots whose values all sit well above zero: the temperatures
+/// fixture, ratings, and temperatures with long ward names, whose tracks
+/// start far enough in that the line under them moves left on a narrow
+/// card.
+fn far_from_zero() -> Vec<(&'static str, serde_json::Value)> {
+    vec![
+        ("temperatures", fixture("dot-plot-far")),
+        ("ratings", ratings()),
+        (
+            "long names",
+            dot_plot_of(&[
+                ("Cardiac surgery recovery", 37.9),
+                ("Paediatric intensive care", 37.2),
+                ("Orthopaedic day surgery", 36.9),
+                ("Maternity and neonatal", 36.4),
+            ]),
+        ),
+    ]
+}
+
+/// Every width a card is drawn at, 8 px apart.
+fn card_widths() -> impl Iterator<Item = f32> {
+    std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+        .take_while(|w| *w <= 1280.0)
+}
+
+/// The scene of a dot plot at `width`.
+fn dot_scene(v: &serde_json::Value, width: f32) -> Scene {
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine()
+        .scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+        .unwrap()
+}
+
+/// The texts of a dot plot that say its scale does not start at zero.
+fn not_zero_lines(s: &Scene) -> Vec<&Item> {
+    s.items
+        .iter()
+        .filter(|i| i.text().is_some_and(|t| t.contains("not zero")))
+        .collect()
+}
+
+/// The value a dot plot's scale starts at, read back from where its
+/// lowest and highest dots sit along the plot, and the pixels a unit takes.
+fn dot_scale(s: &Scene) -> (f64, f64) {
+    let dots = dots(s);
+    let low = dots
+        .iter()
+        .copied()
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let high = dots
+        .iter()
+        .copied()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let k = f64::from(high.0 - low.0) / (high.1 - low.1);
+    (low.1 - f64::from(low.0 - s.plot.left) / k, k)
+}
+
+/// A dot plot whose values all sit well above zero, as temperatures and
+/// ratings do, starts its scale near them, so its dots spread across their
+/// rows rather than bunching at the far end; each dot still sits on one
+/// straight scale from that start (M2).
+#[test]
+#[allow(clippy::float_cmp)] // The least value is one of the values.
+fn m2_a_dot_plot_far_from_zero_starts_near_its_values() {
+    for (name, v) in far_from_zero() {
+        for width in card_widths() {
+            let s = dot_scene(&v, width);
+            let (lo, k) = dot_scale(&s);
+            let w = f64::from(s.plot.width());
+            let dots = dots(&s);
+            let min = dots.iter().map(|d| d.1).fold(f64::INFINITY, f64::min);
+            assert!(
+                lo > 0.0 && lo <= min + 1e-6,
+                "M2 {name} at {width} px: the scale starts at {lo}, not near its least value {min}"
+            );
+            for &(cx, value) in &dots {
+                let share = f64::from(cx - s.plot.left) / w;
+                assert!(
+                    (f64::from(cx - s.plot.left) - (value - lo) * k).abs() < 0.5,
+                    "M2 {name} at {width} px: the dot for {value} is off the scale from {lo}"
+                );
+                if value == min {
+                    assert!(
+                        share <= 0.25,
+                        "M2 {name} at {width} px: the least dot sits {share:.3} along, bunched at the far end"
+                    );
+                }
+            }
+            let top = dots.iter().map(|d| d.0).fold(f32::MIN, f32::max);
+            let share = f64::from(top - s.plot.left) / w;
+            assert!(
+                share >= 0.75,
+                "M2 {name} at {width} px: the greatest dot sits only {share:.3} along"
+            );
+        }
+    }
+}
+
+/// A dot plot whose scale starts near its values says so under its rows,
+/// once, in muted text: `Scale starts at <n>, not zero`, where n is the
+/// value at the start of its tracks. It starts where the tracks start,
+/// under the point it names, moving left only as far as it needs to stay
+/// inside the card's text inset (M2).
+#[test]
+#[allow(clippy::float_cmp)] // The line is set at the tracks' own x.
+fn m2_a_dot_plot_far_from_zero_says_where_its_scale_starts() {
+    let e = engine();
+    let card = &e.tokens().card;
+    let inset = card.border + card.padding;
+    let mut moved = 0;
+    for (name, v) in far_from_zero() {
+        for width in card_widths() {
+            let s = dot_scene(&v, width);
+            let lines = not_zero_lines(&s);
+            assert_eq!(
+                lines.len(),
+                1,
+                "M2 {name} at {width} px: one line says the scale does not start at zero"
+            );
+            let line = lines[0];
+            let text = line.text().unwrap();
+            let Shape::Text { x, anchor, .. } = &line.shape else {
+                unreachable!()
+            };
+            assert_eq!(line.part, Part::AxisLabel, "M2 {name} at {width} px");
+            assert_eq!(line.emphasis, Emphasis::Muted, "M2 {name} at {width} px");
+            assert_eq!(*anchor, Anchor::Start, "M2 {name} at {width} px");
+            let start: f64 = text
+                .strip_prefix("Scale starts at ")
+                .and_then(|t| t.strip_suffix(", not zero"))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("M2 {name} at {width} px: {text:?}"));
+            let (lo, per) = dot_scale(&s);
+            assert!(
+                ((start - lo) * per).abs() < 0.5,
+                "M2 {name} at {width} px: {text:?}, but the tracks start at {lo}"
+            );
+            let b = text_box(&e, line);
+            assert!(
+                b.top >= s.plot.bottom,
+                "M2 {name} at {width} px: {text:?} sits above the last row"
+            );
+            assert!(
+                b.bottom <= s.card.bottom - inset,
+                "M2 {name} at {width} px: {text:?} runs off the card's foot"
+            );
+            let (from, to) = (s.card.left + inset, s.card.right - inset);
+            assert!(
+                b.left >= from - 0.01 && b.right <= to + 0.01,
+                "M2 {name} at {width} px: {text:?} runs past the card's text inset"
+            );
+            if s.plot.left + b.width() <= to {
+                assert_eq!(
+                    *x, s.plot.left,
+                    "M2 {name} at {width} px: {text:?} starts where the tracks do"
+                );
+            } else {
+                moved += 1;
+                assert!(
+                    (b.right - to).abs() < 0.01,
+                    "M2 {name} at {width} px: {text:?} moves left only as far as the edge needs"
+                );
+            }
+        }
+    }
+    assert!(moved > 0, "some narrow card moves the line left");
+    // On a lone card and a narrow one.
+    for width in [640.0, 432.0] {
+        let s = dot_scene(&fixture("dot-plot-far"), width);
+        let line = not_zero_lines(&s)[0];
+        assert_eq!(line.text(), Some("Scale starts at 36.2, not zero"));
+        let Shape::Text { x, .. } = &line.shape else {
+            unreachable!()
+        };
+        assert_eq!(*x, s.plot.left, "M2 at {width} px");
+        let s = dot_scene(&ratings(), width);
+        assert_eq!(
+            not_zero_lines(&s)[0].text(),
+            Some("Scale starts at 4.0, not zero"),
+            "M2 at {width} px"
+        );
+    }
+}
+
+/// A dot plot keeps its scale at zero unless it has two different values
+/// that all sit well above zero, the smallest more than half the largest:
+/// the fixture, one row, rows across zero or below it, equal rows, and
+/// rows whose smallest is exactly half the largest all draw from zero and
+/// write no line about it, while one just past half starts near its
+/// values. The card grows by that line alone (M2).
+#[test]
+fn m2_a_dot_plot_keeps_zero_unless_every_value_sits_well_above_it() {
+    use tiles_engine::scale::nice;
+    let zero = [
+        ("fixture", fixture("dot-plot")),
+        (
+            "across zero",
+            dot_plot_of(&[("Ward 1", 5.0), ("Ward 2", -2.0)]),
+        ),
+        ("half", dot_plot_of(&[("Ward 1", 6.0), ("Ward 2", 3.0)])),
+        ("equal", dot_plot_of(&[("Ward 1", 5.0), ("Ward 2", 5.0)])),
+        ("one", dot_plot_of(&[("Ward 1", 37.2)])),
+        (
+            "below zero",
+            dot_plot_of(&[("Ward 1", -15.0), ("Ward 2", -20.0)]),
+        ),
+        (
+            "from zero",
+            dot_plot_of(&[("Ward 1", 4.0), ("Ward 2", 0.0)]),
+        ),
+    ];
+    let near = [
+        (
+            "past half",
+            dot_plot_of(&[("Ward 1", 6.0), ("Ward 2", 3.01)]),
+        ),
+        ("temperatures", fixture("dot-plot-far")),
+    ];
+    for width in [tiles_engine::MIN_WIDTH, 432.0, 640.0] {
+        for (name, v, from_zero) in zero
+            .iter()
+            .map(|(n, v)| (n, v, true))
+            .chain(near.iter().map(|(n, v)| (n, v, false)))
+        {
+            let s = dot_scene(v, width);
+            let dots = dots(&s);
+            let values = dots.iter().map(|d| d.1);
+            let (min, max) = (
+                values.clone().fold(f64::INFINITY, f64::min),
+                values.fold(f64::NEG_INFINITY, f64::max),
+            );
+            let (lo, hi) = if from_zero {
+                nice(min.min(0.0), max.max(0.0), 10.0)
+            } else {
+                nice(min, max, 10.0)
+            };
+            for (cx, value) in dots {
+                #[allow(clippy::cast_possible_truncation)] // A share of the plot.
+                let at = s.plot.left + s.plot.width() * ((value - lo) / (hi - lo)) as f32;
+                assert!(
+                    (cx - at).abs() < 0.5,
+                    "M2 {name} at {width} px: the dot for {value} sits at {cx}, not {at} on {lo} to {hi}"
+                );
+            }
+            assert_eq!(
+                not_zero_lines(&s).len(),
+                usize::from(!from_zero),
+                "M2 {name} at {width} px: a line under the rows only where the scale leaves zero"
+            );
+        }
+        // The worst cases, one row and rows across zero, whose tips write
+        // their values compact.
+        for name in ["dot-plot-one-row", "dot-plot-worst"] {
+            let s = dot_scene(&worst_case(name), width);
+            assert!(not_zero_lines(&s).is_empty(), "M2 {name} at {width} px");
+        }
+        // Moving the fixture's values far from zero adds that line's height
+        // and nothing else.
+        let mut far = fixture("dot-plot");
+        for row in far["data"]["rows"].as_array_mut().unwrap() {
+            row["hours"] = (row["hours"].as_f64().unwrap() + 100.0).into();
+        }
+        let (a, b) = (
+            dot_scene(&fixture("dot-plot"), width),
+            dot_scene(&far, width),
+        );
+        let ls = engine().tokens().text.label_size;
+        assert!(
+            (b.height - a.height - (4.0 + ls)).abs() < 0.01,
+            "M2 at {width} px: the line takes {} px",
+            b.height - a.height
+        );
     }
 }
 
@@ -18460,6 +18770,7 @@ fn a_dot_plots_row_rule_keeps_clear_of_its_values() {
     let e = engine();
     for (name, v) in [
         ("dot-plot", fixture("dot-plot")),
+        ("dot-plot-far", fixture("dot-plot-far")),
         ("dot-plot-worst", worst_case("dot-plot-worst")),
         ("dot-plot-one-row", worst_case("dot-plot-one-row")),
     ] {

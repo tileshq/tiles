@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "form": "dot-plot",
+  "title": "Ward 4 runs the warmest of the four wards",
+  "claim": {
+    "kind": "distribution",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "ward",
+    "y": "temperature"
+  },
+  "subtitle": "Mean patient temperature, °C",
+  "highlight": [
+    "Ward 4"
+  ],
+  "data": {
+    "rows": [
+      {
+        "ward": "Ward 1",
+        "temperature": 36.9
+      },
+      {
+        "ward": "Ward 2",
+        "temperature": 36.4
+      },
+      {
+        "ward": "Ward 3",
+        "temperature": 37.2
+      },
+      {
+        "ward": "Ward 4",
+        "temperature": 37.9
+      }
+    ]
+  }
+}

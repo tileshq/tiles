@@ -1,6 +1,6 @@
 {
   "name": "dot-plot",
-  "summary": "Ranked dots on faint tracks, measured from zero, for comparing amounts.",
+  "summary": "Ranked dots on faint tracks, measured from zero for comparing amounts, or from near the values, with a line saying so, when every value sits well above zero, such as temperatures or ratings.",
   "layout": "dots",
   "width": { "min": 44, "max": 72, "per_label_char": 1.2 },
   "roles": [

@@ -326,6 +326,33 @@ fn a_narrow_dot_plot_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A dot plot whose values all sit well above zero, temperatures, at the
+/// default width and at 432 px, a narrow card's: its scale starts near its
+/// values and a line under its rows says where, in every theme, at scale 1.
+#[test]
+fn a_dot_plot_far_from_zero_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("dot-plot-far"))
+        .expect("dot-plot-far fixture should parse");
+    for &theme in Theme::all() {
+        for (width, name) in [
+            (Options::default().width, "dot-plot-far"),
+            (432.0, "dot-plot-far-432"),
+        ] {
+            let opts = Options {
+                width,
+                theme,
+                ..Options::default()
+            };
+            let scene = engine
+                .scene(&intent, &opts)
+                .expect("the dot plot should lay out");
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]

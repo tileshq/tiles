@@ -5,7 +5,7 @@ use tiles_intent::IntentError;
 
 use super::{Cells, Ctx, MIDDLE, PAD, TOP, cells, f};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, points, ticks};
+use crate::scale::{Linear, from_zero, nice, points, ticks};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
 
 /// Most panels the form draws.
@@ -69,11 +69,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
     let name_style = ls.with_weight(600);
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let from = if min >= 0.0 && min <= max / 2.0 {
-        0.0
-    } else {
-        min
-    };
+    let from = if from_zero(min, max) { 0.0 } else { min };
     let (lo, hi) = nice(from, max, TICKS);
     let value_ticks = ticks(lo, hi, TICKS);
     let tf = c.tick_format(&value_ticks, true);

@@ -6,7 +6,7 @@ use tiles_intent::{Cell, Intent, IntentError, MAX_MAGNITUDE, too_large};
 use super::periods::{instant, time_ticks, written};
 use super::{Ctx, LABEL_GAP, LABEL_SHARE, MIDDLE, PAD, Under, f};
 use crate::format::NumberFormat;
-use crate::scale::{Band, Linear, nice, ticks};
+use crate::scale::{Band, Linear, from_zero, nice, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Ticks on the timeline's axis, as the plan's mockups draw them, and the
@@ -336,11 +336,7 @@ pub(super) fn timeline(c: &mut Ctx) -> f32 {
             (min - 3600.0, max + 3600.0)
         }
     } else {
-        let from = if min >= 0.0 && min <= max / 2.0 {
-            0.0
-        } else {
-            min
-        };
+        let from = if from_zero(min, max) { 0.0 } else { min };
         nice(from, max, TIMELINE_TICKS)
     };
     let tf = c.tick_format(&ticks(lo, hi, TIMELINE_TICKS), true);

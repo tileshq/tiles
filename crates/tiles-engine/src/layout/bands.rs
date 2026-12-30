@@ -4,7 +4,7 @@ use skia_safe::Rect;
 
 use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, symbol_radius};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, ticks};
+use crate::scale::{Linear, from_zero, nice, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// The plot height, as the gallery's range bands set it.
@@ -88,11 +88,7 @@ pub(super) fn bands(c: &mut Ctx) -> f32 {
         .collect();
     let min = all.iter().copied().fold(f64::INFINITY, f64::min);
     let max = all.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let from = if min >= 0.0 && min <= max / 2.0 {
-        0.0
-    } else {
-        min
-    };
+    let from = if from_zero(min, max) { 0.0 } else { min };
     let (lo, hi) = nice(from, max, TICKS);
     let value_ticks = ticks(lo, hi, TICKS);
     let tf = c.tick_format(&value_ticks, true);

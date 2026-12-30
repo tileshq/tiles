@@ -4,7 +4,7 @@ use skia_safe::Rect;
 
 use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, symbol_radius};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, ticks};
+use crate::scale::{Linear, from_zero, nice, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// The box plot's plot height, as the gallery's box plot sets it.
@@ -135,11 +135,7 @@ pub(super) fn boxes(c: &mut Ctx) -> f32 {
     let max = all.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // Times and counts read from zero, as the gallery's days to close do,
     // unless the values sit far from it.
-    let from = if min >= 0.0 && min <= max / 2.0 {
-        0.0
-    } else {
-        min
-    };
+    let from = if from_zero(min, max) { 0.0 } else { min };
     let (lo, hi) = nice(from, max, TICKS);
     let value_ticks = ticks(lo, hi, TICKS);
     let tf = c.tick_format(&value_ticks, true);
