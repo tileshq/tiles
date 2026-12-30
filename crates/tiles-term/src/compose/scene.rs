@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::ahead::{self as made_ahead, Anchor, Due, Lay, Refuse};
+use super::ahead::{self as made_ahead, Anchor, Due, Lay, Near, Refuse};
 use super::frame::{Block, Card, Look, Row, Show, boxed_at, is_box};
 use super::predict::{self, Plan};
 use super::region;
@@ -824,9 +824,11 @@ pub struct Scene {
     expected: VecDeque<CardId>,
     /// Whether a card's place is made when its tool returns (ADR-238).
     ahead_on: bool,
-    /// Cards whose tool returned and whose block is not yet whole, oldest
-    /// first: the first has its place made ahead.
-    dues: VecDeque<CardId>,
+    /// Cards whose tool returned and whose block is not yet whole, in the
+    /// order their tools returned, each with its place made ahead under the
+    /// one before it; with the lines each stands under since the agent's
+    /// turn ended with no block, and since when.
+    dues: VecDeque<(CardId, Option<(Anchor, Duration)>)>,
     /// The agent's row under each row of the grid made ahead; empty when
     /// the agent's own grid was arranged.
     made: Vec<Option<u16>>,
@@ -834,9 +836,12 @@ pub struct Scene {
     lay: Option<Lay>,
     /// Cards whose place could not be made ahead, already in the trace.
     ahead_refused: VecDeque<CardId>,
-    /// The lines the first due card stands under since the agent's turn
-    /// ended with no block, and since when.
-    anchor: Option<(Anchor, Duration)>,
+    /// The line the conversation ended with when a place was last made
+    /// with the agent's view at its end.
+    at_end: Option<Anchor>,
+    /// The person wheeled the agent's view while a card was due, and the
+    /// line [`Scene::at_end`] names has not been on it since.
+    ahead_wheeled: bool,
     /// Since when rows that are only blank are held back.
     opening: Option<Duration>,
     /// A plan not yet borne out by the block's growth: its id, and the rows
@@ -942,7 +947,8 @@ impl Default for Scene {
             made: Vec::new(),
             lay: None,
             ahead_refused: VecDeque::new(),
-            anchor: None,
+            at_end: None,
+            ahead_wheeled: false,
             opening: None,
             trial: None,
             refused: None,
@@ -1222,6 +1228,7 @@ impl Scene {
     /// view shows at once ([`FOLLOWS`]).
     pub fn wheel(&mut self, now: Duration) {
         self.wheel = Some(now);
+        self.ahead_wheeled |= !self.dues.is_empty();
     }
 
     /// Whether the last frame held lines under a block that has just ended
@@ -1237,8 +1244,11 @@ impl Scene {
     pub fn expect(&mut self, card: CardId) {
         if !self.entered.contains(&card) {
             remember(&mut self.expected, card);
-            if self.ahead_on && !self.dues.contains(&card) {
-                remember(&mut self.dues, card);
+            if self.ahead_on && self.dues.iter().all(|(c, _)| *c != card) {
+                if self.dues.len() >= REMEMBERED {
+                    self.dues.pop_front();
+                }
+                self.dues.push_back((card, None));
             }
         }
     }
@@ -1254,10 +1264,11 @@ impl Scene {
 
     /// The grid to read in place of the agent's `grid`, whose conversation
     /// ends left of `edge`: the agent's rows as they will stand once the
-    /// block of the oldest card whose tool returned is whole, its rows to
-    /// come as tokens (ADR-238). `None` for the agent's own: no card is
-    /// due, its block is whole, or where it will stand can not be told.
-    /// `card` finds a card by its id as typed.
+    /// blocks of the cards whose tools returned are whole, their rows to
+    /// come as tokens, each card's under the one before it in the order
+    /// their tools returned (ADR-238). `None` for the agent's own: no card
+    /// is due, or where the first will stand can not be told. `card` finds
+    /// a card by its id as typed.
     pub fn make_ahead(
         &mut self,
         grid: &Grid,
@@ -1267,15 +1278,33 @@ impl Scene {
     ) -> Option<Grid> {
         self.made.clear();
         if !self.ahead_on || self.dues.is_empty() {
+            self.ahead_wheeled = false;
+            self.at_end = None;
             return None;
         }
+        // The person wheeled the agent's view: until the line the
+        // conversation ended with is on it again, the view's last line is
+        // not the conversation's end.
+        let back = self
+            .at_end
+            .as_ref()
+            .is_none_or(|end| made_ahead::shows(grid, edge, end));
+        if back && !follows(self.wheel, now) {
+            self.ahead_wheeled = false;
+        }
+        if !self.ahead_wheeled {
+            self.at_end = made_ahead::end_of(grid, edge);
+        }
+        let wheeled = self.ahead_wheeled && !back;
         let look = super::frame::read(grid, edge, card);
         self.learn(grid, &look);
-        while let Some(&due) = self.dues.front() {
+        let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
+        let mut after = None;
+        let mut i = 0;
+        while let Some((due, kept)) = self.dues.get(i).cloned() {
             let id = format!("{due:06x}");
             let Some(found) = card(&id) else {
-                self.dues.pop_front();
-                self.anchor = None;
+                self.dues.remove(i);
                 continue;
             };
             let due = Due {
@@ -1283,38 +1312,67 @@ impl Scene {
                 id,
                 rows: found.rows,
             };
-            let anchor = self
-                .anchor
+            let anchor = kept
                 .as_ref()
-                .filter(|(_, since)| now >= *since + TURN_IDLE);
-            match made_ahead::make(grid, &look, edge, &due, (self.lay, anchor.map(|(a, _)| a))) {
-                Ok(Some(made)) => {
+                .filter(|(_, since)| now >= *since + TURN_IDLE)
+                .map(|(a, _)| a);
+            let anchored = anchor.is_some();
+            let near = Near {
+                lay: self.lay,
+                anchor,
+                after,
+                wheeled,
+            };
+            let made_look;
+            let (on, on_look) = match &made {
+                Some((g, _)) => {
+                    made_look = super::frame::read(g, edge, card);
+                    (g, &made_look)
+                }
+                None => (grid, &look),
+            };
+            match made_ahead::make(on, on_look, edge, &due, near) {
+                Ok(Some(m)) => {
                     // The agent's turn ended with no block: once it has
-                    // stood so for [`TURN_IDLE`], the card stays under the line
-                    // it stands under (decision D1 of ADR-238).
-                    match (made.ended, &self.anchor) {
-                        (Some(ended), Some((kept, _))) if ended == *kept || anchor.is_some() => {}
-                        (Some(ended), _) => self.anchor = Some((ended, now)),
-                        (None, _) if anchor.is_none() => self.anchor = None,
-                        (None, _) => {}
-                    }
-                    self.made = made.order;
-                    return Some(made.grid);
+                    // stood so for [`TURN_IDLE`], the card stays under the
+                    // line it stands under (decision D1 of ADR-238).
+                    let kept = match (m.ended, kept) {
+                        (Some(ended), Some((was, since))) if ended == was || anchored => {
+                            Some((was, since))
+                        }
+                        (Some(ended), _) => Some((ended, now)),
+                        (None, _) if !anchored => None,
+                        (None, kept) => kept,
+                    };
+                    self.dues[i].1 = kept;
+                    after = m.end;
+                    let order = match made.take() {
+                        None => m.order,
+                        Some((_, before)) => m
+                            .order
+                            .iter()
+                            .map(|r| r.and_then(|r| before.get(usize::from(r)).copied().flatten()))
+                            .collect(),
+                    };
+                    made = Some((m.grid, order));
+                    i += 1;
                 }
                 Ok(None) | Err(Refuse::Gone) => {
-                    self.dues.pop_front();
-                    self.anchor = None;
+                    self.dues.remove(i);
                 }
+                Err(Refuse::Away) => break,
                 Err(why) => {
                     if !self.ahead_refused.contains(&due.card) {
                         remember(&mut self.ahead_refused, due.card);
                         self.note(why.name());
                     }
-                    return None;
+                    break;
                 }
             }
         }
-        None
+        let (grid, order) = made?;
+        self.made = order;
+        Some(grid)
     }
 
     /// How the agent laid out the block typed from its first row on

@@ -19,14 +19,25 @@
 //!   screen, with a line of the agent's off the row the agent has it on:
 //!   the conversation Tiles moved ahead not where the agent put it;
 //! - the frames on which the card moves and the line of the conversation
-//!   over it does not, or by other rows: a card that jumps.
+//!   over it does not, or by other rows: a card that jumps;
+//! - the frames, before its block is typed whole, on which the line over it
+//!   is one that stood over the line it first stood under: a card out of
+//!   its place, as under the last line of a view wheeled up.
+//!
+//! Scripted `OpenCode` sessions add what no recording has: two chart tools
+//! that return in one turn, a turn that ends with no block before the next
+//! chart, and the person wheeling the view between a tool's return and its
+//! block.
 //!
 //! `TILES_ARRIVE_TABLE=1` prints the measures as a table; `TILES_ARRIVE_LOGS`
 //! adds recorded sessions from outside the tree, `harness=path` separated by
 //! `:`.
 
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::time::Duration;
+
+use tiles_term::block;
 
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
@@ -172,6 +183,12 @@ struct Arrival {
     /// Frames on which it covered a line of text.
     over: usize,
     first_over: Option<String>,
+    /// The line it first stood under, and the agent's lines then.
+    stood: Option<(String, HashSet<String>)>,
+    /// Frames, before its block is typed whole, on which it stood under
+    /// one of those lines over that one.
+    astray: usize,
+    first_astray: Option<String>,
 }
 
 impl Arrival {
@@ -324,6 +341,9 @@ impl Arrival {
             first_drift: None,
             over: 0,
             first_over: None,
+            stood: None,
+            astray: 0,
+            first_astray: None,
         }
     }
 
@@ -357,6 +377,31 @@ impl Arrival {
             self.drift += 1;
             self.first_drift
                 .get_or_insert_with(|| format!("{} ms: {d}", now.as_millis()));
+        }
+    }
+
+    /// The conversation only grows under a card: the line over it at `now`,
+    /// `over`, is the one it first stood under or one written since, until
+    /// its block is typed whole on the `agent`'s screen.
+    fn stands(&mut self, agent: &vt100::Parser, over: Option<&str>, now: Duration) {
+        let typed = token_rows(agent, self.card)
+            .values()
+            .any(|n| *n == self.rows);
+        let Some(l) = over.filter(|_| !typed) else {
+            return;
+        };
+        match &self.stood {
+            None => {
+                let lines = talk(agent).into_iter().collect();
+                self.stood = Some((l.to_owned(), lines));
+            }
+            Some((first, lines)) if l != first && lines.contains(l) => {
+                self.astray += 1;
+                self.first_astray.get_or_insert_with(|| {
+                    format!("{} ms: under {l:?}, first under {first:?}", now.as_millis())
+                });
+            }
+            Some(_) => {}
         }
     }
 
@@ -629,6 +674,7 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
+            a.stands(&self.agent, anchor.as_ref().map(|(l, _)| l.as_str()), now);
             a.place = Some((head, anchor, between));
             if let Some(line) = &covered {
                 a.over += 1;
@@ -759,6 +805,8 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
                 lab.agent.process(b);
                 let _ = lab.pipe.feed(b, *at);
             }
+            // The agent asked for the mouse: the person's wheel is its own.
+            Rec::In(b) if wheel(b) => lab.pipe.wheel(*at),
             _ => {}
         }
     }
@@ -768,6 +816,254 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
         a.judge();
     }
     lab.arrivals
+}
+
+/// Whether `input` holds a wheel report, up or down.
+fn wheel(input: &[u8]) -> bool {
+    input
+        .windows(6)
+        .any(|w| w == b"\x1b[<64;" || w == b"\x1b[<65;")
+}
+
+/// A record of a scripted session.
+enum Made {
+    Out(Vec<u8>),
+    In(&'static [u8]),
+    Card(CardId, u16),
+}
+
+/// A scripted `OpenCode` session in a window of [`TALL`] rows and [`WIDE`]
+/// columns, drawn as `OpenCode` draws its screen: the conversation's last
+/// lines over its input box, the whole screen in one synchronized update at
+/// each change; under the message it writes its line with its mark and
+/// agent, timed once the turn ends, and "esc interrupt" under the box while
+/// it works. The wheel moves its view three lines a notch, with no mark of
+/// it.
+struct Script {
+    recs: Vec<(u64, Made)>,
+    /// Milliseconds since the start.
+    at: u64,
+    lines: Vec<String>,
+    working: bool,
+    turns: u64,
+    /// Lines the view is up from the conversation's end.
+    scroll: usize,
+}
+
+const TALL: usize = 40;
+const WIDE: usize = 80;
+
+impl Script {
+    /// A long chat: six exchanges before, the last turn ended.
+    fn new() -> Self {
+        let mut s = Self {
+            recs: Vec::new(),
+            at: 100,
+            lines: Vec::new(),
+            working: false,
+            turns: 0,
+            scroll: 0,
+        };
+        for n in 1..=6 {
+            s.lines.push(format!("     > earlier question {n}"));
+            s.lines.push(String::new());
+            for k in 1..=4 {
+                s.lines
+                    .push(format!("     Earlier answer {n}, its line {k} of four."));
+            }
+            s.ended();
+        }
+        s.draw();
+        s
+    }
+
+    fn wait(&mut self, ms: u64) {
+        self.at += ms;
+    }
+
+    fn draw(&mut self) {
+        let mut all = self.lines.clone();
+        if self.working {
+            all.extend([String::new(), "     ▣  Build · scripted".into()]);
+        }
+        let end = all.len().saturating_sub(self.scroll);
+        let mut rows = all[end.saturating_sub(TALL - 7)..end].to_vec();
+        rows.resize(TALL - 6, String::new());
+        rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
+        rows.push(format!("  ╹{}", "▀".repeat(WIDE - 5)));
+        rows.push(if self.working { "   esc interrupt" } else { "" }.into());
+        rows.push(String::new());
+        let mut out = String::new();
+        if self.recs.is_empty() {
+            out.push_str("\x1b[?1049h");
+        }
+        out.push_str("\x1b[?2026h");
+        for (y, row) in rows.iter().enumerate() {
+            let _ = write!(out, "\x1b[{};1H\x1b[K{row}", y + 1);
+        }
+        let _ = write!(out, "\x1b[{};6H\x1b[?2026l", TALL - 3);
+        self.recs.push((self.at, Made::Out(out.into_bytes())));
+    }
+
+    /// The model writes `line`.
+    fn say(&mut self, line: &str) {
+        self.wait(40);
+        self.lines.push(String::new());
+        self.lines.push(format!("     {line}"));
+        self.draw();
+    }
+
+    /// The person asks `question`: the agent's turn begins.
+    fn ask(&mut self, question: &str) {
+        self.wait(300);
+        self.scroll = 0;
+        self.lines.push(String::new());
+        self.lines.push(format!("     > {question}"));
+        self.working = true;
+        self.draw();
+    }
+
+    /// The chart tool returned card `id` of `rows` rows.
+    fn card(&mut self, id: CardId, rows: u16) {
+        self.recs.push((self.at, Made::Card(id, rows)));
+    }
+
+    /// The model types card `id`'s block of `rows` rows, a row every 40 ms
+    /// after a blank row.
+    fn block(&mut self, id: CardId, rows: u16) {
+        self.wait(40);
+        self.lines.push(String::new());
+        self.draw();
+        for row in block::lines(&format!("{id:06x}"), rows, "", 60) {
+            self.wait(40);
+            self.lines.push(format!("     {}", row.trim_end()));
+            self.draw();
+        }
+    }
+
+    /// The agent's turn ends: its line under the message timed.
+    fn ended(&mut self) {
+        self.turns += 1;
+        self.working = false;
+        self.lines.push(String::new());
+        self.lines.push(format!(
+            "     ▣  Build · scripted · {}.{}s",
+            self.turns + 1,
+            self.turns
+        ));
+    }
+
+    fn end(&mut self) {
+        self.wait(40);
+        self.ended();
+        self.draw();
+    }
+
+    /// The person wheels `notches` up, or down when negative; the agent
+    /// moves its view 150 ms after each.
+    fn wheel(&mut self, notches: i32) {
+        for _ in 0..notches.unsigned_abs() {
+            let report: &'static [u8] = if notches > 0 {
+                b"\x1b[<64;34;17M"
+            } else {
+                b"\x1b[<65;34;17M"
+            };
+            self.recs.push((self.at, Made::In(report)));
+            self.wait(150);
+            let most = self.lines.len().saturating_sub(TALL - 7);
+            self.scroll = if notches > 0 {
+                (self.scroll + 3).min(most)
+            } else {
+                self.scroll.saturating_sub(3)
+            };
+            self.draw();
+            self.wait(180);
+        }
+    }
+
+    fn log(mut self) -> Vec<u8> {
+        self.wait(2000);
+        let mut bytes = Vec::new();
+        let mut w = log::Writer::new(&mut bytes).expect("a log");
+        let size = Rec::Resize {
+            rows: u16::try_from(TALL).unwrap_or(0),
+            cols: u16::try_from(WIDE).unwrap_or(0),
+        };
+        w.write(0, &size).expect("written");
+        for (ms, rec) in &self.recs {
+            let rec = match rec {
+                Made::Out(b) => Rec::Out(b),
+                Made::In(b) => Rec::In(b),
+                Made::Card(id, rows) => Rec::Card {
+                    id: *id,
+                    cols: 56,
+                    rows: *rows,
+                },
+            };
+            w.write(ms * 1000, &rec).expect("written");
+        }
+        w.write(self.at * 1000, &Rec::In(b"")).expect("written");
+        bytes
+    }
+}
+
+/// Two chart tools return in one turn, the one with the higher id first;
+/// the model then types both blocks.
+fn two_in_one_turn() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart 3 and 4");
+    s.say("Fetching both.");
+    s.card(0x00ee_0003, 12);
+    s.wait(30);
+    s.card(0x0000_0d04, 10);
+    s.wait(400);
+    s.say("Here are both charts.");
+    s.block(0x00ee_0003, 12);
+    s.say("And the second:");
+    s.block(0x0000_0d04, 10);
+    s.say("Both are above.");
+    s.end();
+    s.log()
+}
+
+/// A turn ends with no block, its card made; the next turn charts again.
+fn turn_without_block() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it");
+    s.say("Let me chart it.");
+    s.card(0x00b1_0001, 12);
+    s.wait(300);
+    s.say("I could not finish the chart.");
+    s.end();
+    s.wait(3000);
+    s.ask("chart the other one");
+    s.say("Here it is.");
+    s.card(0x00b1_0002, 10);
+    s.wait(300);
+    s.say("The chart:");
+    s.block(0x00b1_0002, 10);
+    s.say("Done.");
+    s.end();
+    s.log()
+}
+
+/// The person wheels the view up and back down between the tool's return
+/// and the block.
+fn wheeled_before_block() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00c1_0001, 12);
+    s.wait(300);
+    s.wheel(3);
+    s.wait(500);
+    s.wheel(-3);
+    s.wait(300);
+    s.say("The chart:");
+    s.block(0x00c1_0001, 12);
+    s.say("Done.");
+    s.end();
+    s.log()
 }
 
 /// A recorded session under `fixtures/compose/`.
@@ -795,6 +1091,23 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     ]
     .into_iter()
     .map(|(h, n)| (h, n.to_string(), fixture(n)))
+    .chain([
+        (
+            Harness::OpenCode,
+            "scripted/two-in-one-turn".to_string(),
+            two_in_one_turn(),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/turn-without-block".to_string(),
+            turn_without_block(),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/wheeled-before-block".to_string(),
+            wheeled_before_block(),
+        ),
+    ])
     .collect();
     if let Ok(only) = std::env::var("TILES_ARRIVE_ONLY") {
         out.retain(|(_, name, _)| name == &only);
@@ -829,12 +1142,12 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
     }
     if std::env::var("TILES_ARRIVE_TABLE").as_deref() == Ok("1") {
         println!(
-            "| session | model wait | card rows | record to whole | partial frames | over text | a line twice | off its row after settle | jumps |"
+            "| session | model wait | card rows | record to whole | partial frames | over text | a line twice | off its row after settle | jumps | out of place |"
         );
-        println!("|---|---|---|---|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|---|---|---|---|");
         for (name, slow, a) in &out {
             println!(
-                "| {name} | {} s | {} | {} | {} | {} | {} | {} | {} |",
+                "| {name} | {} s | {} | {} | {} | {} | {} | {} | {} | {} |",
                 slow.as_secs(),
                 a.rows,
                 a.to_whole()
@@ -844,6 +1157,7 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
                 a.twice,
                 a.drift,
                 a.jumps,
+                a.astray,
             );
         }
     }
@@ -986,5 +1300,28 @@ fn no_card_jumps() {
         "{} cards:\n{}",
         jumps.len(),
         jumps.join("\n")
+    );
+}
+
+#[test]
+fn no_card_stands_under_a_line_over_the_one_it_first_stood_under() {
+    let astray: Vec<String> = measured()
+        .into_iter()
+        .filter(|(_, _, a)| a.astray > 0)
+        .map(|(name, slow, a)| {
+            format!(
+                "{name} (model wait {} s): card {:06x} out of its place on {} frames, first at {}",
+                slow.as_secs(),
+                a.card,
+                a.astray,
+                a.first_astray.unwrap_or_default()
+            )
+        })
+        .collect();
+    assert!(
+        astray.is_empty(),
+        "{} cards:\n{}",
+        astray.len(),
+        astray.join("\n")
     );
 }

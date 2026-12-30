@@ -49,8 +49,6 @@ pub enum Refuse {
     /// No input box of a known shape: where the conversation ends can not
     /// be told.
     NoBox,
-    /// Another block is typed.
-    Two,
     /// The card is on the screen twice.
     Copy,
     /// The screen is too small for any of it.
@@ -58,6 +56,9 @@ pub enum Refuse {
     /// The line it stood under went off the screen's top: the card went
     /// with it.
     Gone,
+    /// The person wheeled the agent's view away from the line it stands
+    /// under: the card is off the view with it until that line is back.
+    Away,
 }
 
 impl Refuse {
@@ -67,10 +68,10 @@ impl Refuse {
         match self {
             Self::Scrolled => "ahead: scrolled",
             Self::NoBox => "ahead: no input box",
-            Self::Two => "ahead: two blocks",
             Self::Copy => "ahead: a copy",
             Self::Small => "ahead: a small screen",
             Self::Gone => "ahead: went off the top with its line",
+            Self::Away => "ahead: wheeled away with its line",
         }
     }
 }
@@ -83,8 +84,9 @@ pub struct Made {
     pub grid: Grid,
     /// The agent's row under each shown row; `None` for a row made ahead.
     pub order: Vec<Option<u16>>,
-    /// The screen row of the card's first row; negative when above.
-    pub top: i32,
+    /// The last row made ahead, the rows under the block among them: a
+    /// card due after this one goes under it. `None` when off the top.
+    pub end: Option<u16>,
     /// The lines the card stands under, where the agent's turn ended with
     /// no block: from then on it stands under them ([`make`]'s anchor).
     pub ended: Option<Anchor>,
@@ -94,6 +96,21 @@ pub struct Made {
 /// over that one, each trimmed: where it stays once the turn ended with no
 /// block (decision D1 of ADR-238).
 pub type Anchor = (String, String);
+
+/// Where a card stands besides its block's rows.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Near<'a> {
+    /// How the agent lays a block out, as its last block showed it.
+    pub lay: Option<Lay>,
+    /// The lines the card stands under since the agent's turn ended.
+    pub anchor: Option<&'a Anchor>,
+    /// The last row of the place made for the card due before it: it
+    /// goes under that.
+    pub after: Option<u16>,
+    /// The person wheeled the agent's view away from where the
+    /// conversation ends: the card stands under its own line or nowhere.
+    pub wheeled: bool,
+}
 
 /// What stands where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,6 +318,57 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
     None
 }
 
+/// The first row of the agent's input box, as its region or its shape
+/// tells.
+fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
+    region::input(grid)
+        .map(|(top, _)| top)
+        .or_else(|| box_top(grid, edge))
+}
+
+/// The row of the conversation's last line, `last` the last row of text
+/// over the agent's live lines: over `OpenCode`'s line under the message
+/// it writes, the block comes over it.
+fn text_end(grid: &Grid, last: u16, edge: u16) -> Option<u16> {
+    if footer(grid, last, edge) {
+        (0..last)
+            .rev()
+            .find(|y| !blank(grid, *y, edge) && !live_line(grid, *y, edge))
+    } else {
+        Some(last)
+    }
+}
+
+/// Whether `grid` holds as many cells as its size says and rows enough to
+/// make a place on.
+fn fits(grid: &Grid) -> bool {
+    grid.rows >= 6 && grid.cells.len() == usize::from(grid.rows) * usize::from(grid.cols)
+}
+
+/// The line the conversation on `grid` ends with, over the agent's live
+/// lines and its box, as an [`Anchor`]: `None` where that can not be told.
+#[must_use]
+pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
+    if !fits(grid) {
+        return None;
+    }
+    let edge = edge.min(grid.cols);
+    let top = box_of(grid, edge)?;
+    let (last, _) = conversation_end(grid, top, edge)?;
+    let end = text_end(grid, last, edge)?;
+    Some(anchor_of(grid, end, edge))
+}
+
+/// Whether `anchor`'s lines stand over the agent's box on `grid`.
+#[must_use]
+pub fn shows(grid: &Grid, edge: u16, anchor: &Anchor) -> bool {
+    if !fits(grid) {
+        return false;
+    }
+    let edge = edge.min(grid.cols);
+    box_of(grid, edge).is_some_and(|top| anchored(grid, top, edge, anchor).is_some())
+}
+
 /// The row of a `tiles` fence the model opened with nothing in it yet,
 /// when row `end` shuts it: at most a blank row between them.
 fn own_fence(grid: &Grid, end: u16, edge: u16) -> Option<u16> {
@@ -373,10 +441,9 @@ struct Place {
 }
 
 /// The grid `grid` will be once the block of `due` is whole: `look` is its
-/// rows, `edge` the conversation's last column, `lay` how the agent lays a
-/// block out where none of its blocks was seen yet, `anchor` the lines the
-/// card stands under since the agent's turn ended. `Ok(None)` when its
-/// block is whole already.
+/// rows, `edge` the conversation's last column, `near` where the card
+/// stands besides its block ([`Near`]). `Ok(None)` when its block is whole
+/// already.
 ///
 /// # Errors
 ///
@@ -386,10 +453,9 @@ pub fn make(
     look: &Look,
     edge: u16,
     due: &Due,
-    (lay, anchor): (Option<Lay>, Option<&Anchor>),
+    near: Near<'_>,
 ) -> Result<Option<Made>, Refuse> {
-    let cells = usize::from(grid.rows) * usize::from(grid.cols);
-    if grid.rows < 6 || grid.cells.len() != cells || look.rows.len() != usize::from(grid.rows) {
+    if !fits(grid) || look.rows.len() != usize::from(grid.rows) {
         return Err(Refuse::Small);
     }
     let edge = edge.min(grid.cols);
@@ -403,13 +469,6 @@ pub fn make(
         .collect();
     if pieces.iter().any(|b| b.ends()) {
         return Ok(None);
-    }
-    let others = look
-        .blocks
-        .iter()
-        .filter(|b| !b.ends() && b.card.is_none_or(|c| c.id != due.card));
-    if others.count() > 0 {
-        return Err(Refuse::Two);
     }
     let place = if let Some(b) = pieces.last() {
         if pieces.len() > 1 && pieces.iter().all(|p| p.y + p.count < grid.rows) {
@@ -428,15 +487,13 @@ pub fn make(
             room_from: None,
         }
     } else {
-        untyped(grid, edge, due, lay, anchor)?
+        untyped(grid, edge, due, near)?
     };
     let order = order(grid, edge, &place);
-    let token_at = order.iter().position(|f| matches!(f, From::Token(_)));
-    let card_top = match (token_at, &pieces.last()) {
-        (Some(i), Some(b)) => i32::try_from(i).unwrap_or(0) - i32::from(b.first + b.count),
-        (Some(i), None) => i32::try_from(i).unwrap_or(0),
-        (None, _) => -1,
-    };
+    let end = order
+        .iter()
+        .rposition(|f| !matches!(f, From::Live(_)))
+        .and_then(|y| u16::try_from(y).ok());
     let total = pieces.last().map_or(due.rows, |b| b.total);
     let ended = place.ended;
     let grid = build(grid, &order, (&place.id, total, place.col), edge);
@@ -450,41 +507,35 @@ pub fn make(
             })
             .collect(),
         grid,
-        top: card_top,
+        end,
     }))
 }
 
 /// Where the rows of `due`, none of whose block is typed, go: under the
 /// conversation's last line, or the line the card stood under when the
-/// agent's turn ended (`anchor`).
-fn untyped(
-    grid: &Grid,
-    edge: u16,
-    due: &Due,
-    lay: Option<Lay>,
-    anchor: Option<&Anchor>,
-) -> Result<Place, Refuse> {
-    let top = region::input(grid)
-        .map(|(top, _)| top)
-        .or_else(|| box_top(grid, edge))
-        .ok_or(Refuse::NoBox)?;
+/// agent's turn ended (`near.anchor`); under the place of the card due
+/// before it (`near.after`) in either case.
+fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, Refuse> {
+    let Near {
+        lay,
+        anchor,
+        after,
+        wheeled,
+    } = near;
+    let top = box_of(grid, edge).ok_or(Refuse::NoBox)?;
     let (last, _) = conversation_end(grid, top, edge).ok_or(Refuse::NoBox)?;
     let (end, room_from) = if let Some(anchor) = anchor {
         // The turn ended with no block: the card stays under the line it
         // stood under, wherever the conversation took it, the lines that
         // came since under it.
-        let end = anchored(grid, top, edge, anchor).ok_or(Refuse::Gone)?;
+        let gone = if wheeled { Refuse::Away } else { Refuse::Gone };
+        let end = anchored(grid, top, edge, anchor).ok_or(gone)?;
         (end, Some(last + 1))
-    } else if footer(grid, last, edge) {
-        // `OpenCode`'s line under the message it writes: the block comes
-        // over it.
-        let end = (0..last)
-            .rev()
-            .find(|y| !blank(grid, *y, edge) && !live_line(grid, *y, edge))
-            .ok_or(Refuse::NoBox)?;
-        (end, None)
+    } else if wheeled {
+        // The view's last line is not where the conversation ends.
+        return Err(Refuse::Away);
     } else {
-        (last, None)
+        (text_end(grid, last, edge).ok_or(Refuse::NoBox)?, None)
     };
     let shape = region::region(grid).map_or(Shape::OpenCode, |r| r.shape);
     let lay = lay.unwrap_or_else(|| lay_of(grid, top, shape, end));
@@ -543,7 +594,8 @@ fn untyped(
         });
     }
     // The fence that opens the block is typed: the rows go right under it.
-    let over = if anchor.is_none() && line.starts_with("```") {
+    // One that shuts a block over it is the conversation's.
+    let over = if anchor.is_none() && line.starts_with("```") && line != "```" {
         0
     } else {
         lay.over
@@ -552,7 +604,7 @@ fn untyped(
     rows.extend((1..=due.rows).map(From::Token));
     rows.extend(under);
     Ok(Place {
-        at: end + 1,
+        at: after.map_or(end, |a| end.max(a)) + 1,
         rows,
         skip: 0,
         id,
