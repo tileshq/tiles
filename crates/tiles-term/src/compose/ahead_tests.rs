@@ -1229,3 +1229,65 @@ fn a_card_due_while_the_view_is_up_waits_for_the_bottom() {
         .expect("made");
     stands_under(&made, "     Here it is.");
 }
+
+/// A block part typed, its rows seen, then the view held off the
+/// conversation's end for more than a second, by Tiles' own scroll or by
+/// the agent's own mark that its view is scrolled: back at the bottom, the
+/// card is still due and stands whole with its typed rows.
+#[test]
+fn a_view_held_off_the_end_keeps_a_typed_card_due() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let rule = "────────────────────────────────────────";
+    let mut lines = vec!["❯ chart it", "", "● Here is the chart.", "", "  tiles"];
+    let tokens: Vec<String> = (1..=2).map(|n| token(n, 4, 2)).collect();
+    lines.extend(tokens.iter().map(String::as_str));
+    lines.resize(12, "");
+    lines.extend([rule, "❯", rule]);
+    let typed = screen(40, &lines, 13);
+    let older: Vec<String> = (1..=15).map(|n| format!("  line {n}")).collect();
+    let older: Vec<&str> = older.iter().map(String::as_str).collect();
+    let mut scrolled = screen(40, &older, 14);
+    scrolled.up = 6;
+    let mut marked = older.clone();
+    marked[11] = "        Jump to bottom (ctrl+End) ↓";
+    let marked = screen(40, &marked, 14);
+    let at = |ms: u64| Duration::from_millis(ms);
+    for (name, away) in [("scrolled", &scrolled), ("marked", &marked)] {
+        let mut scene = Scene::default();
+        scene.ahead_cards(true);
+        scene.expect(CARD);
+        let mut card = |id: &str| {
+            (id == "a1b2c3").then_some(Card {
+                id: CARD,
+                cols: 30,
+                rows: 4,
+            })
+        };
+        let made = scene
+            .make_ahead(&typed, 40, &mut card, at(0))
+            .expect("made");
+        assert_eq!(token_rows(&made, "a1b2c3"), [5, 6, 7, 8], "{name}");
+        for ms in [100, 600, 1200, 1600] {
+            assert_eq!(
+                scene.make_ahead(away, 40, &mut card, at(ms)),
+                None,
+                "{name} {ms}"
+            );
+        }
+        let made = scene
+            .make_ahead(&typed, 40, &mut card, at(1700))
+            .expect(name);
+        let rows = text(&made, 40);
+        for n in 1..=4 {
+            assert_eq!(
+                rows[4 + usize::from(n)],
+                token(n, 4, 2),
+                "{name}: {rows:#?}"
+            );
+        }
+        assert_eq!(rows[12..], text(&typed, 40)[12..], "{name}");
+    }
+}
