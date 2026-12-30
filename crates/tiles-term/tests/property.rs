@@ -87,7 +87,13 @@ fn random_text_through_every_path_comes_out_plain() {
         assert!(line.chars().count() <= max.max(1), "seed {seed}");
         let lines = sanitize::lines(&s);
         assert!(lines.lines().all(plain), "seed {seed}: lines {lines:?}");
-        let values: Vec<String> = (0..rng.below(20)).map(|_| text(&mut rng, 40)).collect();
+        let values: Vec<fallback::Value> = (0..rng.below(20))
+            .map(|n| fallback::Value {
+                text: text(&mut rng, 40),
+                highlighted: n % 3 == 0,
+                series: (n % 2 == 0).then(|| format!("s{}", n % 4)),
+            })
+            .collect();
         for l in fallback::summary(&s, &values, &text(&mut rng, 40)) {
             assert!(plain(&l), "seed {seed}: summary {l:?}");
         }

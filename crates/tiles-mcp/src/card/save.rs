@@ -152,7 +152,7 @@ pub(super) fn save(
 fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
     let mut out = Vec::new();
     for face in faces {
-        let values: &[String] = if face.fetched.is_some() {
+        let values: &[tiles_term::fallback::Value] = if face.fetched.is_some() {
             &[]
         } else {
             &face.values
@@ -196,7 +196,7 @@ mod tests {
         Face {
             title: title.into(),
             form: "bar".into(),
-            values: values.iter().map(|v| (*v).to_string()).collect(),
+            values: values.iter().map(|v| (*v).into()).collect(),
             notes: Vec::new(),
             fetched: fetched.map(String::from),
         }

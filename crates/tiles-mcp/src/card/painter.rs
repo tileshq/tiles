@@ -76,8 +76,8 @@ impl EnginePainter {
             }
             other => other.map_err(refusal)?,
         };
-        let mut seen = std::collections::HashSet::new();
-        let mut values = Vec::new();
+        let mut seen = std::collections::HashMap::new();
+        let mut values: Vec<tiles_term::fallback::Value> = Vec::new();
         let hover = |i: &&tiles_engine::scene::Item| {
             matches!(
                 i.part,
@@ -87,15 +87,32 @@ impl EnginePainter {
         // A flow's last-stage node bar has a tip but no row (ADR-169), and no
         // other value states its count and share, so a flow lists it too.
         let listed = |i: &tiles_engine::scene::Item| i.datum.is_some() || scene.form == "flow";
+        let series = |i: &tiles_engine::scene::Item| {
+            let col = intent.column("series")?;
+            Some(intent.table.rows.get(i.datum?)?.get(col)?.label())
+        };
         for item in scene.items.iter().filter(hover) {
             if let Some(tip) = &item.tip
                 && listed(item)
-                && seen.insert((item.datum, tip.clone()))
             {
-                values.push(tip.replace('\n', " · "));
+                // A mark and its hover box give one value, highlighted
+                // where either is.
+                let at = *seen.entry((item.datum, tip.clone())).or_insert_with(|| {
+                    values.push(tiles_term::fallback::Value {
+                        text: tip.replace('\n', " · "),
+                        highlighted: false,
+                        series: series(item),
+                    });
+                    values.len() - 1
+                });
+                values[at].highlighted |= item.highlighted;
             }
         }
-        values.dedup();
+        values.dedup_by(|next, kept| {
+            let same = next.text == kept.text;
+            kept.highlighted |= same && next.highlighted;
+            same
+        });
         let face = Face {
             title: intent.title.clone(),
             form: scene.form.clone(),

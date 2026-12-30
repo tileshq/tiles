@@ -5,15 +5,64 @@
 /// Most value lines shown before the rest are counted.
 pub const MAX_VALUE_LINES: usize = 12;
 
-/// The text summary of a card, line by line.
-#[must_use]
-pub fn summary(title: &str, values: &[String], png: &str) -> Vec<String> {
-    let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
-    for v in values.iter().take(MAX_VALUE_LINES) {
-        out.push(format!("  {}", crate::sanitize::line(v, 100)));
+/// One value on a card: its tooltip's text, whether the intent's highlight
+/// names its mark, and the series it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Value {
+    /// The tooltip's text, on one line.
+    pub text: String,
+    /// Whether the intent's highlight names its mark.
+    pub highlighted: bool,
+    /// The series its mark is drawn in, where the card names its series;
+    /// every value of a card that names none is in one series.
+    pub series: Option<String>,
+}
+
+impl From<String> for Value {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            highlighted: false,
+            series: None,
+        }
     }
-    if values.len() > MAX_VALUE_LINES {
-        out.push(format!("  … {} more", values.len() - MAX_VALUE_LINES));
+}
+
+impl From<&str> for Value {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
+}
+
+/// The text summary of a card, line by line: its title, its values, and
+/// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it keeps
+/// that many: the highlighted ones, then the last value of each series in
+/// the card's order, then the first of each, then the earliest of the rest,
+/// each of those four in the card's order. It lists the kept highlighted
+/// ones, the others, each in the card's order, and a count of those left out.
+#[must_use]
+pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
+    let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
+    let line = |v: &Value| format!("  {}", crate::sanitize::line(&v.text, 100));
+    let n = values.len();
+    if n <= MAX_VALUE_LINES {
+        out.extend(values.iter().map(line));
+    } else {
+        let mut seen = std::collections::HashSet::new();
+        let first: Vec<bool> = values.iter().map(|v| seen.insert(&v.series)).collect();
+        seen.clear();
+        let mut last = vec![false; n];
+        for (i, v) in values.iter().enumerate().rev() {
+            last[i] = seen.insert(&v.series);
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| (!values[i].highlighted, !last[i], !first[i], i));
+        let mut kept = order[..MAX_VALUE_LINES].to_vec();
+        kept.sort_unstable();
+        let (lead, rest): (Vec<usize>, Vec<usize>) =
+            kept.into_iter().partition(|&i| values[i].highlighted);
+        out.extend(lead.iter().chain(&rest).map(|&i| line(&values[i])));
+        out.push(format!("  … {} more", n - MAX_VALUE_LINES));
     }
     out.push(format!("  PNG: {}", crate::sanitize::line(png, 300)));
     out
@@ -80,7 +129,7 @@ pub fn block(text: &[String], cols: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, block, summary, wrapped};
+    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, Value, block, summary, wrapped};
 
     #[test]
     fn a_line_that_fits_is_itself_and_a_longer_one_goes_on_whole() {
@@ -142,12 +191,133 @@ mod tests {
 
     #[test]
     fn summary_caps_values_and_names_the_png() {
-        let values: Vec<String> = (0..20).map(|i| format!("W{i}: {i}")).collect();
+        let values: Vec<Value> = (0..20).map(|i| format!("W{i}: {i}").into()).collect();
         let s = summary("Signups dipped", &values, "/tmp/c.png");
         assert_eq!(s[0], "▍ Signups dipped");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
-        assert_eq!(s[s.len() - 2], "  … 8 more");
+        // The first eleven and the last are kept, the rest counted.
+        assert_eq!(s[1], "  W0: 0");
+        assert_eq!(s[11], "  W10: 10");
+        assert_eq!(s[12], "  W19: 19");
+        assert_eq!(s[13], "  … 8 more");
         assert_eq!(s.last().unwrap(), "  PNG: /tmp/c.png");
+        // As many as fit are listed in order, with no count.
+        let s = summary("Signups dipped", &values[..MAX_VALUE_LINES], "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 1);
+        assert_eq!(s[1], "  W0: 0");
+    }
+
+    /// The highlighted values go first, then the others, each in the card's
+    /// order; of more highlighted values than fit, the first and the last
+    /// are kept.
+    #[test]
+    fn summary_lists_highlighted_values_first() {
+        let values: Vec<Value> = (0..20)
+            .map(|i| Value {
+                text: format!("W{i}: {i}"),
+                highlighted: i == 2 || i == 15,
+                series: None,
+            })
+            .collect();
+        let s = summary("Signups dipped in W2", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..4], ["  W2: 2", "  W15: 15", "  W0: 0"]);
+        assert_eq!(s.iter().filter(|l| *l == "  W15: 15").count(), 1, "{s:?}");
+        assert_eq!(s[11], "  W9: 9");
+        assert_eq!(s[12], "  W19: 19");
+        assert_eq!(s[13], "  … 8 more");
+        let all: Vec<Value> = values
+            .iter()
+            .map(|v| Value {
+                highlighted: true,
+                ..v.clone()
+            })
+            .collect();
+        let s = summary("Every week", &all, "/tmp/c.png");
+        assert_eq!(s[1], "  W0: 0");
+        assert_eq!(s[11], "  W10: 10");
+        assert_eq!(s[12], "  W19: 19");
+        assert_eq!(s[13], "  … 8 more");
+    }
+
+    /// Each series' first and last value in the card's order is kept,
+    /// however the series are drawn: the largest and smallest of a ranking,
+    /// the oldest and the latest of a run of periods.
+    #[test]
+    fn summary_keeps_each_series_first_and_last_value() {
+        let regions = ["A", "B", "C", "D", "E"];
+        let values: Vec<Value> = regions
+            .iter()
+            .flat_map(|r| {
+                (1..=12).map(move |m| Value {
+                    text: format!("{r} M{m}"),
+                    highlighted: false,
+                    series: Some((*r).to_string()),
+                })
+            })
+            .collect();
+        let s = summary("Five regions", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..5], ["  A M1", "  A M2", "  A M3", "  A M12"]);
+        for (k, r) in regions.iter().enumerate().skip(1) {
+            assert_eq!(s[3 + 2 * k], format!("  {r} M1"), "{s:?}");
+            assert_eq!(s[4 + 2 * k], format!("  {r} M12"), "{s:?}");
+        }
+        assert_eq!(s[13], "  … 48 more");
+        // A highlighted series shorter than the cap goes first, whole, and
+        // every other series' first and last still stand among the rest.
+        let short: Vec<Value> = values
+            .iter()
+            .take(4 * 12 + 4)
+            .map(|v| Value {
+                highlighted: v.series.as_deref() == Some("E"),
+                ..v.clone()
+            })
+            .collect();
+        let s = summary("E climbs fastest", &short, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..5], ["  E M1", "  E M2", "  E M3", "  E M4"]);
+        assert_eq!(s[5..7], ["  A M1", "  A M12"]);
+        assert_eq!(s[11..13], ["  D M1", "  D M12"]);
+        assert_eq!(s[13], "  … 40 more");
+    }
+
+    /// Of more series than both ends of each fit, every series' last value
+    /// is kept before any series' first.
+    #[test]
+    fn summary_keeps_every_series_last_value_before_firsts() {
+        let regions: Vec<String> = (1..=10).map(|r| format!("R{r:02}")).collect();
+        let values: Vec<Value> = regions
+            .iter()
+            .flat_map(|r| {
+                (1..=12).map(move |m| Value {
+                    text: format!("{r} M{m}"),
+                    highlighted: false,
+                    series: Some(r.clone()),
+                })
+            })
+            .collect();
+        let s = summary("Ten regions", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..5], ["  R01 M1", "  R01 M12", "  R02 M1", "  R02 M12"]);
+        for (k, r) in regions.iter().enumerate().skip(2) {
+            assert_eq!(s[3 + k], format!("  {r} M12"), "{s:?}");
+        }
+        assert_eq!(s[13], "  … 108 more");
+    }
+
+    /// A ranking's values run largest first: its first are kept, and its
+    /// smallest, its last, with them.
+    #[test]
+    fn summary_keeps_a_rankings_largest_values() {
+        let values: Vec<Value> = (0..20)
+            .map(|i| format!("A{i}: {}", 100 - i).into())
+            .collect();
+        let s = summary("A0 leads", &values, "/tmp/c.png");
+        assert_eq!(s[1], "  A0: 100");
+        assert_eq!(s[11], "  A10: 90");
+        assert_eq!(s[12], "  A19: 81");
+        assert_eq!(s[13], "  … 8 more");
     }
 
     #[test]
