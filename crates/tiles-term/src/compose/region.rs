@@ -225,7 +225,7 @@ type Found = Option<(Shape, u16, u16)>;
 fn opencode(grid: &Grid) -> Found {
     let (y, x) = (0..grid.rows).rev().find_map(|y| {
         let row = grid.row(y);
-        let x = row.iter().position(|c| c.text.as_str() == "╹")?;
+        let x = row.iter().position(|c| c.text.is("╹"))?;
         let x = u16::try_from(x).ok()?;
         (text(grid, y, x + 1) == "▀").then_some((y, x))
     })?;
@@ -241,8 +241,10 @@ fn opencode(grid: &Grid) -> Found {
 /// Whether row `y` is a rule across the screen, a word in it or not.
 fn rule(grid: &Grid, y: u16) -> bool {
     let row = grid.row(y);
-    let line = row.iter().filter(|c| c.text.as_str() == "─").count();
-    text(grid, y, 0) == "─" && text(grid, y, 1) == "─" && line * 2 > row.len()
+    // The row is counted only where it starts as a rule.
+    text(grid, y, 0) == "─"
+        && text(grid, y, 1) == "─"
+        && row.iter().filter(|c| c.text.is("─")).count() * 2 > row.len()
 }
 
 fn rules(grid: &Grid) -> Found {

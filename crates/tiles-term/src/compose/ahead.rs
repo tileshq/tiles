@@ -45,7 +45,7 @@ pub struct Lay {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refuse {
     /// The person reads above, in Tiles' own scroll or the agent's own
-    /// scrolled view ([`scrolled`]).
+    /// scrolled view ([`held_up`]).
     Scrolled,
     /// No input box of a known shape: where the conversation ends can not
     /// be told.
@@ -85,6 +85,10 @@ pub struct Made {
     pub grid: Grid,
     /// The agent's row under each shown row; `None` for a row made ahead.
     pub order: Vec<Option<u16>>,
+    /// What each row is made of, left of the edge.
+    pub rows: Vec<From>,
+    /// What its rows made ahead are drawn with.
+    pub drawn: Drawn,
     /// The last row made ahead, the rows under the block among them: a
     /// card due after this one goes under it. `None` when off the top.
     pub end: Option<u16>,
@@ -115,10 +119,26 @@ pub struct Near<'a> {
 
 /// What stands where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum From {
+pub enum From {
+    /// The row of the grid it is made from.
     Live(u16),
+    /// A blank row.
     Blank,
+    /// The block's row by its number.
     Token(u16),
+}
+
+/// What a grid's rows made ahead ([`From::Blank`], [`From::Token`]) are
+/// drawn with, left of the edge: two rows made alike with the same are the
+/// same there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Drawn {
+    /// The page's colour.
+    pub page: Colour,
+    /// The block's id, its rows and the column its tokens start at.
+    pub block: (String, u16, u16),
+    /// The edge.
+    pub edge: u16,
 }
 
 /// The layout a harness of `shape` gives a block, before any of its blocks
@@ -179,7 +199,11 @@ fn blank(grid: &Grid, y: u16, edge: u16) -> bool {
 /// spinner or working line, a tip under it (Claude Code puts a no-break
 /// space before "Tip", so any space counts), or a hint.
 fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
-    let text = row_text(grid, y, edge);
+    live(&row_text(grid, y, edge))
+}
+
+/// Whether `text`, a row's, is one of an agent's live lines ([`live_line`]).
+fn live(text: &str) -> bool {
     let t = text.trim_start();
     let first = t.chars().next().unwrap_or(' ');
     let spinner = "✻✽✶✳✢·*⏺⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(first);
@@ -195,26 +219,47 @@ fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
 /// Whether the view is held up from the conversation's end: Tiles' own
 /// scroll, or the agent's own mark that its view is scrolled, Claude
 /// Code's "Jump to bottom", Codex's "Back to bottom". The end is then not
-/// on screen; the card is made when the person goes back down.
-pub(super) fn scrolled(grid: &Grid, edge: u16) -> bool {
-    grid.up > 0
-        || (0..grid.rows).any(|y| {
-            let t = row_text(grid, y, edge);
-            t.contains("Jump to bottom") || t.contains("Back to bottom")
-        })
+/// on screen; the card is made when the person goes back down. What each
+/// row of `grid` says is `said`.
+fn held_up(grid: &Grid, said: &[Says]) -> bool {
+    grid.up > 0 || said.iter().any(|s| s.scrolled)
 }
 
 /// Whether the agent is at work: a working line, or the words that say
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
-/// `OpenCode`'s "esc interrupt", Pi's "escape interrupt").
-fn working(grid: &Grid, edge: u16) -> bool {
-    (0..grid.rows).any(|y| {
-        let t = row_text(grid, y, edge);
-        live_line(grid, y, edge)
+/// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
+/// its grid says is `said`.
+fn working(said: &[Says]) -> bool {
+    said.iter().any(|s| s.working)
+}
+
+/// What a row says that a place made ahead turns on, left of the edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Says {
+    /// The agent's own mark that its view is scrolled ([`held_up`]).
+    pub scrolled: bool,
+    /// A working line, or how to stop the agent ([`working`]).
+    pub working: bool,
+}
+
+/// What row `y` of `grid` says left of `edge`. A token's row, or a blank
+/// one, says nothing.
+#[must_use]
+pub fn says(grid: &Grid, y: u16, edge: u16) -> Says {
+    let t = row_text(grid, y, edge.min(grid.cols));
+    Says {
+        scrolled: t.contains("Jump to bottom") || t.contains("Back to bottom"),
+        working: live(&t)
             || ["esc interrupt", "esc to interrupt", "escape interrupt"]
                 .iter()
-                .any(|w| t.contains(w))
-    })
+                .any(|w| t.contains(w)),
+    }
+}
+
+/// What each row of `grid` says left of `edge` ([`says`]).
+#[must_use]
+pub fn said(grid: &Grid, edge: u16) -> Vec<Says> {
+    (0..grid.rows).map(|y| says(grid, y, edge)).collect()
 }
 
 /// Row `end` and the line over it, as an [`Anchor`].
@@ -229,9 +274,13 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 /// The lowest row over `top` whose line and the line over it are
 /// `anchor`'s.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
-    (0..top)
-        .rev()
-        .find(|y| anchor_of(grid, *y, edge) == *anchor && !blank(grid, *y, edge))
+    // A row's own line first: the line over it is looked for only on a row
+    // that says the anchor's line, not on every row over the box.
+    (0..top).rev().find(|y| {
+        !blank(grid, *y, edge)
+            && row_text(grid, *y, edge).trim() == anchor.1
+            && anchor_of(grid, *y, edge) == *anchor
+    })
 }
 
 /// Row `y` left of `edge` as text, a space for each blank cell.
@@ -267,16 +316,12 @@ fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
     let edge = usize::from(edge.min(grid.cols));
     let rule = |y: u16| {
         let row = grid.row(y);
-        let line = row
-            .iter()
-            .take(edge)
-            .filter(|c| c.text.as_str() == "─")
-            .count();
-        at(grid, y, 0) == "─" && line * 2 > edge
+        let line = || row.iter().take(edge).filter(|c| c.text.is("─")).count();
+        at(grid, y, 0) == "─" && line() * 2 > edge
     };
     for y in (low..grid.rows).rev() {
         let row = grid.row(y);
-        if let Some(x) = row.iter().take(edge).position(|c| c.text.as_str() == "╹")
+        if let Some(x) = row.iter().take(edge).position(|c| c.text.is("╹"))
             && at(grid, y, x + 1) == "▀"
         {
             let side = (low..y)
@@ -478,11 +523,31 @@ pub fn make(
     due: &Due,
     near: Near<'_>,
 ) -> Result<Option<Made>, Refuse> {
+    let said = said(grid, edge);
+    make_in(grid, (look, &said), edge, due, near, Grid::default())
+}
+
+/// [`make`], what each row of `grid` says known ([`said`]), the grid made
+/// in the cells of `into`, a grid made before: none is made anew on each
+/// frame.
+///
+/// # Errors
+///
+/// When where the block will stand can not be told.
+pub fn make_in(
+    grid: &Grid,
+    (look, said): (&Look, &[Says]),
+    edge: u16,
+    due: &Due,
+    near: Near<'_>,
+    mut into: Grid,
+) -> Result<Option<Made>, Refuse> {
     if !fits(grid) || look.rows.len() != usize::from(grid.rows) {
         return Err(Refuse::Small);
     }
+    debug_assert_eq!(said.len(), usize::from(grid.rows));
     let edge = edge.min(grid.cols);
-    if scrolled(grid, edge) {
+    if held_up(grid, said) {
         return Err(Refuse::Scrolled);
     }
     let pieces: Vec<_> = look
@@ -510,7 +575,7 @@ pub fn make(
             room_from: None,
         }
     } else {
-        untyped(grid, edge, due, near)?
+        untyped(grid, edge, due, near, said)?
     };
     let order = order(grid, edge, &place);
     let end = order
@@ -519,7 +584,7 @@ pub fn make(
         .and_then(|y| u16::try_from(y).ok());
     let total = pieces.last().map_or(due.rows, |b| b.total);
     let ended = place.ended;
-    let grid = build(grid, &order, (&place.id, total, place.col), edge);
+    let page = build(grid, &order, (&place.id, total, place.col), edge, &mut into);
     Ok(Some(Made {
         ended,
         order: order
@@ -529,7 +594,13 @@ pub fn make(
                 From::Blank | From::Token(_) => None,
             })
             .collect(),
-        grid,
+        rows: order,
+        drawn: Drawn {
+            page,
+            block: (place.id, total, place.col),
+            edge,
+        },
+        grid: into,
         end,
     }))
 }
@@ -538,7 +609,13 @@ pub fn make(
 /// conversation's last line, or the line the card stood under when the
 /// agent's turn ended (`near.anchor`); under the place of the card due
 /// before it (`near.after`) in either case.
-fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, Refuse> {
+fn untyped(
+    grid: &Grid,
+    edge: u16,
+    due: &Due,
+    near: Near<'_>,
+    said: &[Says],
+) -> Result<Place, Refuse> {
     let Near {
         lay,
         anchor,
@@ -560,8 +637,10 @@ fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, R
     } else {
         (text_end(grid, last, edge).ok_or(Refuse::NoBox)?, None)
     };
-    let shape = region::region(grid).map_or(Shape::OpenCode, |r| r.shape);
-    let lay = lay.unwrap_or_else(|| lay_of(grid, top, shape, end));
+    // Read only where it is needed: no layout learned yet, or Claude's
+    // label.
+    let shape = || region::region(grid).map_or(Shape::OpenCode, |r| r.shape);
+    let lay = lay.unwrap_or_else(|| lay_of(grid, top, shape(), end));
     let id = due.id.clone();
     // Pi draws the block's fence as soon as the model opens it, shut under:
     // the rows go inside it, the first on its empty line.
@@ -576,7 +655,7 @@ fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, R
             room_from,
         });
     }
-    let ended = (!working(grid, edge)).then(|| anchor_of(grid, end, edge));
+    let ended = (!working(said)).then(|| anchor_of(grid, end, edge));
     let text = row_text(grid, end, edge);
     let line = text.trim();
     let indent = u16::try_from(text.chars().take_while(|c| *c == ' ').count()).unwrap_or(0);
@@ -621,7 +700,7 @@ fn untyped(grid: &Grid, edge: u16, due: &Due, near: Near<'_>) -> Result<Place, R
     // writes the fence as its word alone, `tiles`, on the row over the
     // block's first.
     let opens = (line.starts_with("```") && line != "```")
-        || (shape == Shape::Rules && line == "tiles" && indent == lay.col);
+        || (line == "tiles" && indent == lay.col && shape() == Shape::Rules);
     let over = if anchor.is_none() && opens {
         0
     } else {
@@ -713,21 +792,46 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     order
 }
 
-/// `grid` with its conversation's rows in `order`, the cursor with them:
-/// what stands right of `edge`, a side panel, stays on its rows.
-fn build(grid: &Grid, order: &[From], (id, total, col): (&str, u16, u16), edge: u16) -> Grid {
+/// `grid` with its conversation's rows in `order`, the cursor with them,
+/// made in `out`: what stands right of `edge`, a side panel, stays on its
+/// rows. Gives the page's colour the rows made ahead are drawn on.
+fn build(
+    grid: &Grid,
+    order: &[From],
+    (id, total, col): (&str, u16, u16),
+    edge: u16,
+    out: &mut Grid,
+) -> Colour {
     let page = page_of(&grid.cells);
-    let mut out = grid.clone();
     let edge = usize::from(edge.min(grid.cols));
-    let blank = vec![Cell::blank(page); usize::from(grid.cols)];
-    for (y, from) in (0..grid.rows).zip(order.iter().map(Some).chain(std::iter::repeat(None))) {
-        let row = match from {
-            Some(From::Live(from)) => grid.row(*from).to_vec(),
-            Some(From::Token(n)) => token_row(grid.cols, page, id, *n, total, col),
-            Some(From::Blank) | None => blank.clone(),
-        };
-        let at = usize::from(y) * usize::from(grid.cols);
-        out.cells[at..at + edge].clone_from_slice(&row[..edge]);
+    let cols = usize::from(grid.cols);
+    let froms = (0..grid.rows).zip(order.iter().map(Some).chain(std::iter::repeat(None)));
+    if edge == cols {
+        // Nothing stands right of the edge: each row is written once.
+        fields(grid, out);
+        out.cells.clear();
+        for (_, from) in froms {
+            let at = out.cells.len();
+            match from {
+                Some(From::Live(from)) => out.cells.extend_from_slice(grid.row(*from)),
+                Some(From::Token(n)) => {
+                    out.cells.resize(at + cols, Cell::blank(page));
+                    token_row(&mut out.cells[at..], page, id, *n, total, col);
+                }
+                Some(From::Blank) | None => out.cells.resize(at + cols, Cell::blank(page)),
+            }
+        }
+    } else {
+        copy(grid, out);
+        for (y, from) in froms {
+            let at = usize::from(y) * cols;
+            let row = &mut out.cells[at..at + edge];
+            match from {
+                Some(From::Live(from)) => row.copy_from_slice(&grid.row(*from)[..edge]),
+                Some(From::Token(n)) => token_row(row, page, id, *n, total, col),
+                Some(From::Blank) | None => row.fill(Cell::blank(page)),
+            }
+        }
     }
     let at = order
         .iter()
@@ -737,18 +841,50 @@ fn build(grid: &Grid, order: &[From], (id, total, col): (&str, u16, u16), edge: 
         Some(y) => out.cursor.row = y,
         None => out.cursor.shown = false,
     }
-    out
+    page
 }
 
-/// Row `n` of a block of `total` rows of card `id`, as a token at `col`.
-fn token_row(cols: u16, page: Colour, id: &str, n: u16, total: u16, col: u16) -> Vec<Cell> {
-    let mut row = vec![Cell::blank(page); usize::from(cols)];
+/// `grid` into `out`, in the cells `out` has.
+pub(super) fn copy(grid: &Grid, out: &mut Grid) {
+    fields(grid, out);
+    out.cells.clear();
+    out.cells.extend_from_slice(&grid.cells);
+}
+
+/// All of `grid` but its cells into `out`.
+pub(super) fn fields(grid: &Grid, out: &mut Grid) {
+    let Grid {
+        rows,
+        cols,
+        cells: _,
+        cursor,
+        alternate,
+        kept,
+        up,
+        links,
+        in_update,
+        seq,
+    } = grid;
+    out.rows = *rows;
+    out.cols = *cols;
+    out.cursor = *cursor;
+    out.alternate = *alternate;
+    out.kept = *kept;
+    out.up = *up;
+    out.links.clone_from(links);
+    out.in_update = *in_update;
+    out.seq = *seq;
+}
+
+/// `row`, the cells left of the edge, as row `n` of a block of `total`
+/// rows of card `id`: a token at `col` on the `page` colour.
+fn token_row(row: &mut [Cell], page: Colour, id: &str, n: u16, total: u16, col: u16) {
+    row.fill(Cell::blank(page));
     let token = format!("[tile:{id} {n:02}/{total:02}]");
     debug_assert_eq!(token.chars().count(), block::TOKEN_LEN);
     for (cell, c) in row.iter_mut().skip(usize::from(col)).zip(token.chars()) {
         cell.text = Text::new(c.encode_utf8(&mut [0; 4]));
     }
-    row
 }
 
 #[cfg(test)]
