@@ -84,7 +84,7 @@ Where Pi was installed with `tiles install pi` and runs as `pi`, outside `tiles 
 
 These rows check the bubble over a card in the chat ([ADR-173](adr/ADR-173-a-card-in-the-chat-shows-the-value-under-a-resting-pointer-as-one-bubble-inside-its-own-cells.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run each with `TILES_TRACE="$HOME/Downloads/tiles-trace.txt"` set, design pack 3, the window at its usual size, in a long chat (five or more exchanges, two or more earlier charts). Keep the trace and a recording of the window.
 
-**RX-H2, Rex, first, with no agent.** In Rex, run `tiles run claude`, ask for the signups chart, and rest the pointer on a bar. PASS: a ring sits on the bar and a tooltip of its values over the card, inside the card's own cells, the card unharmed under them; move off the bars and both go cleanly, leaving the card as drawn; rest again and they come back. The trace has `hover: on` and a `placed, … bytes … ms after the report` line. A bubble that shows beside the bar, under the card, or leaves a piece behind is a FAIL: Rex then gets the bubble drawn into the card instead, and hover stays off there until it does.
+**RX-H2, Rex, first, with no agent.** Hover is off in Rex until this row passes: a passing RX-H2 is what turns it on, in a later change. Run it on a build of this branch with Rex added to hover's routes (`hover::off_because`). In Rex, run `tiles run claude`, ask for the signups chart, and rest the pointer on a bar. PASS: a ring sits on the bar and a tooltip of its values over the card, inside the card's own cells, the card unharmed under them; move off the bars and both go cleanly, leaving the card as drawn; rest again and they come back. The trace has `hover: on` and a `placed, … bytes … ms after the report` line. A bubble that shows beside the bar, under the card, or leaves a piece behind is a FAIL: hover stays off in Rex, and Rex gets the bubble drawn into the card instead before it is turned on.
 
 Then, with the rows below, in each of HV-OC-RX (OpenCode in Rex), HV-OC-HD (OpenCode in herdr in Rex), HV-CC-RX, HV-CC-GH, HV-CC-WP and HV-CC-IT (Claude Code's default layout in Rex, Ghostty, Warp and iTerm2):
 
@@ -99,9 +99,9 @@ Then, with the rows below, in each of HV-OC-RX (OpenCode in Rex), HV-OC-HD (Open
 
 PASS, in every row and on every chart: a bubble shows on the first frame after the pointer rests on a mark, and the trace's `… ms after the report` lines are 16 ms or under at the 95th percentile; no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
 
-Where hover is off for the terminal (Warp, iTerm2 and herdr, until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason; every other rule holds.
+Where hover is off for the terminal (Rex until RX-H2 passes, and Warp, iTerm2 and herdr until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason (`rex is not yet checked for it` in HV-OC-RX and HV-CC-RX until then); every other rule holds.
 
-**HV-OFF.** In Rex run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
+**HV-OFF.** In Ghostty run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
 
 ## Claude Code in Ghostty
 

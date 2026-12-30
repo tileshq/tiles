@@ -13,12 +13,11 @@ fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Optio
 }
 
 #[test]
-fn hover_is_on_in_kitty_ghostty_and_rex_and_off_elsewhere_with_its_reason() {
+fn hover_is_on_in_kitty_and_ghostty_and_off_elsewhere_with_its_reason() {
     let none = env(&[("TILES_CONFIG_DIR", "/nonexistent/tiles-hover-test")]);
     for (terminal, sink) in [
         (Terminal::Kitty, Sink::PlaceholderKitty),
         (Terminal::Ghostty, Sink::PlaceholderSteps),
-        (Terminal::Rex, Sink::Precut),
     ] {
         assert_eq!(
             off_because(terminal, None, sink, &none),
@@ -30,6 +29,10 @@ fn hover_is_on_in_kitty_ghostty_and_rex_and_off_elsewhere_with_its_reason() {
     assert_eq!(
         off(Terminal::Iterm2, None, Sink::PlaceholderSteps),
         "iterm2 is not yet checked for it"
+    );
+    assert_eq!(
+        off(Terminal::Rex, None, Sink::Precut),
+        "rex is not yet checked for it"
     );
     assert_eq!(
         off(Terminal::Warp, None, Sink::Precut),

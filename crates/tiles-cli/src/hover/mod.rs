@@ -111,7 +111,7 @@ pub fn off_because(
         return Some(format!("{} is not yet checked for it", m.name()));
     }
     match terminal {
-        Terminal::Kitty | Terminal::Ghostty | Terminal::Rex => None,
+        Terminal::Kitty | Terminal::Ghostty => None,
         other => Some(format!("{} is not yet checked for it", other.name())),
     }
 }
