@@ -225,6 +225,61 @@ fn held_up(grid: &Grid, said: &[Says]) -> bool {
     grid.up > 0 || said.iter().any(|s| s.scrolled)
 }
 
+/// `OpenCode`'s words, right of the row over its input box, while its view
+/// is off the conversation's end (2.0 on): the view went up, or it loads
+/// the history above.
+const VIEW_MARKS: [&str; 2] = ["Jump to latest ↓", "Loading session history…"];
+
+/// What the agent's own row for the state of its view says on `grid`, its
+/// conversation left of `edge`: `OpenCode` from 2.0 on keeps a row over its
+/// input box for "Jump to latest ↓", shown at its right whenever the view is
+/// off the conversation's end and blank once it is back there. `Some(true)`
+/// for the mark at the right of a row near over the box; `Some(false)` where the row
+/// right over the box's own first row (`┃` alone) is blank and on the
+/// screen's background, as at the end; `None` where neither can be told: no
+/// box, or the agent's list or queued prompts over that row, or a dialog's
+/// rows on it. An agent that keeps no such row (`OpenCode` before 2.0) never
+/// shows the mark.
+#[must_use]
+pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
+    if !fits(grid) {
+        return None;
+    }
+    let edge = edge.min(grid.cols);
+    let top = box_top(grid, edge)?;
+    // At the row's right: past its first third, where no line of the
+    // conversation starts.
+    let marked = (top.saturating_sub(BOX)..top).any(|y| {
+        let text = row_text(grid, y, edge);
+        let from = text.chars().take_while(|c| *c == ' ').count();
+        VIEW_MARKS.contains(&text.trim()) && from * 3 >= usize::from(edge)
+    });
+    if marked {
+        return Some(true);
+    }
+    // The box's own first row: its side alone, no list's item over it.
+    let side = grid
+        .row(top)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())?;
+    let own = at(grid, top, side) == "┃"
+        && grid
+            .row(top)
+            .iter()
+            .take(usize::from(edge))
+            .skip(side + 1)
+            .all(|c| c.text.is_blank());
+    let over = top.checked_sub(1)?;
+    let ground = grid.row(top).first()?.style.bg;
+    let plain = grid
+        .row(over)
+        .iter()
+        .take(usize::from(edge))
+        .all(|c| c.text.is_blank() && c.style.bg == ground);
+    (own && plain).then_some(false)
+}
+
 /// Whether the agent is at work: a working line, or the words that say
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
@@ -406,6 +461,13 @@ pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
     let (last, _) = conversation_end(grid, top, edge)?;
     let end = text_end(grid, last, edge)?;
     Some(anchor_of(grid, end, edge))
+}
+
+/// The first row of the agent's input box on `grid`, its conversation left
+/// of `edge`, as its region or its shape tells; `None` for none.
+#[must_use]
+pub fn box_row(grid: &Grid, edge: u16) -> Option<u16> {
+    fits(grid).then(|| box_of(grid, edge.min(grid.cols)))?
 }
 
 /// Whether `anchor`'s lines stand over the agent's box on `grid`, its last

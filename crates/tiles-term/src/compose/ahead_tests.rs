@@ -1351,3 +1351,329 @@ fn a_view_held_off_the_end_keeps_a_typed_card_due() {
         assert_eq!(rows[12..], text(&typed, 40)[12..], "{name}");
     }
 }
+
+/// `OpenCode` 2's screen of `rows` rows and 50 columns: the lines of `all`
+/// from `top` (`None` for the view at the conversation's end), over its row
+/// for the state of its view, `mark` at that row's right (or blank), then
+/// its box with the person's `typed` lines and "esc interrupt" under it.
+fn opencode2(all: &[String], top: Option<usize>, mark: &str, typed: &[&str], rows: u16) -> Grid {
+    let n = usize::from(rows) - 5 - typed.len();
+    let start = top.unwrap_or(all.len() - n);
+    let mut lines: Vec<String> = all[start..start + n].to_vec();
+    lines.push(if mark.is_empty() {
+        String::new()
+    } else {
+        format!("{mark:>48}")
+    });
+    lines.push("  ┃".into());
+    lines.extend(typed.iter().map(|t| format!("  ┃  {t}")));
+    lines.push("  ┃  Build · scripted loop".into());
+    lines.push(format!("  ╹{}", "▀".repeat(29)));
+    lines.push("   ⬝⬝⬝■■■  esc interrupt".into());
+    let cursor = u16::try_from(n + 1 + typed.len()).unwrap();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    screen(50, &lines, cursor)
+}
+
+/// `OpenCode` 1's screen as [`opencode2`]'s, with no row for the state of
+/// its view: the conversation's lines right over its box.
+fn opencode1(all: &[String], top: Option<usize>, typed: &[&str], rows: u16) -> Grid {
+    let n = usize::from(rows) - 4 - typed.len();
+    let start = top.unwrap_or(all.len() - n);
+    let mut lines: Vec<String> = all[start..start + n].to_vec();
+    lines.push("  ┃".into());
+    lines.extend(typed.iter().map(|t| format!("  ┃  {t}")));
+    lines.push("  ┃  Build · scripted loop".into());
+    lines.push(format!("  ╹{}", "▀".repeat(29)));
+    lines.push("   ⬝⬝⬝■■■  esc interrupt".into());
+    let cursor = u16::try_from(n + typed.len()).unwrap();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    screen(50, &lines, cursor)
+}
+
+/// `OpenCode` 2's mark that its view is up.
+const UP: &str = "Jump to latest ↓";
+
+/// `OpenCode` 2's row for the state of its view tells it: its mark while the
+/// view is up or loads the history above, blank at the end. A row over the
+/// box with a line of the conversation (`OpenCode` 1, which keeps no such
+/// row), its list over the box, or a dialog's rows over that row tell
+/// nothing.
+#[test]
+fn opencode_s_own_row_tells_where_its_view_is() {
+    let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
+    assert_eq!(
+        view_mark(&opencode2(&all, Some(3), UP, &[], 16), 50),
+        Some(true)
+    );
+    let loading = "Loading session history…";
+    assert_eq!(
+        view_mark(&opencode2(&all, Some(0), loading, &[], 16), 50),
+        Some(true)
+    );
+    assert_eq!(
+        view_mark(&opencode2(&all, None, "", &[], 16), 50),
+        Some(false)
+    );
+    assert_eq!(
+        view_mark(&opencode2(&all, None, "", &["two", "lines"], 16), 50),
+        Some(false)
+    );
+    // A line of the conversation right over the box: no such row.
+    assert_eq!(view_mark(&opencode(&all, 0, true), 50), None);
+    // Its list over the box, items on its side.
+    let mut listed = opencode2(&all, None, "", &[], 16);
+    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
+    for y in 10..=11 {
+        for x in 0..50 {
+            listed.cells[y * 50 + x] = item.cells[x];
+        }
+    }
+    assert_eq!(view_mark(&listed, 50), None);
+    // A dialog's blank row over the mark's row, on its own background.
+    let mut dialog = opencode2(&all, None, "", &[], 16);
+    for x in 10..40 {
+        dialog.cells[11 * 50 + x].style.bg = Colour::Rgb(30, 30, 40);
+    }
+    assert_eq!(view_mark(&dialog, 50), None);
+}
+
+/// Lines of talk ending in the card's line, then `n` more the agent wrote
+/// while the person read above, and its line under the message.
+fn more(n: usize) -> Vec<String> {
+    let mut all = talk(&["", "     Here it is."]);
+    all.extend((1..=n).map(|k| format!("     more {k}")));
+    all.extend([String::new(), "     ▣  Build · scripted".to_owned()]);
+    all
+}
+
+/// The agent wrote more than a screen while the person read above, and
+/// they wheel back down with nothing more written: `OpenCode` 2's mark goes
+/// on the frame the view is back at the end, and the card stands there at
+/// once, not at the agent's next line.
+#[test]
+fn back_at_the_bottom_by_the_agent_s_mark_the_card_stands_at_once() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let before = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&before, None, "", &[], 16);
+    let made = scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    stands_under(&made, "     Here it is.");
+    scene.wheel_over(&end, 50, at(100));
+    // The view up, its mark drawn after it moved.
+    let up = opencode2(&before, Some(8), "", &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(120)), None);
+    let up = opencode2(&before, Some(8), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    // Twenty lines come under the view: it stays where it was.
+    let written = more(20);
+    let up = opencode2(&written, Some(8), UP, &[], 16);
+    for ms in [1000, 2000] {
+        assert_eq!(scene.make_ahead(&up, 50, &mut card, at(ms)), None, "{ms}");
+    }
+    scene.wheel_over(&up, 50, at(2900));
+    let down = opencode2(&written, Some(12), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&down, 50, &mut card, at(3050)), None);
+    scene.wheel_over(&down, 50, at(3100));
+    let back = opencode2(&written, None, "", &[], 16);
+    let made = scene
+        .make_ahead(&back, 50, &mut card, at(3250))
+        .expect("at once");
+    stands_under(&made, "     more 20");
+}
+
+/// While the view is up, the person's text wraps in the box, or the window
+/// is resized: the view's last line changes with no line written, and the
+/// card is never put under it, an old message's. With `OpenCode` 2's mark,
+/// the view is up for as long as the mark shows; with `OpenCode` 1, which
+/// draws none, a view's end that moves with the box, or after a resize, is
+/// not taken for the agent writing at its end.
+#[test]
+fn a_box_grown_or_a_resize_while_the_view_is_up_puts_no_card_under_an_old_line() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    for (marks, resize) in [(true, false), (true, true), (false, false), (false, true)] {
+        let name = format!("mark {marks}, resize {resize}");
+        let view = |top: Option<usize>, typed: &[&str], rows: u16| {
+            if marks {
+                let mark = if top.is_some() { UP } else { "" };
+                opencode2(&all, top, mark, typed, rows)
+            } else {
+                opencode1(&all, top, typed, rows)
+            }
+        };
+        let mut scene = Scene::default();
+        scene.ahead_cards(true);
+        scene.expect(CARD);
+        let mut card = two_cards;
+        let end = view(None, &[], 16);
+        let made = scene.make_ahead(&end, 50, &mut card, at(0)).expect(&name);
+        stands_under(&made, "     Here it is.");
+        scene.wheel_over(&end, 50, at(100));
+        let up = view(Some(6), &[], 16);
+        for ms in [250, 900] {
+            assert_eq!(
+                scene.make_ahead(&up, 50, &mut card, at(ms)),
+                None,
+                "{name} {ms}"
+            );
+        }
+        let changed = if resize {
+            scene.resized();
+            view(Some(6), &[], 14)
+        } else {
+            view(Some(6), &["words that wrap", "onto two rows"], 16)
+        };
+        for ms in [1200, 1900, 2600] {
+            let made = scene.make_ahead(&changed, 50, &mut card, at(ms));
+            assert!(
+                made.as_ref()
+                    .is_none_or(|m| token_rows(m, "a1b2c3").is_empty()),
+                "{name} {ms}: {:#?}",
+                made.map(|m| text(&m, 50))
+            );
+        }
+    }
+}
+
+/// `OpenCode` takes its mark off at a click on it, or at Enter, and moves
+/// its view to the end a moment after: the frame between, the mark gone
+/// and the view still up, puts no card under the view's last line. Once
+/// that moment is past, the card stands at the end.
+#[test]
+fn a_mark_gone_at_a_click_waits_for_the_view_to_move() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&all, None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode2(&all, Some(6), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.touched(at(2000));
+    let unmarked = opencode2(&all, Some(6), "", &[], 16);
+    assert_eq!(scene.make_ahead(&unmarked, 50, &mut card, at(2010)), None);
+    assert_eq!(scene.make_ahead(&end, 50, &mut card, at(2060)), None);
+    let made = scene
+        .make_ahead(&end, 50, &mut card, at(2510))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
+}
+
+/// `OpenCode` 2's mark shown with no wheel, as after a scroll key bound by
+/// the person, or a list over its row: the card is off the view while the
+/// mark shows, and stays off while the row is covered.
+#[test]
+fn the_agent_s_mark_alone_takes_the_card_off_the_view() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&all, None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    let up = opencode2(&all, Some(6), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(1000)), None);
+    // A list drawn over the row: nothing told, the card stays off.
+    let mut listed = opencode2(&all, Some(6), "", &[], 16);
+    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
+    for y in 10..=11 {
+        for x in 0..50 {
+            listed.cells[y * 50 + x] = item.cells[x];
+        }
+    }
+    assert_eq!(scene.make_ahead(&listed, 50, &mut card, at(2000)), None);
+    let made = scene
+        .make_ahead(&end, 50, &mut card, at(3000))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
+}
+
+/// The blank rows between the card's first row on `made` and the line over
+/// it.
+fn gap_over(made: &Grid) -> usize {
+    let rows = text(made, made.cols);
+    let first = token_rows(made, "a1b2c3")[0];
+    rows[..first]
+        .iter()
+        .rev()
+        .take_while(|r| r.trim().is_empty())
+        .count()
+}
+
+/// The rows between a block and the line over it are learned from a block
+/// the agent typed, never from one whose first row stands right under the
+/// screen's top row: `OpenCode`'s title is there, no line of the
+/// conversation, as when its view is wheeled up to an earlier block or the
+/// block goes off the top. The next card stands with the agent's blank row
+/// over it, as its block will.
+#[test]
+fn the_rows_over_a_block_are_not_learned_from_the_screen_s_top_row() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let block = |rows: &mut Vec<String>| {
+        rows.extend((1..=3).map(|n| format!("     [tile:000007 0{n}/03]")));
+    };
+    let mut a = talk(&["", "     Earlier."]);
+    a.push(String::new());
+    block(&mut a);
+    a.extend(["", "     ▣  Build · scripted", "", "     Here it is."].map(String::from));
+    let mut b = vec!["  Title".to_owned()];
+    block(&mut b);
+    b.extend(["", "     ▣  Build · scripted", "", "     Here it is."].map(String::from));
+    b.extend((1..=6).map(|k| format!("     more {k}")));
+    let mut c = vec!["  Title".to_owned()];
+    c.extend((1..=10).map(|k| format!("     more {k}")));
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let made = scene
+        .make_ahead(&opencode2(&a, None, "", &[], 16), 50, &mut card, at(0))
+        .expect("made");
+    assert_eq!(gap_over(&made), 1, "{:#?}", text(&made, 50));
+    let made = scene
+        .make_ahead(
+            &opencode2(&b, Some(0), "", &[], 16),
+            50,
+            &mut card,
+            at(2000),
+        )
+        .expect("made");
+    assert_eq!(gap_over(&made), 1, "{:#?}", text(&made, 50));
+    let made = scene
+        .make_ahead(
+            &opencode2(&c, Some(0), "", &[], 16),
+            50,
+            &mut card,
+            at(4000),
+        )
+        .expect("made");
+    assert_eq!(gap_over(&made), 1, "{:#?}", text(&made, 50));
+}

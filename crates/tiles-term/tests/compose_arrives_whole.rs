@@ -27,7 +27,9 @@
 //! Scripted `OpenCode` sessions add what no recording has: two chart tools
 //! that return in one turn, a turn that ends with no block before the next
 //! chart, and the person wheeling the view between a tool's return and its
-//! block.
+//! block: with more than a screen written while the view is up, with text
+//! typed or the window resized while it is up, and back by a click on
+//! `OpenCode` 2's mark (ADR-242).
 //!
 //! `TILES_ARRIVE_TABLE=1` prints the measures as a table; `TILES_ARRIVE_LOGS`
 //! adds recorded sessions from outside the tree, `harness=path` separated by
@@ -903,6 +905,11 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
             Rec::In(b) if wheel(b) || (panel.is_some() && OPENCODE_SCROLL_KEYS.contains(&b)) => {
                 lab.pipe.wheel(*at);
             }
+            // A key or a click goes to the agent, and the scene is told,
+            // as `tiles run` tells it of what it passes on.
+            Rec::In(b) if b.first().is_some_and(|c| *c != 0x1b) || b.starts_with(b"\x1b[<0;") => {
+                lab.pipe.touched(*at);
+            }
             _ => {}
         }
     }
@@ -930,6 +937,7 @@ enum Made {
     Out(Vec<u8>),
     In(&'static [u8]),
     Card(CardId, u16),
+    Resize(u16, u16),
 }
 
 /// A scripted `OpenCode` session in a window of [`TALL`] rows and [`WIDE`]
@@ -937,8 +945,11 @@ enum Made {
 /// lines over its input box, the whole screen in one synchronized update at
 /// each change; under the message it writes its line with its mark and
 /// agent, timed once the turn ends, and "esc interrupt" under the box while
-/// it works. The wheel moves its view three lines a notch, with no mark of
-/// it.
+/// it works. The wheel moves its view three lines a notch; while the view
+/// is up, what the agent writes comes under it and the view stays, as
+/// `OpenCode`'s does. `OpenCode` 1 shows no mark of it; `OpenCode` 2
+/// (`mark`) writes "Jump to latest ↓" at the right of the row over its box
+/// a moment after the view leaves the end, and blanks it when it is back.
 struct Script {
     recs: Vec<(u64, Made)>,
     /// Milliseconds since the start.
@@ -946,11 +957,21 @@ struct Script {
     lines: Vec<String>,
     working: bool,
     turns: u64,
-    /// Lines the view is up from the conversation's end.
-    scroll: usize,
+    /// The view's first line while it is up; `None` at the end.
+    top: Option<usize>,
     /// Drawn as Claude Code draws its full screen instead: its spinner and
     /// tip over its box while it works, the box under the conversation.
     claude: bool,
+    /// `OpenCode` 2's mark of a view that is up, whether it is drawn;
+    /// `None` for `OpenCode` 1, which draws none.
+    mark: Option<bool>,
+    /// The person's text in the box, a line a row.
+    typed: Vec<String>,
+    /// The window's rows and columns.
+    tall: usize,
+    wide: usize,
+    /// When the view was last back at the conversation's end, in ms.
+    back: Option<u64>,
 }
 
 const TALL: usize = 40;
@@ -967,6 +988,13 @@ impl Script {
         Self::of(true)
     }
 
+    /// The same chat in `OpenCode` 2, which marks a view that is up.
+    fn marked() -> Self {
+        let mut s = Self::of(false);
+        s.mark = Some(false);
+        s
+    }
+
     fn of(claude: bool) -> Self {
         let mut s = Self {
             recs: Vec::new(),
@@ -974,8 +1002,13 @@ impl Script {
             lines: Vec::new(),
             working: false,
             turns: 0,
-            scroll: 0,
+            top: None,
             claude,
+            mark: None,
+            typed: Vec::new(),
+            tall: TALL,
+            wide: WIDE,
+            back: None,
         };
         for n in 1..=6 {
             s.lines.push(s.asked(&format!("earlier question {n}")));
@@ -1018,20 +1051,75 @@ impl Script {
         self.at += ms;
     }
 
+    /// The conversation's lines, the agent's line under the message it
+    /// writes among them while it works.
+    fn all(&self) -> Vec<String> {
+        let mut all = self.lines.clone();
+        if self.working {
+            all.extend([String::new(), "     ▣  Build · scripted".into()]);
+        }
+        all
+    }
+
+    /// Rows the conversation takes over the box.
+    fn area(&self) -> usize {
+        self.tall - 7 - self.typed.len().saturating_sub(1)
+    }
+
+    /// The view's first line.
+    fn start(&self) -> usize {
+        self.top
+            .unwrap_or_else(|| self.all().len().saturating_sub(self.area()))
+    }
+
+    /// Moves the view to start at `start`: at the end once it shows the
+    /// last line.
+    fn view_from(&mut self, start: usize) {
+        if start + self.area() >= self.all().len() {
+            if self.top.is_some() {
+                self.back = Some(self.at);
+            }
+            self.top = None;
+        } else {
+            self.top = Some(start);
+        }
+    }
+
     fn draw(&mut self) {
         if self.claude {
             self.draw_claude();
             return;
         }
-        let mut all = self.lines.clone();
-        if self.working {
-            all.extend([String::new(), "     ▣  Build · scripted".into()]);
+        // `OpenCode` 2 draws its mark a moment after the view moved.
+        let up = self.top.is_some();
+        if self.mark == Some(false) && up {
+            self.screen();
+            self.at += 20;
         }
-        let end = all.len().saturating_sub(self.scroll);
-        let mut rows = all[end.saturating_sub(TALL - 7)..end].to_vec();
-        rows.resize(TALL - 6, String::new());
-        rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
-        rows.push(format!("  ╹{}", "▀".repeat(WIDE - 5)));
+        self.mark = self.mark.map(|_| up);
+        self.screen();
+    }
+
+    /// `OpenCode`'s screen as it stands, its mark as last drawn.
+    fn screen(&mut self) {
+        let (tall, wide) = (self.tall, self.wide);
+        let all = self.all();
+        let start = self.start();
+        let end = (start + self.area()).min(all.len());
+        let mut rows = all[start..end].to_vec();
+        rows.resize(self.area(), String::new());
+        rows.push(if self.mark == Some(true) {
+            format!("{:>w$}", "Jump to latest ↓", w = wide - 2)
+        } else {
+            String::new()
+        });
+        rows.push("  ┃".into());
+        if self.typed.is_empty() {
+            rows.push("  ┃".into());
+        }
+        rows.extend(self.typed.iter().map(|t| format!("  ┃  {t}")));
+        rows.push("  ┃  Build · scripted loop".into());
+        rows.push(format!("  ╹{}", "▀".repeat(wide - 5)));
         rows.push(if self.working { "   esc interrupt" } else { "" }.into());
         rows.push(String::new());
         let mut out = String::new();
@@ -1042,7 +1130,7 @@ impl Script {
         for (y, row) in rows.iter().enumerate() {
             let _ = write!(out, "\x1b[{};1H\x1b[K{row}", y + 1);
         }
-        let _ = write!(out, "\x1b[{};6H\x1b[?2026l", TALL - 3);
+        let _ = write!(out, "\x1b[{};6H\x1b[?2026l", tall - 3);
         self.recs.push((self.at, Made::Out(out.into_bytes())));
     }
 
@@ -1059,7 +1147,7 @@ impl Script {
                 "  ⎿ \u{a0}Tip: Use /feedback to share what you think".into(),
             ]);
         }
-        let end = all.len().saturating_sub(self.scroll);
+        let end = all.len();
         let mut rows = all[end.saturating_sub(TALL - 5)..end].to_vec();
         rows.resize(TALL - 5, String::new());
         let rule = "─".repeat(WIDE);
@@ -1094,7 +1182,8 @@ impl Script {
     /// The person asks `question`: the agent's turn begins.
     fn ask(&mut self, question: &str) {
         self.wait(300);
-        self.scroll = 0;
+        self.top = None;
+        self.typed.clear();
         self.lines.push(String::new());
         let asked = self.asked(question);
         self.lines.push(asked);
@@ -1176,15 +1265,63 @@ impl Script {
             };
             self.recs.push((self.at, Made::In(report)));
             self.wait(150);
-            let most = self.lines.len().saturating_sub(TALL - 7);
-            self.scroll = if notches > 0 {
-                (self.scroll + 3).min(most)
+            let start = self.start();
+            if notches > 0 {
+                self.top = Some(start.saturating_sub(3));
             } else {
-                self.scroll.saturating_sub(3)
-            };
+                self.view_from(start + 3);
+            }
             self.draw();
             self.wait(180);
         }
+    }
+
+    /// The person wheels down until the view is back at the end, and no
+    /// notch more.
+    fn wheel_to_end(&mut self) {
+        while self.top.is_some() {
+            self.wheel(-1);
+        }
+    }
+
+    /// The person types `text` in the box while the view is up: it wraps
+    /// to a row a line, and the box grows up into the conversation's rows,
+    /// the view's first line where it was.
+    fn type_in(&mut self, text: &[&str]) {
+        self.wait(200);
+        self.recs.push((self.at, Made::In(b"w")));
+        self.wait(30);
+        self.typed = text.iter().map(|t| (*t).to_owned()).collect();
+        self.draw();
+    }
+
+    /// The window is resized to `rows` and `cols`: the agent draws its
+    /// screen for the new size 110 ms after, the view's first line where it
+    /// was.
+    fn resize(&mut self, rows: usize, cols: usize) {
+        self.wait(200);
+        let (r, c) = (
+            u16::try_from(rows).unwrap_or(0),
+            u16::try_from(cols).unwrap_or(0),
+        );
+        self.recs.push((self.at, Made::Resize(r, c)));
+        (self.tall, self.wide) = (rows, cols);
+        self.wait(110);
+        self.draw();
+    }
+
+    /// The person clicks `OpenCode` 2's mark: it takes the mark off at once
+    /// and moves the view to the end 50 ms after.
+    fn click_mark(&mut self) {
+        self.wait(200);
+        self.recs
+            .push((self.at, Made::In(b"\x1b[<0;70;34M\x1b[<0;70;34m")));
+        self.wait(5);
+        self.mark = Some(false);
+        self.screen();
+        self.wait(50);
+        self.view_from(usize::MAX / 2);
+        self.draw();
     }
 
     /// The person presses one of `OpenCode`'s scroll keys, `key`, that
@@ -1193,8 +1330,11 @@ impl Script {
     fn key(&mut self, key: &'static [u8], up: bool) {
         self.recs.push((self.at, Made::In(key)));
         self.wait(150);
-        let most = self.lines.len().saturating_sub(TALL - 7);
-        self.scroll = if up { (self.scroll + 16).min(most) } else { 0 };
+        if up {
+            self.top = Some(self.start().saturating_sub(16));
+        } else {
+            self.view_from(usize::MAX / 2);
+        }
         self.draw();
         self.wait(180);
     }
@@ -1216,6 +1356,10 @@ impl Script {
                     id: *id,
                     cols: 56,
                     rows: *rows,
+                },
+                Made::Resize(rows, cols) => Rec::Resize {
+                    rows: *rows,
+                    cols: *cols,
                 },
             };
             w.write(ms * 1000, &rec).expect("written");
@@ -1361,6 +1505,89 @@ fn scroll_keys_before_block() -> Vec<u8> {
     s.log()
 }
 
+/// `OpenCode` 2: the tool returns, the person wheels up, the model writes
+/// more than a screen under the view and then thinks for 3 s, and the
+/// person wheels back down to the end in that time, no notch more. With the
+/// time the view was back at the end, in ms.
+fn long_output_while_up() -> (Vec<u8>, u64) {
+    let mut s = Script::marked();
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00f1_0001, 12);
+    s.wait(300);
+    s.wheel(2);
+    for k in 1..=25 {
+        s.say(&format!("Before the chart, line {k} of it."));
+    }
+    s.wait(500);
+    s.wheel_to_end();
+    let back = s.back.expect("back at the end");
+    s.wait(3000);
+    s.say("The chart:");
+    s.block(0x00f1_0001, 12);
+    s.say("Done.");
+    s.end();
+    (s.log(), back)
+}
+
+/// `OpenCode` 2 (`marks`) or 1: the tool returns, the person wheels up and
+/// types words that wrap the box onto three rows, or the window is made
+/// shorter (`resize`), while the model thinks; they wheel back down before
+/// it types the block.
+fn changed_while_up(marks: bool, resize: bool) -> Vec<u8> {
+    let mut s = if marks {
+        Script::marked()
+    } else {
+        Script::new()
+    };
+    let id = 0x00f2_0001 + u32::from(marks) * 2 + u32::from(resize);
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(id, 12);
+    s.wait(300);
+    s.wheel(2);
+    s.wait(700);
+    if resize {
+        s.resize(TALL - 4, WIDE);
+    } else {
+        s.type_in(&[
+            "words typed while the view is up, long enough",
+            "to wrap the box onto a second row and a third",
+            "row of it",
+        ]);
+    }
+    s.wait(2000);
+    s.wheel_to_end();
+    s.wait(500);
+    s.say("The chart:");
+    s.block(id, 12);
+    s.say("Done.");
+    s.end();
+    s.log()
+}
+
+/// `OpenCode` 2: the person wheels up after the tool returns, and comes
+/// back with a click on its mark, which goes at once while the view moves
+/// 50 ms after; the model thinks for 3 s more. With the time the view was
+/// back at the end, in ms.
+fn clicked_back() -> (Vec<u8>, u64) {
+    let mut s = Script::marked();
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00f4_0001, 12);
+    s.wait(300);
+    s.wheel(3);
+    s.wait(1500);
+    s.click_mark();
+    let back = s.back.expect("back at the end");
+    s.wait(3000);
+    s.say("The chart:");
+    s.block(0x00f4_0001, 12);
+    s.say("Done.");
+    s.end();
+    (s.log(), back)
+}
+
 /// A recorded session under `fixtures/compose/`.
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
@@ -1421,6 +1648,36 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
             Harness::OpenCode,
             "scripted/scroll-keys-before-block".to_string(),
             scroll_keys_before_block(),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/long-output-while-up".to_string(),
+            long_output_while_up().0,
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/typed-while-up".to_string(),
+            changed_while_up(true, false),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/resized-while-up".to_string(),
+            changed_while_up(true, true),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/typed-while-up-opencode-1".to_string(),
+            changed_while_up(false, false),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/resized-while-up-opencode-1".to_string(),
+            changed_while_up(false, true),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/clicked-back".to_string(),
+            clicked_back().0,
         ),
     ])
     .collect();
@@ -1683,21 +1940,78 @@ fn no_card_stands_away_from_its_block() {
 /// bottom.
 #[test]
 fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
-    let h = Harness::OpenCode;
-    let arrivals = replay(
+    stands_under_no_old_message(
+        "wheeled up before the return",
         &wheeled_up_before_return(),
-        h.when(),
-        Duration::ZERO,
-        h.panel(),
+        &["Let me fetch the data.", "Here it is."],
     );
-    assert_eq!(arrivals.len(), 1);
-    let said = HashSet::from([
-        "Let me fetch the data.".to_string(),
-        "Here it is.".to_string(),
-    ]);
+}
+
+/// While the person reads above, their text wraps in the box, or the window
+/// is resized: the view's last line changes with nothing written, and the
+/// card is never put under it, on `OpenCode` 2, which marks the view that is
+/// up, or 1, which does not. Nor after more than a screen written while up.
+#[test]
+fn a_box_grown_or_a_resize_while_the_view_is_up_puts_no_card_under_an_old_message() {
+    let mut runs = Vec::new();
+    for marks in [true, false] {
+        for resize in [false, true] {
+            let name = format!("OpenCode {}, resize {resize}", if marks { 2 } else { 1 });
+            runs.push((name, changed_while_up(marks, resize)));
+        }
+    }
+    for (name, bytes) in runs {
+        stands_under_no_old_message(&name, &bytes, &["Here it is.", "The chart:"]);
+    }
+    let lines: Vec<String> = (1..=25)
+        .map(|k| format!("Before the chart, line {k} of it."))
+        .collect();
+    let mut said: Vec<&str> = lines.iter().map(String::as_str).collect();
+    said.extend(["Here it is.", "The chart:"]);
+    stands_under_no_old_message("long output", &long_output_while_up().0, &said);
+}
+
+/// Every card of `OpenCode` session `bytes` stands under none but the
+/// lines in `said` before its block is typed.
+fn stands_under_no_old_message(name: &str, bytes: &[u8], said: &[&str]) {
+    let h = Harness::OpenCode;
+    let arrivals = replay(bytes, h.when(), Duration::ZERO, h.panel());
+    assert_eq!(arrivals.len(), 1, "{name}");
+    let said: HashSet<String> = said.iter().map(|l| (*l).to_owned()).collect();
     for a in arrivals {
-        assert!(a.first.is_some(), "card {:06x} never shown", a.card);
+        assert!(a.first.is_some(), "{name}: card {:06x} never shown", a.card);
         let old: Vec<&String> = a.unders.iter().filter(|l| !said.contains(*l)).collect();
-        assert!(old.is_empty(), "card {:06x} under {old:?}", a.card);
+        assert!(old.is_empty(), "{name}: card {:06x} under {old:?}", a.card);
+    }
+}
+
+/// Back at the conversation's end by `OpenCode` 2's mark, with nothing more
+/// written and more than a screen written while the view was up, the card
+/// due stands whole within [`WHOLE`] of the frame the view is back, by the
+/// wheel or by a click on the mark, not at the model's next line seconds
+/// later.
+#[test]
+fn back_at_the_end_the_card_due_stands_whole_at_once() {
+    let h = Harness::OpenCode;
+    for (name, (bytes, back)) in [
+        ("long output", long_output_while_up()),
+        ("clicked back", clicked_back()),
+    ] {
+        let back = Duration::from_millis(back);
+        let arrivals = replay(&bytes, h.when(), Duration::ZERO, h.panel());
+        assert_eq!(arrivals.len(), 1, "{name}");
+        let a = &arrivals[0];
+        let whole = a
+            .samples
+            .iter()
+            .find(|(at, rows, _, cut)| *at >= back && (*rows >= a.rows || *cut))
+            .map(|(at, ..)| *at);
+        assert!(
+            whole.is_some_and(|at| at <= back + WHOLE),
+            "{name}: back at {} ms, card {:06x} whole at {:?}",
+            back.as_millis(),
+            a.card,
+            whole.map(|w| w.as_millis())
+        );
     }
 }
