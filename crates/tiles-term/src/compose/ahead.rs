@@ -359,14 +359,20 @@ pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
     Some(anchor_of(grid, end, edge))
 }
 
-/// Whether `anchor`'s lines stand over the agent's box on `grid`.
+/// Whether `anchor`'s lines stand over the agent's box on `grid`, its last
+/// line there as it was or written on since.
 #[must_use]
-pub fn shows(grid: &Grid, edge: u16, anchor: &Anchor) -> bool {
+pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
     if !fits(grid) {
         return false;
     }
     let edge = edge.min(grid.cols);
-    box_of(grid, edge).is_some_and(|top| anchored(grid, top, edge, anchor).is_some())
+    box_of(grid, edge).is_some_and(|top| {
+        (0..top).any(|y| {
+            let (o, l) = anchor_of(grid, y, edge);
+            !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
+        })
+    })
 }
 
 /// The row of a `tiles` fence the model opened with nothing in it yet,

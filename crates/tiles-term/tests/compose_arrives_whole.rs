@@ -189,6 +189,8 @@ struct Arrival {
     /// one of those lines over that one.
     astray: usize,
     first_astray: Option<String>,
+    /// The lines it stood under before its block was typed whole.
+    unders: HashSet<String>,
 }
 
 impl Arrival {
@@ -342,6 +344,7 @@ impl Arrival {
             over: 0,
             first_over: None,
             stood: None,
+            unders: HashSet::new(),
             astray: 0,
             first_astray: None,
         }
@@ -390,6 +393,7 @@ impl Arrival {
         let Some(l) = over.filter(|_| !typed) else {
             return;
         };
+        self.unders.insert(l.to_owned());
         match &self.stood {
             None => {
                 let lines = talk(agent).into_iter().collect();
@@ -1066,6 +1070,26 @@ fn wheeled_before_block() -> Vec<u8> {
     s.log()
 }
 
+/// The person wheels the view up while the model fetches the data, the
+/// tool returns, and the person wheels back down.
+fn wheeled_up_before_return() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it");
+    s.say("Let me fetch the data.");
+    s.wait(300);
+    s.wheel(1);
+    s.wait(200);
+    s.card(0x00c2_0001, 12);
+    s.wait(100);
+    s.wheel(-1);
+    s.wait(300);
+    s.say("Here it is.");
+    s.block(0x00c2_0001, 12);
+    s.say("Done.");
+    s.end();
+    s.log()
+}
+
 /// A recorded session under `fixtures/compose/`.
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
@@ -1107,6 +1131,11 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
             "scripted/wheeled-before-block".to_string(),
             wheeled_before_block(),
         ),
+        (
+            Harness::OpenCode,
+            WHEELED_UP_BEFORE_RETURN.to_string(),
+            wheeled_up_before_return(),
+        ),
     ])
     .collect();
     if let Ok(only) = std::env::var("TILES_ARRIVE_ONLY") {
@@ -1127,11 +1156,20 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     out
 }
 
+/// The session whose view is up when its tool returns: its person wheels
+/// down within [`WHOLE`] of the tool's return.
+const WHEELED_UP_BEFORE_RETURN: &str = "scripted/wheeled-up-before-return";
+
 /// Every card of every session, as recorded and slow.
 fn measured() -> Vec<(String, Duration, Arrival)> {
     let mut out = Vec::new();
     for (h, name, bytes) in sessions() {
         for slow in [Duration::ZERO, SLOW] {
+            // The model's wait put after the card would put the person's
+            // wheel back down off with it.
+            if name == WHEELED_UP_BEFORE_RETURN && slow > Duration::ZERO {
+                continue;
+            }
             if std::env::var("TILES_ARRIVE_SLOW").is_ok_and(|w| w != slow.as_secs().to_string()) {
                 continue;
             }
@@ -1324,4 +1362,29 @@ fn no_card_stands_under_a_line_over_the_one_it_first_stood_under() {
         astray.len(),
         astray.join("\n")
     );
+}
+
+/// A card whose tool returned while the person read above stands under
+/// none of the lines of the earlier talk that the view showed then: only
+/// under what the model wrote in its turn, once the view is back at the
+/// bottom.
+#[test]
+fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
+    let h = Harness::OpenCode;
+    let arrivals = replay(
+        &wheeled_up_before_return(),
+        h.when(),
+        Duration::ZERO,
+        h.panel(),
+    );
+    assert_eq!(arrivals.len(), 1);
+    let said = HashSet::from([
+        "Let me fetch the data.".to_string(),
+        "Here it is.".to_string(),
+    ]);
+    for a in arrivals {
+        assert!(a.first.is_some(), "card {:06x} never shown", a.card);
+        let old: Vec<&String> = a.unders.iter().filter(|l| !said.contains(*l)).collect();
+        assert!(old.is_empty(), "card {:06x} under {old:?}", a.card);
+    }
 }

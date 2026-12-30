@@ -888,6 +888,57 @@ fn a_newer_card_goes_after_one_that_stays_under_its_line() {
     assert_eq!(rows[25..], text(&asked, 40)[25..]);
 }
 
+/// `OpenCode`'s screen of 16 rows and 50 columns: the 12 lines of `all`
+/// that end `scroll` lines up from its last, over its box, with "esc
+/// interrupt" under it while it `works`.
+fn opencode(all: &[String], scroll: usize, works: bool) -> Grid {
+    let end = all.len() - scroll;
+    let mut lines: Vec<&str> = all[end - 12..end].iter().map(String::as_str).collect();
+    lines.extend([
+        "  ┃",
+        "  ┃  Build · scripted loop",
+        "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+        if works {
+            "   ⬝⬝⬝■■■  esc interrupt"
+        } else {
+            ""
+        },
+    ]);
+    screen(50, &lines, 13)
+}
+
+/// Twenty lines of talk, then `more`.
+fn talk(more: &[&str]) -> Vec<String> {
+    let mut all: Vec<String> = (1..=20).map(|n| format!("     line {n}")).collect();
+    all.extend(more.iter().map(|s| (*s).to_owned()));
+    all
+}
+
+/// The card of the tests, 4 rows, and card 000007 of 3.
+fn two_cards(id: &str) -> Option<Card> {
+    match id {
+        "a1b2c3" => Some(Card {
+            id: CARD,
+            cols: 30,
+            rows: 4,
+        }),
+        "000007" => Some(Card {
+            id: 7,
+            cols: 30,
+            rows: 3,
+        }),
+        _ => None,
+    }
+}
+
+/// Asserts the card of the tests stands whole on `made`, under `line`.
+fn stands_under(made: &Grid, line: &str) {
+    let rows = text(made, made.cols);
+    let first = token_rows(made, "a1b2c3");
+    assert_eq!(first.len(), 4, "{rows:#?}");
+    assert_eq!(line_over(&rows, first[0]), Some(line), "{rows:#?}");
+}
+
 /// `OpenCode` scrolls its own view on the wheel, with no mark of it: the
 /// card stays under the line it stood under, is off the view with that
 /// line, and is back in its place when the view is back at the bottom. The
@@ -898,70 +949,187 @@ fn a_wheeled_view_keeps_the_card_under_its_line_or_off_with_it() {
 
     use super::super::scene::Scene;
 
-    let mut all: Vec<String> = (1..=20).map(|n| format!("     line {n}")).collect();
-    all.extend(
-        ["", "     Here it is.", "", "     ▣  Build · scripted"]
-            .iter()
-            .map(|s| (*s).to_owned()),
-    );
-    // The agent's view `scroll` lines up from the conversation's end.
-    let view = |scroll: usize| {
-        let end = all.len() - scroll;
-        let mut lines: Vec<&str> = all[end - 12..end].iter().map(String::as_str).collect();
-        lines.extend([
-            "  ┃",
-            "  ┃  Build · scripted loop",
-            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
-            "   ⬝⬝⬝■■■  esc interrupt",
-        ]);
-        screen(50, &lines, 13)
+    let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
+    let view = |scroll: usize| opencode(&all, scroll, true);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let made = scene
+        .make_ahead(&view(0), 50, &mut card, at(0))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
+    scene.wheel(at(100));
+    // The conversation moved down by two: its line is lower, the card
+    // under it.
+    let made = scene
+        .make_ahead(&view(2), 50, &mut card, at(250))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
+    // Its line under the view: the card is off with it, not under the
+    // view's last line, however long the person reads there.
+    scene.wheel(at(800));
+    assert_eq!(scene.make_ahead(&view(4), 50, &mut card, at(950)), None);
+    scene.wheel(at(1100));
+    for ms in [1250, 2000, 3000] {
+        assert_eq!(
+            scene.make_ahead(&view(8), 50, &mut card, at(ms)),
+            None,
+            "{ms}"
+        );
+    }
+    // Back at the bottom, the card is back in its place.
+    scene.wheel(at(3100));
+    let made = scene
+        .make_ahead(&view(0), 50, &mut card, at(3250))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
+}
+
+/// The line the conversation ended with was still being written when the
+/// person wheeled: shown finished, the view is back at its end.
+#[test]
+fn a_line_finished_after_the_wheel_is_the_end_again() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let footer = "     ▣  Build · scripted";
+    let writing = talk(&["", "     Here it", "", footer]);
+    let written = talk(&["", "     Here it is, the chart.", "", footer]);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let made = scene
+        .make_ahead(&opencode(&writing, 0, true), 50, &mut card, at(0))
+        .expect("made");
+    stands_under(&made, "     Here it");
+    scene.wheel(at(100));
+    let up = opencode(&writing, 4, true);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.wheel(at(300));
+    for ms in [450, 1200] {
+        let made = scene
+            .make_ahead(&opencode(&written, 0, true), 50, &mut card, at(ms))
+            .expect("made");
+        stands_under(&made, "     Here it is, the chart.");
+    }
+}
+
+/// The agent wrote more than a screen while the view was up: the line the
+/// conversation ended with is above the view's top when the person comes
+/// back, and the next line the agent writes at the view's end ends the
+/// wheel.
+#[test]
+fn a_line_written_at_the_view_s_end_ends_the_wheel() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let footer = "     ▣  Build · scripted";
+    let before = talk(&["", "     Here it is.", "", footer]);
+    let more = |n: usize| {
+        let mut all = talk(&["", "     Here it is."]);
+        all.extend((1..=n).map(|k| format!("     more {k}")));
+        all.extend([String::new(), footer.to_owned()]);
+        all
     };
     let at = |ms: u64| Duration::from_millis(ms);
     let mut scene = Scene::default();
     scene.ahead_cards(true);
     scene.expect(CARD);
-    let mut card = |id: &str| {
-        (id == "a1b2c3").then_some(Card {
-            id: CARD,
-            cols: 30,
-            rows: 4,
-        })
-    };
-    let under_its_line = |made: &Grid| {
-        let rows = text(made, 50);
-        let first = token_rows(made, "a1b2c3");
-        assert_eq!(first.len(), 4, "{rows:#?}");
-        assert_eq!(
-            line_over(&rows, first[0]),
-            Some("     Here it is."),
-            "{rows:#?}"
-        );
-    };
-    let made = scene
-        .make_ahead(&view(0), 50, &mut card, at(0))
+    let mut card = two_cards;
+    scene
+        .make_ahead(&opencode(&before, 0, true), 50, &mut card, at(0))
         .expect("made");
-    under_its_line(&made);
     scene.wheel(at(100));
-    // The conversation moved down by two: its line is lower, the card
-    // under it.
+    let up = opencode(&before, 4, true);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    // Back down, past a screen the agent wrote: its old end is gone.
+    scene.wheel(at(400));
+    let down = opencode(&more(20), 0, true);
+    assert_eq!(scene.make_ahead(&down, 50, &mut card, at(550)), None);
     let made = scene
-        .make_ahead(&view(2), 50, &mut card, at(700))
+        .make_ahead(&opencode(&more(21), 0, true), 50, &mut card, at(1200))
         .expect("made");
-    under_its_line(&made);
-    scene.wheel(at(800));
-    // Its line under the view: the card is off with it, not under the
-    // view's last line.
-    for (ms, scroll) in [(1400, 4), (1500, 8)] {
-        assert_eq!(
-            scene.make_ahead(&view(scroll), 50, &mut card, at(ms)),
-            None,
-            "{scroll}"
-        );
+    stands_under(&made, "     more 21");
+}
+
+/// A card whose line is off the wheeled view stops no card due after it: a
+/// newer card whose block is typed in view stands there.
+#[test]
+fn a_card_off_the_view_stops_no_card_after_it() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = talk(&[
+        "",
+        "     Let me chart both.",
+        "",
+        "     [tile:000007 01/03]",
+        "",
+        "     I could not finish.",
+    ]);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    scene.expect(7);
+    let mut card = two_cards;
+    // The turn ended a second ago: the card stays under its line.
+    for ms in [0, 1100] {
+        let made = scene
+            .make_ahead(&opencode(&all, 0, false), 50, &mut card, at(ms))
+            .expect("made");
+        stands_under(&made, "     I could not finish.");
     }
-    // Back at the bottom, the card is back in its place.
-    scene.wheel(at(1600));
+    scene.wheel(at(1200));
     let made = scene
-        .make_ahead(&view(0), 50, &mut card, at(2200))
+        .make_ahead(&opencode(&all, 2, false), 50, &mut card, at(1350))
         .expect("made");
-    under_its_line(&made);
+    let rows = text(&made, 50);
+    assert!(token_rows(&made, "a1b2c3").is_empty(), "{rows:#?}");
+    let newer = token_rows(&made, "000007");
+    assert_eq!(newer.len(), 3, "{rows:#?}");
+    assert_eq!(
+        line_over(&rows, newer[0]),
+        Some("     Let me chart both."),
+        "{rows:#?}"
+    );
+}
+
+/// The person wheeled the view up before the tool returned: the card is
+/// never under the view's last line, an old message's, and stands in its
+/// place once the view is back at the bottom.
+#[test]
+fn a_card_due_while_the_view_is_up_waits_for_the_bottom() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    assert_eq!(
+        scene.make_ahead(&opencode(&all, 0, true), 50, &mut card, at(0)),
+        None
+    );
+    scene.wheel(at(100));
+    let up = opencode(&all, 4, true);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.expect(CARD);
+    for ms in [300, 2000] {
+        assert_eq!(scene.make_ahead(&up, 50, &mut card, at(ms)), None, "{ms}");
+    }
+    scene.wheel(at(2100));
+    let made = scene
+        .make_ahead(&opencode(&all, 0, true), 50, &mut card, at(2250))
+        .expect("made");
+    stands_under(&made, "     Here it is.");
 }

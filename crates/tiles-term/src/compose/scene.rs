@@ -839,9 +839,12 @@ pub struct Scene {
     /// The line the conversation ended with when a place was last made
     /// with the agent's view at its end.
     at_end: Option<Anchor>,
-    /// The person wheeled the agent's view while a card was due, and the
-    /// line [`Scene::at_end`] names has not been on it since.
+    /// The person wheeled the agent's view, and since then neither has the
+    /// line [`Scene::at_end`] names been on it again, nor has the view's
+    /// end moved but with a wheel.
     ahead_wheeled: bool,
+    /// The line the agent's view ended with on the frame before.
+    view_end: Option<Anchor>,
     /// Since when rows that are only blank are held back.
     opening: Option<Duration>,
     /// A plan not yet borne out by the block's growth: its id, and the rows
@@ -949,6 +952,7 @@ impl Default for Scene {
             ahead_refused: VecDeque::new(),
             at_end: None,
             ahead_wheeled: false,
+            view_end: None,
             opening: None,
             trial: None,
             refused: None,
@@ -1228,7 +1232,7 @@ impl Scene {
     /// view shows at once ([`FOLLOWS`]).
     pub fn wheel(&mut self, now: Duration) {
         self.wheel = Some(now);
-        self.ahead_wheeled |= !self.dues.is_empty();
+        self.ahead_wheeled = true;
     }
 
     /// Whether the last frame held lines under a block that has just ended
@@ -1277,23 +1281,28 @@ impl Scene {
         now: Duration,
     ) -> Option<Grid> {
         self.made.clear();
-        if !self.ahead_on || self.dues.is_empty() {
-            self.ahead_wheeled = false;
-            self.at_end = None;
+        if !self.ahead_on {
             return None;
         }
         // The person wheeled the agent's view: until the line the
-        // conversation ended with is on it again, the view's last line is
-        // not the conversation's end.
+        // conversation ended with is on it again, or the agent writes at
+        // the view's end, the view's last line is not the conversation's
+        // end.
+        let end = made_ahead::end_of(grid, edge);
         let back = self
             .at_end
             .as_ref()
             .is_none_or(|end| made_ahead::shows(grid, edge, end));
-        if back && !follows(self.wheel, now) {
+        let written = end != self.view_end;
+        if (back || written) && !follows(self.wheel, now) {
             self.ahead_wheeled = false;
         }
+        self.view_end.clone_from(&end);
         if !self.ahead_wheeled {
-            self.at_end = made_ahead::end_of(grid, edge);
+            self.at_end = end;
+        }
+        if self.dues.is_empty() {
+            return None;
         }
         let wheeled = self.ahead_wheeled && !back;
         let look = super::frame::read(grid, edge, card);
@@ -1360,7 +1369,7 @@ impl Scene {
                 Ok(None) | Err(Refuse::Gone) => {
                     self.dues.remove(i);
                 }
-                Err(Refuse::Away) => break,
+                Err(Refuse::Away) => i += 1,
                 Err(why) => {
                     if !self.ahead_refused.contains(&due.card) {
                         remember(&mut self.ahead_refused, due.card);
