@@ -3,11 +3,13 @@
 # and Intel runners, and checks each binary is its target's architecture. When
 # the repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has
 # no Apple silicon runner, every job that would run on one runs on Intel
-# instead, and the arm64 binary is cross-compiled there. It builds from this
-# repository's source and design pack 4, which a design-pack job fetches from
-# the private design repository at the commit DESIGN_COMMIT names with a
-# read-only deploy key, checks against scripts/design-pack.sha256 and hands to
-# the build job as a one-day artifact. The build stamps the tag in as the
+# instead, and the arm64 binary is cross-compiled there. A nightly always
+# takes that route for its build and sign jobs, whatever the variable, and its
+# notes say the arm64 binary is cross-built (ADR-183, amended 2026-12-30). It
+# builds from this repository's source and design pack 4, which a design-pack
+# job fetches from the private design repository at the commit DESIGN_COMMIT
+# names with a read-only deploy key, checks against scripts/design-pack.sha256
+# and hands to the build job as a one-day artifact. The build stamps the tag in as the
 # version `tiles --version` prints and checks it (ADR-025; a cross-compiled
 # arm64 binary, which Intel cannot run, by the release marker it is stamped
 # with), each job hashing the tarball it built. A sign job checks those
@@ -43,18 +45,29 @@
 # that carry this gate; a tag on a commit from before it, or one whose
 # workflow or gate script was changed, runs its own workflow and is not
 # held by it. A nightly comes
-# from the schedule, every 30 minutes, or a dispatch: the gate job
-# (scripts/nightly-gate.py, no secret) makes one only when main's head has a
-# green CI run, is ahead of the newest nightly, and, on the schedule, the
-# newest nightly and the newest failed nightly run are 6 h old; the
-# repository variable PAUSE_NIGHTLY "true" stops the schedule, never a
-# dispatch. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the patch
-# after the latest release, builds with the cargo feature `nightly`, makes
-# no package and no bottle, and moves no formula. Its jobs deploy to the
-# `nightly` environment, which only main may deploy to; it signs
-# SHA256SUMS with the nightly key under the namespace tiles-nightly, which
-# install.sh pins beside the release key, and publishes a prerelease that
-# is never the latest release. Only the newest 20 nightlies are kept,
+# from a dispatch, which ci.yml's nightly job sends once a push to main
+# passed its Linux checks, or by hand, or from the schedule, every 30
+# minutes, as a fallback: the gate job (scripts/nightly-gate.py, no secret)
+# makes one only when main's head passed those checks, the frame model
+# among them and the macOS job not waited for, is ahead of the newest
+# nightly, and, on the schedule, the newest nightly and the newest failed
+# nightly run are 6 h old and no dispatched run is unfinished: a tick waits
+# while a dispatched nightly is queued or running, so the two build one
+# commit only in the minute or so between main's last Linux check and
+# ci.yml's dispatch, at the cost of one extra prerelease; the repository
+# variable PAUSE_NIGHTLY "true" stops the schedule and ci.yml's dispatch,
+# never one by hand. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the
+# patch after the latest release, builds with the cargo feature `nightly`,
+# cross-builds its arm64 binary on Intel, makes no package and no bottle, and
+# moves no formula. It does not run the tests again, which main's CI ran, and its build
+# restores and saves a cache of main's own nightly builds; a release builds
+# with no cache and runs the tests first. When the macOS job then fails on
+# its commit, the nightly is turned back into a draft marked BAD (ci.yml's
+# nightly-bad job, or prune-nightly here when the failure came first). Its
+# jobs deploy to the `nightly` environment, which only main may deploy
+# to; it signs SHA256SUMS with the nightly key under the namespace
+# tiles-nightly, which install.sh pins beside the release key, and
+# publishes a prerelease that is never the latest release. Only the newest 20 nightlies are kept,
 # with any a release promotes.
 name: Release
 
@@ -78,7 +91,8 @@ permissions:
 # replaces an older one. Releases, scheduled nightlies and dispatched
 # nightlies each have a group of their own, so a schedule tick never
 # replaces a dispatch waiting behind a running nightly, and neither channel
-# waits on the other.
+# waits on the other; a tick's gate makes nothing while a dispatched run is
+# unfinished.
 concurrency:
   group: release-${{ github.event_name == 'push' && 'stable' || github.event_name == 'workflow_dispatch' && 'nightly-dispatch' || 'nightly' }}
   cancel-in-progress: false
@@ -225,10 +239,11 @@ jobs:
         # Each target builds on a runner of its own architecture. With the
         # repository variable RELEASE_ARM64_CROSS set to "true", the arm64 one
         # cross-compiles on Intel, for when GitHub has no free Apple silicon
-        # runner, as for v0.3.3's first attempts (ADR-183). The steps run the
-        # binary and its tests only where the runner can.
+        # runner, as for v0.3.3's first attempts (ADR-183). A nightly always
+        # does, so it never waits on one (ADR-183, amended 2026-12-30). The
+        # steps run the binary and its tests only where the runner can.
         include:
-          - runner: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+          - runner: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -268,10 +283,25 @@ jobs:
             echo "::error::The design-pack job's tiles-design-4.pack does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
+      # A nightly's build restores and saves a cache of the registry and the
+      # dependencies' build output, keyed on the target, the toolchain and
+      # Cargo.lock, and only on main, whose cache scope holds only what runs
+      # on main wrote, never a pull request's. A release restores no cache.
+      # ~/.cargo/bin is left out, so no cached program stands in for cargo
+      # or rustc (ADR-229, amended 2026-12-30).
+      - name: Restore and save the nightly build's cache, main's own (a nightly only)
+        if: needs.gate.outputs.channel == 'nightly' && github.ref == 'refs/heads/main'
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: nightly-${{ matrix.target }}
+          cache-bin: "false"
       # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does. An
       # Intel runner cannot run arm64 code, so a cross-built target's tests are
       # built for it and not run; CI runs them on arm64 for every pull request.
+      # A nightly skips it: main's CI ran the tests on Linux before it was
+      # dispatched, and runs them on macOS beside it.
       - name: Test before shipping
+        if: needs.gate.outputs.channel != 'nightly'
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -350,11 +380,11 @@ jobs:
   # checks each build's hash and touches the binaries only with Apple's
   # codesign and notarytool (ADR-022, ADR-216). The installer package, whose
   # check runs the universal binary, and the bottles are made in `package`,
-  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS moves
-  # it to Intel with the arm64 build.
+  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS or a
+  # nightly moves it to Intel with the arm64 build.
   sign:
     needs: [gate, build]
-    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     environment: ${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || 'release' }}
     permissions:
@@ -571,27 +601,43 @@ jobs:
         run: |
           set -eu
           set -- --repo "$RELEASES_REPO" --target "$SHA" --prerelease --latest=false --title "Tiles $TAG (nightly)" \
-            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts." \
+            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts. The Apple Silicon build, tiles-$TAG-aarch64-apple-darwin.tar.gz, is arm64 cross-built on an Intel Mac runner." \
             --generate-notes
           if [ -n "$PREVIOUS" ]; then
             set -- "$@" --notes-start-tag "$PREVIOUS"
           fi
           gh release create "$TAG" "$@" tiles-*.tar.gz SHA256SUMS SHA256SUMS.sig install.sh
 
-  # Keeps the newest 20 nightlies, and any a release promotes, so the
-  # releases page does not bury the releases. It holds no secret.
+  # Marks the nightly just published bad when the macOS job already failed
+  # on its commit, which ci.yml's nightly-bad job, having looked before the
+  # publish, could not; then keeps the newest 20
+  # nightlies, and any a release promotes, so the releases page does not
+  # bury the releases. It holds no secret.
   prune-nightly:
-    needs: publish-nightly
+    needs: [gate, publish-nightly]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/nightly-gate.py
           sparse-checkout-cone-mode: false
+      - name: Mark each nightly of this commit bad when a job it did not wait for failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -eu
+          python3 scripts/nightly-gate.py bad "$SHA" > "$RUNNER_TEMP/bad"
+          tab="$(printf '\t')"
+          while IFS="$tab" read -r tag notes; do
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=true --notes "$notes"
+            echo "::warning::$tag is marked bad. $notes"
+          done < "$RUNNER_TEMP/bad"
       - name: Delete nightlies past the newest 20 that no release promotes
         env:
           GH_TOKEN: ${{ github.token }}

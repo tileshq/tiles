@@ -1,15 +1,16 @@
 # Release dry run (ADR-183): a pull request that changes how a release is
 # built, signed or packed runs release.yml's macOS jobs step for step, on the
-# runners release.yml takes when RELEASE_ARM64_CROSS is "true" (all Intel,
-# the arm64 binary cross-compiled), with none of its secrets and nothing
-# published. Design pack 4 needs the `release` environment's deploy key,
-# which only `v*` tags may use, so there is no design-pack job, and the builds
-# take the plain set, as CI does, and skip the pack's leak needles. The Apple
-# secrets live there too, so sign-macos.sh passes the tarballs through
-# unsigned: codesign and notarytool do not run here. One step release.yml
-# lacks hands each built binary to the architecture check under the other
-# target, which must refuse it. It builds a release: FEATURES, which turns on
-# a nightly's cargo feature in release.yml, is unset here. Every job only reads; the binaries, installer
+# runners release.yml takes when RELEASE_ARM64_CROSS is "true", which a
+# nightly always takes (all Intel, the arm64 binary cross-compiled), with
+# none of its secrets and nothing published. Design pack 4 needs the
+# `release` environment's deploy key, which only `v*` tags may use, so there
+# is no design-pack job, and the builds take the plain set, as CI does, and
+# skip the pack's leak needles. The Apple secrets live there too, so
+# sign-macos.sh passes the tarballs through unsigned: codesign and notarytool
+# do not run here. One step release.yml lacks hands each built binary to the
+# architecture check under the other target, which must refuse it. It builds
+# a release: FEATURES, which turns on a nightly's cargo feature in
+# release.yml, is unset here. Every job only reads; the binaries, installer
 # package and bottles stay in this run's artifacts.
 # scripts/test_policy_scripts.py fails when a step here differs from
 # release.yml's.
