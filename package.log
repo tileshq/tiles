@@ -1,0 +1,2 @@
+bottle codename from Homebrew: big_sur
+package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step

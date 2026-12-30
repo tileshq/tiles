@@ -1,0 +1,9 @@
+    Checking tiles-intent v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-intent)
+   Compiling tiles-engine v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-engine)
+    Checking tiles-net v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-net)
+    Checking tiles-term v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-term)
+    Checking tiles-omni v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-omni)
+    Checking tiles-bench v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-bench)
+    Checking tiles-mcp v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-mcp)
+    Checking tiles-cli v0.0.0 (/Users/lume/b63/ws/P492/crates/tiles-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.77s
