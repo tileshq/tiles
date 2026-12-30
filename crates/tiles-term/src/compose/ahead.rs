@@ -365,6 +365,36 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
     (over, row_text(grid, end, edge).trim().to_owned())
 }
 
+/// Row `y` and the line over it, as an [`Anchor`]; where `y` is a left
+/// border alone, the last row of a bordered block, the line over it also
+/// names the first line of the conversation over that block.
+fn end_anchor(grid: &Grid, y: u16, edge: u16) -> Anchor {
+    let base = anchor_of(grid, y, edge);
+    if row_text(grid, y, edge).trim() != "┃" {
+        return base;
+    }
+    let Some(side) = grid
+        .row(y)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())
+    else {
+        return base;
+    };
+    let mut top = y;
+    while top > 0 && at(grid, top - 1, side) == "┃" {
+        top -= 1;
+    }
+    let Some(over) = (0..top).rev().find(|row| !blank(grid, *row, edge)) else {
+        return base;
+    };
+    let (line_over, line) = base;
+    (
+        format!("{line_over}\n{}", row_text(grid, over, edge).trim()),
+        line,
+    )
+}
+
 /// The lowest row over `top` whose line and the line over it are
 /// `anchor`'s.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
@@ -499,7 +529,7 @@ pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
     let top = box_of(grid, edge)?;
     let (last, _) = conversation_end(grid, top, edge)?;
     let end = text_end(grid, last, edge)?;
-    Some(anchor_of(grid, end, edge))
+    Some(end_anchor(grid, end, edge))
 }
 
 /// The first row of the agent's input box on `grid`, its conversation left
@@ -519,7 +549,7 @@ pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
     let edge = edge.min(grid.cols);
     box_of(grid, edge).is_some_and(|top| {
         (0..top).any(|y| {
-            let (o, l) = anchor_of(grid, y, edge);
+            let (o, l) = end_anchor(grid, y, edge);
             !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
         })
     })

@@ -971,6 +971,8 @@ struct Script {
     mark: Option<bool>,
     /// `OpenCode`'s list item open over its mark's row, if any.
     list: Option<String>,
+    /// Whether prompts are queued and `OpenCode`'s dock stands over its box.
+    queued: bool,
     /// The person's text in the box, a line a row.
     typed: Vec<String>,
     /// The window's rows and columns.
@@ -1012,6 +1014,7 @@ impl Script {
             claude,
             mark: None,
             list: None,
+            queued: false,
             typed: Vec::new(),
             tall: TALL,
             wide: WIDE,
@@ -1070,7 +1073,7 @@ impl Script {
 
     /// Rows the conversation takes over the box.
     fn area(&self) -> usize {
-        self.tall - 7 - self.typed.len().saturating_sub(1)
+        self.tall - 7 - self.typed.len().saturating_sub(1) - if self.queued { 4 } else { 0 }
     }
 
     /// The view's first line.
@@ -1122,6 +1125,9 @@ impl Script {
         } else {
             String::new()
         });
+        if self.queued {
+            rows.extend(["  ┃", "  ┃  1 queued · and one of costs", "  ┃", ""].map(String::from));
+        }
         rows.push("  ┃".into());
         if self.typed.is_empty() {
             rows.push("  ┃".into());
@@ -2117,4 +2123,37 @@ fn a_list_open_over_a_bordered_message_while_the_view_is_up_shows_no_card() {
             .collect();
         assert!(wrong.is_empty(), "{key}: {wrong:?} {:?}", a.unders);
     }
+}
+
+/// Prompts queued, the first frame after a wheel up shows no card while the
+/// view is up, before `OpenCode`'s mark is drawn.
+#[test]
+fn the_first_frame_after_a_wheel_over_queued_prompts_shows_no_card() {
+    let h = Harness::OpenCode;
+    let mut s = Script::marked();
+    s.queued = true;
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00f1_0001, 12);
+    s.wait(300);
+    let moved = s.at + 150;
+    s.wheel(2);
+    s.wait(1000);
+    s.wheel_to_end();
+    let back = s.back.unwrap();
+    s.wait(3000);
+    s.say("The chart:");
+    s.block(0x00f1_0001, 12);
+    s.say("Done.");
+    s.end();
+    let arrivals = replay(&s.log(), h.when(), Duration::ZERO, h.panel());
+    let a = &arrivals[0];
+    let wrong: Vec<_> = a
+        .samples
+        .iter()
+        .filter(|(at, ..)| {
+            u64::try_from(at.as_millis()).is_ok_and(|ms| (moved..back).contains(&ms))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?} {:?}", a.unders);
 }

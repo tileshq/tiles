@@ -2281,3 +2281,33 @@ fn opencode_s_mark_padded_in_a_narrow_window_tells_where_its_view_is() {
     );
     assert_ne!(view_mark(&line, 36), Some(true));
 }
+
+/// The conversation's end over queued prompts is told with the line over the
+/// dock too, so a dock that stays put while the view moves up no longer
+/// reads as the end still on view before the mark is drawn. With a bordered
+/// block last and no dock, the end still matches at the end.
+#[test]
+fn the_end_over_queued_prompts_is_a_line_of_the_conversation() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let end = opencode2_queued(&all, None, "", 1);
+    let moved = opencode2_queued(&all, Some(6), "", 1);
+    let end_at = end_of(&end, 50).unwrap();
+    assert!(shows(&end, 50, &end_at));
+    assert!(!shows(&moved, 50, &end_at));
+    let at = Duration::from_millis;
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.wheel_over(&end, 50, at(0));
+    scene.expect(CARD);
+    let mut card = two_cards;
+    assert!(scene.make_ahead(&moved, 50, &mut card, at(20)).is_none());
+    let up = opencode2_queued(&all, Some(6), UP, 1);
+    scene.wheel_over(&up, 50, at(2000));
+    assert!(scene.make_ahead(&end, 50, &mut card, at(2150)).is_some());
+    let e = opencode2(&bordered(), None, "", &[], 16);
+    assert!(shows(&e, 50, &end_of(&e, 50).unwrap()));
+}
