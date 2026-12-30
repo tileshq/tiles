@@ -600,6 +600,114 @@ fn m1_bars_carry_their_values_and_have_no_y_axis() {
     );
 }
 
+/// A stacked bar's title is about its named series, so each of that
+/// series' segments carries its own value, inside it in card type as a
+/// 100% stacked bar writes its shares, where it fits; the totals stay over
+/// the columns, and the other segments write nothing.
+#[test]
+fn m1_a_stacked_bar_writes_the_named_series_value_in_its_segments() {
+    let e = engine();
+    let intent = tiles_intent::parse(&fixture("stacked-bar").to_string()).unwrap();
+    let inside = |b: &skia_safe::Rect, r: &skia_safe::Rect| {
+        r.left <= b.left && b.right <= r.right && r.top <= b.top && b.bottom <= r.bottom
+    };
+    let s = scene("stacked-bar");
+    let card = e.tokens().palette(s.theme).card;
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    let mut named = Vec::new();
+    for m in s.marks() {
+        let found: Vec<&&Item> = values
+            .iter()
+            .filter(|v| inside(&text_box(&e, v), &rect(m)))
+            .collect();
+        if m.highlighted {
+            assert_eq!(
+                found.len(),
+                1,
+                "M1: the named segment {:?} is written",
+                m.tip
+            );
+            assert_eq!(
+                (found[0].emphasis, found[0].color),
+                (Emphasis::Card, card),
+                "K4: card type on the accent"
+            );
+            named.extend(found[0].text().map(String::from));
+        } else {
+            assert!(found.is_empty(), "M1: {:?} writes no value", m.tip);
+        }
+    }
+    assert_eq!(
+        named,
+        ["22", "25", "31", "42"],
+        "M1: Enterprise's value in each quarter"
+    );
+    let totals: Vec<String> = values
+        .iter()
+        .filter(|v| v.emphasis == Emphasis::Muted)
+        .filter_map(|v| v.text().map(String::from))
+        .collect();
+    assert_eq!(totals, ["206", "234", "265", "302"], "M1: the totals stay");
+    assert_eq!(
+        values.len(),
+        8,
+        "M1: the named values and the totals, nothing else"
+    );
+    assert_eq!(
+        texts(&without_highlight("stacked-bar"), Part::Value),
+        ["206", "234", "265", "302"],
+        "M1: with nothing named, only the totals"
+    );
+    // A focus on another series writes no value of its own and leaves the
+    // named values where they are, in ink on their grey (ADR-078).
+    let place = |s: &Scene| -> Vec<(String, f32, f32)> {
+        s.part(Part::Value)
+            .filter_map(|v| match &v.shape {
+                Shape::Text { text, x, y, .. } => Some((text.clone(), *x, *y)),
+                _ => None,
+            })
+            .collect()
+    };
+    let growth = e
+        .scene(&focused_on(&intent, "Growth"), &Options::default())
+        .unwrap();
+    assert_eq!(
+        place(&growth),
+        place(&s),
+        "M1: a focus moves no value and writes none"
+    );
+    assert!(
+        growth
+            .part(Part::Value)
+            .filter(|v| v.emphasis != Emphasis::Muted)
+            .all(|v| v.emphasis == Emphasis::Ink),
+        "K4: the named values in ink on their grey beside a focus"
+    );
+    // A segment too narrow or too short for its value leaves it to hover
+    // rather than spill it over the segment's edge.
+    for theme in [light(), dark()] {
+        for width in (280..=1200).step_by(4) {
+            #[allow(clippy::cast_precision_loss)] // Whole pixels up to 1200.
+            let opts = Options {
+                width: width as f32,
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let marks: Vec<skia_safe::Rect> =
+                s.marks().filter(|m| m.highlighted).map(rect).collect();
+            for v in s.part(Part::Value).filter(|v| v.emphasis == Emphasis::Card) {
+                let b = text_box(&e, v);
+                assert!(
+                    marks.iter().any(|r| inside(&b, r)),
+                    "M1 at {width} px: {:?} stays inside its segment",
+                    v.text()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn m2_bars_start_at_zero_with_softened_ends() {
     let radius_token = engine().tokens().marks.bar_radius;

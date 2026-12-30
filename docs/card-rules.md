@@ -45,7 +45,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 
 | # | Rule | Checked by |
 |---|---|---|
-| M1 | Bars carry their values, so a bar chart has no y axis | test `crates/tiles-engine/tests/rules.rs` |
+| M1 | Bars carry their values, so a bar chart has no y axis; a stacked bar writes its totals over its columns and the value of the series its title names inside each of that series' segments where it fits, and a focus on the pane writes none of its own (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M2 | Bars start at zero and have softened ends | test `crates/tiles-engine/tests/rules.rs` |
 | M3 | No axis title repeats a field name, and x labels stay flat | test `crates/tiles-engine/tests/golden.rs` |
 | M4 | Lines are firm with points; areas are light and start at zero; a step line holds each value level until the next and marks only the periods the title names (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |

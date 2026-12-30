@@ -8,7 +8,8 @@ use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
-/// Columns stacked from zero, totals on top.
+/// Columns stacked from zero, totals on top, and the named series' value
+/// inside each of its segments where it fits.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -82,6 +83,39 @@ pub(super) fn stacked(c: &mut Ctx) -> f32 {
                     .highlighted(series_hl[si])
                     .grow(Grow::FromY(zero)),
             );
+            // The title is about the series the call names, so each of its
+            // segments writes its own value inside it, where it fits, in
+            // card type on the accent as a 100% stacked bar writes its
+            // shares, in ink on the grey a focus elsewhere gives it; a
+            // focus writes no value of its own, so it moves no text
+            // (ADR-078).
+            let text = nf.format(*v);
+            if c.leads(&series[si])
+                && c.width_of(&text, vs) + 4.0 <= rect.width()
+                && vs.size + 2.0 <= rect.height()
+            {
+                let ink = if matches!(e, Emphasis::Accent | Emphasis::Bad) {
+                    (Emphasis::Card, c.pal.card)
+                } else {
+                    (Emphasis::Ink, c.pal.ink)
+                };
+                // Its centre the value offset and half a line above the
+                // segment's base, as a total sits over its column, so a
+                // tall segment leaves its upper part clear for a tooltip;
+                // a short one centres it.
+                let cy = rect.center_y().max(rect.bottom - off - vs.size / 2.0);
+                let at = c.items.len();
+                c.text(
+                    Part::Value,
+                    text,
+                    rect.center_x(),
+                    cy + (MIDDLE * vs.size).round(),
+                    vs,
+                    Anchor::Middle,
+                    ink,
+                );
+                c.items[at].grow = Grow::Fade;
+            }
         }
         let muted = (Emphasis::Muted, c.pal.muted);
         let at = c.items.len();
