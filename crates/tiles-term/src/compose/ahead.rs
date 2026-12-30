@@ -191,15 +191,16 @@ fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
         || t.starts_with("Working")
 }
 
-/// Whether the agent says its own view is scrolled up from the
-/// conversation's end: Claude Code's "Jump to bottom", Codex's "Back to
-/// bottom". The end is then not on screen; the card is made when the
-/// person goes back down.
-fn scrolled(grid: &Grid, edge: u16) -> bool {
-    (0..grid.rows).any(|y| {
-        let t = row_text(grid, y, edge);
-        t.contains("Jump to bottom") || t.contains("Back to bottom")
-    })
+/// Whether the view is held up from the conversation's end: Tiles' own
+/// scroll, or the agent's own mark that its view is scrolled, Claude
+/// Code's "Jump to bottom", Codex's "Back to bottom". The end is then not
+/// on screen; the card is made when the person goes back down.
+pub(super) fn scrolled(grid: &Grid, edge: u16) -> bool {
+    grid.up > 0
+        || (0..grid.rows).any(|y| {
+            let t = row_text(grid, y, edge);
+            t.contains("Jump to bottom") || t.contains("Back to bottom")
+        })
 }
 
 /// Whether the agent is at work: a working line, or the words that say
@@ -467,7 +468,7 @@ pub fn make(
         return Err(Refuse::Small);
     }
     let edge = edge.min(grid.cols);
-    if grid.up > 0 || scrolled(grid, edge) {
+    if scrolled(grid, edge) {
         return Err(Refuse::Scrolled);
     }
     let pieces: Vec<_> = look

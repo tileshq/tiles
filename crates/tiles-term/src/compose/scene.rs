@@ -1313,6 +1313,7 @@ impl Scene {
         }
         let look = super::frame::read(grid, edge, card);
         self.learn(grid, &look);
+        let held = wheeled || made_ahead::scrolled(grid, edge);
         let mut made: Option<(Grid, Vec<Option<u16>>)> = None;
         let mut after = None;
         let mut i = 0;
@@ -1331,7 +1332,7 @@ impl Scene {
                 .blocks
                 .iter()
                 .any(|b| b.card.is_some_and(|c| c.id == due.card));
-            match self.off_with_its_rows(i, on, wheeled, now) {
+            match self.off_with_its_rows(i, on, held, now) {
                 Some(true) => {
                     i += 1;
                     continue;
@@ -1406,15 +1407,11 @@ impl Scene {
     /// a card whose rows have been seen stands only with them, never again
     /// at the conversation's end. With none on the screen (a block stopped
     /// part-way, its rows gone off the top) it is off the view with them,
-    /// `Some(true)`; gone for [`TURN_IDLE`] with no wheel to bring them
-    /// back, it is due no more, taken out, `Some(false)`.
-    fn off_with_its_rows(
-        &mut self,
-        i: usize,
-        on: bool,
-        wheeled: bool,
-        now: Duration,
-    ) -> Option<bool> {
+    /// `Some(true)`; gone for [`TURN_IDLE`] with nothing that holds the
+    /// view off the conversation's end and could bring them back (`held`:
+    /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
+    /// it is due no more, taken out, `Some(false)`.
+    fn off_with_its_rows(&mut self, i: usize, on: bool, held: bool, now: Duration) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
             (true, _) => Typed::On,
             (false, Typed::On) => Typed::Off(now),
@@ -1424,7 +1421,7 @@ impl Scene {
         let Typed::Off(since) = typed else {
             return None;
         };
-        if !wheeled && !follows(self.wheel, now) && now >= since + TURN_IDLE {
+        if !held && !follows(self.wheel, now) && now >= since + TURN_IDLE {
             self.dues.remove(i);
             return Some(false);
         }
