@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
-use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::pipe::{Deck, Made, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, CardId, Rec};
 use tiles_term::compose::{log, sink};
@@ -470,6 +470,11 @@ struct Lab {
     /// Each frame written, as [`Lab::layouts`]: the bytes of its picture
     /// commands.
     frame_pics: Vec<usize>,
+    /// How long the maker thread takes for a picture, where the session
+    /// has one, as the product does (ADR-199): one picture at a time.
+    make: Option<Duration>,
+    /// The picture the maker is making, and when it is made.
+    making: Option<(Duration, Made)>,
 }
 
 /// Each card's images on screen, and when each was first placed.
@@ -574,7 +579,16 @@ impl Lab {
             while let Some(piece) = self.pipe.upload() {
                 self.write(&piece);
             }
-            let Some(due) = self.pipe.due().filter(|d| *d < until) else {
+            self.start_make();
+            let due = self.pipe.due().filter(|d| *d < until);
+            let ready = self.making.as_ref().map(|m| m.0).filter(|r| *r < until);
+            if let Some(ready) = ready
+                && due.is_none_or(|d| ready <= d)
+            {
+                self.land_make(ready);
+                continue;
+            }
+            let Some(due) = due else {
                 break;
             };
             self.now = self.now.max(due);
@@ -585,8 +599,33 @@ impl Lab {
             self.frame_pics.push(picture_bytes(&bytes));
             self.pipe.landed(self.now);
             if self.pipe.due() == Some(due) {
-                break;
+                // Only a picture made can move a frame the loop keeps.
+                match self.making.as_ref().map(|m| m.0).filter(|r| *r < until) {
+                    Some(ready) => self.land_make(ready),
+                    None => break,
+                }
             }
+        }
+    }
+
+    /// The maker takes the next picture the sink asks for, if it is idle.
+    fn start_make(&mut self) {
+        let Some(make) = self.make else {
+            return;
+        };
+        if self.making.is_some() || self.pipe.making().is_none() {
+            return;
+        }
+        if let Some(job) = self.pipe.ahead(&mut self.cards) {
+            self.making = Some((self.now + make, job.run()));
+        }
+    }
+
+    /// The picture the maker made by `ready` goes to the sink.
+    fn land_make(&mut self, ready: Duration) {
+        if let Some((_, made)) = self.making.take() {
+            self.now = self.now.max(ready);
+            self.pipe.made(made);
         }
     }
 
@@ -922,7 +961,13 @@ impl Lab {
 
 /// The recording through the pipe on the cut-picture route, then the
 /// wheel: `(ms after the recording's end, lines up)`.
-fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64) -> Lab {
+fn replay(
+    path: &str,
+    size: Option<(u16, u16)>,
+    wheel: &[(u64, i32)],
+    rate: u64,
+    maker: Option<Duration>,
+) -> Lab {
     let bytes = log_text(path);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -944,6 +989,7 @@ fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64)
     let steps = made.steps();
     let mut pipe = Pipe::new(size, facts, made, None);
     pipe.scene.entrance(Some((10, 50)), steps);
+    pipe.owing(maker.is_some());
     let end = recs.last().expect("records").0 + Duration::from_secs(2);
     let mut lab = Lab {
         pipe,
@@ -966,6 +1012,8 @@ fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64)
         puts: Vec::new(),
         pics: Vec::new(),
         frame_pics: Vec::new(),
+        make: maker,
+        making: None,
     };
     for (at, rec) in &recs {
         lab.run(*at);
@@ -1147,39 +1195,89 @@ fn recordings() -> Vec<Job> {
     out
 }
 
+/// How long the maker thread takes for one picture in the replays that
+/// have one: about what one real chart's make costs (ADR-199).
+const MAKE: Duration = Duration::from_millis(27);
+
+/// Each of `jobs` replayed and read, a few at a time, with a maker taking
+/// `make` for a picture where there is one; the first `wheel` are the
+/// wheel's scenes.
+fn read_all(jobs: Vec<Job>, wheel: usize, make: Option<Duration>) -> Vec<Seen> {
+    let jobs: Vec<(usize, Job)> = jobs.into_iter().enumerate().collect();
+    let ways = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let mut out: Vec<(usize, Seen)> = std::thread::scope(|scope| {
+        let mine = jobs.chunks(jobs.len().div_ceil(ways));
+        let handles: Vec<_> = mine
+            .map(|part| {
+                scope.spawn(move || {
+                    let read = part.iter().map(|(n, (name, path, size, turns, rate))| {
+                        let lab = replay(path, *size, turns, *rate, make);
+                        (*n, Seen::of(name.clone(), *n < wheel, &lab))
+                    });
+                    read.collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a replay"))
+            .collect()
+    });
+    out.sort_by_key(|(n, _)| *n);
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
 /// The wheel's scenes and every recording, each replayed once for every
-/// judge, a few at a time.
+/// judge, a few at a time, every picture made in its frame.
 fn seen() -> &'static [Seen] {
     static SEEN: std::sync::OnceLock<Vec<Seen>> = std::sync::OnceLock::new();
     SEEN.get_or_init(|| {
         let wheel = scenes().len();
-        let jobs: Vec<(usize, Job)> = scenes()
-            .into_iter()
-            .chain(recordings())
-            .enumerate()
-            .collect();
-        let ways = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let mut out: Vec<(usize, Seen)> = std::thread::scope(|scope| {
-            let mine = jobs.chunks(jobs.len().div_ceil(ways));
-            let handles: Vec<_> = mine
-                .map(|part| {
-                    scope.spawn(move || {
-                        let read = part.iter().map(|(n, (name, path, size, turns, rate))| {
-                            let lab = replay(path, *size, turns, *rate);
-                            (*n, Seen::of(name.clone(), *n < wheel, &lab))
-                        });
-                        read.collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().expect("a replay"))
-                .collect()
-        });
-        out.sort_by_key(|(n, _)| *n);
-        out.into_iter().map(|(_, s)| s).collect()
+        read_all(
+            scenes().into_iter().chain(recordings()).collect(),
+            wheel,
+            None,
+        )
     })
+}
+
+/// The same at an instant terminal, with a maker thread as the session
+/// runs one (`Pipe::owing`): a band whose picture is not made yet is owed
+/// to it (ADR-199, ADR-237).
+fn seen_made() -> &'static [Seen] {
+    static SEEN: std::sync::OnceLock<Vec<Seen>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(|| {
+        let fast = |j: &Job| j.4 == RATES[0];
+        let wheel: Vec<Job> = scenes().into_iter().filter(fast).collect();
+        let n = wheel.len();
+        let jobs = wheel
+            .into_iter()
+            .chain(recordings().into_iter().filter(fast));
+        read_all(jobs.collect(), n, Some(MAKE))
+    })
+}
+
+/// With a maker, as the session runs, a chart still never stands over text
+/// that moved, is never at two places or in two pieces, and nothing is
+/// taken away outside a synchronized update: a band owed is blank until its
+/// picture is made, under the wheel and in every recording.
+#[test]
+fn with_a_maker_a_card_never_stands_over_text_that_moved() {
+    for s in seen_made() {
+        for (judge, (long, at, what)) in [
+            ("over moved text", &s.stale),
+            ("at two places", &s.two_places),
+            ("a row twice", &s.doubled),
+        ] {
+            assert_eq!(
+                *long,
+                Duration::ZERO,
+                "{}: {judge} at {at:?}, {what}",
+                s.name
+            );
+        }
+        assert_eq!(s.loose, Vec::<Duration>::new(), "{}", s.name);
+    }
 }
 
 /// A chart is never shown in two places: no write leaves one card's
@@ -1284,9 +1382,10 @@ fn a_card_ends_on_its_rows_after_the_wheel() {
 #[test]
 #[ignore = "a report, not a check"]
 fn zz_report() {
-    for s in seen() {
+    let made = seen_made().iter().map(|s| (s, " with a maker"));
+    for (s, how) in seen().iter().map(|s| (s, "")).chain(made) {
         println!(
-            "{} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
+            "{}{how} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
             s.name,
             s.two_places.0,
             s.doubled.0,
@@ -1344,7 +1443,7 @@ fn zz_stale_frames() {
     });
     for name in pick.split(',') {
         let path = format!("{}/{name}", fixtures());
-        let lab = replay(&path, None, &[], RATES[0]);
+        let lab = replay(&path, None, &[], RATES[0], None);
         let mut episodes = 0;
         let mut writes = 0;
         let mut was = false;
