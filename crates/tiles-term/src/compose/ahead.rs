@@ -175,14 +175,17 @@ fn blank(grid: &Grid, y: u16, edge: u16) -> bool {
 }
 
 /// Whether row `y` is one of an agent's live lines over its box: its
-/// spinner or working line, a tip under it, or a hint.
+/// spinner or working line, a tip under it (Claude Code puts a no-break
+/// space before "Tip", so any space counts), or a hint.
 fn live_line(grid: &Grid, y: u16, edge: u16) -> bool {
     let text = row_text(grid, y, edge);
     let t = text.trim_start();
     let first = t.chars().next().unwrap_or(' ');
     let spinner = "✻✽✶✳✢·*⏺⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(first);
     (spinner && t.contains('…'))
-        || t.starts_with("⎿  Tip")
+        || t
+            .strip_prefix('⎿')
+            .is_some_and(|tip| tip.trim_start().starts_with("Tip"))
         || t.starts_with("• Working")
         || t.starts_with("◦ Working")
         || (t.starts_with("──") && t.contains("Working"))

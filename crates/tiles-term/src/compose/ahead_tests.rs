@@ -178,6 +178,50 @@ fn claude_code_s_working_lines_and_hint_stay_under_the_card() {
     assert_eq!(rows[13..], text(&grid, 60)[13..]);
 }
 
+/// Claude Code writes its tip as `⎿`, a space, a no-break space and `Tip`
+/// (as recorded on 2.1.340): that line is a live one like the spinner over
+/// it, so the card goes under the conversation's last line, not under the
+/// tip, and does not move up once the block lands and the tip goes.
+#[test]
+fn claude_code_s_tip_with_a_no_break_space_stays_under_the_card() {
+    for tip in ["  ⎿ \u{a0}Tip: Use /feedback to share", "  ⎿  Tip: Use /feedback to share"] {
+        let grid = screen(
+            60,
+            &[
+                "❯ chart first please",
+                "",
+                "● Here is the chart.",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "✽ Burrowing… (0s · ↓ 22 tokens)",
+                tip,
+                "",
+                "────────────────────────────────────────────────────────────",
+                "❯",
+                "────────────────────────────────────────────────────────────",
+                "  ⏵⏵ auto mode on (shift+tab to cycle)",
+            ],
+            14,
+        );
+        assert!(live_line(&grid, 11, 60), "{tip:?}");
+        let lay = Lay {
+            col: 2,
+            over: 2,
+            under: 0,
+        };
+        let rows = made(&grid, 4, Some(lay));
+        assert_eq!(rows[..3], text(&grid, 60)[..3], "{tip:?} {rows:#?}");
+        for n in 1..=4 {
+            assert_eq!(rows[4 + usize::from(n)], token(n, 4, 2), "{tip:?} {rows:#?}");
+        }
+    }
+}
+
 /// Codex writes a space as a blank cell: its working line is told by its
 /// words all the same.
 #[test]
