@@ -4022,6 +4022,51 @@ fn adr240_a_bar_line_line_takes_the_third_slot_below_three_column_series() {
 }
 
 #[test]
+fn adr240_every_bar_line_text_reads_on_its_card_in_the_plain_themes() {
+    let series = engine().tokens().palette(Theme::default()).series;
+    for n in 1..series {
+        let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
+        let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar", "Apr"]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let mut row = serde_json::json!({"month": m, "rate": 5 + i});
+                for (k, name) in names.iter().enumerate() {
+                    row[name] = serde_json::json!(100 + 10 * k + i);
+                }
+                row
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": names, "line": "rate"});
+        for named in [false, true] {
+            let mut v = intent("bar-line", &fields, &rows);
+            if named {
+                v["title"] = "Rate rose".into();
+                v["highlight"] = serde_json::json!(["rate"]);
+            } else {
+                v["title"] = "The finding names no mark".into();
+            }
+            for (s, pal) in in_every_theme(&v) {
+                let theme = s.theme.name();
+                for item in s
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                {
+                    let text = item.text().expect("a text item has text");
+                    let ratio = item.color.contrast(pal.card);
+                    assert!(
+                        ratio >= 4.5,
+                        "ADR-240 bar-line {theme} n={n} named={named}: {text:?} is \
+                         {ratio:.2}:1 on the card"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn adr240_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
     let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
         .iter()
@@ -4315,8 +4360,9 @@ fn k1_a_grouped_bar_accents_the_series_its_title_names() {
 #[test]
 fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
     // "Trial rate passed 10% in June as trials grew faster than visits":
-    // the line keeps its own slot after the columns, firm, its points and
-    // values with it, and the columns beside it keep their series colours
+    // the line keeps its own slot after the columns, firm, its points with
+    // it, its values in its colour where that reads on the card (muted where
+    // it does not), and the columns beside it keep their series colours
     // (ADR-240).
     let marks = engine().tokens().marks.clone();
     for (s, pal) in in_light_and_dark("bar-line") {
@@ -4362,12 +4408,13 @@ fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
             );
             assert!(!m.highlighted, "ADR-240 {theme}: columns are not named");
         }
+        let line_text = bar_line_text(&pal, (lines[0].emphasis, lines[0].color)).1;
         for v in s.part(Part::Value) {
             let rate = v.text().is_some_and(|t| t.ends_with('%'));
             assert_eq!(
                 v.color,
-                if rate { pal.categorical[2] } else { pal.muted },
-                "K4 {theme}: the line's values in its slot, the columns' muted: {v:?}"
+                if rate { line_text } else { pal.muted },
+                "K4 {theme}: the line's values in a readable colour, the columns' muted: {v:?}"
             );
         }
     }
@@ -14305,6 +14352,19 @@ fn line_points(s: &Scene) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// The role and colour a bar-line's values and right-hand ticks take: the
+/// line's own where it meets the 4.5:1 text floor on the card, else muted,
+/// else ink.
+fn bar_line_text(pal: &Palette, line: (Emphasis, Rgba)) -> (Emphasis, Rgba) {
+    if line.1.contrast(pal.card) >= 4.5 {
+        line
+    } else if pal.muted.contrast(pal.card) >= 4.5 {
+        (Emphasis::Muted, pal.muted)
+    } else {
+        (Emphasis::Ink, pal.ink)
+    }
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // Covers all M22 invariants on the base fixture in one pass.
 fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
@@ -14711,17 +14771,19 @@ fn crowded_bar_line(n: i32) -> serde_json::Value {
     v
 }
 
-/// The ticks `ticks` take the line's colour and the left axis' type.
+/// The ticks `ticks` take the line's text colour and the left axis' type.
 fn assert_set_as_the_line(e: &Engine, s: &Scene, ticks: &[Item], at: &str) {
+    let pal = e.tokens().palette(s.theme);
     let line = s
         .marks()
         .find(|m| matches!(m.shape, Shape::Line { .. }))
         .unwrap();
+    let want = bar_line_text(pal, (line.emphasis, line.color));
     for t in ticks {
         assert_eq!(
             (t.emphasis, t.color),
-            (line.emphasis, line.color),
-            "{at}: {:?} takes the line's colour",
+            want,
+            "{at}: {:?} takes the line's readable text colour",
             t.text()
         );
         let Shape::Text { style, .. } = &t.shape else {
@@ -14883,7 +14945,8 @@ fn assert_reads_from_right_axis(
 #[test]
 fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     // The line always reads from a zero-anchored right-hand axis in its series
-    // colour on the columns' shared gridlines, at every category count and width.
+    // colour where that reads on the card, else muted, on the columns' shared
+    // gridlines, at every category count and width.
     let e = engine();
     for n in [6, 12, 24, 60] {
         let v = crowded_bar_line(n);

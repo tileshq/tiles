@@ -32,6 +32,9 @@ const KNOCKOUT_RADIUS: f32 = 2.0;
 /// point sitting right at its bar's end, on a card with a left axis; with
 /// none it may lift past a point there ([`point_lift`]).
 const MAX_COL_LIFT_LINES: f32 = 2.0;
+/// The least contrast a line's values and right-hand ticks keep on the card:
+/// the text floor `ink` and `muted` meet (ADR-163).
+const LINE_TEXT_CONTRAST: f32 = 4.5;
 
 /// The categories in data order, the series that hold a column value in
 /// it, and each category's line value with the rows that give it.
@@ -135,7 +138,10 @@ struct Scales {
 /// zero-anchored right-hand axis sharing the columns' gridlines. A line takes
 /// the third category slot when its columns use fewer than three slots, and
 /// the slot after its columns otherwise; a named line is drawn firm (red on a
-/// bad finding), and the columns keep their series colours (ADR-240).
+/// bad finding), and the columns keep their series colours (ADR-240). The
+/// line's values and right-hand ticks are written in its colour, or in muted
+/// text (ink if muted is under the floor too) where that colour stands under
+/// the 4.5:1 text floor on the card.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -174,7 +180,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // single-series bar-line's named category the named one takes the
     // highlight and the rest slot 2; the line takes the third categorical
     // slot below three column series and the slot right after them otherwise,
-    // firm when the highlight names it, red on a bad finding.
+    // firm when the highlight names it, red on a bad finding. The line's
+    // values and right-hand ticks are written in its colour, or in muted
+    // text (ink if muted is under the floor too) where that colour stands
+    // under the 4.5:1 text floor on the card.
     let (mut colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
     if !grouped
@@ -215,6 +224,13 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         (color, c.t.marks.line_width_named)
     } else {
         (line_slot_color, c.t.marks.line_width)
+    };
+    let line_text = if line_color.1.contrast(c.pal.card) >= LINE_TEXT_CONTRAST {
+        line_color
+    } else if c.pal.muted.contrast(c.pal.card) >= LINE_TEXT_CONTRAST {
+        (Emphasis::Muted, c.pal.muted)
+    } else {
+        (Emphasis::Ink, c.pal.ink)
     };
     // The values are placed clear of the line as the call drew it: a focus
     // that names the line, or takes the accent off it, draws it firm or thin
@@ -654,7 +670,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         };
         let Some((v, _)) = &line[xi] else { continue };
         let named_point = c.is_highlight(&xs[xi]);
-        let color = if named_point { c.named() } else { line_color };
+        let color = if named_point { c.named() } else { line_text };
         let text = lf.format(*v);
         let bx = label_rect(px, baseline, line_widths[xi], vs.size);
         let patch = bx.with_outset(KNOCKOUT_PAD);
@@ -712,7 +728,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     c.items.splice(grid_from..grid_to, cut);
 
     // Right-hand axis: the line's ticks on the shared gridlines, in the line's
-    // colour.
+    // colour, or in muted text (ink if muted is under the floor too) where
+    // that colour stands under the 4.5:1 text floor on the card.
     for v in &scales.rticks {
         c.text(
             Part::AxisLabel,
@@ -721,7 +738,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             scales.ly.map(*v) + (MIDDLE * label_style.size).round(),
             label_style,
             Anchor::Start,
-            line_color,
+            line_text,
         );
     }
 
