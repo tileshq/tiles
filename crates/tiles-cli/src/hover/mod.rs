@@ -1,0 +1,632 @@
+//! Cards in the conversation that answer a resting pointer (ADR-173): one
+//! bubble, the ring round the mark under the pointer and its tooltip, over
+//! the card's own cells, on the composed screen.
+//!
+//! Tiles only reads the pointer. Every report reaches whoever asked for
+//! it, byte for byte as before ([`crate::wrap::compose::input`]); where the
+//! agent asked for none on its main screen, Tiles' own mouse, which it
+//! takes for its wheel scroll, adds motion and focus reports
+//! ([`tiles_term::compose::mirror::Ledger::hover`]). Any key, paste, wheel,
+//! press or focus change takes the bubble away, and so does any frame that
+//! no longer shows the card as the bubble was drawn for
+//! ([`tiles_term::compose::bubble`]).
+//!
+//! Only cards whose rows the model typed answer: a card drawn from Omni or
+//! a warehouse keeps its rows in the chart server's memory (ADR-027) and
+//! stays still. `TILES_HOVER=off`, or `tiles hover off` for good, turns it
+//! off ([`off_because`]).
+//!
+//! [`Hover`] runs on the composed screen's loop; the laying out and the
+//! drawing happen on a thread of their own ([`Worker`]), which takes only
+//! the latest ask, so no frame waits for it.
+
+pub mod card;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::sync::{Arc, mpsc};
+use std::time::Instant;
+
+use tiles_mcp::card::Refitted;
+use tiles_term::compose::bubble::{Bubble, Piece, Told};
+use tiles_term::compose::pipe::Pipe;
+use tiles_term::compose::route::Sink;
+use tiles_term::compose::types::{Band, CardId};
+use tiles_term::detect::{Multiplexer, Terminal};
+
+use card::{Card, Target};
+
+/// The environment variable that turns hover off, or on over a saved off,
+/// for one session.
+pub const ENV: &str = "TILES_HOVER";
+
+/// Usage of `tiles hover`.
+pub const USAGE: &str = "tiles hover <off|on>";
+
+/// Whether the person turned hover off: `TILES_HOVER=off` for a session,
+/// else `tiles hover off`, saved, unless `TILES_HOVER=on`. The reason, or
+/// `None` when it is on.
+#[must_use]
+pub fn switched_off(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let value = env(ENV).map(|v| v.trim().to_ascii_lowercase());
+    match value.as_deref() {
+        Some("off" | "0" | "false" | "no") => Some(format!("{ENV}=off")),
+        Some("on" | "1" | "true" | "yes") => None,
+        _ if tiles_mcp::settings::hover_off(env) => {
+            Some("the saved setting is off (tiles hover on turns it on)".to_string())
+        }
+        _ => None,
+    }
+}
+
+/// `tiles hover off` or `tiles hover on`: saves the switch for every
+/// session from then on, and says what it does.
+///
+/// # Errors
+///
+/// When the settings file cannot be written.
+pub fn switch(on: bool, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    let path = tiles_mcp::settings::save_hover_off(env, !on).map_err(|e| e.to_person())?;
+    let path = tiles_term::sanitize::line(&path.display().to_string(), 200);
+    let mut text = if on {
+        format!("Cards in the chat show the value under a resting pointer again (saved in {path}).")
+    } else {
+        format!(
+            "Cards in the chat no longer show the value under the pointer (saved in {path}). \
+             tiles hover on brings it back."
+        )
+    };
+    match env(ENV).map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("off" | "0" | "false" | "no") if on => {
+            text.push_str(" TILES_HOVER=off still turns it off where it is set.");
+        }
+        Some("on" | "1" | "true" | "yes") if !on => {
+            text.push_str(" TILES_HOVER=on still turns it on where it is set.");
+        }
+        _ => {}
+    }
+    Ok(text)
+}
+
+/// Why cards in the chat stay still pictures under the pointer in a
+/// session of `terminal`, behind `multiplexer`, drawn by `sink`, in a few
+/// words for the trace and `tiles doctor`; `None` where they answer it.
+#[must_use]
+pub fn off_because(
+    terminal: Terminal,
+    multiplexer: Option<Multiplexer>,
+    sink: Sink,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    if let Some(why) = switched_off(env) {
+        return Some(why);
+    }
+    match sink {
+        Sink::Text => return Some("cards are text here, with their values written".into()),
+        Sink::Sixel => return Some("sixel cards".into()),
+        Sink::PlaceholderKitty | Sink::PlaceholderSteps | Sink::Precut => {}
+    }
+    if let Some(m) = multiplexer {
+        return Some(format!("{} is not yet checked for it", m.name()));
+    }
+    match terminal {
+        Terminal::Kitty | Terminal::Ghostty | Terminal::Rex => None,
+        other => Some(format!("{} is not yet checked for it", other.name())),
+    }
+}
+
+/// What the loop asks the drawing thread.
+#[derive(Debug, Clone)]
+enum Ask {
+    /// Lay card `id` out again, as drawn at first, or as drawn again for a
+    /// window, that picture's bytes to match.
+    Build {
+        card: CardId,
+        id: String,
+        refitted: Option<(Refitted, Arc<Vec<u8>>)>,
+    },
+    /// The bubble for card `id`'s cell (`col`, `row`).
+    Bubble(Asked),
+}
+
+/// One ask for a bubble, and what it was asked for.
+#[derive(Debug, Clone)]
+struct Asked {
+    card: CardId,
+    id: String,
+    col: u16,
+    row: u16,
+    /// Its serial.
+    seq: u64,
+    /// The band the pointer was over.
+    band: Band,
+    /// The pipe's count of bubbles asked away, when asked.
+    epoch: u64,
+    /// When the pointer's report was read.
+    at: Instant,
+}
+
+/// A card laid out: the columns and rows it covers and one cell in its
+/// picture's pixels, width first; or why it stays still.
+pub type Laid = Result<((u16, u16), (f64, f64)), String>;
+
+/// What the drawing thread answers.
+#[derive(Debug, Clone)]
+pub enum Done {
+    /// Card `card` laid out: its cells and one cell in its picture's
+    /// pixels; or why it stays still.
+    Built {
+        /// The card.
+        card: CardId,
+        /// Its cells and cell, or why not.
+        laid: Laid,
+    },
+    /// A bubble asked: its pieces and the tip it shows, or none where no
+    /// mark is under the cell.
+    Bubble {
+        /// What was asked.
+        asked: Box<AskedPublic>,
+        /// The pieces and the tip.
+        shown: Option<(Target, Vec<Piece>, String)>,
+    },
+}
+
+/// What a bubble was asked for, as the loop gets it back.
+#[derive(Debug, Clone)]
+pub struct AskedPublic(Asked);
+
+/// The drawing thread: lays cards out again and draws bubbles, from the
+/// card cache.
+struct Worker {
+    painter: tiles_mcp::card::EnginePainter,
+    cache: tiles_mcp::cache::Cache,
+    cards: HashMap<CardId, Card>,
+    /// The last bubble drawn, kept for a move inside the same mark.
+    last: Option<(CardId, Target, Vec<Piece>, String)>,
+}
+
+impl Worker {
+    /// A drawing thread reading the cache at `cache_dir`, answering
+    /// through `done`. `None` when the cache cannot be opened or no thread
+    /// had.
+    fn start(
+        cache_dir: &std::path::Path,
+        done: impl Fn(Done) + Send + 'static,
+    ) -> Option<mpsc::Sender<Ask>> {
+        let cache = tiles_mcp::cache::Cache::open(cache_dir).ok()?;
+        let (tx, rx) = mpsc::channel::<Ask>();
+        std::thread::Builder::new()
+            .name("tiles-hover".into())
+            .spawn(move || {
+                let Ok(painter) = tiles_mcp::card::EnginePainter::new() else {
+                    return;
+                };
+                let mut worker = Worker {
+                    painter,
+                    cache,
+                    cards: HashMap::new(),
+                    last: None,
+                };
+                while let Ok(first) = rx.recv() {
+                    // Of the bubbles asked meanwhile only the last is drawn.
+                    let mut asks = vec![first];
+                    asks.extend(rx.try_iter());
+                    let last = asks.iter().rposition(|a| matches!(a, Ask::Bubble(_)));
+                    for (i, ask) in asks.into_iter().enumerate() {
+                        if matches!(ask, Ask::Bubble(_)) && Some(i) != last {
+                            continue;
+                        }
+                        let answer = tiles_term::compose::contained(|| worker.answer(ask));
+                        if let Some(answer) = answer {
+                            done(answer);
+                        }
+                    }
+                }
+            })
+            .ok()?;
+        Some(tx)
+    }
+
+    fn answer(&mut self, ask: Ask) -> Done {
+        match ask {
+            Ask::Build { card, id, refitted } => {
+                // The drawing on screen is padded to its block's rows.
+                let matches = |png: &[u8], cells: (u16, u16)| {
+                    refitted.as_ref().is_some_and(|(r, shown)| {
+                        if cells.1 == r.rows {
+                            png == shown.as_slice()
+                        } else {
+                            crate::wrap::compose::refit::padded(png, cells.1, r.rows)
+                                .is_some_and(|p| p == **shown)
+                        }
+                    })
+                };
+                let refit = refitted
+                    .as_ref()
+                    .map(|(r, _)| (*r, &matches as tiles_mcp::card::Matches<'_>));
+                let laid =
+                    tiles_mcp::card::live(&id, &self.painter, &self.cache, refit).map(|live| {
+                        let c = Card::new(&live);
+                        let out = (c.cells(), c.cell_px());
+                        self.cards.insert(card, c);
+                        out
+                    });
+                if laid.is_err() {
+                    self.cards.remove(&card);
+                }
+                if self.last.as_ref().is_some_and(|l| l.0 == card) {
+                    self.last = None;
+                }
+                Done::Built { card, laid }
+            }
+            Ask::Bubble(asked) => {
+                let shown = self.bubble(&asked);
+                Done::Bubble {
+                    asked: Box::new(AskedPublic(asked)),
+                    shown,
+                }
+            }
+        }
+    }
+
+    fn bubble(&mut self, asked: &Asked) -> Option<(Target, Vec<Piece>, String)> {
+        let card = self.cards.get(&asked.card)?;
+        let target = card.target(asked.col, asked.row)?;
+        if let Some((c, t, pieces, tip)) = &self.last
+            && *c == asked.card
+            && *t == target
+        {
+            return Some((target, pieces.clone(), tip.clone()));
+        }
+        let pieces = card
+            .overlay(self.painter.engine(), target, asked.col)
+            .ok()?;
+        let tip = card.tip(target).unwrap_or_default().to_string();
+        self.last = Some((asked.card, target, pieces.clone(), tip.clone()));
+        Some((target, pieces, tip))
+    }
+}
+
+/// A card as the loop knows it.
+#[derive(Debug, Clone, PartialEq)]
+enum Known {
+    /// Being laid out, for these cells.
+    Asked,
+    /// Laid out over these cells, one cell this many picture pixels.
+    Built((u16, u16), (f64, f64)),
+    /// A still picture.
+    Still,
+}
+
+/// The bubble on screen as the loop knows it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Standing {
+    card: CardId,
+    band: Band,
+    target: Target,
+    epoch: u64,
+}
+
+/// The loop's side.
+pub struct Hover {
+    asks: Option<mpsc::Sender<Ask>>,
+    ids: HashMap<CardId, String>,
+    known: HashMap<CardId, Known>,
+    /// The card and cell last asked for, with the pipe's count of bubbles
+    /// asked away then.
+    last: Option<(CardId, Band, u16, u16, u64)>,
+    /// The latest bubble asked.
+    seq: u64,
+    /// The bubble shown, or asked to be.
+    standing: Option<Standing>,
+    /// Each bubble placed or asked: its card's id, its tip and when its
+    /// report was read, until the frame that places it is written.
+    pending: HashMap<u64, (String, String, Instant)>,
+    /// Lines for `TILES_TRACE`.
+    trace: Vec<String>,
+    tracing: bool,
+    /// Why no report of the pointer comes, as last traced.
+    unheard: Option<&'static str>,
+    /// Why cards stayed still under the pointer, each traced once.
+    still: std::collections::HashSet<(CardId, String)>,
+}
+
+impl Hover {
+    /// The loop's side, its drawing thread reading the card cache at
+    /// `cache_dir` and answering through `done`.
+    pub fn start(
+        cache_dir: &std::path::Path,
+        tracing: bool,
+        done: impl Fn(Done) + Send + 'static,
+    ) -> Self {
+        Self::with(Worker::start(cache_dir, done), tracing)
+    }
+
+    fn with(asks: Option<mpsc::Sender<Ask>>, tracing: bool) -> Self {
+        Self {
+            asks,
+            ids: HashMap::new(),
+            known: HashMap::new(),
+            last: None,
+            seq: 0,
+            standing: None,
+            pending: HashMap::new(),
+            trace: Vec::new(),
+            tracing,
+            unheard: None,
+            still: std::collections::HashSet::new(),
+        }
+    }
+
+    /// Traces when the pointer stops or starts being reported as the
+    /// agent's modes change: Tiles never asks more than the agent asked on
+    /// its own screen, nor any mode where it asked none there.
+    pub fn heard(&mut self, pipe: &Pipe) {
+        let ledger = &pipe.router.ledger;
+        let why = if pipe.owns_mouse() {
+            None
+        } else if !ledger.mouse() {
+            Some("the agent has the mouse off on its own screen")
+        } else if !ledger.is_set(1003) {
+            Some("the agent asks no pointer motion")
+        } else {
+            None
+        };
+        if why != self.unheard {
+            self.unheard = why;
+            self.note(|| match why {
+                Some(why) => format!("no card answers the pointer: {why}"),
+                None => "the pointer is reported again".to_string(),
+            });
+        }
+    }
+
+    fn note(&mut self, line: impl FnOnce() -> String) {
+        if self.tracing {
+            self.trace.push(format!("hover: {}", line()));
+        }
+    }
+
+    /// The trace lines kept since the last call.
+    pub fn take_trace(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.trace)
+    }
+
+    fn ask(&self, ask: Ask) {
+        if let Some(tx) = &self.asks {
+            let _ = tx.send(ask);
+        }
+    }
+
+    /// Card `id` became known, as `card`, at its own picture: it is laid
+    /// out ahead, so the first hover waits for no layout. A new card takes
+    /// the bubble away: the conversation moved.
+    pub fn card(&mut self, pipe: &mut Pipe, card: CardId, id: &str) {
+        if self.ids.contains_key(&card) {
+            return;
+        }
+        self.ids.insert(card, id.to_string());
+        self.build(card, None);
+        self.away(pipe);
+    }
+
+    /// Card `card` was drawn again in another theme, at its own size: laid
+    /// out again, the bubble over it taken away.
+    pub fn redrawn(&mut self, pipe: &mut Pipe, card: CardId) {
+        if self.ids.contains_key(&card) {
+            self.build(card, None);
+        }
+        if self.standing.is_some_and(|s| s.card == card) {
+            self.away(pipe);
+        }
+    }
+
+    /// Card `card` was drawn again for a window that changed, as `png`
+    /// over `refitted`'s columns: laid out again at that drawing.
+    pub fn refitted(&mut self, pipe: &mut Pipe, card: CardId, refitted: Refitted, png: Vec<u8>) {
+        if self.ids.contains_key(&card) {
+            self.build(card, Some((refitted, Arc::new(png))));
+        }
+        if self.standing.is_some_and(|s| s.card == card) {
+            self.away(pipe);
+        }
+    }
+
+    fn build(&mut self, card: CardId, refitted: Option<(Refitted, Arc<Vec<u8>>)>) {
+        let Some(id) = self.ids.get(&card).cloned() else {
+            return;
+        };
+        self.known.insert(card, Known::Asked);
+        self.ask(Ask::Build { card, id, refitted });
+    }
+
+    /// The bubble goes, and an answer on its way is not shown.
+    fn away(&mut self, pipe: &mut Pipe) {
+        self.seq += 1;
+        self.last = None;
+        self.standing = None;
+        pipe.hover(None);
+    }
+
+    /// The pointer moved onto screen cell (`col`, `row`), its report read
+    /// at `at`: the bubble for the mark there is asked of the drawing
+    /// thread, and the one shown goes where no card that answers is there.
+    pub fn pointer(&mut self, pipe: &mut Pipe, col: u16, row: u16, at: Instant) {
+        let epoch = pipe.hover_epoch();
+        let band = pipe.shown().and_then(|f| {
+            f.bands
+                .iter()
+                .find(|b| {
+                    (b.row..b.row.saturating_add(b.rows)).contains(&row)
+                        && (b.col..b.col.saturating_add(b.cols)).contains(&col)
+                })
+                .copied()
+        });
+        let Some(band) = band.filter(|b| b.step >= b.steps) else {
+            if self.standing.is_some() || self.last.is_some() {
+                self.away(pipe);
+            }
+            return;
+        };
+        let (c, r) = (col - band.col, row - band.row + band.first);
+        let here = (band.card, band, c, r, epoch);
+        if self.last == Some(here) {
+            return;
+        }
+        let cell = pipe.router.facts.cell_px;
+        let still = match self.known.get(&band.card) {
+            // A picture drawn again for a window is padded to its block.
+            Some(Known::Built(cells, px)) => match cell {
+                _ if cells.0 != band.card_cols || cells.1 > band.card_rows => Some(format!(
+                    "laid out over {}x{} cells, shown over {}x{}",
+                    cells.0, cells.1, band.card_cols, band.card_rows
+                )),
+                None => Some("the terminal's cell size is not known".to_string()),
+                Some((w, h))
+                    if (px.0 - f64::from(w)).abs() >= 1.0 || (px.1 - f64::from(h)).abs() >= 1.0 =>
+                {
+                    Some(format!(
+                        "drawn for {:.1}x{:.1} px cells, the terminal's are {w}x{h}",
+                        px.0, px.1
+                    ))
+                }
+                Some(_) => None,
+            },
+            Some(Known::Asked) => Some("not laid out yet".to_string()),
+            Some(Known::Still) => Some("it cannot be laid out again".to_string()),
+            None => Some("not known yet".to_string()),
+        };
+        let id = self.ids.get(&band.card).cloned();
+        let (Some(id), None) = (id.clone(), &still) else {
+            if let Some(why) = still.filter(|why| self.still.insert((band.card, why.clone()))) {
+                let id = id.unwrap_or_else(|| "a card".to_string());
+                self.note(|| format!("{id} under the pointer stays still: {why}"));
+            }
+            self.away(pipe);
+            return;
+        };
+        self.last = Some(here);
+        self.seq += 1;
+        self.ask(Ask::Bubble(Asked {
+            card: band.card,
+            id,
+            col: c,
+            row: r,
+            seq: self.seq,
+            band,
+            epoch,
+            at,
+        }));
+    }
+
+    /// What the drawing thread answered.
+    pub fn done(&mut self, pipe: &mut Pipe, done: Done) {
+        match done {
+            Done::Built { card, laid } => {
+                let id = self.ids.get(&card).cloned().unwrap_or_default();
+                match laid {
+                    Ok((cells, px)) => {
+                        self.known.insert(card, Known::Built(cells, px));
+                        let cell = pipe.router.facts.cell_px;
+                        self.note(|| match cell {
+                            Some((w, h))
+                                if (px.0 - f64::from(w)).abs() >= 1.0
+                                    || (px.1 - f64::from(h)).abs() >= 1.0 =>
+                            {
+                                format!(
+                                    "{id} stays still: drawn for {:.1}x{:.1} px cells, the terminal's are {w}x{h}",
+                                    px.0, px.1
+                                )
+                            }
+                            _ => format!("{id} answers the pointer"),
+                        });
+                    }
+                    Err(why) => {
+                        self.known.insert(card, Known::Still);
+                        self.note(|| {
+                            format!(
+                                "{id} stays still: {}",
+                                tiles_term::sanitize::line(&why, 160)
+                            )
+                        });
+                    }
+                }
+            }
+            Done::Bubble {
+                asked: boxed,
+                shown,
+            } => {
+                let AskedPublic(asked) = *boxed;
+                if asked.seq != self.seq || pipe.hover_epoch() != asked.epoch {
+                    return;
+                }
+                let still = pipe.shown().is_some_and(|f| f.bands.contains(&asked.band));
+                if !still {
+                    return;
+                }
+                let Some((target, pieces, tip)) = shown else {
+                    if self.standing.is_some() {
+                        self.away(pipe);
+                        self.last = Some((
+                            asked.card,
+                            asked.band,
+                            asked.col,
+                            asked.row,
+                            pipe.hover_epoch(),
+                        ));
+                    }
+                    return;
+                };
+                let standing = Standing {
+                    card: asked.card,
+                    band: asked.band,
+                    target,
+                    epoch: asked.epoch,
+                };
+                // The same mark of the same card: the bubble stands.
+                if self.standing == Some(standing) {
+                    return;
+                }
+                self.standing = Some(standing);
+                self.pending
+                    .retain(|_, (_, _, at)| at.elapsed().as_secs() < 5);
+                self.pending
+                    .insert(asked.seq, (asked.id.clone(), tip, asked.at));
+                pipe.hover(Some(Bubble {
+                    serial: asked.seq,
+                    band: asked.band,
+                    pieces,
+                }));
+            }
+        }
+    }
+
+    /// What became of bubbles in the frames just written, for the trace;
+    /// a bubble taken away by its frame is no longer standing.
+    pub fn told(&mut self, told: Vec<Told>) {
+        for t in told {
+            match t {
+                Told::Placed { serial, bytes } => {
+                    if let Some((id, tip, at)) = self.pending.remove(&serial) {
+                        let ms = at.elapsed().as_secs_f64() * 1000.0;
+                        let tip = tiles_term::sanitize::line(&tip.replace('\n', "; "), 120);
+                        self.note(|| {
+                            format!(
+                                "{id} \"{tip}\" placed, {bytes} bytes {ms:.2} ms after the report"
+                            )
+                        });
+                    }
+                }
+                Told::Gone { serial, why } => {
+                    self.pending.remove(&serial);
+                    if why != "taken away" {
+                        self.standing = None;
+                        self.last = None;
+                        self.note(|| format!("bubble gone, {why}"));
+                    }
+                }
+            }
+        }
+    }
+}

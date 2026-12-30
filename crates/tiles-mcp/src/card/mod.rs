@@ -9,6 +9,7 @@
 
 mod compare;
 mod draw;
+mod live;
 mod painter;
 mod redraw;
 mod request;
@@ -30,6 +31,7 @@ use crate::failure::Failure;
 
 pub use tiles_engine::Theme;
 
+pub use live::{Live, LiveCard, Matches, Refitted, live};
 pub use painter::{EnginePainter, Laid, LaidCard, forms};
 pub use redraw::refit;
 pub use redraw::{

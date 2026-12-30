@@ -714,3 +714,164 @@ fn a_full_screen_agents_stop_is_given_back_as_before() {
         }
     }
 }
+
+/// A pipe on kitty's placeholder route showing [`One`]'s card settled, its
+/// block's two rows at the top of six; and the band it shows.
+fn shown_card() -> (Pipe, One, Band, Duration) {
+    let sink = crate::compose::sink::placeholder::Placeholder::new(true, 8);
+    let mut p = Pipe::new((6, 40), Facts::default(), Box::new(sink), None);
+    let mut deck = One(true);
+    p.feed(b"[tile:5fab86 01/02]\r\n[tile:5fab86 02/02]\r\n", ms(0));
+    let mut now = ms(0);
+    for _ in 0..200 {
+        p.frame(&mut deck, now);
+        while p.upload().is_some() {}
+        now += ms(10);
+        if let Some(b) = p.shown().and_then(|f| f.bands.first().copied())
+            && b.step >= b.steps
+            && !p.sending()
+        {
+            return (p, deck, b, now);
+        }
+    }
+    panic!("the card never settled");
+}
+
+fn bubble(serial: u64, band: Band) -> crate::compose::bubble::Bubble {
+    crate::compose::bubble::Bubble {
+        serial,
+        band,
+        pieces: vec![crate::compose::bubble::Piece {
+            col: 2,
+            row: 1,
+            x_px: 3,
+            y_px: 4,
+            cols: 2,
+            rows: 1,
+            width: 12,
+            height: 6,
+            zlib: std::sync::Arc::new(vec![1, 2, 3]),
+        }],
+    }
+}
+
+/// The frames written from `now` until one writes something.
+fn next_write(p: &mut Pipe, deck: &mut One, now: &mut Duration) -> String {
+    for _ in 0..100 {
+        let out = p.frame(deck, *now);
+        *now += ms(10);
+        if !out.is_empty() {
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+    }
+    String::new()
+}
+
+#[test]
+fn a_bubble_is_written_inside_the_frames_update_and_goes_in_the_write_that_moves_its_card() {
+    let (mut p, mut deck, band, mut now) = shown_card();
+    assert!(p.bubbles());
+    p.hover(Some(bubble(1, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = out
+        .split("\x1b[?2026h")
+        .nth(1)
+        .and_then(|u| u.split("\x1b[?2026l").next())
+        .unwrap_or_default();
+    // Row 1 of the card is screen row 2; column 2 is screen column 3.
+    assert!(
+        inside.contains("\x1b[2;3H\x1b_Ga=T,f=32,o=z") && inside.contains("s=12,v=6,X=3,Y=4"),
+        "{out:?}"
+    );
+    assert!(inside.contains(&format!("i={}", 0x004f_ff00)), "{out:?}");
+    assert!(matches!(
+        p.hover_told().as_slice(),
+        [crate::compose::bubble::Told::Placed { serial: 1, .. }]
+    ));
+    // The same bubble again writes nothing more.
+    p.hover(Some(bubble(1, band)));
+    assert_eq!(next_write(&mut p, &mut deck, &mut now), "");
+    // The agent's text scrolls the card up a row: the frame that moves it
+    // takes the bubble away, inside its own update, and places none.
+    p.feed(b"\r\n\r\n\r\n\r\nmore\r\n", now);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = out
+        .split("\x1b[?2026h")
+        .nth(1)
+        .and_then(|u| u.split("\x1b[?2026l").next())
+        .unwrap_or_default();
+    assert!(
+        inside.contains(&format!("a=d,d=i,q=2,i={}", 0x004f_ff00)),
+        "{out:?}"
+    );
+    assert!(!out.contains("o=z"), "{out:?}");
+    let told = p.hover_told();
+    assert!(
+        matches!(
+            told.as_slice(),
+            [
+                crate::compose::bubble::Told::Gone {
+                    serial: 1,
+                    why: "its card moved or changed"
+                },
+                ..
+            ]
+        ),
+        "{told:?}"
+    );
+    // A bubble for a band no longer shown never goes up.
+    p.hover(Some(bubble(2, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(!out.contains("o=z"), "{out:?}");
+}
+
+#[test]
+fn a_bubble_goes_when_asked_away_and_at_the_leave() {
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.hover(Some(bubble(1, band)));
+    next_write(&mut p, &mut deck, &mut now);
+    p.hover(None);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(
+        out.contains(&format!("i={}", 0x004f_ff00)) && out.contains("a=d"),
+        "{out:?}"
+    );
+    p.hover(Some(bubble(3, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(out.contains(&format!("i={}", 0x004f_ff00)), "{out:?}");
+    let out = String::from_utf8_lossy(&p.leave()).into_owned();
+    assert!(
+        out.contains(&format!("a=d,d=i,q=2,i={}", 0x004f_ff00)),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn a_sink_that_places_no_bubble_takes_none() {
+    let mut p = pipe();
+    let band = Band {
+        card: 1,
+        row: 0,
+        col: 0,
+        rows: 2,
+        cols: 10,
+        first: 0,
+        card_rows: 2,
+        card_cols: 10,
+        step: 1,
+        steps: 1,
+        surround: Colour::Default,
+    };
+    // The cut-picture route places it; the text route does not.
+    assert!(p.bubbles());
+    let mut t = Pipe::new(
+        (6, 20),
+        Facts::default(),
+        Box::new(crate::compose::sink::text::Text::default()),
+        None,
+    );
+    assert!(!t.bubbles());
+    t.hover(Some(bubble(1, band)));
+    assert_eq!(t.hover_epoch(), 0);
+    p.hover(None);
+}

@@ -80,6 +80,29 @@ Where Pi was installed with `tiles install pi` and runs as `pi`, outside `tiles 
 - **The padding, in Pi 1.7.0.** With Pi's `outputPad` setting at 0, and again at 2: the panel around the call, while it runs and after, and around a refused chart looks as it does in a Pi with no Tiles change at the same setting. In a pane of 60 to 66 columns and in a wide one, the signups chart has the size it has there.
 - **The rest.** With `TILES_ROWS` unset: a pane of 60 to 64 columns (a small card has the size it has in Pi's panel); two cards, the upper one part hidden; then a click on the row, a theme change, a resumed session holding an old card, `/export`, and scrolling back with the scrollbar always on, each with a card part hidden. An installed Pi in a terminal with no pictures shows one line under the call's panel.
 
+## Cards that answer the pointer
+
+These rows check the bubble over a card in the chat ([ADR-173](adr/ADR-173-a-card-in-the-chat-shows-the-value-under-a-resting-pointer-as-one-bubble-inside-its-own-cells.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run each with `TILES_TRACE="$HOME/Downloads/tiles-trace.txt"` set, design pack 3, the window at its usual size, in a long chat (five or more exchanges, two or more earlier charts). Keep the trace and a recording of the window.
+
+**RX-H2, Rex, first, with no agent.** In Rex, run `tiles run claude`, ask for the signups chart, and rest the pointer on a bar. PASS: a ring sits on the bar and a tooltip of its values over the card, inside the card's own cells, the card unharmed under them; move off the bars and both go cleanly, leaving the card as drawn; rest again and they come back. The trace has `hover: on` and a `placed, … bytes … ms after the report` line. A bubble that shows beside the bar, under the card, or leaves a piece behind is a FAIL: Rex then gets the bubble drawn into the card instead, and hover stays off there until it does.
+
+Then, with the rows below, in each of HV-OC-RX (OpenCode in Rex), HV-OC-HD (OpenCode in herdr in Rex), HV-CC-RX, HV-CC-GH, HV-CC-WP and HV-CC-IT (Claude Code's default layout in Rex, Ghostty, Warp and iTerm2):
+
+1. Ask for a line chart of weekly signups over eight weeks without asking for its values: the card shows the axis only.
+2. Rest the pointer on a point, then move along the line across five points.
+3. Press a key.
+4. Rest on a point again, then wheel up two and down two.
+5. Rest again, then Cmd-Tab away and back.
+6. Click on the card, and drag-select over the chat text near it.
+7. Ask for a third chart with the pointer resting on the first.
+8. In Claude Code, Shift-drag (Option-drag in iTerm2) selects text.
+
+PASS, in every row and on every chart: a bubble shows on the first frame after the pointer rests on a mark, and the trace's `… ms after the report` lines are 16 ms or under at the 95th percentile; no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
+
+Where hover is off for the terminal (Warp, iTerm2 and herdr, until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason; every other rule holds.
+
+**HV-OFF.** In Rex run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
+
 ## Claude Code in Ghostty
 
 Under `tiles run` Claude Code writes blocks and the composed screen draws them: `tiles run` loads no mod ([ADR-201](adr/ADR-201-every-session-in-a-terminal-is-composed.md)). In a wide Ghostty window, run `tiles run claude` and ask for the signups chart. Then open a split to the right and narrow Claude Code's pane a step at a time, to under the card's width (39 columns or fewer): once each step has stood still for 100 ms the card is drawn again into the new width, its shape kept ([invisible-screen.md](invisible-screen.md)). Ask for the chart again in the narrow pane: the new card shows whole too. Widen the pane again: each card grows back to its own size and no wider.

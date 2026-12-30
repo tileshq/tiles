@@ -472,6 +472,12 @@ pub trait BandSink {
     /// The screen's rows and columns, and one cell in pixels where known,
     /// told before each frame.
     fn screen(&mut self, _rows: u16, _cols: u16, _cell: Option<(u16, u16)>) {}
+    /// Whether a hover bubble can be placed over this sink's cards: a
+    /// kitty picture at a cell with pixel offsets, above the card
+    /// ([`super::bubble`], ADR-173).
+    fn bubbles(&self) -> bool {
+        false
+    }
     /// Whether this sink's pictures go only where text is written over
     /// them: then the encoder writes again every cell a band left.
     fn erased_by_text(&self) -> bool {

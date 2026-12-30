@@ -55,6 +55,22 @@ struct View {
     /// The agent's row under each row on screen, `None` where the screen
     /// shows a row the agent no longer has; empty when they are the same.
     rows: Vec<Option<u16>>,
+    /// Focus reports are Tiles' own, set with its mouse for the hover
+    /// bubble: none reaches the agent, which asked for none (ADR-173).
+    focus: bool,
+    /// A cell's width in pixels, for a pixel report's column; 0 unknown.
+    cell_w: u16,
+}
+
+/// What the pointer did, for the hover bubble (ADR-173). Read beside the
+/// bytes, which go on as they would without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pointer {
+    /// It moved onto screen cell (column, row), from 0, no button held.
+    At(u16, u16),
+    /// A key, a paste, the wheel, a press or a focus change: the bubble
+    /// goes.
+    Away,
 }
 
 impl View {
@@ -88,6 +104,8 @@ impl View {
         Self {
             mouse,
             rows: (0..rows).map(row).collect(),
+            focus: false,
+            cell_w: 0,
         }
     }
 }
@@ -133,6 +151,9 @@ enum What {
     Interrupt(Stop),
     /// A focus report, a key's release, a late answer: not a key press.
     Quiet,
+    /// A focus report, `CSI I` or `CSI O`: as [`What::Quiet`], told to the
+    /// hover bubble.
+    Focus,
     Paste,
     Report(Report),
     /// A report with numbers of no mouse.
@@ -173,6 +194,10 @@ pub struct Input {
     /// as `OpenCode`'s "esc again to interrupt" does, and its scroll keys
     /// move its own view, as its wheel does.
     twice: bool,
+    /// What the pointer did in the read, in order (ADR-173).
+    pointer: Vec<Pointer>,
+    /// The cell the pointer last moved onto, since the loop last asked.
+    pointed: Option<(u16, u16)>,
 }
 
 impl Input {
@@ -217,6 +242,13 @@ impl Input {
         self.cell.take()
     }
 
+    /// The screen cell, column then row, the pointer last moved onto with
+    /// no button held and nothing else after it, since the last call: where
+    /// the hover bubble is asked for (ADR-173).
+    pub fn pointed(&mut self) -> Option<(u16, u16)> {
+        self.pointed.take()
+    }
+
     /// Keeps `bytes` for the agent until the pipe withholds no frame.
     pub fn wait(&mut self, bytes: Vec<u8>) {
         self.waiting.extend(bytes);
@@ -234,13 +266,15 @@ impl Input {
         if bytes.is_empty() && (self.held.is_empty() || now < self.until) {
             return out;
         }
-        let view = View::of(
+        let mut view = View::of(
             pipe.owns_mouse(),
             |n| pipe.router.ledger.is_set(n),
             pipe.router.facts.cell_px.map_or(0, |(_, h)| h),
             pipe.size().0,
             |row| pipe.scene.mouse_row(row),
         );
+        view.focus = pipe.router.ledger.owns_focus();
+        view.cell_w = pipe.router.facts.cell_px.map_or(0, |(w, _)| w);
         let acts = if bytes.is_empty() {
             self.flush(&view)
         } else {
@@ -273,6 +307,17 @@ impl Input {
                         pipe.router.facts.cell_px = Some(cell);
                         self.cell = Some(drawn_cell(cell, crate::wrap::winsize_cell_px()));
                     }
+                }
+            }
+        }
+        // The bubble goes in the next frame, written before any bytes of
+        // what took it away reach the agent's screen.
+        for p in std::mem::take(&mut self.pointer) {
+            match p {
+                Pointer::At(col, row) => self.pointed = Some((col, row)),
+                Pointer::Away => {
+                    self.pointed = None;
+                    pipe.hover(None);
                 }
             }
         }
@@ -317,6 +362,18 @@ impl Input {
             };
             let bytes = &rest[..n];
             i += n;
+            if matches!(
+                what,
+                What::Key | What::Scroll | What::Interrupt(_) | What::Paste | What::Focus
+            ) {
+                self.pointer.push(Pointer::Away);
+            }
+            let what = match what {
+                // Tiles' own: the agent asked for none.
+                What::Focus if view.focus => continue,
+                What::Focus => What::Quiet,
+                what => what,
+            };
             match what {
                 What::Report(report) => self.report(bytes, &report, view, &mut acts),
                 What::Unread if matches!(view.mouse, Mouse::Off | Mouse::Own) => {}
@@ -327,7 +384,7 @@ impl Input {
                 {
                     acts.push(Act::Answer(bytes.to_vec()));
                 }
-                What::Quiet | What::Unread => agent(&mut acts, bytes),
+                What::Quiet | What::Unread | What::Focus => agent(&mut acts, bytes),
                 What::Key | What::Scroll | What::Interrupt(_) | What::Paste => {
                     self.pressed = true;
                     if std::mem::take(&mut self.scrolled) {
@@ -368,6 +425,7 @@ impl Input {
 
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
         let wheel = report.button & 64 != 0 && report.button < 128;
+        self.told(report, view, wheel);
         let press = !wheel && !report.release && report.button & 3 != 3;
         match view.mouse {
             Mouse::Off => {}
@@ -412,6 +470,32 @@ impl Input {
                 self.pressed |= press;
                 agent(acts, &encode(report, y, mouse, bytes));
             }
+        }
+    }
+
+    /// Tells the hover bubble what report `report` is: a move with no
+    /// button held, at its screen cell; or the wheel or a press, which take
+    /// the bubble away. A release, a drag or a report of nobody's tells
+    /// nothing.
+    fn told(&mut self, report: &Report, view: &View, wheel: bool) {
+        if view.mouse == Mouse::Off || report.release || report.button >= 128 {
+            return;
+        }
+        let motion = report.button & 32 != 0;
+        if motion && !wheel && report.button & 3 == 3 {
+            let (x, y) = match view.mouse {
+                Mouse::Pixels(h) => (
+                    report.x / u32::from(view.cell_w.max(1)),
+                    report.y / u32::from(h.max(1)),
+                ),
+                _ => (report.x, report.y),
+            };
+            if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                self.pointer.push(Pointer::At(x, y));
+            }
+        } else if wheel || (!motion && report.button & 3 != 3) {
+            // `CSI M` writes a release as a press of no button.
+            self.pointer.push(Pointer::Away);
         }
     }
 
@@ -608,11 +692,11 @@ fn csi(rest: &[u8]) -> Seq {
             Some(r) => What::Report(r),
             None => What::Unread,
         },
-        // Focus, and late answers to what Tiles asked.
-        (b"", b'I' | b'O')
-        | (b"0", b'n')
-        | ([b'6', b';', ..], b't')
-        | ([b'?' | b'>' | b'<' | b'=', ..], _) => What::Quiet,
+        (b"", b'I' | b'O') => What::Focus,
+        // Late answers to what Tiles asked.
+        (b"0", b'n') | ([b'6', b';', ..], b't') | ([b'?' | b'>' | b'<' | b'=', ..], _) => {
+            What::Quiet
+        }
         (b"200", b'~') => What::Paste,
         _ => key(body, last),
     };
@@ -705,6 +789,7 @@ mod tests {
         View {
             mouse,
             rows: Vec::new(),
+            ..View::default()
         }
     }
 
@@ -714,6 +799,7 @@ mod tests {
         View {
             mouse,
             rows: vec![Some(0), Some(1), None, None, Some(2)],
+            ..View::default()
         }
     }
 
@@ -848,6 +934,7 @@ mod tests {
         let none = View {
             mouse: Mouse::Cells,
             rows: vec![None, None],
+            ..View::default()
         };
         assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
     }
@@ -881,6 +968,7 @@ mod tests {
         let none = View {
             mouse: Mouse::Cells,
             rows: vec![None, None],
+            ..View::default()
         };
         assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
     }
@@ -1513,6 +1601,141 @@ mod tests {
                 input.feed(&bytes[..cut], true, &v);
                 input.feed(&bytes[cut..], false, &v);
                 input.flush(&v);
+            }
+        }
+    }
+
+    /// What the pointer did in `bytes`, read whole under `view`, and what
+    /// reached the agent.
+    fn pointed(bytes: &[u8], view: &View) -> (Vec<Pointer>, Vec<u8>) {
+        let mut input = Input::default();
+        let acts = input.feed(bytes, false, view);
+        (std::mem::take(&mut input.pointer), to_agent(&acts))
+    }
+
+    #[test]
+    fn a_move_with_no_button_is_where_the_pointer_rests_and_the_rest_takes_the_bubble_away() {
+        use Pointer::{At, Away};
+        let cells = view(Mouse::Cells);
+        let own = view(Mouse::Own);
+        for v in [&cells, &own] {
+            assert_eq!(pointed(b"\x1b[<35;10;5M", v).0, [At(9, 4)]);
+            assert_eq!(pointed(b"\x1b[<39;1;1M", v).0, [At(0, 0)], "with Shift");
+            // A drag, a release: nothing.
+            assert_eq!(pointed(b"\x1b[<32;10;5M\x1b[<0;10;5m", v).0, []);
+            // A press, the wheel either way, a key, Esc, a paste, focus.
+            for away in [
+                &b"\x1b[<0;10;5M"[..],
+                b"\x1b[<64;10;5M",
+                b"\x1b[<65;10;5M",
+                b"a",
+                b"\x1b",
+                b"\x1b[200~x\x1b[201~",
+                b"\x1b[I",
+                b"\x1b[O",
+            ] {
+                let mut bytes = b"\x1b[<35;3;3M".to_vec();
+                bytes.extend_from_slice(away);
+                assert_eq!(
+                    pointed(&bytes, v).0,
+                    [At(2, 2), Away],
+                    "{}",
+                    String::from_utf8_lossy(away)
+                );
+            }
+        }
+        // `CSI M` reports: a move, a press, and a release, which names no
+        // button and tells nothing.
+        assert_eq!(pointed(b"\x1b[MC*%", &view(Mouse::Bytes)).0, [At(9, 4)]);
+        assert_eq!(pointed(b"\x1b[M *%", &view(Mouse::Bytes)).0, [Away]);
+        assert_eq!(pointed(b"\x1b[M#*%", &view(Mouse::Bytes)).0, []);
+        // Pixels: the cell the pixel is in.
+        let px = View {
+            cell_w: 10,
+            ..view(Mouse::Pixels(20))
+        };
+        assert_eq!(pointed(b"\x1b[<35;95;41M", &px).0, [At(9, 2)]);
+        // Nobody asked for the mouse: nothing is read.
+        assert_eq!(pointed(b"\x1b[<35;10;5M", &view(Mouse::Off)).0, []);
+    }
+
+    #[test]
+    fn a_report_of_the_pointer_reaches_whoever_asked_as_before() {
+        // The agent's: every byte, the move included.
+        let moves = b"\x1b[<35;10;5M\x1b[<35;11;5M\x1b[I\x1b[O";
+        for mouse in [Mouse::Bytes, Mouse::Utf8, Mouse::Cells, Mouse::Pixels(9)] {
+            assert_eq!(pointed(moves, &view(mouse)).1, moves, "{mouse:?}");
+        }
+        // Tiles' own: no byte of a move, and focus reports reach the agent
+        // only when it asked for them itself.
+        let own = view(Mouse::Own);
+        assert_eq!(pointed(moves, &own).1, b"\x1b[I\x1b[O");
+        let focus = View {
+            focus: true,
+            ..view(Mouse::Own)
+        };
+        assert_eq!(pointed(moves, &focus).1, b"");
+        assert_eq!(pointed(b"a\x1b[Ib", &focus).1, b"ab");
+        assert_eq!(
+            pointed(b"a\x1b[Ib", &focus).0,
+            [Pointer::Away, Pointer::Away, Pointer::Away]
+        );
+    }
+
+    #[test]
+    fn focus_reports_of_tiles_own_reach_nobody_wherever_the_read_is_cut() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let alphabet = b"\x1b\x1b\x1b[[<;;0123456789MmuIIOO~R\x03 a";
+        for round in 0..4000 {
+            let bytes: Vec<u8> = (0..next() % 60)
+                .map(|_| alphabet[usize::try_from(next()).unwrap_or(0) % alphabet.len()])
+                .collect();
+            let cut = usize::try_from(next()).unwrap_or(0) % (bytes.len() + 1);
+            for v in [
+                View {
+                    focus: true,
+                    ..view(Mouse::Own)
+                },
+                View {
+                    focus: true,
+                    ..held(Mouse::Own)
+                },
+            ] {
+                let mut whole = Input::default();
+                let mut once = whole.feed(&bytes, false, &v);
+                once.extend(whole.flush(&v));
+                // Cut where a read filled its buffer, so its end waits for
+                // the rest.
+                let mut input = Input::default();
+                let mut acts = input.feed(&bytes[..cut], true, &v);
+                acts.extend(input.feed(&bytes[cut..], false, &v));
+                acts.extend(input.flush(&v));
+                assert_eq!(to_agent(&acts), to_agent(&once), "{round}");
+                // The agent's bytes are those of the stream less every
+                // focus report it held and Tiles' own wheel and moves.
+                let mut plain = Input::default();
+                let unowned = View {
+                    focus: false,
+                    ..v.clone()
+                };
+                let mut all = plain.feed(&bytes, false, &unowned);
+                all.extend(plain.flush(&unowned));
+                let (with, without) = (to_agent(&all), to_agent(&once));
+                let removed = with.len() - without.len();
+                assert_eq!(removed % 3, 0, "{round}: {with:?} {without:?}");
+                assert!(
+                    with.windows(3)
+                        .filter(|w| *w == b"\x1b[I" || *w == b"\x1b[O")
+                        .count()
+                        >= removed / 3,
+                    "{round}"
+                );
             }
         }
     }

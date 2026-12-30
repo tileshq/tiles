@@ -809,6 +809,68 @@ fn tiles_own_mouse_yields_to_the_agents() {
 }
 
 #[test]
+fn with_hover_tiles_own_mouse_asks_motion_and_focus_and_the_agent_never_sees_them() {
+    let mut lab = Lab::new();
+    lab.r.ledger.hover(true);
+    assert_eq!(
+        lab.r.ledger.own_mouse(true),
+        b"\x1b[?1000h\x1b[?1003h\x1b[?1004h\x1b[?1006h"
+    );
+    assert!(lab.r.ledger.owns_focus());
+    // The agent asks, sets and resets focus reports: the terminal keeps
+    // sending them, the agent's while it asked.
+    lab.feed("\x1b[?1004$p\x1b[?1004h");
+    assert_eq!(
+        (lab.agent().as_str(), lab.terminal().as_str()),
+        ("\x1b[?1004;2$y", "")
+    );
+    assert!(!lab.r.ledger.owns_focus());
+    lab.feed("\x1b[?1004l");
+    assert_eq!(lab.terminal(), "");
+    assert!(lab.r.ledger.owns_focus());
+    // The agent takes the mouse: all of Tiles' own go first.
+    lab.feed("\x1b[?1002h");
+    assert_eq!(
+        lab.terminal(),
+        "\x1b[?1000l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?1002h"
+    );
+    assert!(!lab.r.ledger.owns_focus());
+    assert_eq!(lab.r.ledger.own_mouse(true), b"", "the agent has it");
+    lab.feed("\x1b[?1002l");
+    // Claude Code's main screen asks focus reports itself: they stay its
+    // own, set and left as it had them.
+    lab.feed("\x1b[?1004h");
+    assert!(
+        lab.terminal()
+            .ends_with("\x1b[?1002h\x1b[?1002l\x1b[?1004h")
+    );
+    assert_eq!(
+        lab.r.ledger.own_mouse(true),
+        b"\x1b[?1000h\x1b[?1003h\x1b[?1006h"
+    );
+    assert!(!lab.r.ledger.owns_focus());
+    assert_eq!(
+        lab.r.ledger.own_mouse(false),
+        b"\x1b[?1000l\x1b[?1003l\x1b[?1006l"
+    );
+    assert!(
+        lab.leave().contains("\x1b[?1004l"),
+        "the agent's goes at the end"
+    );
+}
+
+#[test]
+fn without_hover_tiles_own_mouse_is_as_before() {
+    let mut lab = Lab::new();
+    lab.r.ledger.hover(false);
+    assert_eq!(lab.r.ledger.own_mouse(true), b"\x1b[?1000h\x1b[?1006h");
+    assert!(!lab.r.ledger.owns_focus());
+    lab.feed("\x1b[?1004h\x1b[?1004l");
+    assert_eq!(lab.terminal(), "\x1b[?1004h\x1b[?1004l");
+    assert_eq!(lab.r.ledger.own_mouse(false), b"\x1b[?1000l\x1b[?1006l");
+}
+
+#[test]
 fn keyboard_flags_are_popped_before_the_base_is_cleared() {
     let mut lab = Lab::new();
     lab.feed("\x1b[=3u\x1b[>1u\x1b[>5u\x1b[<9u\x1b[<1u\x1b[>2u");
@@ -1073,7 +1135,14 @@ impl Terminal {
 /// mouse; every byte for the terminal must be of the closed set. Returns
 /// what was on just before the end, and what is left on after it.
 fn session(reads: &[Option<Vec<u8>>]) -> (Vec<String>, Vec<String>) {
+    session_with(reads, false)
+}
+
+/// [`session`], Tiles' own mouse asking motion and focus too when `hover`
+/// (ADR-173).
+fn session_with(reads: &[Option<Vec<u8>>], hover: bool) -> (Vec<String>, Vec<String>) {
     let mut lab = Lab::new();
+    lab.r.ledger.hover(hover);
     let mut t = Terminal::default();
     t.write(&mirror::enter(&lab.r.facts));
     let mut want = false;
@@ -1199,7 +1268,7 @@ fn leave_after_any_stream_leaves_nothing_on_and_every_byte_is_of_the_closed_set(
     let (mut was, mut left) = (BTreeMap::new(), BTreeMap::new());
     for seed in 1..=streams {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let (before, after) = session(&stream(&mut dice));
+        let (before, after) = session_with(&stream(&mut dice), seed % 2 == 1);
         for (tally, on) in [(&mut was, before), (&mut left, after)] {
             for name in on {
                 *tally.entry(name).or_insert(0u64) += 1;

@@ -733,6 +733,10 @@ fn crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
 }
 
 impl BandSink for Precut {
+    fn bubbles(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "precut"
     }
