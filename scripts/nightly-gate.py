@@ -78,10 +78,15 @@ NIGHTLY_EVENTS = {"schedule", "workflow_dispatch"}
 PASSED = {"success", "skipped"}
 UNFINISHED = {"queued", "waiting", "pending", "requested", "in_progress"}
 # A job that ran past its timeout-minutes, which GitHub concludes cancelled,
-# not failure: ci_jobs lists a job as this when it was cancelled after a
-# runner took it, in a run that was not itself cancelled. A job cancelled for
-# want of a runner has runner_id 0, and a newer push cancels the whole run.
+# not failure, and the whole run cancelled with it: ci_jobs lists a job as
+# this when it was cancelled after a runner took it and ran its full time
+# limit. A job cancelled for want of a runner has runner_id 0, and a cancel by
+# a newer push or by hand comes before the limit, or the limit would have
+# ended the job first.
 TIMED_OUT = "timed out"
+# ci.yml's timeout-minutes for the macOS job in AFTER_CHECKS, on the push to
+# main a nightly's verdict reads; test_policy_scripts.py holds the two equal.
+AFTER_TIMEOUT_MINUTES = 75
 # The jobs of ci.yml's run on a push to main that a nightly waits for, by the
 # name the jobs API lists them by; a name ending in " (" stands for every leg
 # of a matrix job, whose skipped job is listed unexpanded, as
@@ -295,16 +300,17 @@ def ci_run(repo: str, sha: str) -> dict | None:
 
 def ci_jobs(repo: str, run: dict | None) -> list[tuple[str, str]] | None:
     """Each job of `run`, by its latest attempt: its name, and its
-    conclusion, TIMED_OUT for a cancel after a runner took it in a run not
-    itself cancelled, or, unfinished, its status. None for no run."""
+    conclusion, TIMED_OUT for a cancel after a runner took it and the job
+    ran its full time limit, or, unfinished, its status. None for no run."""
     if run is None:
         return None
 
     def state(j: dict) -> str:
         if j["status"] != "completed":
             return j["status"]
-        if j["conclusion"] == "cancelled" and j.get("runner_id") and run.get("conclusion") != "cancelled":
-            return TIMED_OUT
+        if j["conclusion"] == "cancelled" and j.get("runner_id") and j.get("started_at") and j.get("completed_at"):
+            if when(j["completed_at"]) - when(j["started_at"]) >= timedelta(minutes=AFTER_TIMEOUT_MINUTES):
+                return TIMED_OUT
         return j["conclusion"]
 
     jobs, page = [], 1

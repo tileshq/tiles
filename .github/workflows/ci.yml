@@ -818,18 +818,19 @@ jobs:
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f channel=nightly
 
   # A nightly does not wait for the macOS job, so when it fails on a push to
-  # main, or times out, which GitHub concludes cancelled (nightly-gate.py
-  # tells that from a cancel for want of a runner), the nightly of that
-  # commit is bad: this job turns it back into a
-  # draft whose notes say BAD, which no install reads and no release can
-  # promote; the next nightly supersedes it. A nightly published after this
-  # job looked is caught by release.yml's prune-nightly job, which runs the
-  # same step after its publish. It runs no dependency code, only
-  # scripts/nightly-gate.py and gh.
+  # main, or times out, the nightly of that commit is bad: this job turns it
+  # back into a draft whose notes say BAD, which no install reads and no
+  # release can promote; the next nightly supersedes it. GitHub concludes a
+  # timed-out job cancelled, and the whole run with it, so this job runs
+  # always(); nightly-gate.py tells a timeout by the job having run its full
+  # time limit, and a cancel for want of a runner or by a newer push marks
+  # nothing. A nightly published after this job looked is caught by
+  # release.yml's prune-nightly job, which runs the same step after its
+  # publish. It runs no dependency code, only scripts/nightly-gate.py and gh.
   nightly-bad:
     name: mark a failed nightly
     needs: [rust-macos]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && (needs.rust-macos.result == 'failure' || needs.rust-macos.result == 'cancelled') }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && (needs.rust-macos.result == 'failure' || needs.rust-macos.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -2377,20 +2377,24 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(notes, nightly_gate.bad_notes(["lint and test (macOS)"], "https://github.com/tileshq/tiles/actions/runs/9010"))
         result, _ = gate("bad not-a-sha", GITHUB_EVENT_NAME="push")
         self.assertEqual(result.returncode, 64)
-        # A macOS job that ran past its time limit, which GitHub concludes cancelled with a runner
-        # in a run not itself cancelled (run 51273277105, 23 Dec), holds the gate and marks the
-        # nightly bad like a failure. A cancel for want of a runner (runner_id 0) and one by a
-        # newer push, which cancels the whole run, do neither.
+        # A macOS job that ran past its time limit, which GitHub concludes cancelled with a runner,
+        # and the whole run cancelled with it (run 51273277105, 23 Dec: 45m18s on a 45-minute
+        # limit), holds the gate and marks the nightly bad like a failure. A cancel for want of a
+        # runner (runner_id 0) and one by a newer push, which comes before the limit, do neither.
         ci_run = answers[f"repos/tileshq/tiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={self.HEAD}&per_page=20"]["workflow_runs"][1]
-        for name, runner, run_conclusion, marked in (
-            ("timed out", 1000026304, None, True),
-            ("timed out in a run since failed", 1000026304, "failure", True),
-            ("cancelled for want of a runner", 0, "failure", False),
-            ("cancelled with no runner listed", None, None, False),
-            ("cancelled by a newer push", 1000026304, "cancelled", False),
+        limit = nightly_gate.AFTER_TIMEOUT_MINUTES
+        for name, runner, minutes, run_conclusion, marked in (
+            ("timed out, run unfinished", 1000026304, limit + 0.3, None, True),
+            ("timed out, run concluded cancelled as GitHub does", 1000026304, limit + 0.3, "cancelled", True),
+            ("cancelled for want of a runner", 0, 15, "failure", False),
+            ("cancelled with no runner listed", None, 15, None, False),
+            ("cancelled by a newer push", 1000026304, limit - 1, "cancelled", False),
         ):
             with self.subTest(name):
-                macos.update(status="completed", conclusion="cancelled", runner_id=runner)
+                end = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
+                start = end - datetime.timedelta(minutes=minutes)
+                macos.update(status="completed", conclusion="cancelled", runner_id=runner,
+                             started_at=start.strftime("%Y-%m-%dT%H:%M:%SZ"), completed_at=end.strftime("%Y-%m-%dT%H:%M:%SZ"))
                 ci_run.update(status="completed" if run_conclusion else "in_progress", conclusion=run_conclusion)
                 (root / "answers.json").write_text(json.dumps(answers))
                 result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
@@ -2406,7 +2410,8 @@ class NightlyChannel(unittest.TestCase):
                     self.assertEqual(result.stdout, f"v0.4.1-nightly.20260101.7\t{nightly_gate.bad_notes(['lint and test (macOS)'], 'https://github.com/tileshq/tiles/actions/runs/9010')}\n")
                 else:
                     self.assertEqual(result.stdout, "")
-        macos.pop("runner_id")
+        for key in ("runner_id", "started_at", "completed_at"):
+            macos.pop(key)
         ci_run.update(status="in_progress", conclusion=None)
         macos.update(status="in_progress", conclusion=None)
         (root / "answers.json").write_text(json.dumps(answers))
@@ -2719,7 +2724,11 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(set(marker["needs"]), {"rust-macos"})
         self.assertEqual(marker["permissions"], {"contents": "write", "actions": "read"})
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
-        condition = marker["if"].replace("!cancelled()", "true")
+        # A timeout cancels the whole run, so the job runs always(); nightly-gate.py bad tells a
+        # timeout by the macOS job having run its full time limit, the push leg's timeout-minutes.
+        self.assertTrue(marker["if"].startswith("${{ always() && "), marker["if"])
+        self.assertEqual(int(ci["rust-macos"]["timeout-minutes"]), nightly_gate.AFTER_TIMEOUT_MINUTES)
+        condition = marker["if"].replace("always()", "true")
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
         # A cancelled macOS job may have timed out; nightly-gate.py bad tells that from a cancel for want of a runner.
         for macos, runs in (("failure", True), ("success", False), ("cancelled", True), ("skipped", False)):
