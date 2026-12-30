@@ -12,10 +12,11 @@ ADVISORY, which may still be running beside it.
 
 One cancelled job may pass (ADR-239, amended 2026-12-30): a pull request's
 macOS job that GitHub refused a runner, as scripts/ci-macos-rerun.py tells a
-refusal, when the newest commit status with the context `mac-verdict` on the
-run's own head commit is `success`, was not set by a workflow, was set no
-earlier than the run was created, and its description reads `<machine> arm64
-batch <id>`. A macOS job that ran and failed, or was cancelled any other way,
+refusal, when the run is still its open pull request's newest run at that
+pull request's head (as scripts/ci-macos-rerun.py tells a run at its head),
+and the newest commit status with the context `mac-verdict` on the run's own
+head commit is `success`, was not set by a workflow, was set no earlier than
+the run was created, and its description reads `<machine> arm64 batch <id>`. A macOS job that ran and failed, or was cancelled any other way,
 never passes this way, and a run of any other event never reads the status.
 
 Anything it cannot read, an API error or a list that lacks this job, fails
@@ -135,6 +136,11 @@ class MacVerdict:
             self._status = self._read()
         return self._status
 
+    def _get(self, method: str, path: str) -> object:
+        if method != "GET":
+            raise ValueError(f"the gate only reads, and was asked to {method} {path}")
+        return self.api(path)
+
     def _read(self) -> tuple[bool, str]:
         run = self.api(f"/repos/{self.repo}/actions/runs/{self.run_id}")
         event, sha = run.get("event"), run.get("head_sha") or ""
@@ -145,6 +151,9 @@ class MacVerdict:
         created = rules.when(run.get("created_at"))
         if created is None:
             return False, f"this run names no time it was created ({run.get('created_at')!r})"
+        moved = rules.head(self._get, self.repo, run)
+        if moved:
+            return False, f"this run is not its open pull request's newest run at its head ({moved}), so no {VERDICT} status is read"
         # Newest first, as GitHub lists a commit's statuses.
         statuses = self.api(f"/repos/{self.repo}/commits/{sha}/statuses?per_page=100")
         status = next((one for one in statuses if one.get("context") == VERDICT), None)

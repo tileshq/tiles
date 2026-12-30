@@ -4812,7 +4812,10 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
     test (macOS)` was refused a runner in attempt 1, and attempt 2 re-ran only
     `lint (Linux)` and `checks passed`, so it lists the refused job again
     with the new attempt's created_at and the old completed_at. No status was
-    set on its head; the tests add one.
+    set on its head; the tests add one. The open pull request and the
+    branch's newest run, which the gate reads to know the run is still at its
+    pull request's head, were not recorded; the tests add stand-in answers
+    shaped as GitHub's API gives them.
     """
 
     FIXTURE = HERE.parent / "fixtures/github/ci-checks-passed/refused-macos-carried-pr-434.json"
@@ -4822,9 +4825,18 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
     OTHER = "4" * 40
     MACOS = "lint and test (macOS)"
     RUN = "/repos/example/tiles/actions/runs/52446258119"
+    RUN_ID = 52446258119
+    BRANCH = "tiles-fnd-pane-app-base-look-term-ab4f"
+    PULLS = "/repos/example/tiles/pulls?head=example%3Atiles-fnd-pane-app-base-look-term-ab4f&state=open&per_page=10"
+    NEWEST = "/repos/example/tiles/actions/workflows/437553341/runs?branch=tiles-fnd-pane-app-base-look-term-ab4f&event=pull_request&per_page=1"
 
-    def case(self) -> dict:
-        return json.loads(self.FIXTURE.read_text())
+    def case(self, pull_head: str | None = HEAD, newest: int = RUN_ID) -> dict:
+        """The recorded case, with stand-in answers for the open pull request (none when pull_head is None) and the branch's newest run."""
+        case = json.loads(self.FIXTURE.read_text())
+        pulls = [] if pull_head is None else [{"number": 434, "state": "open", "head": {"ref": self.BRANCH, "sha": pull_head, "repo": {"full_name": "example/tiles"}}}]
+        case["responses"][self.PULLS] = pulls
+        case["responses"][self.NEWEST] = {"total_count": 1, "workflow_runs": [{"id": newest, "event": "pull_request", "head_branch": self.BRANCH}]}
+        return case
 
     @classmethod
     def statuses_path(cls, sha: str) -> str:
@@ -4834,8 +4846,8 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
     def status(state="success", description="mac-a arm64 batch 20261230T2301Z", login="a-maintainer", context="mac-verdict", created="2026-12-30T23:30:00Z") -> dict:
         return {"context": context, "state": state, "description": description, "creator": {"login": login, "type": "User"}, "created_at": created}
 
-    def with_status(self, *statuses: dict, sha: str | None = None) -> dict:
-        case = self.case()
+    def with_status(self, *statuses: dict, sha: str | None = None, **stand_ins) -> dict:
+        case = self.case(**stand_ins)
         case["responses"][self.statuses_path(sha or self.HEAD)] = list(statuses)
         return case
 
@@ -4873,6 +4885,9 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         self.assertEqual(notes, [f"{self.MACOS} was refused a runner; the mac-verdict status on {self.HEAD} stands in for it: mac-a arm64 batch 20261230T2301Z"])
         # It read the run's own head, and the first attempt for the job's wait.
         self.assertIn(self.statuses_path(self.HEAD), self.calls)
+        # It found the run at its open pull request's head, and the branch's newest run.
+        self.assertLess(self.calls.index(self.PULLS), self.calls.index(self.statuses_path(self.HEAD)))
+        self.assertLess(self.calls.index(self.NEWEST), self.calls.index(self.statuses_path(self.HEAD)))
         self.assertIn(f"{self.RUN}/attempts/1/jobs?per_page=100&page=1", self.calls)
 
     def test_refused_and_no_status_fails(self):
@@ -4907,7 +4922,7 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         self.assertEqual(found, self.refused_because(f"no mac-verdict status is set on this run's head, {self.HEAD}"))
         self.assertNotIn(self.statuses_path(self.OTHER), self.calls)
         # And a run whose head is the newer commit never reads the old one's statuses.
-        case = self.with_status(self.status())
+        case = self.with_status(self.status(), pull_head=self.OTHER)
         case["responses"][self.RUN]["head_sha"] = self.OTHER
         case["responses"][self.statuses_path(self.OTHER)] = []
         found, _ = self.judge(case)
@@ -4999,6 +5014,31 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         # A verdict set again on HEAD after this run's refusal stands in.
         found, _ = self.judge(self.with_status(self.status(created="2026-12-29T05:30:00Z"), old_verdict))
         self.assertEqual(found, [])
+
+    def test_an_older_runs_rerun_after_a_newer_run_reads_no_status(self):
+        # The pull request moved on from HEAD and was force-pushed back, so a
+        # newer run of the branch exists at HEAD. A status set after this older
+        # run was created, re-run by its own checks passed, does not stand in.
+        found, notes = self.judge(self.with_status(self.status(), newest=52450000000))
+        self.assertEqual(found, self.refused_because("this run is not its open pull request's newest run at its head (a newer run of this branch exists), so no mac-verdict status is read"))
+        self.assertEqual(notes, [])
+        self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_run_no_longer_at_its_pull_requests_head_reads_no_status(self):
+        for pull_head, why in ((self.OTHER, "no open pull request has 3bb08b518 at its head"), (None, "no open pull request has 3bb08b518 at its head")):
+            with self.subTest(pull_head=pull_head):
+                found, notes = self.judge(self.with_status(self.status(), pull_head=pull_head))
+                self.assertEqual(found, self.refused_because(f"this run is not its open pull request's newest run at its head ({why}), so no mac-verdict status is read"))
+                self.assertEqual(notes, [])
+                self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_pull_request_that_cannot_be_read_fails(self):
+        for path in (self.PULLS, self.NEWEST):
+            with self.subTest(path):
+                case = self.with_status(self.status())
+                del case["responses"][path]
+                with self.assertRaises(LookupError):
+                    self.judge(case)
 
     def test_a_status_set_before_a_later_attempt_started_still_stands_in(self):
         # Set after the run was created (04:07:27Z) but before attempt 2
@@ -5899,8 +5939,8 @@ class CiWorkflow(unittest.TestCase):
     def test_the_gate_reads_every_job_but_the_advisory_ones(self):
         doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
         job = doc["checks-passed"]
-        # statuses: read for the mac-verdict status (ADR-239, amended 2026-12-30), and no write.
-        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read", "statuses": "read"})
+        # statuses: read for the mac-verdict status and pull-requests: read for its open pull request (ADR-239, amended 2026-12-30), and no write.
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read", "pull-requests": "read", "statuses": "read"})
         step = job["steps"][-1]
         self.assertEqual(step["run"], "python3 scripts/ci-checks-passed.py")
         self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")

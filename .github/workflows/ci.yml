@@ -877,13 +877,15 @@ jobs:
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
   # job of this run attempt, legs one by one, from the API (ADR-180).
-  # On a pull request, a macOS job GitHub refused a runner passes only when a
-  # `mac-verdict` commit status on the run's head commit is `success`: a Mac
-  # verdict a maintainer set after judging a batch's logs from Apple silicon
-  # at that exact head (ADR-239, amended 2026-12-30). A status is per commit,
-  # so a new push has none, and one set before the run was created is not
-  # read. Once the status is set, re-run this one job, not the failed jobs,
-  # which would queue the macOS job again:
+  # On a pull request, a macOS job GitHub refused a runner passes only when the
+  # run is still its open pull request's newest run at that pull request's
+  # head, and a `mac-verdict` commit status on the run's head commit is
+  # `success`: a Mac verdict a maintainer set after judging a batch's logs
+  # from Apple silicon at that exact head (ADR-239, amended 2026-12-30). A
+  # status is per commit, so a new push has none; one set before the run was
+  # created is not read, and an older run's re-run reads none. Once the status
+  # is set, re-run this one job of the newest run, not the failed jobs, which
+  # would queue the macOS job again:
   #   gh run rerun <run id> --job <this job's id in the newest attempt>
   checks-passed:
     name: checks passed
@@ -894,6 +896,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
       statuses: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
