@@ -1429,7 +1429,7 @@ mod tests {
         let d = detect(&env, Some(&on)).unwrap();
         let mut session = crate::wrap::Session {
             raw: crate::wrap::RawGuard(None),
-            typed: Vec::new(),
+            kept: tiles_term::detect::Kept::default(),
         };
         let mut composed = super::choose(&mut session, Harness::Codex, &d, Some(&on));
         assert!(composed.css_scale.is_some());
