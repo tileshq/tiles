@@ -3437,32 +3437,20 @@ impl Ctx<'_> {
         i: usize,
         unnamed: &mut usize,
     ) -> (Emphasis, Rgba) {
-        let k = if any_named {
-            if highlighted {
+        let slot = if !any_named {
+            if i == 0 {
                 0
             } else {
-                let k = *unnamed;
-                *unnamed += 1;
-                k
+                1 + (i - 1) % (self.pal.series - 1)
             }
+        } else if highlighted {
+            return self.named();
         } else {
-            i
+            let k = *unnamed;
+            *unnamed += 1;
+            1 + k % (self.pal.series - 1)
         };
-        if any_named {
-            if highlighted {
-                self.named()
-            } else {
-                let i = 1 + k % (self.pal.series - 1);
-                (Emphasis::Series(i), self.pal.categorical[i])
-            }
-        } else {
-            let i = if k == 0 {
-                0
-            } else {
-                1 + (k - 1) % (self.pal.series - 1)
-            };
-            (Emphasis::Series(i), self.pal.categorical[i])
-        }
+        (Emphasis::Series(slot), self.pal.categorical[slot])
     }
 
     /// A value label's colour (playbook K4).
