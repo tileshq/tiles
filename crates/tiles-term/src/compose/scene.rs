@@ -1831,11 +1831,12 @@ impl Scene {
     /// on it, or at Enter, and moves its view after); no frame tells it
     /// while the agent may still be `drawing` for a new size, or its list
     /// or a dialog stands over that row. A wheel for which no mark came is
-    /// off the end only within [`FOLLOWS`], as the agent may not have drawn
-    /// the mark yet, and only once the line the conversation ended with at
-    /// the wheel is off the view (not `back`): a notch past the end moves
-    /// nothing. Past that, with no mark, the view is at the end, whatever
-    /// the row says or the person types.
+    /// off the end only once the line the conversation ended with at the
+    /// wheel is off the view (not `back`): a notch past the end moves
+    /// nothing. Past [`FOLLOWS`] from it, as the agent has drawn its mark
+    /// by then where its view went up, the row blank is the view at the
+    /// end, whatever the person types; a list over the row tells nothing,
+    /// and the card waits for it to close.
     fn follow_mark(
         &mut self,
         mark: Option<bool>,
@@ -1850,7 +1851,8 @@ impl Scene {
         } else if !self.view_marked {
             match self.wheel.filter(|w| follows(Some(*w), now)) {
                 Some(w) if self.ahead_wheeled => self.view_wake = wake(w),
-                _ => self.ahead_wheeled = false,
+                _ if mark == Some(false) => self.ahead_wheeled = false,
+                _ => {}
             }
         } else if mark == Some(false) && !drawing {
             if let Some(k) = self.key().filter(|k| follows(Some(*k), now)) {

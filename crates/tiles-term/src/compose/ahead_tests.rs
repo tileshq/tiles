@@ -1832,31 +1832,78 @@ fn keys_after_a_notch_past_the_end_follow_the_agent_s_writing() {
     }
 }
 
+/// `OpenCode`'s list (`/`, `@`) drawn over the mark's row of `grid`, row
+/// `row`.
+fn listed(mut grid: Grid, row: usize) -> Grid {
+    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
+    for x in 0..50 {
+        grid.cells[row * 50 + x] = item.cells[x];
+    }
+    grid
+}
+
 /// After a notch past the end, the person opens `OpenCode`'s list over the
-/// mark's row, and the agent writes more than a view's height: once 500 ms
-/// is past the notch, the card stands at the conversation's new end.
+/// mark's row, and the agent writes more than a view's height: the row
+/// tells nothing while the list is open, and the card waits off the view;
+/// on the first frame the row is blank again, it stands at the new end.
 #[test]
-fn a_list_after_a_notch_past_the_end_keeps_no_card_off() {
+fn a_list_after_a_notch_past_the_end_holds_the_card_until_it_closes() {
     use std::time::Duration;
 
     let at = |ms: u64| Duration::from_millis(ms);
     let mut scene = notched_past_the_end();
     let mut card = two_cards;
-    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
-    let listed = |n: usize| {
-        let mut g = opencode2(&more(n), None, "", &[], 16);
-        for x in 0..50 {
-            g.cells[11 * 50 + x] = item.cells[x];
-        }
-        g
-    };
+    let list = |n: usize| listed(opencode2(&more(n), None, "", &[], 16), 11);
     scene.touched(at(3200));
-    assert_eq!(view_mark(&listed(40), 50), None);
-    let _ = scene.make_ahead(&listed(40), 50, &mut card, at(3300));
-    for (ms, n) in [(3700, 50), (4000, 60), (5000, 70)] {
-        let made = scene.make_ahead(&listed(n), 50, &mut card, at(ms));
-        stands_under(&made.expect("its list open"), &format!("     more {n}"));
+    assert_eq!(view_mark(&list(40), 50), None);
+    for (ms, n) in [(3300, 40), (3700, 50), (4000, 60), (5000, 70)] {
+        assert_eq!(
+            scene.make_ahead(&list(n), 50, &mut card, at(ms)),
+            None,
+            "{ms}"
+        );
     }
+    let closed = opencode2(&more(70), None, "", &[], 16);
+    let made = scene.make_ahead(&closed, 50, &mut card, at(5100));
+    stands_under(&made.expect("its list closed"), "     more 70");
+}
+
+/// The person opens `OpenCode`'s list over the mark's row, then wheels the
+/// conversation up, and a card comes due: the mark, under the list, cannot
+/// be seen. The card stands under no old message while the list stays,
+/// nor once it closes and the mark shows; back at the end, it stands
+/// there.
+#[test]
+fn a_wheel_up_under_a_list_puts_no_card_under_an_old_message() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    let end = opencode2(&all, None, "", &[], 16);
+    let marked = opencode2(&all, Some(6), UP, &[], 16);
+    scene.wheel_over(&marked, 50, at(0));
+    assert_eq!(scene.make_ahead(&marked, 50, &mut card, at(150)), None);
+    scene.wheel_over(&marked, 50, at(200));
+    assert_eq!(scene.make_ahead(&end, 50, &mut card, at(350)), None);
+    let open = listed(end.clone(), 11);
+    assert_eq!(scene.make_ahead(&open, 50, &mut card, at(1000)), None);
+    scene.wheel_over(&open, 50, at(1100));
+    scene.expect(CARD);
+    let up = listed(opencode2(&all, Some(6), "", &[], 16), 11);
+    for ms in [1250, 1601, 1900, 2500, 3000] {
+        assert_eq!(scene.make_ahead(&up, 50, &mut card, at(ms)), None, "{ms}");
+    }
+    assert_eq!(scene.make_ahead(&marked, 50, &mut card, at(3500)), None);
+    scene.wheel_over(&marked, 50, at(4000));
+    let made = scene
+        .make_ahead(&end, 50, &mut card, at(4150))
+        .expect("back at the end");
+    stands_under(&made, "     Here it is.");
 }
 
 /// `OpenCode` 1, which draws no mark: the person wheels up and the window
@@ -1901,32 +1948,88 @@ fn after_the_redraw_for_a_resize_the_agent_s_writing_ends_the_wheel() {
     stands_under(&made, "     more 20");
 }
 
+/// `OpenCode` 2's screen as [`opencode2`]'s, `queued` prompts waiting: its
+/// queued-prompt dock (`QueuedPromptDock`, `OpenCode` 2.6.6) between the
+/// row for the state of its view and its box: a padding row, the
+/// "<n> queued · <next prompt>" line and a padding row, each with its left
+/// border, then a blank row over the box.
+fn opencode2_queued(all: &[String], top: Option<usize>, mark: &str, queued: usize) -> Grid {
+    let n = 7;
+    let start = top.unwrap_or(all.len() - n);
+    let mut lines: Vec<String> = all[start..start + n].to_vec();
+    lines.push(if mark.is_empty() {
+        String::new()
+    } else {
+        format!("{mark:>48}")
+    });
+    lines.push("  ┃".into());
+    lines.push(format!("  ┃  {queued} queued · and one of costs"));
+    lines.push("  ┃".into());
+    lines.push(String::new());
+    lines.push("  ┃".into());
+    lines.push("  ┃  Build · scripted loop".into());
+    lines.push(format!("  ╹{}", "▀".repeat(29)));
+    lines.push("   ⬝⬝⬝■■■  esc interrupt".into());
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    screen(50, &lines, 12)
+}
+
 /// `OpenCode` 2 with prompts queued: its queued-prompt dock stands between
-/// the row of its mark and its box, and the mark over it still tells the
-/// view is up. With that row blank, the dock right over the box tells
-/// nothing.
+/// the row of its mark and its box. The mark over it tells the view is up;
+/// that row blank over it, the view is at the end. Its list over that row
+/// tells nothing.
 #[test]
-fn opencode_s_mark_over_its_queued_prompts_tells_the_view_is_up() {
+fn opencode_s_mark_over_its_queued_prompts_tells_where_its_view_is() {
     let all = talk(&["", "     Here it is."]);
-    for queued in [2_usize, 3] {
-        for (mark, told) in [(UP, Some(true)), ("", None)] {
-            let mut lines: Vec<String> = all[..15 - queued].to_vec();
-            lines.push(if mark.is_empty() {
-                String::new()
-            } else {
-                format!("{mark:>48}")
-            });
-            lines.push("   Queued".into());
-            lines.extend((1..queued).map(|k| format!("   › queued prompt {k}")));
-            lines.push("  ┃".into());
-            lines.push("  ┃  Build · scripted loop".into());
-            lines.push(format!("  ╹{}", "▀".repeat(29)));
-            lines.push("   ⬝⬝⬝■■■  esc interrupt".into());
-            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-            let grid = screen(50, &lines, 16);
+    for queued in [1, 3] {
+        for (mark, told) in [(UP, Some(true)), ("", Some(false))] {
+            let grid = opencode2_queued(&all, Some(0), mark, queued);
             assert_eq!(view_mark(&grid, 50), told, "{queued} queued, {mark:?}");
         }
     }
+    let covered = listed(opencode2_queued(&all, Some(0), "", 2), 7);
+    assert_eq!(view_mark(&covered, 50), None);
+}
+
+/// Prompts queued while the agent works, the person wheels up, its mark
+/// shown over the dock, a card due. Its list drawn over the mark's row,
+/// the blank row between the dock and the box says nothing of the view:
+/// the card stays off it. Back down, the mark's row blanks with the dock
+/// still there, and the card stands at the end on that frame, as it
+/// stands there for a view that never left it.
+#[test]
+fn back_at_the_end_over_queued_prompts_the_card_stands() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let all = more(0);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    let end = opencode2_queued(&all, None, "", 1);
+    assert_eq!(scene.make_ahead(&end, 50, &mut card, at(0)), None);
+    scene.wheel_over(&end, 50, at(100));
+    let up = opencode2_queued(&all, Some(6), UP, 1);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.expect(CARD);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(1000)), None);
+    let covered = listed(opencode2_queued(&all, Some(6), "", 1), 7);
+    assert_eq!(view_mark(&covered, 50), None);
+    for ms in [1200, 1800] {
+        assert_eq!(scene.make_ahead(&covered, 50, &mut card, at(ms)), None);
+    }
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(1900)), None);
+    scene.wheel_over(&up, 50, at(2000));
+    let made = scene
+        .make_ahead(&end, 50, &mut card, at(2150))
+        .expect("back at the end");
+    let mut still = Scene::default();
+    still.ahead_cards(true);
+    still.expect(CARD);
+    let at_end = still.make_ahead(&end, 50, &mut card, at(2150));
+    assert_eq!(Some(made), at_end);
 }
 
 /// `OpenCode` 2 loads older messages while its view is up, its row reading
