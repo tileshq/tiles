@@ -184,7 +184,10 @@ fn claude_code_s_working_lines_and_hint_stay_under_the_card() {
 /// tip, and does not move up once the block lands and the tip goes.
 #[test]
 fn claude_code_s_tip_with_a_no_break_space_stays_under_the_card() {
-    for tip in ["  ⎿ \u{a0}Tip: Use /feedback to share", "  ⎿  Tip: Use /feedback to share"] {
+    for tip in [
+        "  ⎿ \u{a0}Tip: Use /feedback to share",
+        "  ⎿  Tip: Use /feedback to share",
+    ] {
         let grid = screen(
             60,
             &[
@@ -217,8 +220,57 @@ fn claude_code_s_tip_with_a_no_break_space_stays_under_the_card() {
         let rows = made(&grid, 4, Some(lay));
         assert_eq!(rows[..3], text(&grid, 60)[..3], "{tip:?} {rows:#?}");
         for n in 1..=4 {
-            assert_eq!(rows[4 + usize::from(n)], token(n, 4, 2), "{tip:?} {rows:#?}");
+            assert_eq!(
+                rows[4 + usize::from(n)],
+                token(n, 4, 2),
+                "{tip:?} {rows:#?}"
+            );
         }
+    }
+}
+
+/// Claude Code writes the block's fence as its word alone, `tiles`, on the
+/// row over the block's first: the rows go right under it.
+#[test]
+fn claude_code_s_fence_word_opens_the_block() {
+    let mut grid = screen(
+        60,
+        &[
+            "❯ chart first please",
+            "",
+            "● Here is the chart.",
+            "",
+            "  tiles",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "✽ Burrowing… (0s · ↓ 22 tokens)",
+            "  ⎿ \u{a0}Tip: Use /feedback to share",
+            "",
+            "────────────────────────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────────────────────────",
+            "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        ],
+        14,
+    );
+    // The cursor in the box, after its mark, as Claude Code leaves it.
+    grid.cursor.col = 2;
+    assert_eq!(
+        region::region(&grid).map(|r| r.shape),
+        Ok(region::Shape::Rules)
+    );
+    let lay = Lay {
+        col: 2,
+        over: 2,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    assert_eq!(rows[..5], text(&grid, 60)[..5], "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[4 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
     }
 }
 

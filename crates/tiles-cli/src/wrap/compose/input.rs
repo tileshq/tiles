@@ -985,7 +985,11 @@ mod tests {
         let keys: Vec<&[u8]> = base
             .iter()
             .copied()
-            .chain(OPENCODE_SCROLLS.iter().flat_map(|(_, up, down)| [*up, *down]))
+            .chain(
+                OPENCODE_SCROLLS
+                    .iter()
+                    .flat_map(|(_, up, down)| [*up, *down]),
+            )
             .collect();
         let others: &[&[u8]] = &[
             b"\x1b[A",
@@ -1203,9 +1207,21 @@ mod tests {
         ("home / end", b"\x1b[H", b"\x1b[F"),
         ("alt+home / end", b"\x1b[1;3H", b"\x1b[4~"),
         ("kitty ctrl+g / ctrl+alt+g", b"\x1b[103;5u", b"\x1b[103;7u"),
-        ("kitty ctrl+alt+b / ctrl+alt+f", b"\x1b[98;7u", b"\x1b[102;7u"),
-        ("kitty ctrl+alt+y / ctrl+alt+e", b"\x1b[121;7u", b"\x1b[101;7u"),
-        ("other keys ctrl+alt+b / ctrl+alt+f", b"\x1b[27;7;98~", b"\x1b[27;7;102~"),
+        (
+            "kitty ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[98;7u",
+            b"\x1b[102;7u",
+        ),
+        (
+            "kitty ctrl+alt+y / ctrl+alt+e",
+            b"\x1b[121;7u",
+            b"\x1b[101;7u",
+        ),
+        (
+            "other keys ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[27;7;98~",
+            b"\x1b[27;7;102~",
+        ),
     ];
 
     /// A card due as the person reads above with any of `OpenCode`'s
@@ -1236,10 +1252,18 @@ mod tests {
                 let _ = pipe.frame(&mut deck, ms(at));
                 assert_eq!(under(&pipe), None, "{name}: read above, {at} ms");
             }
-            assert_eq!(input.take(down, &mut pipe, ms(3100)), *down, "{name}: down passes");
+            assert_eq!(
+                input.take(down, &mut pipe, ms(3100)),
+                *down,
+                "{name}: down passes"
+            );
             pipe.feed(&opencode_at(0), ms(3250));
             let _ = pipe.frame(&mut deck, ms(3250));
-            assert_eq!(under(&pipe).as_deref(), Some(LINE), "{name}: back at the end");
+            assert_eq!(
+                under(&pipe).as_deref(),
+                Some(LINE),
+                "{name}: back at the end"
+            );
         }
     }
 

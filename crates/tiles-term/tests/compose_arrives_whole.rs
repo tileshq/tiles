@@ -183,14 +183,22 @@ struct Arrival {
     /// Frames on which it covered a line of text.
     over: usize,
     first_over: Option<String>,
-    /// The line it first stood under, and the agent's lines then.
-    stood: Option<(String, HashSet<String>)>,
+    /// The line it first stood under, and that line's row on the frame,
+    /// followed as the frame's lines move.
+    stood: Option<(String, i32)>,
     /// Frames, before its block is typed whole, on which it stood under
-    /// one of those lines over that one.
+    /// a line over that one: by place, not by words, as the model may
+    /// write the same words again.
     astray: usize,
     first_astray: Option<String>,
     /// The lines it stood under before its block was typed whole.
     unders: HashSet<String>,
+    /// Whether a row of its block has been on the agent's screen.
+    typed_seen: bool,
+    /// Frames on which it stood while its block, seen before, was on the
+    /// agent's screen no more: a card away from its block.
+    away: usize,
+    first_away: Option<String>,
 }
 
 impl Arrival {
@@ -345,6 +353,9 @@ impl Arrival {
             first_over: None,
             stood: None,
             unders: HashSet::new(),
+            typed_seen: false,
+            away: 0,
+            first_away: None,
             astray: 0,
             first_astray: None,
         }
@@ -384,25 +395,25 @@ impl Arrival {
     }
 
     /// The conversation only grows under a card: the line over it at `now`,
-    /// `over`, is the one it first stood under or one written since, until
-    /// its block is typed whole on the `agent`'s screen.
-    fn stands(&mut self, agent: &vt100::Parser, over: Option<&str>, now: Duration) {
+    /// `over` and its row, is the one it first stood under or one under
+    /// that, until its block is typed whole on the `agent`'s screen.
+    fn stands(&mut self, agent: &vt100::Parser, over: Option<(&str, i32)>, now: Duration) {
         let typed = token_rows(agent, self.card)
             .values()
             .any(|n| *n == self.rows);
-        let Some(l) = over.filter(|_| !typed) else {
+        let Some((l, y)) = over.filter(|_| !typed) else {
             return;
         };
         self.unders.insert(l.to_owned());
         match &self.stood {
-            None => {
-                let lines = talk(agent).into_iter().collect();
-                self.stood = Some((l.to_owned(), lines));
-            }
-            Some((first, lines)) if l != first && lines.contains(l) => {
+            None => self.stood = Some((l.to_owned(), y)),
+            Some((first, row)) if y < *row => {
                 self.astray += 1;
                 self.first_astray.get_or_insert_with(|| {
-                    format!("{} ms: under {l:?}, first under {first:?}", now.as_millis())
+                    format!(
+                        "{} ms: under {l:?} at row {y}, first under {first:?}, now at row {row}",
+                        now.as_millis()
+                    )
                 });
             }
             Some(_) => {}
@@ -446,6 +457,8 @@ struct Lab {
     /// a line it shows at one look alone, in the middle of drawing its
     /// screen anew, is not judged.
     talk_before: HashSet<String>,
+    /// The frame's rows at the look before, to follow lines as they move.
+    text_before: Vec<String>,
     now: Duration,
 }
 
@@ -577,6 +590,12 @@ impl Lab {
         };
         let text = frame_text(f);
         self.dump(f, &text, now);
+        let moved = shift(&self.text_before, &text);
+        for a in &mut self.arrivals {
+            if let Some((_, row)) = &mut a.stood {
+                *row -= moved;
+            }
+        }
         let Faults {
             covered,
             twice,
@@ -590,10 +609,22 @@ impl Lab {
             if Some(i) == latest {
                 a.count(&self.agent, twice.as_deref(), drift.as_deref(), now);
             }
+            let on_agent = !token_rows(&self.agent, a.card).is_empty();
+            a.typed_seen |= on_agent;
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
                 continue;
+            }
+            if a.typed_seen && !on_agent {
+                a.away += 1;
+                a.first_away.get_or_insert_with(|| {
+                    format!(
+                        "{} ms: {rows} rows from row {}",
+                        now.as_millis(),
+                        bands.iter().map(|b| b.row).min().unwrap_or(0)
+                    )
+                });
             }
             a.first.get_or_insert(now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
@@ -678,7 +709,11 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
-            a.stands(&self.agent, anchor.as_ref().map(|(l, _)| l.as_str()), now);
+            a.stands(
+                &self.agent,
+                anchor.as_ref().map(|(l, y)| (l.as_str(), *y)),
+                now,
+            );
             a.place = Some((head, anchor, between));
             if let Some(line) = &covered {
                 a.over += 1;
@@ -687,7 +722,29 @@ impl Lab {
             }
         }
         self.talk_before = talk(&self.agent).into_iter().collect();
+        self.text_before = text;
     }
+}
+
+/// How many rows a frame's lines moved up from `before` to `now`, down when
+/// less than nought: the move that puts the most lines of the
+/// conversation on the rows they had, the least move of those.
+fn shift(before: &[String], now: &[String]) -> i32 {
+    let n = i32::try_from(before.len().min(now.len())).unwrap_or(0);
+    let at = |v: &[String], y: i32| usize::try_from(y).ok().and_then(|y| v.get(y).cloned());
+    let mut best: (usize, i32) = (0, 0);
+    for k in 1 - n..n {
+        let same = (0..n)
+            .filter(|&y| {
+                let line_now = at(now, y);
+                line_now.as_deref().is_some_and(line) && line_now == at(before, y + k)
+            })
+            .count();
+        if same > best.0 || (same == best.0 && k.abs() < best.1.abs()) {
+            best = (same, k);
+        }
+    }
+    best.1
 }
 
 /// The agent's rows left of its conversation's edge.
@@ -773,6 +830,7 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
         agent: vt100::Parser::new(size.0, size.1, 0),
         arrivals: Vec::new(),
         talk_before: HashSet::new(),
+        text_before: Vec::new(),
         now: Duration::ZERO,
     };
     // `tiles run` looks at the cache every [`POLL`] (`Pipe::look`): a card
@@ -810,7 +868,11 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
                 let _ = lab.pipe.feed(b, *at);
             }
             // The agent asked for the mouse: the person's wheel is its own.
-            Rec::In(b) if wheel(b) => lab.pipe.wheel(*at),
+            // `OpenCode`'s scroll keys are its wheel too, as `tiles run`
+            // tells them (the one harness with a panel).
+            Rec::In(b) if wheel(b) || (panel.is_some() && OPENCODE_SCROLL_KEYS.contains(&b)) => {
+                lab.pipe.wheel(*at);
+            }
             _ => {}
         }
     }
@@ -821,6 +883,10 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
     }
     lab.arrivals
 }
+
+/// Two of `OpenCode`'s scroll keys, as the scripted sessions press them;
+/// `tiles run` tells every one of them (its input tests list them all).
+const OPENCODE_SCROLL_KEYS: [&[u8]; 2] = [b"\x1b\x02", b"\x1b\x07"];
 
 /// Whether `input` holds a wheel report, up or down.
 fn wheel(input: &[u8]) -> bool {
@@ -852,6 +918,9 @@ struct Script {
     turns: u64,
     /// Lines the view is up from the conversation's end.
     scroll: usize,
+    /// Drawn as Claude Code draws its full screen instead: its spinner and
+    /// tip over its box while it works, the box under the conversation.
+    claude: bool,
 }
 
 const TALL: usize = 40;
@@ -860,6 +929,15 @@ const WIDE: usize = 80;
 impl Script {
     /// A long chat: six exchanges before, the last turn ended.
     fn new() -> Self {
+        Self::of(false)
+    }
+
+    /// The same chat in Claude Code.
+    fn claude() -> Self {
+        Self::of(true)
+    }
+
+    fn of(claude: bool) -> Self {
         let mut s = Self {
             recs: Vec::new(),
             at: 100,
@@ -867,13 +945,14 @@ impl Script {
             working: false,
             turns: 0,
             scroll: 0,
+            claude,
         };
         for n in 1..=6 {
-            s.lines.push(format!("     > earlier question {n}"));
+            s.lines.push(s.asked(&format!("earlier question {n}")));
             s.lines.push(String::new());
             for k in 1..=4 {
-                s.lines
-                    .push(format!("     Earlier answer {n}, its line {k} of four."));
+                let said = s.said(&format!("Earlier answer {n}, its line {k} of four."));
+                s.lines.push(said);
             }
             s.ended();
         }
@@ -881,11 +960,39 @@ impl Script {
         s
     }
 
+    /// The person's `question` as the agent shows it.
+    fn asked(&self, question: &str) -> String {
+        if self.claude {
+            format!("> {question}")
+        } else {
+            format!("     > {question}")
+        }
+    }
+
+    /// The model's `line` as the agent shows it.
+    fn said(&self, line: &str) -> String {
+        if self.claude {
+            format!("● {line}")
+        } else {
+            format!("     {line}")
+        }
+    }
+
+    /// A row of a block as the agent shows it.
+    fn typed(&self, row: &str) -> String {
+        let indent = if self.claude { "  " } else { "     " };
+        format!("{indent}{}", row.trim_end())
+    }
+
     fn wait(&mut self, ms: u64) {
         self.at += ms;
     }
 
     fn draw(&mut self) {
+        if self.claude {
+            self.draw_claude();
+            return;
+        }
         let mut all = self.lines.clone();
         if self.working {
             all.extend([String::new(), "     ▣  Build · scripted".into()]);
@@ -909,11 +1016,48 @@ impl Script {
         self.recs.push((self.at, Made::Out(out.into_bytes())));
     }
 
+    /// Claude Code's full screen: the conversation's last lines, its
+    /// spinner and tip (written with a no-break space, as Claude Code
+    /// writes it) while it works, then its box between two rules and its
+    /// hint, the cursor in the box.
+    fn draw_claude(&mut self) {
+        let mut all = self.lines.clone();
+        if self.working {
+            all.extend([
+                String::new(),
+                "✽ Burrowing… (3s · esc to interrupt)".into(),
+                "  ⎿ \u{a0}Tip: Use /feedback to share what you think".into(),
+            ]);
+        }
+        let end = all.len().saturating_sub(self.scroll);
+        let mut rows = all[end.saturating_sub(TALL - 5)..end].to_vec();
+        rows.resize(TALL - 5, String::new());
+        let rule = "─".repeat(WIDE);
+        rows.extend([
+            String::new(),
+            rule.clone(),
+            "❯ ".into(),
+            rule,
+            "  ? for shortcuts".into(),
+        ]);
+        let mut out = String::new();
+        if self.recs.is_empty() {
+            out.push_str("\x1b[?1049h");
+        }
+        out.push_str("\x1b[?2026h");
+        for (y, row) in rows.iter().enumerate() {
+            let _ = write!(out, "\x1b[{};1H\x1b[K{row}", y + 1);
+        }
+        let _ = write!(out, "\x1b[{};3H\x1b[?2026l", TALL - 2);
+        self.recs.push((self.at, Made::Out(out.into_bytes())));
+    }
+
     /// The model writes `line`.
     fn say(&mut self, line: &str) {
         self.wait(40);
         self.lines.push(String::new());
-        self.lines.push(format!("     {line}"));
+        let said = self.said(line);
+        self.lines.push(said);
         self.draw();
     }
 
@@ -922,7 +1066,8 @@ impl Script {
         self.wait(300);
         self.scroll = 0;
         self.lines.push(String::new());
-        self.lines.push(format!("     > {question}"));
+        let asked = self.asked(question);
+        self.lines.push(asked);
         self.working = true;
         self.draw();
     }
@@ -935,20 +1080,47 @@ impl Script {
     /// The model types card `id`'s block of `rows` rows, a row every 40 ms
     /// after a blank row.
     fn block(&mut self, id: CardId, rows: u16) {
+        self.part(id, rows, usize::from(rows));
+    }
+
+    /// The model types the first `n` rows of card `id`'s block of `rows`,
+    /// and no more. Claude Code writes the fence's word, `tiles`, on the
+    /// row over the block's first, as recorded.
+    fn part(&mut self, id: CardId, rows: u16, n: usize) {
         self.wait(40);
         self.lines.push(String::new());
+        if self.claude {
+            self.lines.push("  tiles".into());
+        }
         self.draw();
-        for row in block::lines(&format!("{id:06x}"), rows, "", 60) {
+        for row in block::lines(&format!("{id:06x}"), rows, "", 60)
+            .into_iter()
+            .take(n)
+        {
             self.wait(40);
-            self.lines.push(format!("     {}", row.trim_end()));
+            let typed = self.typed(&row);
+            self.lines.push(typed);
             self.draw();
         }
+    }
+
+    /// The person stops the turn: `OpenCode` writes its line, the turn
+    /// interrupted.
+    fn stop(&mut self) {
+        self.wait(200);
+        self.working = false;
+        self.lines.push(String::new());
+        self.lines.push("     ▣  Build · interrupted".into());
+        self.draw();
     }
 
     /// The agent's turn ends: its line under the message timed.
     fn ended(&mut self) {
         self.turns += 1;
         self.working = false;
+        if self.claude {
+            return;
+        }
         self.lines.push(String::new());
         self.lines.push(format!(
             "     ▣  Build · scripted · {}.{}s",
@@ -983,6 +1155,18 @@ impl Script {
             self.draw();
             self.wait(180);
         }
+    }
+
+    /// The person presses one of `OpenCode`'s scroll keys, `key`, that
+    /// moves its view a page up (`up`) or back to the end; the agent moves
+    /// its view 150 ms after.
+    fn key(&mut self, key: &'static [u8], up: bool) {
+        self.recs.push((self.at, Made::In(key)));
+        self.wait(150);
+        let most = self.lines.len().saturating_sub(TALL - 7);
+        self.scroll = if up { (self.scroll + 16).min(most) } else { 0 };
+        self.draw();
+        self.wait(180);
     }
 
     fn log(mut self) -> Vec<u8> {
@@ -1090,6 +1274,63 @@ fn wheeled_up_before_return() -> Vec<u8> {
     s.log()
 }
 
+/// A block stopped by the person after 5 of its 12 rows, then a long talk
+/// that takes the stopped block off the view's top.
+fn stopped_then_long_talk() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00e5_0001, 12);
+    s.wait(300);
+    s.say("The chart:");
+    s.part(0x00e5_0001, 12, 5);
+    s.stop();
+    s.wait(3000);
+    for q in 1..=4 {
+        s.ask(&format!("later question {q}"));
+        for k in 1..=8 {
+            s.say(&format!("Later answer {q}, its line {k} of eight."));
+        }
+        s.end();
+        s.wait(1500);
+    }
+    s.log()
+}
+
+/// Claude Code works with its spinner and tip over its box between the
+/// tool's return and the block.
+fn claude_with_a_tip() -> Vec<u8> {
+    let mut s = Script::claude();
+    s.ask("chart it");
+    s.say("Let me fetch the data.");
+    s.card(0x00d4_0001, 12);
+    s.wait(400);
+    s.say("Here is the chart.");
+    s.block(0x00d4_0001, 12);
+    s.say("Done.");
+    s.end();
+    s.log()
+}
+
+/// The person reads above with `OpenCode`'s Ctrl+Alt+B and comes back
+/// with Ctrl+Alt+G between the tool's return and the block.
+fn scroll_keys_before_block() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it");
+    s.say("Here it is.");
+    s.card(0x00c3_0001, 12);
+    s.wait(300);
+    s.key(b"\x1b\x02", true);
+    s.wait(600);
+    s.key(b"\x1b\x07", false);
+    s.wait(300);
+    s.say("The chart:");
+    s.block(0x00c3_0001, 12);
+    s.say("Done.");
+    s.end();
+    s.log()
+}
+
 /// A recorded session under `fixtures/compose/`.
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
@@ -1136,6 +1377,21 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
             WHEELED_UP_BEFORE_RETURN.to_string(),
             wheeled_up_before_return(),
         ),
+        (
+            Harness::OpenCode,
+            "scripted/stopped-then-long-talk".to_string(),
+            stopped_then_long_talk(),
+        ),
+        (
+            Harness::Claude,
+            "scripted/claude-with-a-tip".to_string(),
+            claude_with_a_tip(),
+        ),
+        (
+            Harness::OpenCode,
+            "scripted/scroll-keys-before-block".to_string(),
+            scroll_keys_before_block(),
+        ),
     ])
     .collect();
     if let Ok(only) = std::env::var("TILES_ARRIVE_ONLY") {
@@ -1180,12 +1436,12 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
     }
     if std::env::var("TILES_ARRIVE_TABLE").as_deref() == Ok("1") {
         println!(
-            "| session | model wait | card rows | record to whole | partial frames | over text | a line twice | off its row after settle | jumps | out of place |"
+            "| session | model wait | card rows | record to whole | partial frames | over text | a line twice | off its row after settle | jumps | out of place | away from its block |"
         );
-        println!("|---|---|---|---|---|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|---|---|---|---|---|");
         for (name, slow, a) in &out {
             println!(
-                "| {name} | {} s | {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| {name} | {} s | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 slow.as_secs(),
                 a.rows,
                 a.to_whole()
@@ -1196,6 +1452,7 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
                 a.drift,
                 a.jumps,
                 a.astray,
+                a.away,
             );
         }
     }
@@ -1361,6 +1618,32 @@ fn no_card_stands_under_a_line_over_the_one_it_first_stood_under() {
         "{} cards:\n{}",
         astray.len(),
         astray.join("\n")
+    );
+}
+
+/// A card stands with its block: once a row of the block has been on the
+/// agent's screen, the card is not shown while none is (a block the person
+/// stopped part-way, whose rows went off the top, takes its card with it).
+#[test]
+fn no_card_stands_away_from_its_block() {
+    let away: Vec<String> = measured()
+        .into_iter()
+        .filter(|(_, _, a)| a.away > 0)
+        .map(|(name, slow, a)| {
+            format!(
+                "{name} ({} s): card {:06x} away on {} frames, first {}",
+                slow.as_secs(),
+                a.card,
+                a.away,
+                a.first_away.unwrap_or_default()
+            )
+        })
+        .collect();
+    assert!(
+        away.is_empty(),
+        "{} cards away from their blocks:\n{}",
+        away.len(),
+        away.join("\n")
     );
 }
 
