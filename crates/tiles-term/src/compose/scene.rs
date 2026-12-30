@@ -1533,16 +1533,15 @@ impl Scene {
                 }
                 _ => (grid, &read, &look, said.as_slice()),
             };
-            let anchor = anchor_of(&mut kept, on, edge, now);
-            let anchored = anchor.is_some();
             let near = Near {
                 lay: self.lay,
-                anchor,
+                anchor: None,
                 after,
                 wheeled,
             };
-            let into = self.spare.pop().unwrap_or_default();
-            match made_ahead::make_in(on, (on_look, on_said), edge, &due, near, into) {
+            let (placed, anchored) =
+                self.place_due(&mut kept, (on, on_look, on_said), edge, &due, near, now);
+            match placed {
                 Ok(Some(mut m)) => {
                     self.dues[i].1 = still_kept(m.ended.take(), kept, anchored, now);
                     after = m.end;
@@ -1677,6 +1676,41 @@ impl Scene {
         if self.spare.len() < SPARE {
             self.spare.push(grid);
         }
+    }
+
+    /// The place made for `due` on `on`, read as `look` and `said`, and
+    /// whether it stands under the line it is kept under (`kept`), as it
+    /// does once it has stood so for [`TURN_IDLE`]. That line not found as
+    /// it was but written on, the agent's turn went on: `kept` is dropped
+    /// and the card follows the conversation's end again. Looked for only
+    /// then, so a frame whose card stands under its line costs no more.
+    fn place_due(
+        &mut self,
+        kept: &mut Option<(Anchor, Duration)>,
+        (on, look, said): (&Grid, &Look, &[Says]),
+        edge: u16,
+        due: &Due,
+        near: Near<'_>,
+        now: Duration,
+    ) -> (Result<Option<made_ahead::Made>, Refuse>, bool) {
+        if let Some((anchor, _)) = kept.as_ref().filter(|(_, since)| now >= *since + TURN_IDLE) {
+            let into = self.spare.pop().unwrap_or_default();
+            let near = Near {
+                anchor: Some(anchor),
+                ..near
+            };
+            let made = made_ahead::make_in(on, (look, said), edge, due, near, into);
+            let lost = matches!(made, Err(Refuse::Gone | Refuse::Away));
+            if !lost || !made_ahead::written_on(on, edge, anchor) {
+                return (made, true);
+            }
+            *kept = None;
+        }
+        let into = self.spare.pop().unwrap_or_default();
+        (
+            made_ahead::make_in(on, (look, said), edge, due, near, into),
+            false,
+        )
     }
 
     /// Due card `i`, its block's rows on the agent's screen or not (`on`):
@@ -3720,26 +3754,6 @@ fn kept(
 /// ended with no block and since when, and whether its block's rows have
 /// been on the agent's screen.
 type DueCard = (CardId, Option<(Anchor, Duration)>, Typed);
-
-/// The line a due card stands under (`kept`), once it has stood so for
-/// [`TURN_IDLE`]. The agent wrote on that line on `on`: its turn went on,
-/// `kept` is dropped and the card follows the conversation's end again.
-fn anchor_of<'a>(
-    kept: &'a mut Option<(Anchor, Duration)>,
-    on: &Grid,
-    edge: u16,
-    now: Duration,
-) -> Option<&'a Anchor> {
-    if kept
-        .as_ref()
-        .is_some_and(|(a, _)| made_ahead::written_on(on, edge, a))
-    {
-        *kept = None;
-    }
-    kept.as_ref()
-        .filter(|(_, since)| now >= *since + TURN_IDLE)
-        .map(|(a, _)| a)
-}
 
 /// Whether the rows of a due card's block have been on the agent's screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
