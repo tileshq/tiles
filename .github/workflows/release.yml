@@ -49,11 +49,13 @@
 # makes one only when main's head passed those checks, the frame model
 # among them and the macOS job not waited for, is ahead of the newest
 # nightly, and, on the schedule, the newest nightly and the newest failed
-# nightly run are 6 h old and no dispatched run is unfinished, so a tick
-# never builds beside a dispatched nightly; the repository variable
-# PAUSE_NIGHTLY "true" stops the schedule and ci.yml's dispatch, never one
-# by hand. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the patch
-# after the latest release, builds with the cargo feature `nightly`, makes
+# nightly run are 6 h old and no dispatched run is unfinished: a tick waits
+# while a dispatched nightly is queued or running, so the two build one
+# commit only in the minute or so between main's last Linux check and
+# ci.yml's dispatch, at the cost of one extra prerelease; the repository
+# variable PAUSE_NIGHTLY "true" stops the schedule and ci.yml's dispatch,
+# never one by hand. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the
+# patch after the latest release, builds with the cargo feature `nightly`, makes
 # no package and no bottle, and moves no formula. It does not run the tests again, which main's CI ran, and its build
 # restores and saves a cache of main's own nightly builds; a release builds
 # with no cache and runs the tests first. When the macOS job then fails on

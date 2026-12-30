@@ -31,8 +31,10 @@ and says why:
   - main's head is ahead of the newest nightly's commit;
   - the newest nightly and the newest failed nightly run are at least
     GAP_HOURS old, unless the run was dispatched by hand;
-  - on the schedule, no dispatched run of release.yml is unfinished, so a
-    tick never builds beside the nightly a merge or a hand dispatched.
+  - on the schedule, no dispatched run of release.yml is queued or
+    running; a tick and a merge's dispatch build one commit only in the
+    minute or so before ci.yml dispatches, at the cost of one extra
+    prerelease.
 Its tag is v<X.Y.Z+1>-nightly.<YYYYMMDD>.<run number>, X.Y.Z being the
 latest release, and it must sort above every nightly already published.
 
