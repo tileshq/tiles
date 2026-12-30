@@ -4067,6 +4067,87 @@ fn adr240_every_bar_line_text_reads_on_its_card_in_the_plain_themes() {
 }
 
 #[test]
+fn adr240_a_readable_line_colour_writes_the_line_values_and_ticks() {
+    let series = engine().tokens().palette(Theme::default()).series;
+    let dark_theme = dark();
+    let mut dark_readable = 0usize;
+    let mut dark_readable_sizes = Vec::new();
+    for n in 1..series {
+        let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
+        let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar", "Apr"]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let mut row = serde_json::json!({"month": m, "rate": 5 + i});
+                for (k, name) in names.iter().enumerate() {
+                    row[name] = serde_json::json!(100 + 10 * k + i);
+                }
+                row
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": names, "line": "rate"});
+        for named in [false, true] {
+            let mut v = intent("bar-line", &fields, &rows);
+            if named {
+                v["title"] = "Rate rose".into();
+                v["highlight"] = serde_json::json!(["rate"]);
+            } else {
+                v["title"] = "The finding names no mark".into();
+            }
+            for (s, pal) in in_every_theme(&v) {
+                let theme = s.theme.name();
+                let line = s
+                    .marks()
+                    .find(|m| matches!(m.shape, Shape::Line { .. }))
+                    .expect("a bar-line has a line");
+                if line.color.contrast(pal.card) >= 4.5 {
+                    if s.theme == dark_theme {
+                        dark_readable += 1;
+                        dark_readable_sizes.push(n);
+                    }
+                    let value_in_line = s.part(Part::Value).any(|i| {
+                        matches!(i.shape, Shape::Text { .. })
+                            && (i.emphasis, i.color) == (line.emphasis, line.color)
+                    });
+                    assert!(
+                        value_in_line,
+                        "ADR-240 bar-line {theme} n={n} named={named}: no Part::Value text in the line's colour"
+                    );
+                    let tick_in_line = s.part(Part::AxisLabel).any(|i| {
+                        matches!(i.shape, Shape::Text { .. })
+                            && (i.emphasis, i.color) == (line.emphasis, line.color)
+                    });
+                    assert!(
+                        tick_in_line,
+                        "ADR-240 bar-line {theme} n={n} named={named}: no Part::AxisLabel text in the line's colour"
+                    );
+                } else {
+                    for item in s
+                        .items
+                        .iter()
+                        .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                    {
+                        let text = item.text().expect("a text item has text");
+                        assert!(
+                            item.color != line.color,
+                            "ADR-240 bar-line {theme} n={n} named={named}: {text:?} is written in the line's unreadable colour"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        dark_readable > 0,
+        "the plain dark theme takes the readable line colour branch"
+    );
+    assert!(
+        dark_readable_sizes.contains(&3) && dark_readable_sizes.contains(&5),
+        "the plain dark theme takes the readable branch at n=3 and n=5: {dark_readable_sizes:?}"
+    );
+}
+
+#[test]
 fn adr240_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
     let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
         .iter()
