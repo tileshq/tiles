@@ -611,7 +611,9 @@ impl Hover {
     }
 
     /// What became of bubbles in the frames just written, for the trace;
-    /// a bubble taken away by its frame is no longer standing.
+    /// the standing bubble, taken away by its frame, no longer stands. Only
+    /// its own serial clears it: a frame written outside a turn's end
+    /// leaves its word to be read a turn late, after a newer bubble stands.
     pub fn told(&mut self, told: Vec<Told>) {
         for t in told {
             match t {
