@@ -63,6 +63,17 @@ repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 # The longest curl may take to connect, in seconds, as tiles update's
 # CONNECT_SECS: offline, a read fails then rather than at curl's own limit.
 connect_secs=10
+# The longest any read but the archive's may take in all, in seconds: the
+# release list, the latest release's redirect, SHA256SUMS and its signature.
+meta_secs=120
+# The longest the archive's download may take in all, in seconds: tens of
+# megabytes, over a slow link too.
+archive_secs=1800
+# A transfer slower than slow_bytes a second for slow_secs seconds stops,
+# as tiles update's SLOW_BYTES and SLOW_SECS: one that has stalled fails
+# then rather than at its time limit.
+slow_bytes=1024
+slow_secs=30
 # Most requests the read of the latest release makes: one, and one more for
 # each renamed repository's redirect to its new releases/latest.
 max_hops=5
@@ -70,6 +81,10 @@ max_hops=5
 # update's TAP_PULL: past it the pull is stopped and brew upgrades as it
 # always does.
 tap_secs=60
+# The longest the tap pull, sent TERM at that limit or on an interruption,
+# has to end with what it started, in seconds, as tiles update's TAP_PULL_GRACE:
+# past it what is left of them is sent KILL.
+tap_grace=2
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"
 case "$(uname -s)-$(uname -m)" in
@@ -165,7 +180,7 @@ track=
 if [ "$tag" = nightly ]; then
   track=nightly
   command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
-  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
     echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
     exit 1
   }
@@ -191,7 +206,7 @@ latest_tag() {
   latest_url="$releases/latest"
   latest_hops=0
   while [ "$latest_hops" -lt "$max_hops" ]; do
-    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
+    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
     case "$latest_to" in
       */releases/latest) latest_url="$latest_to"; latest_hops=$((latest_hops + 1)) ;;
       *) checked_tag "${latest_to##*/}"; return 0 ;;
@@ -287,13 +302,15 @@ brew_upgrade() {
 }
 # Runs a command in a process group of its own and waits tap_secs seconds
 # at most for it: past that the whole group, git and the git fetch and ssh
-# it started, is sent TERM, so git removes its lock files, and this fails.
+# it started, is ended as tap_end says, and this fails, even when the
+# command then exits 0, or has exited while a process it started runs on.
 # A shell with no job control here runs it in its own group, and only the
-# command is sent TERM. An INT, TERM or HUP while it runs, which a terminal
-# sends to this script alone, sends the group TERM the same way, and the
+# command is sent the signals. An INT, TERM or HUP while it runs, which a
+# terminal sends to this script alone, ends the group the same way, and the
 # script exits as the signal would: 130, 143 or 129.
 within_tap_secs() { # <command...>
-  tap_job= tap_dog=
+  tap_job= tap_dog= tap_group=
+  rm -f "$work/tap-late" "$work/tap-reaped"
   trap 'tap_stopped 2' INT
   trap 'tap_stopped 15' TERM
   trap 'tap_stopped 1' HUP
@@ -301,34 +318,74 @@ within_tap_secs() { # <command...>
   "$@" &
   tap_job=$!
   [ -z "$tap_m" ] || set +m
+  # Not reaped yet, the command still leads a group of its own, if it got
+  # one, which outlives it while a process it started runs.
+  ! kill -0 -- -"$tap_job" 2>/dev/null || tap_group=yes
+  tap_watch "$tap_secs"
+  tap_dog=$!
+  if wait "$tap_job"; then tap_done=0; else tap_done=1; fi
+  : > "$work/tap-reaped"
+  kill "$tap_dog" 2>/dev/null || true
+  wait "$tap_dog" 2>/dev/null || true
+  trap - INT TERM HUP
+  [ ! -e "$work/tap-late" ] || tap_done=1
+  return "$tap_done"
+}
+# Starts the tap pull's watchdog in the background: after <seconds>, unless
+# sent TERM first, it notes the time-out and ends the pull as tap_end says,
+# so the wait for the pull always ends.
+tap_watch() { # <seconds>
   (
     tap_sleep=
     trap 'kill $tap_sleep 2>/dev/null; exit 0' TERM
-    sleep "$tap_secs" &
+    sleep "$1" &
     tap_sleep=$!
     wait "$tap_sleep"
-    tap_term
+    trap '' TERM
+    : > "$work/tap-late"
+    tap_end
   ) < /dev/null > /dev/null 2>&1 &
-  tap_dog=$!
-  if wait "$tap_job"; then tap_done=0; else tap_done=1; fi
-  trap - INT TERM HUP
-  kill "$tap_dog" 2>/dev/null || true
-  wait "$tap_dog" 2>/dev/null || true
-  return "$tap_done"
 }
-# Sends the tap pull's process group TERM, or the pull alone when it has
-# no group of its own.
-tap_term() {
-  if kill -TERM -- -"$tap_job" 2>/dev/null; then
-    kill -CONT -- -"$tap_job" 2>/dev/null || true
+# Sends the tap pull <signal>: its process group, or the pull alone when it
+# has no group of its own and is not reaped yet. Fails when nothing is left
+# to send it to.
+tap_signal() { # <signal>
+  if [ -n "$tap_group" ]; then
+    kill -"$1" -- -"$tap_job" 2>/dev/null
   else
-    kill "$tap_job" 2>/dev/null || true
+    [ ! -e "$work/tap-reaped" ] && kill -"$1" "$tap_job" 2>/dev/null
   fi
 }
-# The script stopped by signal <number> while the tap pull runs.
+# Ends the tap pull: TERM, so git removes its lock files, and CONT, so a
+# stopped process gets it; then, once nothing is left of it or at most
+# tap_grace seconds later, KILL to whatever is left, the pull's own
+# processes included when the pull itself has exited.
+tap_end() {
+  tap_signal TERM || true
+  tap_signal CONT || true
+  tap_left="$tap_grace"
+  while [ "$tap_left" -gt 0 ] && tap_signal 0; do
+    sleep 1
+    tap_left=$((tap_left - 1))
+  done
+  tap_signal KILL || true
+}
+# The script stopped by signal <number> while the tap pull runs: a
+# watchdog with no time left ends the pull as at its time limit, the pull
+# and both watchdogs are reaped, and the script exits. Another signal
+# meanwhile does not cut that short.
 tap_stopped() { # <number>
-  [ -z "$tap_job" ] || tap_term
-  [ -z "$tap_dog" ] || kill "$tap_dog" 2>/dev/null || true
+  trap '' INT TERM HUP
+  if [ -n "$tap_job" ]; then
+    tap_first="$tap_dog"
+    [ -z "$tap_first" ] || kill "$tap_first" 2>/dev/null || true
+    tap_watch 0
+    tap_dog=$!
+    wait "$tap_job" 2>/dev/null || true
+    : > "$work/tap-reaped"
+    [ -z "$tap_first" ] || wait "$tap_first" 2>/dev/null || true
+    wait "$tap_dog" 2>/dev/null || true
+  fi
   exit $((128 + $1))
 }
 brew=
@@ -407,9 +464,10 @@ if [ -n "${TILES_ARCHIVE:-}" ]; then
   from_state="from TILES_ARCHIVE"
 else
   command -v curl >/dev/null || { echo "tiles: curl is not installed; download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2; exit 1; }
-  # HTTPS only, failing on an HTTP error rather than saving its page.
-  fetch() { # <url> <file>
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsSL -o "$2" "$1" || {
+  # HTTPS only, failing on an HTTP error rather than saving its page, or
+  # past <seconds> in all.
+  fetch() { # <url> <file> <seconds>
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$3" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
       echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
@@ -424,9 +482,9 @@ else
   fi
   tag="$(checked_tag "$tag")"
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
-  fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
-  fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
+  fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz" "$archive_secs"
+  fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS" "$meta_secs"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
     echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
     exit 1
   }
