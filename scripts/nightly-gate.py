@@ -29,8 +29,9 @@ and says why:
     AFTER_CHECKS failed; those may still be running, so the macOS tests
     do not hold a nightly back;
   - main's head is ahead of the newest nightly's commit;
-  - the newest nightly and the newest failed nightly run are at least
-    GAP_HOURS old, unless the run was dispatched by hand;
+  - on the schedule, the newest nightly and the newest failed nightly
+    run are at least GAP_HOURS old; a dispatch, by hand or by ci.yml after
+    a merge, does not wait;
   - on the schedule, no dispatched run of release.yml is queued or
     running; a tick and a merge's dispatch build one commit only in the
     minute or so before ci.yml dispatches, at the cost of one extra
