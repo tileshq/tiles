@@ -24,8 +24,9 @@
 //!   then: [`MOST`] after the block last grew. What the agent has typed is
 //!   the agent's own, not read back from the screen: the block grew when a
 //!   piece of it typed past the furthest one seen comes into view, and, once
-//!   [`REDRAW`] has passed since the first look at a resize, when the last
-//!   row of the block in view is another (the person's wheel). So the card
+//!   [`REDRAW`] has passed since the first look at a resize (one seen before
+//!   the card's first frame included), when the last row of the block in
+//!   view is another (the person's wheel). So the card
 //!   is never given up while a row typed since the last look is in view,
 //!   and a resize loses no typed row and types none.
 //!
@@ -505,6 +506,19 @@ pub struct Screen {
     labels: Vec<&'static str>,
     /// The window changed size under the card shown ahead now.
     resized_ahead: bool,
+    /// The last resize, until a card's first frame takes it, as the
+    /// scene's own: a card shown within [`REDRAW`] of its first look is
+    /// shown at a resize.
+    told: Option<Told>,
+}
+
+/// A resize that the next card shown ahead is to know of.
+#[derive(Clone, Copy, Debug)]
+enum Told {
+    /// Its first look is still to come.
+    Unseen,
+    /// Until when the agent may be drawing its screen for it, in ms.
+    Until(u64),
 }
 
 impl Screen {
@@ -538,6 +552,7 @@ impl Screen {
             notes: Vec::new(),
             labels: Vec::new(),
             resized_ahead: false,
+            told: None,
         }
     }
 
@@ -578,6 +593,7 @@ impl Screen {
     pub fn resized(&mut self) {
         self.scene.resized();
         self.word = true;
+        self.told = Some(Told::Unseen);
         if let Early::Ahead(a) = &mut self.early {
             a.resized = true;
         }
@@ -846,6 +862,9 @@ impl Screen {
         let resized = !up && self.sized.is_some_and(|s| s != size);
         if !up {
             self.sized = Some(size);
+            if resized || matches!(self.told, Some(Told::Unseen)) {
+                self.told = Some(Told::Until(now + ms(REDRAW)));
+            }
         }
         let ends = view.last == Some(self.n);
         // A look that reads the block: live, a row of it in view, not whole.
@@ -856,12 +875,19 @@ impl Screen {
         match &mut self.early {
             Early::Before => {
                 if let Some(&(_, first, n)) = shot.bands.first().filter(|_| !had_band) {
+                    // A resize whose REDRAW is not over is one under the
+                    // card: a change in view until then is the agent's
+                    // drawing for the new size.
+                    let redraw = match self.told.take() {
+                        Some(Told::Until(t)) if t > now => t,
+                        _ => now,
+                    };
                     self.early = if reads && first == 0 && n == self.n && !stalled {
                         Early::Ahead(Ahead {
                             grew: now,
                             seen: typed,
                             end: view.text.clone(),
-                            redraw: now,
+                            redraw,
                             resized: false,
                         })
                     } else {
