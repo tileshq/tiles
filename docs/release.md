@@ -27,7 +27,7 @@ gh workflow run release.yml -f channel=nightly
 
 Dispatched nightlies, by hand or by a merge, have a concurrency group of their own, apart from scheduled ones, so a schedule tick never replaces a dispatch that waits behind a running nightly. Within a group GitHub keeps one running and one pending run, and a newer pending run replaces an older one; a running nightly is never cancelled.
 
-When the macOS job fails on a commit after its nightly was built, that nightly is turned back into a draft whose notes start `BAD:` and name the failed job: CI's `mark a failed nightly` job does it, or the release workflow's `prune-nightly` job when the failure came before the nightly was published. No install reads a draft and none can be promoted; the next nightly supersedes it.
+When the macOS job fails on a commit after its nightly was built, or times out, which GitHub reports as cancelled, that nightly is turned back into a draft whose notes start `BAD:` and name the failed job: CI's `mark a failed nightly` job does it, or the release workflow's `prune-nightly` job when the failure came before the nightly was published. No install reads a draft and none can be promoted; the next nightly supersedes it.
 
 ## Pausing nightlies and pulling a bad one
 

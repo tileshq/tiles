@@ -818,7 +818,9 @@ jobs:
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f channel=nightly
 
   # A nightly does not wait for the macOS job, so when it fails on a push to
-  # main, the nightly of that commit is bad: this job turns it back into a
+  # main, or times out, which GitHub concludes cancelled (nightly-gate.py
+  # tells that from a cancel for want of a runner), the nightly of that
+  # commit is bad: this job turns it back into a
   # draft whose notes say BAD, which no install reads and no release can
   # promote; the next nightly supersedes it. A nightly published after this
   # job looked is caught by release.yml's prune-nightly job, which runs the
@@ -827,7 +829,7 @@ jobs:
   nightly-bad:
     name: mark a failed nightly
     needs: [rust-macos]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && needs.rust-macos.result == 'failure' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && (needs.rust-macos.result == 'failure' || needs.rust-macos.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

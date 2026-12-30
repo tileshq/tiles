@@ -13,8 +13,8 @@ and writes `channel`, `tag`, `sha` and `previous` to $GITHUB_OUTPUT.
                               nightly key
     nightly-gate.py prune     prints the nightly tags past the newest KEEP
                               that no release names, oldest last
-    nightly-gate.py bad SHA   once a job in AFTER_CHECKS failed in SHA's
-                              CI run on push, prints each published
+    nightly-gate.py bad SHA   once a job in AFTER_CHECKS failed or timed
+                              out in SHA's CI run on push, prints each published
                               nightly of SHA that no release names, a tab
                               and the BAD notes to give it; else nothing
 
@@ -38,8 +38,8 @@ and says why:
 Its tag is v<X.Y.Z+1>-nightly.<YYYYMMDD>.<run number>, X.Y.Z being the
 latest release, and it must sort above every nightly already published.
 
-A job in AFTER_CHECKS that fails once a nightly of its commit is published
-makes that nightly bad: `bad` names it, and ci.yml's nightly-bad job and
+A job in AFTER_CHECKS that fails, or times out, once a nightly of its
+commit is published makes that nightly bad: `bad` names it, and ci.yml's nightly-bad job and
 release.yml's prune-nightly job turn it back into a draft whose notes say
 BAD. A draft is in no anonymous read of the release list, which is all
 `tiles update --channel nightly` and install.sh read, and this gate and a
@@ -76,6 +76,11 @@ PROMOTES = re.compile(r"Promotes (v[^\s;]+)")
 NIGHTLY_EVENTS = {"schedule", "workflow_dispatch"}
 PASSED = {"success", "skipped"}
 UNFINISHED = {"queued", "waiting", "pending", "requested", "in_progress"}
+# A job that ran past its timeout-minutes, which GitHub concludes cancelled,
+# not failure: ci_jobs lists a job as this when it was cancelled after a
+# runner took it, in a run that was not itself cancelled. A job cancelled for
+# want of a runner has runner_id 0, and a newer push cancels the whole run.
+TIMED_OUT = "timed out"
 # The jobs of ci.yml's run on a push to main that a nightly waits for, by the
 # name the jobs API lists them by; a name ending in " (" stands for every leg
 # of a matrix job, whose skipped job is listed unexpanded, as
@@ -155,8 +160,8 @@ def named(name: str, check: str) -> bool:
 
 
 def failed_after(jobs: list[tuple[str, str]]) -> list[str]:
-    """The jobs in AFTER_CHECKS that failed."""
-    return [name for name, state in jobs if state == "failure" and any(named(name, c) for c in AFTER_CHECKS)]
+    """The jobs in AFTER_CHECKS that failed or timed out."""
+    return [name for name, state in jobs if state in ("failure", TIMED_OUT) and any(named(name, c) for c in AFTER_CHECKS)]
 
 
 def checks_held(jobs: list[tuple[str, str]] | None) -> str | None:
@@ -289,13 +294,22 @@ def ci_run(repo: str, sha: str) -> dict | None:
 
 def ci_jobs(repo: str, run: dict | None) -> list[tuple[str, str]] | None:
     """Each job of `run`, by its latest attempt: its name, and its
-    conclusion or, unfinished, its status. None for no run."""
+    conclusion, TIMED_OUT for a cancel after a runner took it in a run not
+    itself cancelled, or, unfinished, its status. None for no run."""
     if run is None:
         return None
+
+    def state(j: dict) -> str:
+        if j["status"] != "completed":
+            return j["status"]
+        if j["conclusion"] == "cancelled" and j.get("runner_id") and run.get("conclusion") != "cancelled":
+            return TIMED_OUT
+        return j["conclusion"]
+
     jobs, page = [], 1
     while True:
         listed = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")
-        jobs += [(j["name"], j["conclusion"] if j["status"] == "completed" else j["status"]) for j in listed["jobs"]]
+        jobs += [(j["name"], state(j)) for j in listed["jobs"]]
         if len(jobs) >= listed["total_count"] or not listed["jobs"]:
             return jobs
         page += 1

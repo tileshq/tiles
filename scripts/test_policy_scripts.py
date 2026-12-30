@@ -2158,6 +2158,10 @@ class NightlyChannel(unittest.TestCase):
         # A failed Linux check holds the nightly back instead, so it never makes one bad.
         self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"frame model": "failure"})), [])
         self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"lint and test (macOS)": "cancelled"})), [])
+        # A macOS job that ran past its time limit, which ci_jobs lists as timed out, is a failure too.
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"lint and test (macOS)": nightly_gate.TIMED_OUT})), ["lint and test (macOS)"])
+        out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", head_jobs=self.jobs_with(**{"lint and test (macOS)": nightly_gate.TIMED_OUT})))
+        self.assertIsNone(out, why)
         releases = [
             {"tag_name": "v0.4.1-nightly.20260102.1480", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
             {"tag_name": "v0.4.1-nightly.20260102.1481", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
@@ -2373,6 +2377,37 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(notes, nightly_gate.bad_notes(["lint and test (macOS)"], "https://github.com/tileshq/tiles/actions/runs/9010"))
         result, _ = gate("bad not-a-sha", GITHUB_EVENT_NAME="push")
         self.assertEqual(result.returncode, 64)
+        # A macOS job that ran past its time limit, which GitHub concludes cancelled with a runner
+        # in a run not itself cancelled (run 51273277105, 23 Dec), holds the gate and marks the
+        # nightly bad like a failure. A cancel for want of a runner (runner_id 0) and one by a
+        # newer push, which cancels the whole run, do neither.
+        ci_run = answers[f"repos/tileshq/tiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={self.HEAD}&per_page=20"]["workflow_runs"][1]
+        for name, runner, run_conclusion, marked in (
+            ("timed out", 1000026304, None, True),
+            ("timed out in a run since failed", 1000026304, "failure", True),
+            ("cancelled for want of a runner", 0, "failure", False),
+            ("cancelled with no runner listed", None, None, False),
+            ("cancelled by a newer push", 1000026304, "cancelled", False),
+        ):
+            with self.subTest(name):
+                macos.update(status="completed", conclusion="cancelled", runner_id=runner)
+                ci_run.update(status="completed" if run_conclusion else "in_progress", conclusion=run_conclusion)
+                (root / "answers.json").write_text(json.dumps(answers))
+                result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if marked:
+                    self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n", result.stdout)
+                    self.assertIn("lint and test (macOS) failed", result.stdout)
+                else:
+                    self.assertTrue(out.startswith("channel=nightly\n"), result.stdout)
+                result, _ = gate(f"bad {self.HEAD}", GITHUB_EVENT_NAME="push")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if marked:
+                    self.assertEqual(result.stdout, f"v0.4.1-nightly.20260101.7\t{nightly_gate.bad_notes(['lint and test (macOS)'], 'https://github.com/tileshq/tiles/actions/runs/9010')}\n")
+                else:
+                    self.assertEqual(result.stdout, "")
+        macos.pop("runner_id")
+        ci_run.update(status="in_progress", conclusion=None)
         macos.update(status="in_progress", conclusion=None)
         (root / "answers.json").write_text(json.dumps(answers))
         # With main pinning no key, as install.sh ships today: no nightly, with a notice, and a plain
@@ -2686,7 +2721,8 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
         condition = marker["if"].replace("!cancelled()", "true")
         push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
-        for macos, runs in (("failure", True), ("success", False), ("cancelled", False), ("skipped", False)):
+        # A cancelled macOS job may have timed out; nightly-gate.py bad tells that from a cancel for want of a runner.
+        for macos, runs in (("failure", True), ("success", False), ("cancelled", True), ("skipped", False)):
             context = {**push, "needs.rust-macos.result": macos}
             self.assertEqual(github_job_runs(condition, {}, context), runs, macos)
             self.assertFalse(github_job_runs(condition, {}, {**context, "github.event_name": "pull_request"}))
