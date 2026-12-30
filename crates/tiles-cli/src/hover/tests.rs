@@ -459,6 +459,69 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     );
 }
 
+#[test]
+fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer() {
+    use super::{AskedPublic, Done, Hover};
+    use tiles_term::compose::bubble::Told;
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    let at = std::time::Instant::now();
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.done(
+        &mut pipe,
+        Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+        },
+    );
+    let answer = |a: &super::Asked, hit: usize| Done::Bubble {
+        asked: Box::new(AskedPublic(a.clone())),
+        shown: Some((
+            super::card::Target { card: 0, hit },
+            vec![piece()],
+            format!("mark {hit}"),
+        )),
+    };
+    let mut frames = |pipe: &mut tiles_term::compose::pipe::Pipe| {
+        let mut out = Vec::new();
+        for _ in 0..20 {
+            out.extend(pipe.frame(&mut deck, now));
+            now += std::time::Duration::from_millis(10);
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    hover.pointer(&mut pipe, 3, 2, || at);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer(&first, 0));
+    assert!(frames(&mut pipe).contains("o=z"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 4, 2, || at);
+    let second = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer(&second, 1));
+    assert!(frames(&mut pipe).contains("o=z"));
+    let _ = pipe.hover_told();
+    // The first bubble's word comes a turn late, with the second's.
+    hover.told(vec![
+        Told::Gone {
+            serial: first.seq,
+            why: "its card moved or changed",
+        },
+        Told::Placed {
+            serial: second.seq,
+            bytes: 1,
+        },
+    ]);
+    // Off the card, on its text: the second bubble goes.
+    hover.pointer(&mut pipe, 3, 0, || at);
+    assert!(frames(&mut pipe).contains("a=d,d=i"));
+    assert!(
+        pipe.hover_told()
+            .iter()
+            .any(|t| matches!(t, Told::Gone { serial, .. } if *serial == second.seq))
+    );
+}
+
 /// The cost of motion on the loop (ADR-173): a storm of 1,000 motion
 /// reports a second over a settled card while the agent writes a frame
 /// every 16 ms, against the same stream with no motion. Run in release:

@@ -306,6 +306,7 @@ struct Standing {
     band: Band,
     target: Target,
     epoch: u64,
+    serial: u64,
 }
 
 /// The loop's side.
@@ -584,9 +585,15 @@ impl Hover {
                     band: asked.band,
                     target,
                     epoch: asked.epoch,
+                    serial: asked.seq,
                 };
                 // The same mark of the same card: the bubble stands.
-                if self.standing == Some(standing) {
+                if self.standing.is_some_and(|s| {
+                    Standing {
+                        serial: asked.seq,
+                        ..s
+                    } == standing
+                }) {
                     return;
                 }
                 self.standing = Some(standing);
@@ -621,7 +628,7 @@ impl Hover {
                 }
                 Told::Gone { serial, why } => {
                     self.pending.remove(&serial);
-                    if why != "taken away" {
+                    if why != "taken away" && self.standing.is_some_and(|s| s.serial == serial) {
                         self.standing = None;
                         self.last = None;
                         self.note(|| format!("bubble gone, {why}"));
