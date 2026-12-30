@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::frame::{Block, Look, Row, Show, boxed_at, is_box};
+use super::ahead::{self as made_ahead, Anchor, Due, Lay, Refuse};
+use super::frame::{Block, Card, Look, Row, Show, boxed_at, is_box};
 use super::predict::{self, Plan};
 use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
@@ -50,6 +51,11 @@ pub const SETTLE: (Duration, Duration) = (Duration::from_millis(130), Duration::
 /// shows that its turn goes on, so that the end of its reply is in the
 /// reveal's own frame.
 pub const TURN: Duration = Duration::from_secs(1);
+/// How long an agent shows no sign of its turn going on before a due card
+/// whose block never came stays under the line it stands under (ADR-238):
+/// `OpenCode` lays its last rows out anew without "esc interrupt" for a
+/// frame.
+const TURN_IDLE: Duration = Duration::from_secs(1);
 /// What an agent shows below the conversation while its turn goes on:
 /// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
 /// interrupt", Pi's "escape interrupt".
@@ -118,15 +124,6 @@ pub enum When {
     ByDefault,
     /// Every agent's whose screen can be told; the rest as by default.
     Always,
-}
-
-/// Whose cards show at their block's first row in a session of an agent,
-/// with `TILES_COMPOSE_EARLY` unset: [`When::ByDefault`], and nobody's for
-/// `OpenCode`, whose early card is held as before until it is proved for
-/// Escape and a drag.
-#[must_use]
-pub fn default_when(opencode: bool) -> When {
-    if opencode { When::Never } else { When::ByDefault }
 }
 
 /// What [`Scene::arrange`] shows.
@@ -825,6 +822,21 @@ pub struct Scene {
     room: Option<Room>,
     /// Cards whose block has not been seen.
     expected: VecDeque<CardId>,
+    /// Whether a card's place is made when its tool returns (ADR-238).
+    ahead_on: bool,
+    /// Cards whose tool returned and whose block is not yet whole, oldest
+    /// first: the first has its place made ahead.
+    dues: VecDeque<CardId>,
+    /// The agent's row under each row of the grid made ahead; empty when
+    /// the agent's own grid was arranged.
+    made: Vec<Option<u16>>,
+    /// How this agent lays a block out, from its last block seen.
+    lay: Option<Lay>,
+    /// Cards whose place could not be made ahead, already in the trace.
+    ahead_refused: VecDeque<CardId>,
+    /// The lines the first due card stands under since the agent's turn
+    /// ended with no block, and since when.
+    anchor: Option<(Anchor, Duration)>,
     /// Since when rows that are only blank are held back.
     opening: Option<Duration>,
     /// A plan not yet borne out by the block's growth: its id, and the rows
@@ -925,6 +937,12 @@ impl Default for Scene {
             tail: None,
             room: None,
             expected: VecDeque::new(),
+            ahead_on: false,
+            dues: VecDeque::new(),
+            made: Vec::new(),
+            lay: None,
+            ahead_refused: VecDeque::new(),
+            anchor: None,
             opening: None,
             trial: None,
             refused: None,
@@ -1219,7 +1237,122 @@ impl Scene {
     pub fn expect(&mut self, card: CardId) {
         if !self.entered.contains(&card) {
             remember(&mut self.expected, card);
+            if self.ahead_on && !self.dues.contains(&card) {
+                remember(&mut self.dues, card);
+            }
         }
+    }
+
+    /// Whether a card's place is made when its tool returns, before its
+    /// block is typed (ADR-238). Off at first.
+    pub fn ahead_cards(&mut self, on: bool) {
+        self.ahead_on = on;
+        if !on {
+            self.dues.clear();
+        }
+    }
+
+    /// The grid to read in place of the agent's `grid`, whose conversation
+    /// ends left of `edge`: the agent's rows as they will stand once the
+    /// block of the oldest card whose tool returned is whole, its rows to
+    /// come as tokens (ADR-238). `None` for the agent's own: no card is
+    /// due, its block is whole, or where it will stand can not be told.
+    /// `card` finds a card by its id as typed.
+    pub fn make_ahead(
+        &mut self,
+        grid: &Grid,
+        edge: u16,
+        card: &mut dyn FnMut(&str) -> Option<Card>,
+        now: Duration,
+    ) -> Option<Grid> {
+        self.made.clear();
+        if !self.ahead_on || self.dues.is_empty() {
+            return None;
+        }
+        let look = super::frame::read(grid, edge, card);
+        self.learn(grid, &look);
+        while let Some(&due) = self.dues.front() {
+            let id = format!("{due:06x}");
+            let Some(found) = card(&id) else {
+                self.dues.pop_front();
+                self.anchor = None;
+                continue;
+            };
+            let due = Due {
+                card: found.id,
+                id,
+                rows: found.rows,
+            };
+            let anchor = self
+                .anchor
+                .as_ref()
+                .filter(|(_, since)| now >= *since + TURN_IDLE);
+            match made_ahead::make(grid, &look, edge, &due, (self.lay, anchor.map(|(a, _)| a))) {
+                Ok(Some(made)) => {
+                    // The agent's turn ended with no block: once it has
+                    // stood so for [`TURN_IDLE`], the card stays under the line
+                    // it stands under (decision D1 of ADR-238).
+                    match (made.ended, &self.anchor) {
+                        (Some(ended), Some((kept, _))) if ended == *kept || anchor.is_some() => {}
+                        (Some(ended), _) => self.anchor = Some((ended, now)),
+                        (None, _) if anchor.is_none() => self.anchor = None,
+                        (None, _) => {}
+                    }
+                    self.made = made.order;
+                    return Some(made.grid);
+                }
+                Ok(None) | Err(Refuse::Gone) => {
+                    self.dues.pop_front();
+                    self.anchor = None;
+                }
+                Err(why) => {
+                    if !self.ahead_refused.contains(&due.card) {
+                        remember(&mut self.ahead_refused, due.card);
+                        self.note(why.name());
+                    }
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
+    /// How the agent laid out the block typed from its first row on
+    /// `grid`: its column, the rows between it and the line over it, and a
+    /// closing fence under it.
+    fn learn(&mut self, grid: &Grid, look: &Look) {
+        let Some(b) = look.blocks.iter().rev().find(|b| b.first == 0 && b.y > 0) else {
+            return;
+        };
+        let mut over = 0;
+        let mut y = b.y;
+        while y > 0 {
+            y -= 1;
+            let kind = look.rows.get(usize::from(y));
+            let blank = grid.row(y).iter().all(|c| c.text.is_blank());
+            if blank || matches!(kind, Some(Row::Fence(_))) {
+                over += 1;
+            } else {
+                break;
+            }
+        }
+        if y == 0 && over > 0 {
+            return;
+        }
+        let under = if b.ends() {
+            let next = b.y + b.count;
+            u16::from(matches!(
+                look.rows.get(usize::from(next)),
+                Some(Row::Fence(_))
+            ))
+        } else {
+            self.lay.map_or(0, |l| l.under)
+        };
+        self.lay = Some(Lay {
+            col: b.col,
+            over,
+            under,
+        });
     }
 
     /// What to show of `grid`, whose rows are `look`; right of `edge` stays
@@ -1594,10 +1727,15 @@ impl Scene {
     }
 
     fn grid_row(&self, row: u16) -> Option<u16> {
-        if self.order.is_empty() {
+        let row = if self.order.is_empty() {
+            Some(row)
+        } else {
+            self.order.get(usize::from(row)).copied().flatten()
+        }?;
+        if self.made.is_empty() {
             return Some(row);
         }
-        self.order.get(usize::from(row)).copied().flatten()
+        self.made.get(usize::from(row)).copied().flatten()
     }
 
     /// The agent's own grid.

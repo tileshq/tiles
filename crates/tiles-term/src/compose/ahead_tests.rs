@@ -1,0 +1,698 @@
+//! Tests of [`super::make`]: where a card's place is made from its tool's
+//! return, on each agent's screen as recorded.
+
+use super::super::frame::{self, Card};
+use super::super::types::{CardId, Cell, Grid, Text};
+use super::*;
+
+/// The card of the tests: id `a1b2c3`, 4 rows.
+const CARD: CardId = 0x00a1_b2c3;
+
+/// A screen `cols` wide of `lines`, a blank cell for each space, the
+/// cursor on row `cursor`.
+fn screen(cols: u16, lines: &[&str], cursor: u16) -> Grid {
+    let rows = u16::try_from(lines.len()).unwrap();
+    let mut g = Grid::blank(rows, cols);
+    for (y, line) in lines.iter().enumerate() {
+        for (x, c) in line.chars().take(usize::from(cols)).enumerate() {
+            if c != ' ' {
+                g.cells[y * usize::from(cols) + x] = Cell {
+                    text: Text::new(c.encode_utf8(&mut [0; 4])),
+                    ..Cell::default()
+                };
+            }
+        }
+    }
+    g.cursor.row = cursor;
+    g
+}
+
+/// The rows of `grid` left of `edge` as text, each trimmed at its end.
+fn text(grid: &Grid, edge: u16) -> Vec<String> {
+    (0..grid.rows)
+        .map(|y| row_text(grid, y, edge).trim_end().to_owned())
+        .collect()
+}
+
+fn due(rows: u16) -> Due {
+    Due {
+        card: CARD,
+        id: "a1b2c3".to_owned(),
+        rows,
+    }
+}
+
+/// What a frame reads of `grid`, the card of the tests known at `rows`.
+fn look(grid: &Grid, edge: u16, rows: u16) -> Look {
+    frame::read(grid, edge, &mut |id| {
+        (id == "a1b2c3").then_some(Card {
+            id: CARD,
+            cols: 30,
+            rows,
+        })
+    })
+}
+
+/// The place made for a card of `rows` on `grid`, as text.
+fn made(grid: &Grid, rows: u16, lay: Option<Lay>) -> Vec<String> {
+    let made = make(
+        grid,
+        &look(grid, grid.cols, rows),
+        grid.cols,
+        &due(rows),
+        (lay, None),
+    )
+    .expect("made")
+    .expect("a place");
+    text(&made.grid, made.grid.cols)
+}
+
+fn token(n: u16, total: u16, col: usize) -> String {
+    format!("{}[tile:a1b2c3 {n:02}/{total:02}]", " ".repeat(col))
+}
+
+/// `OpenCode` writes its line under a message at once, the message over
+/// it as it comes: the card stands over that line, the line under it.
+#[test]
+fn opencode_s_card_stands_over_the_line_under_its_message() {
+    let grid = screen(
+        60,
+        &[
+            "  ┃",
+            "  ┃  chart it",
+            "  ┃",
+            "",
+            "     ⚙ tiles_tiles_chart [v=1]",
+            "",
+            "     ▣  Build · scripted",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "  ┃",
+            "  ┃  Build · scripted loop",
+            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "   ⬝⬝⬝⬝⬝■■■  esc interrupt",
+        ],
+        16,
+    );
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    assert_eq!(rows[4], "     ⚙ tiles_tiles_chart [v=1]");
+    assert_eq!(rows[5], "");
+    for n in 1..=4 {
+        assert_eq!(rows[5 + usize::from(n)], token(n, 4, 5), "{rows:#?}");
+    }
+    assert_eq!(rows[10], "");
+    assert_eq!(rows[11], "     ▣  Build · scripted", "{rows:#?}");
+    // The box stays where it is.
+    assert_eq!(rows[16..], text(&grid, 60)[16..]);
+}
+
+/// A line under a message whose time is told is a turn that ended: the
+/// conversation, which the card goes under.
+#[test]
+fn a_timed_line_under_a_message_is_the_conversation() {
+    let grid = screen(
+        40,
+        &[
+            "     ▣  Build · scripted · 3.6s",
+            "     ▣  Build · scripted",
+        ],
+        0,
+    );
+    assert!(!footer(&grid, 0, 40));
+    assert!(footer(&grid, 1, 40));
+}
+
+/// Claude Code's working lines and its hint over the box are no part of the
+/// conversation: the card goes under the last line that is.
+#[test]
+fn claude_code_s_working_lines_and_hint_stay_under_the_card() {
+    let grid = screen(
+        60,
+        &[
+            "❯ chart first please",
+            "",
+            "● Here is the chart.",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "✽ Orchestrating… (0s · ↓ 22 tokens)",
+            "                                  ◐ medium · /effort",
+            "────────────────────────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────────────────────────",
+            "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        ],
+        14,
+    );
+    let lay = Lay {
+        col: 2,
+        over: 2,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    // Nothing of the conversation moved.
+    assert_eq!(rows[..3], text(&grid, 60)[..3], "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[4 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[13..], text(&grid, 60)[13..]);
+}
+
+/// Codex writes a space as a blank cell: its working line is told by its
+/// words all the same.
+#[test]
+fn codex_s_working_line_is_told_with_its_spaces_blank() {
+    let grid = screen(
+        50,
+        &["• Working (0s • esc to interrupt)", "• Here is the chart."],
+        0,
+    );
+    assert!(live_line(&grid, 0, 50));
+    assert!(!live_line(&grid, 1, 50));
+}
+
+/// Pi draws the block's fence shut as soon as the model opens it: the
+/// rows go inside.
+#[test]
+fn pi_s_rows_go_inside_the_fence_it_drew() {
+    let grid = screen(
+        50,
+        &[
+            " chart first please",
+            "",
+            " Here is the chart.",
+            "",
+            " ```tiles",
+            "",
+            " ```",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "── ⠧ Working ─────────────────────────────────────",
+            "",
+            "──────────────────────────────────────────────────",
+            "tiles main",
+        ],
+        15,
+    );
+    let lay = Lay {
+        col: 3,
+        over: 2,
+        under: 1,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    assert_eq!(rows[4], " ```tiles", "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[4 + usize::from(n)], token(n, 4, 3), "{rows:#?}");
+    }
+    assert_eq!(rows[9], " ```", "{rows:#?}");
+}
+
+/// An agent that says its view is scrolled up has the conversation's end
+/// off screen: no place is made until the person goes back down.
+#[test]
+fn a_view_the_agent_says_is_scrolled_is_refused() {
+    for notice in [
+        "                    Jump to bottom (ctrl+End) ↓",
+        "          New activity · Back to bottom · esc",
+    ] {
+        let grid = screen(
+            60,
+            &[
+                "❯ chart first please",
+                "",
+                "● Here is the chart.",
+                notice,
+                "",
+                "────────────────────────────────────────────────────────────",
+                "❯",
+                "────────────────────────────────────────────────────────────",
+            ],
+            6,
+        );
+        let refused = make(&grid, &look(&grid, 60, 4), 60, &due(4), (None, None));
+        assert!(matches!(refused, Err(Refuse::Scrolled)), "{notice}");
+    }
+}
+
+/// Right of the conversation's edge stands `OpenCode`'s side panel: it is
+/// read as no line of the conversation, and stays on its rows while the
+/// conversation's rows move.
+#[test]
+fn the_side_panel_stays_on_its_rows() {
+    let rows: Vec<String> = [
+        "  ┃",
+        "  ┃  chart it",
+        "  ┃",
+        "",
+        "     ⚙ tiles_tiles_chart",
+        "",
+        "",
+        "",
+        "",
+        "  ┃",
+        "  ┃  Build · scripted loop",
+        "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(y, line)| format!("{line:30}{}", ["Title", "Context", "$0.00 spent"][y % 3]))
+    .collect();
+    let lines: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let grid = screen(50, &lines, 10);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    let made = make(&grid, &look(&grid, 30, 4), 30, &due(4), (Some(lay), None))
+        .expect("made")
+        .expect("a place");
+    for y in 0..grid.rows {
+        let right: String = row_text(&made.grid, y, 50).chars().skip(30).collect();
+        let was: String = row_text(&grid, y, 50).chars().skip(30).collect();
+        assert_eq!(right, was, "row {y}");
+    }
+    // Three blank rows of room over the box, one kept: the conversation
+    // goes up by two.
+    let left = text(&made.grid, 30);
+    assert_eq!(left[2], "     ⚙ tiles_tiles_chart", "{left:#?}");
+    assert_eq!(left[4], token(1, 4, 5), "{left:#?}");
+}
+
+/// A block already whole needs no place.
+#[test]
+fn a_whole_block_needs_no_place() {
+    let mut lines = vec!["❯ chart it", "", "● Here is the chart.", "", "  tiles"];
+    let tokens: Vec<String> = (1..=4).map(|n| token(n, 4, 2)).collect();
+    lines.extend(tokens.iter().map(String::as_str));
+    lines.extend([
+        "",
+        "────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────",
+    ]);
+    let grid = screen(40, &lines, 11);
+    let made = make(&grid, &look(&grid, 40, 4), 40, &due(4), (None, None));
+    assert!(matches!(made, Ok(None)), "{made:?}");
+}
+
+/// A block part typed takes its rows to come under the rows typed; a row
+/// half typed is one of them.
+#[test]
+fn a_block_part_typed_takes_its_rows_to_come_under_it() {
+    let mut lines = vec!["❯ chart it", "", "● Here is the chart.", "", "  tiles"];
+    let tokens: Vec<String> = (1..=2).map(|n| token(n, 4, 2)).collect();
+    lines.extend(tokens.iter().map(String::as_str));
+    lines.push("  [tile:a1b2");
+    lines.extend([
+        "",
+        "",
+        "",
+        "",
+        "────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────",
+    ]);
+    let grid = screen(40, &lines, 13);
+    let rows = made(&grid, 4, None);
+    for n in 1..=4 {
+        assert_eq!(rows[4 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[9], "", "{rows:#?}");
+    assert_eq!(rows[13..], text(&grid, 40)[13..]);
+}
+
+/// A card taller than the room moves the conversation up by what it
+/// lacks, and no more.
+#[test]
+fn a_card_taller_than_the_room_moves_the_conversation_up_by_what_it_lacks() {
+    let grid = screen(
+        40,
+        &[
+            "❯ one",
+            "",
+            "● two",
+            "",
+            "❯ chart it",
+            "",
+            "● Here is the chart.",
+            "",
+            "",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+        ],
+        10,
+    );
+    let lay = Lay {
+        col: 2,
+        over: 2,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    // Six rows needed, one blank row taken: five lines go off the top.
+    assert_eq!(rows[0], "", "{rows:#?}");
+    assert_eq!(rows[1], "● Here is the chart.", "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[3 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[9..], text(&grid, 40)[9..]);
+}
+
+/// A turn that ended with no block leaves its card under the line it stood
+/// under: a question typed next goes under the card, not over it.
+#[test]
+fn a_card_whose_turn_ended_stays_under_its_line() {
+    let before = screen(
+        40,
+        &[
+            "❯ chart it",
+            "",
+            "● Here is the chart.",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+        ],
+        11,
+    );
+    let lay = Lay {
+        col: 2,
+        over: 1,
+        under: 0,
+    };
+    let first = make(
+        &before,
+        &look(&before, 40, 4),
+        40,
+        &due(4),
+        (Some(lay), None),
+    )
+    .expect("made")
+    .expect("a place");
+    let anchor = first.ended.expect("the turn ended");
+    assert_eq!(
+        anchor,
+        (
+            String::from("❯ chart it"),
+            String::from("● Here is the chart.")
+        )
+    );
+    let after = screen(
+        40,
+        &[
+            "❯ chart it",
+            "",
+            "● Here is the chart.",
+            "",
+            "❯ and now?",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+        ],
+        11,
+    );
+    let made = make(
+        &after,
+        &look(&after, 40, 4),
+        40,
+        &due(4),
+        (Some(lay), Some(&anchor)),
+    )
+    .expect("made")
+    .expect("a place");
+    // The question takes a row of the room: the conversation, the card
+    // with it, goes up by that row.
+    let rows = text(&made.grid, 40);
+    assert_eq!(rows[0], "", "{rows:#?}");
+    assert_eq!(rows[1], "● Here is the chart.", "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[2 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[8], "❯ and now?", "{rows:#?}");
+    assert_eq!(rows[10..], text(&after, 40)[10..]);
+}
+
+/// The card's line gone off the screen's top, the card is gone with it.
+#[test]
+fn a_card_whose_line_went_off_the_top_is_gone() {
+    let grid = screen(
+        40,
+        &[
+            "❯ next",
+            "",
+            "● more",
+            "",
+            "",
+            "",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+        ],
+        7,
+    );
+    let anchor = (
+        String::from("❯ chart it"),
+        String::from("● Here is the chart."),
+    );
+    let made = make(
+        &grid,
+        &look(&grid, 40, 4),
+        40,
+        &due(4),
+        (None, Some(&anchor)),
+    );
+    assert!(matches!(made, Err(Refuse::Gone)), "{made:?}");
+}
+
+/// The block's first row half typed under the conversation: the rows go
+/// from that row, so the block lands where its card stands. Found by the
+/// tear model (`composed-screen`, Pi, a resize while `[t` was typed).
+#[test]
+fn a_first_row_half_typed_is_the_cards_first_row() {
+    let rule = "─".repeat(58);
+    let mut lines: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+    lines.push("  Here is the chart.".into());
+    lines.push("  [t".into());
+    lines.extend(["", ""].map(String::from));
+    lines.extend([
+        String::new(),
+        rule.clone(),
+        String::new(),
+        rule,
+        "tiles main".into(),
+        "0.1%".into(),
+    ]);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let grid = screen(58, &refs, 16);
+    // The rows typed over it go up, its box stays.
+    let rows = made(&grid, 6, None);
+    let said = rows
+        .iter()
+        .position(|r| r == "  Here is the chart.")
+        .expect("said");
+    for n in 1..=6 {
+        assert_eq!(rows[said + usize::from(n)], token(n, 6, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[..said], text(&grid, 58)[10 - said..10], "{rows:#?}");
+    assert_eq!(rows[14..], text(&grid, 58)[14..]);
+}
+
+/// The block's first row typed whole with the agent's text beside it, as a
+/// capture of `OpenCode` on a Mac has it: that row stays the agent's, the
+/// card's other rows go under it, so the card stands where it will once the
+/// block is typed, not a row lower first.
+#[test]
+fn a_first_row_with_text_beside_it_stays_the_agents() {
+    let rule = "─".repeat(58);
+    let first = format!("{}   W3 during the outage", token(1, 6, 2));
+    let mut lines: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+    lines.push("  Here is the chart.".into());
+    lines.push(first.clone());
+    lines.extend(["", ""].map(String::from));
+    lines.extend([
+        String::new(),
+        rule.clone(),
+        String::new(),
+        rule,
+        "tiles main".into(),
+        "0.1%".into(),
+    ]);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let grid = screen(58, &refs, 16);
+    let rows = made(&grid, 6, None);
+    let at = rows
+        .iter()
+        .position(|r| *r == first)
+        .expect("the row with text");
+    for n in 2..=6 {
+        assert_eq!(rows[at + usize::from(n) - 1], token(n, 6, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[at - 1], "  Here is the chart.", "{rows:#?}");
+    assert_eq!(rows[14..], text(&grid, 58)[14..]);
+}
+
+/// The row after one with text beside it half typed: it is the card's
+/// second row, so the card stays where it stood.
+#[test]
+fn a_row_half_typed_under_one_with_text_is_the_next_row() {
+    let rule = "─".repeat(58);
+    let first = format!("{}   W3 during the outage", token(1, 6, 2));
+    let mut lines: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+    lines.push("  Here is the chart.".into());
+    lines.push(first.clone());
+    lines.push("  [tile:a1b".into());
+    lines.extend([""].map(String::from));
+    lines.extend([
+        String::new(),
+        rule.clone(),
+        String::new(),
+        rule,
+        "tiles main".into(),
+        "0.1%".into(),
+    ]);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let grid = screen(58, &refs, 16);
+    let rows = made(&grid, 6, None);
+    let at = rows
+        .iter()
+        .position(|r| *r == first)
+        .expect("the row with text");
+    for n in 2..=6 {
+        assert_eq!(rows[at + usize::from(n) - 1], token(n, 6, 2), "{rows:#?}");
+    }
+}
+
+/// The fence that opens the block typed: the rows go right under it.
+#[test]
+fn an_open_fence_takes_the_rows_right_under_it() {
+    let lines = [
+        "❯ chart it",
+        "",
+        "  Here is the chart.",
+        "  ```tiles",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────",
+    ];
+    let grid = screen(40, &lines, 11);
+    let lay = Lay {
+        col: 2,
+        over: 1,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    assert_eq!(rows[3], "  ```tiles", "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[3 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+}
+
+/// The scene keeps a card under its line only once the agent has shown no
+/// sign of working for a second: until then the card follows the
+/// conversation's end, and after it a question typed next goes under it.
+#[test]
+fn the_scene_keeps_a_card_under_its_line_a_second_after_the_turn_ends() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let rule = "────────────────────────────────────────";
+    let talk = |extra: &[&'static str]| {
+        let mut lines = vec!["❯ chart it", "", "● Here is the chart."];
+        lines.extend_from_slice(extra);
+        lines.resize(13, "");
+        lines.extend([rule, "❯", rule]);
+        screen(40, &lines, 14)
+    };
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = |id: &str| {
+        (id == "a1b2c3").then_some(Card {
+            id: CARD,
+            cols: 30,
+            rows: 4,
+        })
+    };
+    let first_token = |g: &Grid| {
+        text(g, 40)
+            .iter()
+            .position(|r| r.contains("[tile:a1b2c3 01/04]"))
+    };
+    let quiet = talk(&[]);
+    let at = |ms: u64| Duration::from_millis(ms);
+    let made = scene
+        .make_ahead(&quiet, 40, &mut card, at(0))
+        .expect("made");
+    let under = first_token(&made).expect("shown");
+    // Within the second, the end of the conversation is still the card's.
+    let asked = talk(&["", "❯ and now?"]);
+    let made = scene
+        .make_ahead(&asked, 40, &mut card, at(500))
+        .expect("made");
+    let rows = text(&made, 40);
+    let asked_at = rows.iter().position(|r| r == "❯ and now?").expect("asked");
+    assert!(first_token(&made) > Some(asked_at.max(under)), "{rows:#?}");
+    // A second quiet, the card stays under its line.
+    let made = scene
+        .make_ahead(&quiet, 40, &mut card, at(600))
+        .expect("made");
+    assert_eq!(first_token(&made), Some(under));
+    let made = scene
+        .make_ahead(&quiet, 40, &mut card, at(1700))
+        .expect("made");
+    assert_eq!(first_token(&made), Some(under));
+    let made = scene
+        .make_ahead(&asked, 40, &mut card, at(1800))
+        .expect("made");
+    let rows = text(&made, 40);
+    let token = first_token(&made).expect("shown");
+    let over = rows[..token].iter().rev().find(|r| !r.is_empty());
+    assert_eq!(
+        over.map(String::as_str),
+        Some("● Here is the chart."),
+        "{rows:#?}"
+    );
+    let asked_at = rows.iter().position(|r| r == "❯ and now?").expect("asked");
+    assert!(asked_at > token + 3, "{rows:#?}");
+}

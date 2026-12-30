@@ -61,8 +61,9 @@ pub struct Composed {
     sink: Sink,
     /// What is known of the cell's size.
     cell: CellSize,
-    /// Whose cards show at their block's first row.
-    early: When,
+    /// Whether a card stands where its block will from its tool's return
+    /// (ADR-238).
+    ahead: bool,
     /// The harness stops at a second Escape only, as `OpenCode`.
     twice: bool,
     /// The terminal, and its first round of answers, which with a cell
@@ -176,7 +177,7 @@ pub fn choose(
         facts,
         sink: choice.sink(),
         cell,
-        early: early_cards(harness),
+        ahead: ahead_of(std::env::var("TILES_COMPOSE_EARLY").ok().as_deref()),
         twice: harness == Harness::OpenCode,
         terminal: detected.terminal,
         first: replies.cloned().unwrap_or_default(),
@@ -218,27 +219,13 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whose cards show at their block's first row in `harness`, as
-/// `TILES_COMPOSE_EARLY` says ([`early_of`]).
-fn early_cards(harness: Harness) -> When {
-    early_of(
-        std::env::var("TILES_COMPOSE_EARLY").ok().as_deref(),
-        harness,
-    )
-}
-
-/// Whose cards show at their block's first row in `harness`:
-/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
-/// nobody's. Anything else, unset too, is [`When::ByDefault`] for the agents
-/// whose card stands in its block's own place from the block's second row
-/// (ADR-137), and nobody's for `OpenCode`: its early card is held as before
-/// until it is proved for Escape and a drag.
-fn early_of(value: Option<&str>, harness: Harness) -> When {
-    match value {
-        Some("1") => When::Always,
-        Some("0") => When::Never,
-        _ => tiles_term::compose::scene::default_when(harness == Harness::OpenCode),
-    }
+/// Whether cards stand where their blocks will from their tools' return
+/// (ADR-238), as `TILES_COMPOSE_EARLY` says: 0 holds every block to its
+/// last row instead, to enter whole there, as before; anything else, unset
+/// too, is the default. A block whose place can not be made ahead is held
+/// to its last row either way: no card grows row by row.
+fn ahead_of(value: Option<&str>) -> bool {
+    value != Some("0")
 }
 
 /// What `tiles run <first>` does when Tiles started it as the invisible
@@ -650,7 +637,8 @@ pub fn run(
     // frame makes one only for a card that has waited one make of its own,
     // unless the maker has begun that very picture (ADR-144).
     screen.pipe.owing(maker.is_some());
-    screen.pipe.scene.early(composed.early);
+    screen.pipe.scene.early(When::Never);
+    screen.pipe.scene.ahead_cards(composed.ahead);
     let enter = screen.pipe.enter();
     screen.write(&enter);
     let mut known = std::collections::HashSet::new();
@@ -665,6 +653,9 @@ pub fn run(
     let mut stopping: Option<Instant> = None;
     // The maker is making a picture.
     let mut busy = false;
+    // When the cache is next looked at for a card made while the agent
+    // writes nothing (ADR-238).
+    let mut next_look = composed.ahead.then_some(Duration::ZERO);
     'run: loop {
         let wake = screen
             .pipe
@@ -688,6 +679,7 @@ pub fn run(
             .chain(asking)
             .chain(window.due())
             .chain(screen.pipe.router.due())
+            .chain(next_look)
             .min()
             .map(|d| d.saturating_sub(started.elapsed()));
         let event = match wake.into_iter().chain(left).chain(cut).min() {
@@ -866,6 +858,12 @@ pub fn run(
                 cards.fit(&drawn.id, png, cols);
                 screen.pipe.again();
             }
+        }
+        if let Some(due) = next_look
+            && now >= due
+        {
+            screen.pipe.look(&mut cards);
+            next_look = Some(now + tiles_term::compose::pipe::POLL);
         }
         // A maker come free takes what a frame owes before the frame is
         // made, which then makes none of it (ADR-144).
@@ -1326,42 +1324,13 @@ mod tests {
     use super::input::Input;
     use super::{End, Event, SLICE, in_slices, pass, turn_end, typed};
 
-    /// Unset, `tiles run` shows Claude Code's, Codex's and Pi's cards in
-    /// their block's own place from its second row, so no first chart
-    /// stands blank until its last row, and holds `OpenCode`'s as before.
-    /// 1 is every agent's, 0 nobody's.
+    /// Cards stand ahead unless `TILES_COMPOSE_EARLY` is 0.
     #[test]
-    fn the_first_row_is_on_unless_it_is_turned_off() {
-        use crate::harness::Harness;
-        use tiles_term::compose::scene::When;
-        for harness in Harness::ALL {
-            let default = if harness == Harness::OpenCode {
-                When::Never
-            } else {
-                When::ByDefault
-            };
-            for unset in [None, Some(""), Some("yes")] {
-                assert_eq!(
-                    super::early_of(unset, harness),
-                    default,
-                    "{harness:?} {unset:?}"
-                );
-            }
-            assert_eq!(
-                super::early_of(Some("1"), harness),
-                When::Always,
-                "{harness:?}"
-            );
-            assert_eq!(
-                super::early_of(Some("0"), harness),
-                When::Never,
-                "{harness:?}"
-            );
+    fn cards_stand_ahead_unless_it_is_turned_off() {
+        for unset in [None, Some(""), Some("1"), Some("yes")] {
+            assert!(super::ahead_of(unset), "{unset:?}");
         }
-        assert_eq!(super::early_of(None, Harness::Claude), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Pi), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::OpenCode), When::Never);
+        assert!(!super::ahead_of(Some("0")));
     }
 
     #[test]
