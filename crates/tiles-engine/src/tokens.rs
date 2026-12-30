@@ -309,8 +309,8 @@ impl MotionTokens {
 
 impl Themes {
     /// A one-line reason when the list is empty or too long, a name is not a theme name
-    /// or comes twice, the default is not in the list, or a theme has no
-    /// categorical, neutral or context colours.
+    /// or comes twice, the default is not in the list, or a theme has fewer
+    /// than two categorical colours or no neutral or context colours.
     fn check(&self) -> Result<(), String> {
         if !(1..=MAX_THEMES).contains(&self.list.len()) {
             return Err(format!(
@@ -327,9 +327,14 @@ impl Themes {
             if self.list[..i].iter().any(|q| q.name == *name) {
                 return Err(format!("tokens.json: theme \"{name}\" is listed twice"));
             }
-            if p.categorical.is_empty() || p.neutrals.is_empty() || p.context.is_empty() {
+            if p.categorical.len() < 2 {
                 return Err(format!(
-                    "tokens.json: theme {name} needs categorical, neutrals and context colours"
+                    "tokens.json: theme {name} needs at least 2 categorical colours"
+                ));
+            }
+            if p.neutrals.is_empty() || p.context.is_empty() {
+                return Err(format!(
+                    "tokens.json: theme {name} needs neutrals and context colours"
                 ));
             }
         }

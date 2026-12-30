@@ -1,10 +1,11 @@
 //! An agent's output through the whole invisible screen, the code a session
-//! runs (`tiles_term::compose::pipe`): one
-//! byte that picks the picture protocol, rows, columns, then chunks split at
-//! 0xFF; 0xFE resizes, 0xFD moves the clock and 0xFC scrolls. It fails on a
-//! panic, one caught inside included, an output byte outside the closed set,
-//! marker text on screen, an answer outside its grammar, more than 64 bytes
-//! a cell a frame, or a mode left set at the end.
+//! runs (`tiles_term::compose::pipe`): one byte that picks the picture
+//! protocol (its top bit: the card's place made at its tool's return, as
+//! `tiles run` makes it, ADR-238), rows, columns, then chunks split at 0xFF;
+//! 0xFE resizes, 0xFD moves the clock and 0xFC scrolls. It fails on a panic,
+//! one caught inside included, an output byte outside the closed set, marker
+//! text on screen, an answer outside its grammar, more than 64 bytes a cell
+//! a frame, or a mode left set at the end.
 #![no_main]
 
 use std::time::Duration;
@@ -14,6 +15,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Effects, Pipe, SYNC_WAIT};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::sniff::{Item, Splitter, Str};
 use tiles_term::compose::types::{Art, CardId};
@@ -148,6 +150,7 @@ fuzz_target!(|data: &[u8]| {
     let [which, rows, cols, rest @ ..] = data else {
         return;
     };
+    let ahead = which & 0x80 != 0;
     let which = match which % 5 {
         0 => Sink::PlaceholderKitty,
         1 => Sink::PlaceholderSteps,
@@ -160,6 +163,10 @@ fuzz_target!(|data: &[u8]| {
     let facts = Facts::default();
     let mut p = Pipe::new(at, facts.clone(), sink::make(which, 4, &facts), None);
     p.scene.entrance(Some((4, 39)), 2);
+    if ahead {
+        p.scene.early(When::Never);
+        p.scene.ahead_cards(true);
+    }
     let mut deck = One(vec![image()]);
     let mut seen = vt100::Parser::new(at.0, at.1, 0);
     seen.process(&shown(&p.enter()));

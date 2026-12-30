@@ -1,12 +1,12 @@
-# ADR-240: The house themes take six categories, warm ones held apart from the bad red, sealed as design pack 4
+# ADR-241: The house themes take six categories, warm ones held apart from the bad red, sealed as design pack 4
 
 - Status: Accepted; supersedes [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md)'s blue-to-violet band and its line over the accent, and [ADR-047](ADR-047-context-greys-and-no-red-category.md)'s rule that no category is red, orange or magenta; moves the release from design pack 3 to design pack 4 ([ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md), [ADR-059](ADR-059-public-cut.md))
 - Date: 2026-12-30
-- Decision: Obsidian, light and dark carry six categories for [ADR-239](ADR-239-every-series-and-every-bar-takes-its-own-category-colour.md)'s rule: the accent, palette A4's ocean, a warm apricot (a rust on light), a rose, A4's ice and a violet; a category may be warm when it stands at least 15 in CIEDE2000 from the theme's bad red with normal vision and each colour blindness; no house series after the accent is yellow, lime, green or mint; the line of a two-series bar-line stands 60 degrees of hue from both its columns; the colours live only in design pack 4, which official builds now take
+- Decision: Obsidian, light and dark carry six categories for [ADR-240](ADR-240-every-series-and-every-bar-takes-its-own-category-colour.md)'s rule: the accent, palette A4's ocean, a warm apricot (a rust on light), a rose, A4's ice and a violet; a category may be warm when it stands at least 15 in CIEDE2000 from the theme's bad red with normal vision and each colour blindness; no house series after the accent is yellow, lime, green or mint; the line of a two-series bar-line stands 60 degrees of hue from both its columns; the colours live only in design pack 4, which official builds now take
 
 ## Context
 
-ADR-239 gives every bar and every side-by-side series its own category colour, so each house theme needs as many categories as a card tells apart, six, and the line of a bar-line takes the slot after its columns. Inside [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md)'s band of blue to violet there is no room for six colours that stay 10 apart for colour-blind readers and stand 4.5:1 on the card, and no hue there is far from both the ocean columns and the indigo accent. The owner kept the veto on yellow, lime, green and mint, and picked a warm third and fourth category: a line that stands apart from every column by hue, not by lightness.
+ADR-240 gives every bar and every side-by-side series its own category colour, so each house theme needs as many categories as a card tells apart, six, and the line of a bar-line takes the slot after its columns. Inside [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md)'s band of blue to violet there is no room for six colours that stay 10 apart for colour-blind readers and stand 4.5:1 on the card, and no hue there is far from both the ocean columns and the indigo accent. The owner kept the veto on yellow, lime, green and mint, and picked a warm third and fourth category: a line that stands apart from every column by hue, not by lightness.
 
 Red still means a bad finding (K2). A warm category is allowed only when it cannot be taken for that red, by anyone: it stands at least 15 in CIEDE2000 from the theme's bad colour with normal vision and with deuteranopia, protanopia and tritanopia simulated (Machado 2009, severity 1). At 4.5:1 on a white card the warm categories must be dark, so light's apricot is a rust and its rose a plum.
 
@@ -23,6 +23,6 @@ The house colours are private ([ADR-038](ADR-038-open-core-split.md)): the value
 ## Consequences
 
 - `tests/themes.rs` checks the rules above wherever house tokens are, in the tree or sealed in the pack a build took: slots 2 to 6 of every house theme count as replaced, `no_category_reads_as_the_bad_red` replaces `no_category_is_red_orange_or_magenta` for house and plain themes alike, and the house series keep out of the vetoed hues with the line's gaps. A build with design pack 3 fails these checks, as it should: it has five categories.
-- The plain themes keep every check they met; ADR-239 gives each a sixth category inside the old band.
+- The plain themes keep every check they met; ADR-240 gives each a sixth category inside the old band.
 - Cards in a house theme that draw a bar, column, grouped, stacked or bar-line chart change colour in the official build. The house goldens were re-blessed in the design repository.
 - Related: [ADR-021](ADR-021-obsidian-default-and-theme-switch.md), [ADR-042](ADR-042-house-greys-meet-three-to-one.md), [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md).

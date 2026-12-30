@@ -3410,7 +3410,7 @@ impl Ctx<'_> {
 
     /// A single-series mark's colour (playbook K1 to K3). Bar and column
     /// charts take their own category colours through [`Ctx::bar_color`]
-    /// instead (ADR-239).
+    /// instead (ADR-240).
     fn mark_color(&self, highlighted: bool) -> (Emphasis, Rgba) {
         if !self.any_highlight() {
             (Emphasis::Accent, self.pal.accent)
@@ -3421,13 +3421,31 @@ impl Ctx<'_> {
         }
     }
 
-    /// A bar's or column's colour (ADR-239): with a highlight, each named
+    /// A bar's or column's colour (ADR-240): with a highlight, each named
     /// bar takes the highlight and the `k`-th unnamed bar, counted from
     /// zero in drawing order, takes the categorical slot after the accent,
     /// wrapping past the last slot and never returning to the accent; with
     /// nothing named, the `k`-th bar takes its categorical slot in drawing
-    /// order, wrapping.
-    fn bar_color(&self, highlighted: bool, any_named: bool, k: usize) -> (Emphasis, Rgba) {
+    /// order, wrapping. `i` is its position and `unnamed` counts the
+    /// unnamed bars seen before it.
+    fn bar_color(
+        &self,
+        highlighted: bool,
+        any_named: bool,
+        i: usize,
+        unnamed: &mut usize,
+    ) -> (Emphasis, Rgba) {
+        let k = if any_named {
+            if highlighted {
+                0
+            } else {
+                let k = *unnamed;
+                *unnamed += 1;
+                k
+            }
+        } else {
+            i
+        };
         if any_named {
             if highlighted {
                 self.named()
@@ -4891,7 +4909,7 @@ enum Under {
     Values,
 }
 
-/// How one series is coloured (ADR-239).
+/// How one series is coloured (ADR-240).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeriesColor {
     /// Named by the highlight: the accent, or red for a bad tone.
@@ -4901,7 +4919,7 @@ enum SeriesColor {
     Rest(usize),
     /// The i-th categorical colour (K6): with nothing named, a series takes
     /// its place in order; beside a named series, the k-th unnamed series
-    /// takes the slot after the accent, `Series(k)` (ADR-239).
+    /// takes the slot after the accent, `Series(k)` (ADR-240).
     Series(usize),
 }
 
@@ -4924,7 +4942,7 @@ impl SeriesColor {
     }
 }
 
-/// Each series' colour, given which the highlight names (ADR-239). Side-by-
+/// Each series' colour, given which the highlight names (ADR-240). Side-by-
 /// side series, filled as areas (stacks, groups, shares, a bar-line's
 /// columns), keep their categorical order when nothing is named; beside a
 /// named series the k-th unnamed series takes `Series(k)`, the slot after
@@ -4957,7 +4975,7 @@ fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
 /// are lines beside a named line, which share the last context grey past
 /// the list (ADR-003: never a silently wrong chart). A bar-line's line
 /// always takes one categorical slot after its columns, named or not
-/// (ADR-239), so its columns tell one fewer apart than `pal.series`.
+/// (ADR-240), so its columns tell one fewer apart than `pal.series`.
 fn distinct_series_colours(
     form: &Form,
     named: &[bool],
@@ -5025,7 +5043,7 @@ fn distinct_series_colours(
 
 /// The series colours a form's own line takes after its series': bar-line's
 /// line is drawn in the next one, so its columns tell one fewer apart
-/// (ADR-159, ADR-239).
+/// (ADR-159, ADR-240).
 fn line_colours(form: &Form) -> usize {
     usize::from(form.layout == Layout::BarLine)
 }
@@ -5036,7 +5054,7 @@ fn line_colours(form: &Form) -> usize {
 /// beside a list, and cannot group measure columns as Other. `n` is the
 /// list as sent: a measure with no numbers is one the model listed, though
 /// bar-line draws no column for it. A highlight no longer changes the
-/// count: a bar-line's line always uses one slot (ADR-239).
+/// count: a bar-line's line always uses one slot (ADR-240).
 fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
     let (problem, fix) = if form.layout == Layout::Multiples {
         let most = multiples::MAX_PANELS;

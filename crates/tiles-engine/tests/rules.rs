@@ -536,7 +536,7 @@ fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
     // Seven stacked series with one focused need a slot for the accent and
     // six more: laid out against that card, the card left with one hidden is
     // laid out by itself, as the card with every series has no colours to
-    // keep (ADR-214, ADR-239).
+    // keep (ADR-214, ADR-240).
     let e = engine();
     let (opts, align) = (Options::default(), tiles_engine::Align::default());
     let mut v = fixture("stacked-bar");
@@ -3541,7 +3541,7 @@ fn legend_swatches(s: &Scene) -> Vec<(Emphasis, Rgba)> {
 }
 
 #[test]
-fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
+fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     let e = engine();
     for form in ["bar", "column"] {
         for (s, pal) in in_every_theme(&fixture(form)) {
@@ -3559,7 +3559,7 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                     assert_eq!(
                         (m.emphasis, m.color),
                         want,
-                        "ADR-239 {form} {theme}: a named bar takes the highlight"
+                        "ADR-240 {form} {theme}: a named bar takes the highlight"
                     );
                     named += 1;
                 } else {
@@ -3567,13 +3567,13 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                     assert_eq!(
                         (m.emphasis, m.color),
                         (Emphasis::Series(slot), pal.categorical[slot]),
-                        "ADR-239 {form} {theme}: unnamed bar {unnamed} is in slot {}",
+                        "ADR-240 {form} {theme}: unnamed bar {unnamed} is in slot {}",
                         slot + 1
                     );
                     unnamed += 1;
                 }
             }
-            assert!(named > 0 && unnamed > 0, "ADR-239 {form} {theme}");
+            assert!(named > 0 && unnamed > 0, "ADR-240 {form} {theme}");
         }
         let mut v = fixture(form);
         v.as_object_mut().unwrap().remove("highlight");
@@ -3585,7 +3585,7 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(slot), pal.categorical[slot]),
-                    "ADR-239 {form} {theme}: unnamed bar {k} wraps in the categorical order"
+                    "ADR-240 {form} {theme}: unnamed bar {k} wraps in the categorical order"
                 );
             }
         }
@@ -3605,7 +3605,7 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(slot), pal.categorical[slot]),
-                    "ADR-239 {form} {theme}: bar {k} wraps past the last slot"
+                    "ADR-240 {form} {theme}: bar {k} wraps past the last slot"
                 );
             }
         }
@@ -3620,14 +3620,14 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                     assert_eq!(
                         (m.emphasis, m.color),
                         (Emphasis::Accent, pal.accent),
-                        "ADR-239 {form} {theme}: C4 is named"
+                        "ADR-240 {form} {theme}: C4 is named"
                     );
                 } else {
                     let slot = 1 + unnamed % (pal.series - 1);
                     assert_eq!(
                         (m.emphasis, m.color),
                         (Emphasis::Series(slot), pal.categorical[slot]),
-                        "ADR-239 {form} {theme}: unnamed bar {unnamed} at mark {k}"
+                        "ADR-240 {form} {theme}: unnamed bar {unnamed} at mark {k}"
                     );
                     unnamed += 1;
                 }
@@ -3638,7 +3638,7 @@ fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
 }
 
 #[test]
-fn adr239_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
+fn adr240_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
     let mut v = fixture("bar");
     v["claim"]["tone"] = "bad".into();
     for (s, pal) in in_every_theme(&v) {
@@ -3649,14 +3649,14 @@ fn adr239_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Bad, pal.bad),
-                    "ADR-239 {theme}: a named bar on a bad finding is red"
+                    "ADR-240 {theme}: a named bar on a bad finding is red"
                 );
             } else {
                 let slot = 1 + unnamed % (pal.series - 1);
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(slot), pal.categorical[slot]),
-                    "ADR-239 {theme}: unnamed bar {unnamed}"
+                    "ADR-240 {theme}: unnamed bar {unnamed}"
                 );
                 unnamed += 1;
             }
@@ -3665,7 +3665,7 @@ fn adr239_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
 }
 
 #[test]
-fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
+fn adr240_series_beside_a_named_series_take_the_slots_after_the_accent() {
     // The grouped-bar fixture's title names 2026, the second series.
     for (s, pal) in in_every_theme(&fixture("grouped-bar")) {
         let theme = s.theme.name();
@@ -3680,7 +3680,7 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-239 grouped-bar {theme}: {}",
+                "ADR-240 grouped-bar {theme}: {}",
                 if is_2026 { "2026" } else { "2025" }
             );
         }
@@ -3690,7 +3690,7 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
                 (Emphasis::Series(1), pal.categorical[1]),
                 (Emphasis::Accent, pal.accent),
             ],
-            "ADR-239 grouped-bar {theme}: the legend matches the marks"
+            "ADR-240 grouped-bar {theme}: the legend matches the marks"
         );
     }
     // Stacked-bar, Enterprise named third of three.
@@ -3711,7 +3711,7 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-239 stacked-bar {theme}: {plan}"
+                "ADR-240 stacked-bar {theme}: {plan}"
             );
         }
         assert_eq!(
@@ -3721,7 +3721,7 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
                 (Emphasis::Series(2), pal.categorical[2]),
                 (Emphasis::Accent, pal.accent),
             ],
-            "ADR-239 stacked-bar {theme}: the legend matches the marks"
+            "ADR-240 stacked-bar {theme}: the legend matches the marks"
         );
     }
     // 100% stacked, Chat named first of four.
@@ -3743,7 +3743,7 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-239 stacked-100-bar {theme}: {channel}"
+                "ADR-240 stacked-100-bar {theme}: {channel}"
             );
         }
         assert_eq!(
@@ -3754,14 +3754,14 @@ fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
                 (Emphasis::Series(2), pal.categorical[2]),
                 (Emphasis::Series(3), pal.categorical[3]),
             ],
-            "ADR-239 stacked-100-bar {theme}: the legend matches the marks"
+            "ADR-240 stacked-100-bar {theme}: the legend matches the marks"
         );
     }
 }
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is_named() {
+fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is_named() {
     let token_marks = engine().tokens().marks.clone();
     for (s, pal) in in_every_theme(&fixture("bar-line")) {
         let theme = s.theme.name();
@@ -3777,18 +3777,18 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
                     assert_eq!(
                         (m.emphasis, m.color),
                         (want, pal.categorical[slot]),
-                        "ADR-239 bar-line {theme}: column row {row}"
+                        "ADR-240 bar-line {theme}: column row {row}"
                     );
                     assert!(
                         !m.highlighted,
-                        "ADR-239 bar-line {theme}: columns stay unlit"
+                        "ADR-240 bar-line {theme}: columns stay unlit"
                     );
                 }
                 Shape::Line { width, .. } => {
                     assert_eq!(
                         (m.emphasis, m.color),
                         (Emphasis::Series(2), pal.categorical[2]),
-                        "ADR-239 bar-line {theme}: the named line keeps slot 3"
+                        "ADR-240 bar-line {theme}: the named line keeps slot 3"
                     );
                     assert!(
                         (width - token_marks.line_width_named).abs() < 1e-6,
@@ -3815,7 +3815,7 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
         assert_eq!(
             (line.emphasis, line.color),
             (Emphasis::Series(2), pal.categorical[2]),
-            "ADR-239 bar-line {theme}: unnamed line slot"
+            "ADR-240 bar-line {theme}: unnamed line slot"
         );
         assert!(
             (width - token_marks.line_width).abs() < 1e-6,
@@ -3827,7 +3827,7 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
             assert_eq!(
                 (m.emphasis, m.color),
                 (Emphasis::Series(slot), pal.categorical[slot]),
-                "ADR-239 bar-line {theme}: column row {row}"
+                "ADR-240 bar-line {theme}: column row {row}"
             );
         }
     }
@@ -3872,7 +3872,7 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
             assert_eq!(
                 (m.emphasis, m.color),
                 (Emphasis::Series(0), pal.categorical[0]),
-                "ADR-239 one-series bar-line {theme}: column"
+                "ADR-240 one-series bar-line {theme}: column"
             );
         }
         let line = s
@@ -3885,7 +3885,7 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
         assert_eq!(
             (line.emphasis, line.color),
             (Emphasis::Series(1), pal.categorical[1]),
-            "ADR-239 one-series bar-line {theme}: named line keeps slot 2"
+            "ADR-240 one-series bar-line {theme}: named line keeps slot 2"
         );
         assert!(
             (width - token_marks.line_width_named).abs() < 1e-6,
@@ -3895,7 +3895,7 @@ fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
 }
 
 #[test]
-fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
+fn adr240_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
     let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
         .iter()
         .enumerate()
@@ -3914,15 +3914,15 @@ fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
             .marks()
             .filter(|m| matches!(m.shape, Shape::Rect { .. }))
             .collect();
-        assert_eq!(columns.len(), 4, "ADR-239 {theme}: four columns");
+        assert_eq!(columns.len(), 4, "ADR-240 {theme}: four columns");
         for (i, m) in columns.iter().enumerate() {
             let want = if i == 2 {
                 (Emphasis::Accent, pal.accent)
             } else {
                 (Emphasis::Series(1), pal.categorical[1])
             };
-            assert_eq!((m.emphasis, m.color), want, "ADR-239 {theme}: column {i}");
-            assert_eq!(m.highlighted, i == 2, "ADR-239 {theme}: column {i} lit");
+            assert_eq!((m.emphasis, m.color), want, "ADR-240 {theme}: column {i}");
+            assert_eq!(m.highlighted, i == 2, "ADR-240 {theme}: column {i} lit");
         }
         let line = s
             .marks()
@@ -3931,7 +3931,25 @@ fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
         assert_eq!(
             (line.emphasis, line.color),
             (Emphasis::Series(2), pal.categorical[2]),
-            "ADR-239 {theme}: the line moves to slot 3"
+            "ADR-240 {theme}: the line moves to slot 3"
+        );
+        let column_key = s
+            .part(Part::Legend)
+            .find(|i| matches!(i.shape, Shape::Circle { .. }))
+            .expect("a column series legend swatch");
+        assert_eq!(
+            (column_key.emphasis, column_key.color),
+            (Emphasis::Series(1), pal.categorical[1]),
+            "ADR-240 {theme}: the column legend keys the unnamed columns"
+        );
+        let line_key = s
+            .part(Part::Legend)
+            .find(|i| matches!(i.shape, Shape::Line { .. }))
+            .expect("a line legend swatch");
+        assert_eq!(
+            (line_key.emphasis, line_key.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-240 {theme}: the line legend keys the line"
         );
     }
     let mut bad = v;
@@ -3951,7 +3969,7 @@ fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "K2 ADR-239 {theme}: column {i}"
+                "K2 ADR-240 {theme}: column {i}"
             );
         }
         let line = s
@@ -3961,13 +3979,13 @@ fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
         assert_eq!(
             (line.emphasis, line.color),
             (Emphasis::Series(2), pal.categorical[2]),
-            "ADR-239 {theme}: the line still takes slot 3"
+            "ADR-240 {theme}: the line still takes slot 3"
         );
     }
 }
 
 #[test]
-fn adr239_a_category_named_on_a_grouped_card_keeps_every_series_colour() {
+fn adr240_a_category_named_on_a_grouped_card_keeps_every_series_colour() {
     let mut v = fixture("grouped-bar");
     v["highlight"] = serde_json::json!(["South"]);
     let rows = v["data"]["rows"].as_array().unwrap().clone();
@@ -3986,22 +4004,22 @@ fn adr239_a_category_named_on_a_grouped_card_keeps_every_series_colour() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-239 {theme}: {region} {year} keeps its series colour"
+                "ADR-240 {theme}: {region} {year} keeps its series colour"
             );
-            assert_ne!(m.emphasis, Emphasis::Grey, "ADR-239 {theme}: no grey");
+            assert_ne!(m.emphasis, Emphasis::Grey, "ADR-240 {theme}: no grey");
             assert_eq!(
                 m.highlighted,
                 region == "South",
-                "ADR-239 {theme}: only the named region is lit"
+                "ADR-240 {theme}: only the named region is lit"
             );
             named += usize::from(m.highlighted);
         }
-        assert_eq!(named, 2, "ADR-239 {theme}: South has two bars");
+        assert_eq!(named, 2, "ADR-240 {theme}: South has two bars");
     }
 }
 
 #[test]
-fn adr239_too_many_series_are_refused_against_the_category_slots() {
+fn adr240_too_many_series_are_refused_against_the_category_slots() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let limit = engine().tokens().palette(Theme::default()).series;
     let mut too_many = intent("grouped-bar", &fields, &series_rows(limit + 1));
@@ -4027,12 +4045,12 @@ fn adr239_too_many_series_are_refused_against_the_category_slots() {
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(limit - 1), pal.categorical[limit - 1]),
-                    "ADR-239 {theme}: the last unnamed series takes the last slot"
+                    "ADR-240 {theme}: the last unnamed series takes the last slot"
                 );
                 seen += 1;
             }
         }
-        assert!(seen > 0, "ADR-239 {theme}: {last} drawn");
+        assert!(seen > 0, "ADR-240 {theme}: {last} drawn");
     }
     for highlight in [None, Some("r")] {
         let mut rows = series_rows(6);
@@ -4054,7 +4072,7 @@ fn adr239_too_many_series_are_refused_against_the_category_slots() {
 }
 
 #[test]
-fn adr239_lines_beside_a_named_line_keep_the_context_greys() {
+fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let mut v = intent("multi-line", &fields, &series_rows(3));
     v["highlight"] = serde_json::json!(["S1"]);
@@ -4072,24 +4090,24 @@ fn adr239_lines_beside_a_named_line_keep_the_context_greys() {
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-239 {theme}: {series} keeps its ordered context grey"
+                "ADR-240 {theme}: {series} keeps its ordered context grey"
             );
         }
     }
 }
 
 #[test]
-fn adr239_every_build_tells_six_series_apart() {
+fn adr240_every_build_tells_six_series_apart() {
     let e = engine();
     for pal in e.tokens().themes.all() {
         assert_eq!(
             pal.series, 6,
-            "ADR-239: {} tells six series apart",
+            "ADR-240: {} tells six series apart",
             pal.name
         );
         assert!(
             pal.categorical.len() >= 6,
-            "ADR-239: {} carries six categorical colours",
+            "ADR-240: {} carries six categorical colours",
             pal.name
         );
     }
@@ -4106,7 +4124,7 @@ fn k6_unnamed_series_take_distinct_ordered_category_slots_matching_the_legend() 
     assert_eq!(
         swatches.iter().map(|s| s.0).collect::<Vec<_>>(),
         [Emphasis::Series(1), Emphasis::Series(2), Emphasis::Accent],
-        "K6, ADR-239: Starter and Growth take the slots after the named Enterprise"
+        "K6, ADR-240: Starter and Growth take the slots after the named Enterprise"
     );
     assert_ne!(
         swatches[0].1, swatches[1].1,
@@ -4172,7 +4190,7 @@ fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
     // "Trial rate passed 10% in June as trials grew faster than visits":
     // the line keeps its own slot after the columns, firm, its points and
     // values with it, and the columns beside it keep their series colours
-    // (ADR-239).
+    // (ADR-240).
     let marks = engine().tokens().marks.clone();
     for (s, pal) in in_light_and_dark("bar-line") {
         let theme = s.theme.name();
@@ -4187,7 +4205,7 @@ fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
         assert_eq!(
             (lines[0].emphasis, lines[0].color, lines[0].highlighted),
             (Emphasis::Series(2), pal.categorical[2], true),
-            "ADR-239 {theme}: the named line keeps its own slot, drawn firm"
+            "ADR-240 {theme}: the named line keeps its own slot, drawn firm"
         );
         assert!(
             (width - marks.line_width_named).abs() < 1e-6,
@@ -4199,7 +4217,7 @@ fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
         {
             assert_eq!(
                 p.color, pal.categorical[2],
-                "ADR-239 {theme}: the line's points"
+                "ADR-240 {theme}: the line's points"
             );
         }
         let columns: Vec<&Item> = s
@@ -4213,9 +4231,9 @@ fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
             assert_eq!(
                 (m.emphasis, m.color),
                 (Emphasis::Series(slot), pal.categorical[slot]),
-                "ADR-239 {theme}: a column beside the named line keeps its series colour"
+                "ADR-240 {theme}: a column beside the named line keeps its series colour"
             );
-            assert!(!m.highlighted, "ADR-239 {theme}: columns are not named");
+            assert!(!m.highlighted, "ADR-240 {theme}: columns are not named");
         }
         for v in s.part(Part::Value) {
             let rate = v.text().is_some_and(|t| t.ends_with('%'));
@@ -4295,7 +4313,7 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_series_keeps_the_line() {
             assert_eq!(
                 m.color == pal.categorical[2],
                 line,
-                "ADR-239 {theme}: the line and its points keep slot 3: {m:?}"
+                "ADR-240 {theme}: the line and its points keep slot 3: {m:?}"
             );
             assert_eq!(
                 m.highlighted, line,
@@ -4350,11 +4368,11 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
             assert_eq!(
                 (m.emphasis, m.color, m.highlighted),
                 (jan.emphasis, jan.color, false),
-                "ADR-239 {theme}: every month's column drawn alike: {m:?}"
+                "ADR-240 {theme}: every month's column drawn alike: {m:?}"
             );
             assert_eq!(
                 m.color, pal.categorical[slot],
-                "ADR-239 {theme}: every column keeps its series colour: {m:?}"
+                "ADR-240 {theme}: every column keeps its series colour: {m:?}"
             );
         }
         let column_values: Vec<&Item> = s
@@ -5473,7 +5491,7 @@ fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_cou
 }
 
 #[test]
-fn adr239_unnamed_stacks_and_groups_beside_a_named_series_take_the_slots_after_the_accent() {
+fn adr240_unnamed_stacks_and_groups_beside_a_named_series_take_the_slots_after_the_accent() {
     let limit = engine().tokens().palette(Theme::default()).series;
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     for form in ["grouped-bar", "stacked-bar"] {
@@ -7911,7 +7929,7 @@ fn m12_shares_stack_to_the_plot_width_with_their_shares_inside() {
         };
         assert_eq!(
             v.emphasis, want,
-            "M12, ADR-239: whichever of card or ink reads stronger on the series colour"
+            "M12, ADR-240: whichever of card or ink reads stronger on the series colour"
         );
     }
     // Other's 4 to 6% go unwritten.
@@ -10710,7 +10728,7 @@ fn k1_a_highlight_the_title_does_not_name_is_dropped() {
         assert_eq!(
             m.emphasis,
             Emphasis::Series(k),
-            "K1, ADR-239: each column takes its own category colour"
+            "K1, ADR-240: each column takes its own category colour"
         );
         assert!(!m.highlighted, "K1: no column is named");
     }
@@ -14455,7 +14473,7 @@ fn m22_one_column_per_category_takes_the_highlight_as_a_column_chart() {
             Emphasis::Bad,
             Emphasis::Series(1)
         ],
-        "ADR-239, K2: the named week in red, the rest slot 2"
+        "ADR-240, K2: the named week in red, the rest slot 2"
     );
     let named_point = s
         .marks()
@@ -15161,7 +15179,7 @@ fn m22_combo_chart_on_a_120_column_terminal() {
 #[test]
 fn m22_combo_chart_highlight_keeps_column_colours_and_line_series_colour() {
     let e = engine();
-    // Highlight keeps the grouped-bar rule (ADR-239: every column keeps its
+    // Highlight keeps the grouped-bar rule (ADR-240: every column keeps its
     // series colour, the named month's columns stay highlighted), and the
     // named point + its value take the accent while the rest of the line
     // keeps its third series colour.
@@ -15188,7 +15206,7 @@ fn m22_combo_chart_highlight_keeps_column_colours_and_line_series_colour() {
     assert_eq!(
         (grey_cols, named_cols),
         (0, 2),
-        "ADR-239: no column is grey, October's 2 columns highlighted"
+        "ADR-240: no column is grey, October's 2 columns highlighted"
     );
     let parsed = tiles_intent::parse(&hl.to_string()).unwrap();
     let sc = parsed.column("series").expect("the wide card has series");
@@ -15202,7 +15220,7 @@ fn m22_combo_chart_highlight_keeps_column_colours_and_line_series_colour() {
         assert_eq!(
             (m.emphasis, m.color),
             (Emphasis::Series(slot), pal.categorical[slot]),
-            "ADR-239: {measure} keeps its series colour"
+            "ADR-240: {measure} keeps its series colour"
         );
     }
     let accent_pts = hl_scene
@@ -15773,7 +15791,7 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
             "{form}"
         );
     }
-    // Bar-line's line always takes one slot after its columns (ADR-239), so
+    // Bar-line's line always takes one slot after its columns (ADR-240), so
     // its columns tell one fewer apart: 5, beside a highlight or not.
     listed_measures(&e, "bar-line", 5, None).unwrap();
     assert_eq!(

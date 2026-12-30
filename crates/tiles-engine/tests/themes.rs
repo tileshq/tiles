@@ -10,13 +10,13 @@
 //! or more. The context greys of the lines beside a named line stand 3:1 too,
 //! stay 8 apart and carry no colour (ADR-047); no house or plain category
 //! reads as the bad red: a warm one stands 15 apart from it with normal
-//! vision and each colour blindness (ADR-240). Each replaced category stays
+//! vision and each colour blindness (ADR-241). Each replaced category stays
 //! 10 apart from its neighbours with tritanopia too, no category sits near
 //! a context grey, and no series takes a text or axis colour. A value
 //! written in a series colour stands 4.5:1 as text does, and the house
 //! series after the accent keep out of yellow, lime, green and mint, the
 //! line of a two-series bar-line apart from both its columns by hue
-//! (ADR-163, ADR-240).
+//! (ADR-163, ADR-241).
 // The formulas keep the published papers' one-letter names and averages.
 #![allow(
     clippy::many_single_char_names,
@@ -147,6 +147,21 @@ fn tokens_refuse_a_list_of_colours_under_three_to_one() {
 }
 
 #[test]
+fn a_theme_with_one_category_is_refused() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/plain/tokens.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let first = json["themes"]["list"][0].as_object_mut().unwrap();
+    let name = first["name"].as_str().unwrap().to_string();
+    first["categorical"].as_array_mut().unwrap().truncate(1);
+    let err = Tokens::from_json(&json.to_string()).unwrap_err();
+    assert_eq!(
+        err,
+        format!("tokens.json: theme {name} needs at least 2 categorical colours")
+    );
+}
+
+#[test]
 fn every_themes_categories_stay_apart_for_colour_blind_readers() {
     let e = Engine::new().unwrap();
     for p in e.tokens().themes.all() {
@@ -198,7 +213,7 @@ fn house_and_plain_themes() -> Vec<(&'static str, Palette)> {
     themes
 }
 
-/// ADR-047, ADR-163, ADR-240: the categorical slots, counted from 1, that
+/// ADR-047, ADR-163, ADR-241: the categorical slots, counted from 1, that
 /// took a new colour, by tokens file and theme. The house themes keep only
 /// the accent in slot 1 from before ADR-163's palette.
 const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
@@ -244,16 +259,16 @@ fn each_replaced_category_stays_apart_from_its_neighbours_with_tritanopia() {
     }
 }
 
-/// ADR-240: least CIEDE2000 distance between a warm category and the
+/// ADR-241: least CIEDE2000 distance between a warm category and the
 /// theme's bad red, with normal vision and with each colour blindness.
 const BAD_SEPARATION: f64 = 15.0;
 
-/// ADR-240: the hues, in degrees of `CIELCh`, outside which a category is
+/// ADR-241: the hues, in degrees of `CIELCh`, outside which a category is
 /// warm: red, orange, apricot, rose or magenta. ADR-047 kept every category
 /// inside them.
 const COOL_HUES: std::ops::RangeInclusive<f64> = 78.0..=312.0;
 
-/// Every warm category of `p` that reads as its bad red (ADR-047, ADR-240):
+/// Every warm category of `p` that reads as its bad red (ADR-047, ADR-241):
 /// one of hue outside `COOL_HUES` that carries colour and stands under
 /// `BAD_SEPARATION` from `bad` with normal vision or a colour blindness.
 fn bad_red_failures(p: &Palette) -> Vec<String> {
@@ -302,7 +317,7 @@ fn bad_red_failures(p: &Palette) -> Vec<String> {
     failures
 }
 
-/// ADR-047, ADR-240: red means a bad finding (K2), so no house or plain
+/// ADR-047, ADR-241: red means a bad finding (K2), so no house or plain
 /// category reads as red: a category of hue under 78 degrees or over 312
 /// (red, orange, apricot, rose, magenta) stands at least `BAD_SEPARATION`
 /// from the theme's bad red with normal vision and each colour blindness.
@@ -533,21 +548,21 @@ fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
     );
 }
 
-/// ADR-163, ADR-240: the house themes, whose series after the accent keep
+/// ADR-163, ADR-241: the house themes, whose series after the accent keep
 /// out of the owner's vetoed hues.
 const BAND_THEMES: [(&str, &str); 3] = [
     ("tokens.json", "obsidian"),
     ("tokens.json", "light"),
     ("tokens.json", "dark"),
 ];
-/// ADR-240: the `CIELCh` hues no house series after the accent takes when
+/// ADR-241: the `CIELCh` hues no house series after the accent takes when
 /// it carries colour: yellow, lime, green and mint.
 const VETOED_HUES: std::ops::RangeInclusive<f64> = 78.0..=212.0;
 /// ADR-163: least hue angle between a two-series bar-line's line (`cat_3`,
-/// ADR-239) and each of the columns it crosses (`cat_1`, `cat_2`).
+/// ADR-240) and each of the columns it crosses (`cat_1`, `cat_2`).
 const LINE_HUE_GAP: f64 = 60.0;
 
-/// Every way the series of `p` after the accent leave ADR-240's limits.
+/// Every way the series of `p` after the accent leave ADR-241's limits.
 fn band_failures(p: &Palette) -> Vec<String> {
     let mut failures = Vec::new();
     let cat = &p.categorical;

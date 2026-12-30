@@ -1,4 +1,4 @@
-# ADR-239: Every series and every bar takes its own category colour, and the named mark keeps the accent
+# ADR-240: Every series and every bar takes its own category colour, and the named mark keeps the accent
 
 - Status: Accepted; amends [ADR-156](ADR-156-the-mark-the-title-names-takes-the-accent.md)'s bar-line highlight, [ADR-003](ADR-003-chart-intent.md)'s `highlight` key, [ADR-047](ADR-047-context-greys-and-no-red-category.md)'s context greys and [ADR-021](ADR-021-obsidian-default-and-theme-switch.md)'s series count
 - Date: 2026-12-30

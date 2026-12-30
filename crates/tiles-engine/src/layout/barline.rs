@@ -132,8 +132,9 @@ struct Scales {
 /// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
 /// line of the `line` measure in a series colour of its own on a
-/// zero-anchored right-hand axis sharing the columns' gridlines, unless the
-/// highlight names the line, which then takes the accent beside grey columns.
+/// zero-anchored right-hand axis sharing the columns' gridlines. A named line
+/// keeps its category slot after its columns and is drawn firm (red on a bad
+/// finding), and the columns keep their series colours (ADR-240).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -168,13 +169,19 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
 
-    // Colours (ADR-239): columns keep their series colours, or beside a
+    // Colours (ADR-240): columns keep their series colours, or beside a
     // single-series bar-line's named category the named one takes the
     // highlight and the rest slot 2; the line always takes the categorical
     // slot right after its columns, firm when the highlight names it, red on
     // a bad finding.
-    let (colors, series_hl) = series_colors(c, &series, true);
+    let (mut colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
+    if !grouped
+        && x_hl_any
+        && let Some(color) = colors.first_mut()
+    {
+        *color = (Emphasis::Series(1), c.pal.categorical[1]);
+    }
     let line_named = super::names_line(c.form, c.intent);
     // Count the column series of the card with every series shown, so a
     // hidden series never moves the line to another slot (ADR-214).
@@ -525,12 +532,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         let label = &xs[xi];
         let named_x = x_hl_any && c.is_highlight(label);
         let hl = series_hl[si] || named_x;
-        let (e, col) = if !x_hl_any || grouped {
-            colors[si]
-        } else if named_x {
+        let (e, col) = if x_hl_any && !grouped && named_x {
             c.named()
         } else {
-            (Emphasis::Series(1), c.pal.categorical[1])
+            colors[si]
         };
         col_style[xi][si] = (hl, (e, col));
         let corners = if v >= 0.0 {
