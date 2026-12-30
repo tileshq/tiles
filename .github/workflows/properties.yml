@@ -51,6 +51,8 @@ jobs:
         run: cargo test --locked -p tiles-intent --test round_trip
       - name: The pane's state
         run: cargo test --locked -p tiles-cli --lib -- pane::state_properties
+      - name: A cut card and the text it moves with
+        run: cargo test --locked -p tiles-term --lib -- compose::sink::precut_tests
       - name: Keep the failing cases
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
