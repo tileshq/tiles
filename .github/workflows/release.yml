@@ -3,8 +3,11 @@
 # and Intel runners, and checks each binary is its target's architecture. When
 # the repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has
 # no Apple silicon runner, every job that would run on one runs on Intel
-# instead, and the arm64 binary is cross-compiled there. It builds from this
-# repository's source and design pack 3, which a design-pack job fetches from
+# instead, and the arm64 binary is cross-compiled there. A nightly always
+# takes that route for its build and sign jobs, whatever the variable, and its
+# notes say the arm64 binary is cross-built (ADR-183, amended 2026-12-30). It
+# builds from this repository's source and design pack 3, which a design-pack
+# job fetches from
 # the private design repository at the commit DESIGN_COMMIT names with a
 # read-only deploy key, checks against scripts/design-pack.sha256 and hands to
 # the build job as a one-day artifact. The build stamps the tag in as the
@@ -55,7 +58,8 @@
 # ci.yml's dispatch, at the cost of one extra prerelease; the repository
 # variable PAUSE_NIGHTLY "true" stops the schedule and ci.yml's dispatch,
 # never one by hand. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the
-# patch after the latest release, builds with the cargo feature `nightly`, makes
+# patch after the latest release, builds with the cargo feature `nightly`,
+# cross-builds its arm64 binary on Intel, makes
 # no package and no bottle, and moves no formula. It does not run the tests again, which main's CI ran, and its build
 # restores and saves a cache of main's own nightly builds; a release builds
 # with no cache and runs the tests first. When the macOS job then fails on
@@ -236,10 +240,11 @@ jobs:
         # Each target builds on a runner of its own architecture. With the
         # repository variable RELEASE_ARM64_CROSS set to "true", the arm64 one
         # cross-compiles on Intel, for when GitHub has no free Apple silicon
-        # runner, as for v0.3.3's first attempts (ADR-183). The steps run the
-        # binary and its tests only where the runner can.
+        # runner, as for v0.3.3's first attempts (ADR-183). A nightly always
+        # does, so it never waits on one (ADR-183, amended 2026-12-30). The
+        # steps run the binary and its tests only where the runner can.
         include:
-          - runner: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+          - runner: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -376,11 +381,11 @@ jobs:
   # checks each build's hash and touches the binaries only with Apple's
   # codesign and notarytool (ADR-022, ADR-216). The installer package, whose
   # check runs the universal binary, and the bottles are made in `package`,
-  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS moves
-  # it to Intel with the arm64 build.
+  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS or a
+  # nightly moves it to Intel with the arm64 build.
   sign:
     needs: [gate, build]
-    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     environment: ${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || 'release' }}
     permissions:
@@ -597,7 +602,7 @@ jobs:
         run: |
           set -eu
           set -- --repo "$RELEASES_REPO" --target "$SHA" --prerelease --latest=false --title "Tiles $TAG (nightly)" \
-            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts." \
+            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts. The Apple Silicon build, tiles-$TAG-aarch64-apple-darwin.tar.gz, is arm64 cross-built on an Intel Mac runner." \
             --generate-notes
           if [ -n "$PREVIOUS" ]; then
             set -- "$@" --notes-start-tag "$PREVIOUS"
