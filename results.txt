@@ -1,0 +1,16 @@
+job P491 sha 16213b91526619ea88a3d2d60c92d16d5c9a9c33 host arm64 26.6.2 start 2026-12-30T19:35:24Z
+checked out 16213b91526619ea88a3d2d60c92d16d5c9a9c33
+STEP toolchain rc=0 secs=1 tail: info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed info: it's active because: overridden by '/Users/lume/b63/ws/P491/rust-toolchain.toml' info: checking for self-update (current version: 1.29.4) 
+STEP clippy rc=0 secs=13 tail:     Checking tiles-mcp v0.0.0 (/Users/lume/b63/ws/P491/crates/tiles-mcp)     Checking tiles-cli v0.0.0 (/Users/lume/b63/ws/P491/crates/tiles-cli)     Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.34s 
+STEP tests rc=101 secs=180 tail: test result: FAILED. 891 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 123.60s  error: test failed, to rerun pass `-p tiles-cli --lib` 
+STEP installer rc=0 secs=22 tail: skip: no built tiles at /Users/lume/b63/ws/P491/scripts/../target/debug/tiles, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file
+STEP package rc=0 secs=3 tail: bottle codename from Homebrew: big_sur package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step 
+test totals: passed 897, failed 1
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... FAILED
+failures:
+failures:
+end 2026-12-30T19:40:05Z
+
+P7 line removal on the push copy:
+tests.log: 3 lines removed as P7
+P7 hits remaining: 0
