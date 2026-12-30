@@ -274,9 +274,13 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 /// The lowest row over `top` whose line and the line over it are
 /// `anchor`'s.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
-    (0..top)
-        .rev()
-        .find(|y| anchor_of(grid, *y, edge) == *anchor && !blank(grid, *y, edge))
+    // A row's own line first: the line over it is looked for only on a row
+    // that says the anchor's line, not on every row over the box.
+    (0..top).rev().find(|y| {
+        !blank(grid, *y, edge)
+            && row_text(grid, *y, edge).trim() == anchor.1
+            && anchor_of(grid, *y, edge) == *anchor
+    })
 }
 
 /// Row `y` left of `edge` as text, a space for each blank cell.
