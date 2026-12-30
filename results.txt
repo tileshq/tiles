@@ -1,0 +1,11 @@
+job BUILD sha 3661ce66de84b90da821404b1cbd75caae5e277f host arm64 start 2026-12-30T19:56:55Z
+build rc=0 tail: warning: `tiles-cli` (lib) generated 1 warning     Finished `release` profile [optimized] target(s) in 42.87s 
+file: /Users/lume/b63/target-build/release/tiles: Mach-O 64-bit executable arm64
+lipo: arm64
+version: tiles 0.0.0
+rosetta: sysctl.proc_translated of this shell = 0
+end 2026-12-30T20:04:47Z
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0
