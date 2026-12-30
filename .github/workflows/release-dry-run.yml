@@ -42,8 +42,9 @@ concurrency:
 
 env:
   # A made-up release: package-macos.sh and bottle-macos.sh take only a
-  # vX.Y.Z tag, and the arm64 version check looks for the binary's release
-  # marker, so it is not the workspace's 0.0.0 a build without the tag holds.
+  # vX.Y.Z tag, and each leg builds natively and checks that `tiles --version`
+  # prints this tag, so it is not the workspace's 0.0.0 a build without the
+  # tag holds.
   TAG: v0.9.183
 
 jobs:

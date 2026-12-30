@@ -1586,13 +1586,6 @@ class ReleaseRunners(unittest.TestCase):
             "build aarch64-apple-darwin": "macos-15", "build x86_64-apple-darwin": "macos-15-intel", "sign": "macos-15",
         })
 
-    def test_no_release_workflow_reads_a_runner_switch(self):
-        # A refused Apple silicon job is re-run, not moved to Intel (ADR-243).
-        for name in ("release.yml", "release-dry-run.yml"):
-            text = (HERE.parent / ".github/workflows" / name).read_text()
-            self.assertNotIn(self.OLD_SWITCH, text, name)
-            self.assertNotIn("cross-built", text, name)
-
     def test_reads_expressions_as_github_does(self):
         expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
         self.assertEqual(github_expression(expression, {"X": "true"}), "a")
@@ -1735,13 +1728,19 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertIn(path, paths)
 
     def test_mirrors_each_release_step(self):
-        # The dry run takes release.yml's runners, which are a release's and a nightly's alike.
+        # The dry run takes release.yml's runners, which are a release's and a nightly's alike,
+        # whatever the old switch says.
         release, dry = self.workflows()
         for name in self.MACOS_JOBS:
             ours, theirs = dry["jobs"][name], release["jobs"][name]
             for channel in ("stable", "nightly"):
                 context = {"needs.gate.outputs.channel": channel}
-                self.assertEqual(list(release_job_legs(ours, {}, {})), list(release_job_legs(theirs, {}, context)), (name, channel))
+                for variables in ({}, {ReleaseRunners.OLD_SWITCH: "true"}):
+                    self.assertEqual(
+                        list(release_job_legs(ours, variables, {})),
+                        list(release_job_legs(theirs, variables, context)),
+                        (name, channel, variables),
+                    )
             for key in ("timeout-minutes", "outputs"):
                 self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
             kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY | self.NIGHTLY_ONLY]
