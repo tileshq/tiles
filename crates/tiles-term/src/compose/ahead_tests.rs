@@ -2205,3 +2205,79 @@ fn a_list_over_a_bordered_message_while_the_view_is_up_tells_nothing() {
     let typed = opencode2(&all, None, "", &["a line ending ┃"], 16);
     assert_eq!(view_mark(&typed, 50), Some(false));
 }
+
+/// `OpenCode` 2's mark padded one column from the right edge in a narrow
+/// window of 36 columns tells the view is up for both its mark and its
+/// loading words. A conversation line reading the same words near the left
+/// with more than one blank cell after it is not the mark.
+#[test]
+fn opencode_s_mark_padded_in_a_narrow_window_tells_where_its_view_is() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = Duration::from_millis;
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    let grid = |mark: &str| {
+        let marker = format!("{mark:>35}");
+        screen(
+            36,
+            &[
+                "  Older answer",
+                "  line 2",
+                "  line 3",
+                "  line 4",
+                "  line 5",
+                "  line 6",
+                "  line 7",
+                &marker,
+                " ┃",
+                " ┃  1 queued · costs",
+                " ┃",
+                "",
+                " ┃",
+                " ┃  Build",
+                " ╹▀▀▀▀▀▀▀▀",
+                " esc interrupt",
+            ],
+            12,
+        )
+    };
+    let up = grid(UP);
+    assert_eq!(view_mark(&up, 36), Some(true));
+    scene.wheel_over(&up, 36, at(0));
+    assert!(scene.make_ahead(&up, 36, &mut card, at(150)).is_none());
+    scene.expect(CARD);
+    let loading = grid("Loading session history…");
+    assert_eq!(view_mark(&loading, 36), Some(true));
+    assert!(
+        scene
+            .make_ahead(&loading, 36, &mut card, at(1000))
+            .is_none()
+    );
+    let line = screen(
+        36,
+        &[
+            "  line 1",
+            "  line 2",
+            "  Jump to latest ↓",
+            "  line 4",
+            "  line 5",
+            "  line 6",
+            "  line 7",
+            "",
+            " ┃",
+            " ┃  1 queued · costs",
+            " ┃",
+            "",
+            " ┃",
+            " ┃  Build",
+            " ╹▀▀▀▀▀▀▀▀",
+            " esc interrupt",
+        ],
+        12,
+    );
+    assert_ne!(view_mark(&line, 36), Some(true));
+}

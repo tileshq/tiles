@@ -255,11 +255,14 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
     let edge = edge.min(grid.cols);
     let top = box_top(grid, edge)?;
     // At the row's right: past its first third, where no line of the
-    // conversation starts.
+    // conversation starts; in a window under 44 columns OpenCode pads the
+    // mark one column from the right edge, with blank cells before it.
     let marked = (top.saturating_sub(BOX)..top).any(|y| {
         let text = row_text(grid, y, edge);
         let from = text.chars().take_while(|c| *c == ' ').count();
-        VIEW_MARKS.contains(&text.trim()) && from * 3 >= usize::from(edge)
+        let after = text.chars().rev().take_while(|c| *c == ' ').count();
+        VIEW_MARKS.contains(&text.trim())
+            && (from * 3 >= usize::from(edge) || (from > 0 && after == 1))
     });
     if marked {
         return Some(true);
