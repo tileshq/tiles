@@ -2166,3 +2166,42 @@ fn loading_the_history_above_keeps_the_card_off_the_view() {
         .expect("back at the end");
     stands_under(&made, "     Here it is.");
 }
+
+/// `OpenCode`'s list open over a bordered message while its view is up tells
+/// nothing: its rows carry a right border too, over the box's first row,
+/// while `box_top` walks the left border up into the old message's padding
+/// row. A card due stays off the view until the list closes. A typed line
+/// ending in `┃` under the box's first row is not a list row.
+#[test]
+fn a_list_over_a_bordered_message_while_the_view_is_up_tells_nothing() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = Duration::from_millis;
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    let mut card = two_cards;
+    let mut all = more(25);
+    for (n, row) in ["", "  ┃", "  ┃  Earlier question", "  ┃"]
+        .iter()
+        .enumerate()
+    {
+        all[10 + n] = (*row).to_string();
+    }
+    let up = opencode2(&all, Some(3), UP, &[], 16);
+    scene.wheel_over(&opencode2(&all, None, "", &[], 16), 50, at(0));
+    assert!(scene.make_ahead(&up, 50, &mut card, at(150)).is_none());
+    scene.touched(at(1000));
+    scene.expect(CARD);
+    let shown = listed(opencode2(&all, Some(3), UP, &[], 16), 11);
+    assert_eq!(view_mark(&shown, 50), None);
+    for ms in [1100, 1501, 2500] {
+        assert!(
+            scene.make_ahead(&shown, 50, &mut card, at(ms)).is_none(),
+            "{ms}"
+        );
+    }
+    let typed = opencode2(&all, None, "", &["a line ending ┃"], 16);
+    assert_eq!(view_mark(&typed, 50), Some(false));
+}

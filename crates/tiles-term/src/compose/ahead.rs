@@ -270,6 +270,35 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
         .iter()
         .take(usize::from(edge))
         .position(|c| !c.text.is_blank())?;
+    // A list drawn over the box: its rows down the border's column, one
+    // with its right border too and a border alone under it. `box_top`
+    // walks the border up through a list into a bordered message's padding
+    // row, so the list row can stand below `top`.
+    for y in top..grid.rows {
+        if at(grid, y, side) != "┃" {
+            break;
+        }
+        let last = grid
+            .row(y)
+            .iter()
+            .take(usize::from(edge))
+            .rposition(|c| !c.text.is_blank());
+        let under = y
+            .checked_add(1)
+            .filter(|next| *next < grid.rows)
+            .is_some_and(|next| {
+                at(grid, next, side) == "┃"
+                    && grid
+                        .row(next)
+                        .iter()
+                        .take(usize::from(edge))
+                        .enumerate()
+                        .all(|(x, c)| x == side || c.text.is_blank())
+            });
+        if last.is_some_and(|x| x > side + 1 && at(grid, y, x) == "┃") && under {
+            return None;
+        }
+    }
     let own = at(grid, top, side) == "┃"
         && grid
             .row(top)

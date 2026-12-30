@@ -969,6 +969,8 @@ struct Script {
     /// `OpenCode` 2's mark of a view that is up, whether it is drawn;
     /// `None` for `OpenCode` 1, which draws none.
     mark: Option<bool>,
+    /// `OpenCode`'s list item open over its mark's row, if any.
+    list: Option<String>,
     /// The person's text in the box, a line a row.
     typed: Vec<String>,
     /// The window's rows and columns.
@@ -1009,6 +1011,7 @@ impl Script {
             top: None,
             claude,
             mark: None,
+            list: None,
             typed: Vec::new(),
             tall: TALL,
             wide: WIDE,
@@ -1112,7 +1115,9 @@ impl Script {
         let end = (start + self.area()).min(all.len());
         let mut rows = all[start..end].to_vec();
         rows.resize(self.area(), String::new());
-        rows.push(if self.mark == Some(true) {
+        rows.push(if let Some(item) = &self.list {
+            format!("  ┃ {item:<w$}┃", w = wide - 7)
+        } else if self.mark == Some(true) {
             format!("{:>w$}", "Jump to latest ↓", w = wide - 2)
         } else {
             String::new()
@@ -1296,6 +1301,34 @@ impl Script {
         self.recs.push((self.at, Made::In(b"w")));
         self.wait(30);
         self.typed = text.iter().map(|t| (*t).to_owned()).collect();
+        self.draw();
+    }
+
+    /// The person opens `OpenCode`'s list with `key` (`/` or `@`), which
+    /// draws over its mark's row while the typed key stands in the box.
+    fn open_list(&mut self, key: &str) {
+        self.wait(200);
+        self.recs.push((
+            self.at,
+            Made::In(Box::leak(key.to_owned().into_boxed_str()).as_bytes()),
+        ));
+        self.wait(30);
+        self.typed = vec![key.to_owned()];
+        self.list = Some(if key.starts_with('/') {
+            "/compact    Compact session".to_owned()
+        } else {
+            "notes.md".to_owned()
+        });
+        self.draw();
+    }
+
+    /// The person closes `OpenCode`'s list with Escape.
+    fn close_list(&mut self) {
+        self.wait(200);
+        self.recs.push((self.at, Made::In(b"\x1b")));
+        self.wait(30);
+        self.typed.clear();
+        self.list = None;
         self.draw();
     }
 
@@ -2040,5 +2073,48 @@ fn back_at_the_end_the_card_due_stands_whole_at_once() {
             "{name}: card {:06x} off at {gone:?} ms",
             a.card
         );
+    }
+}
+
+/// A list open over a bordered message while the view is up shows no card:
+/// `OpenCode`'s list rows carry a right border too, over the box's first
+/// row, and the card stays off the view until the list closes and the view
+/// is back at the end.
+#[test]
+fn a_list_open_over_a_bordered_message_while_the_view_is_up_shows_no_card() {
+    let h = Harness::OpenCode;
+    for key in ["/comp", "@notes"] {
+        let mut s = Script::marked();
+        s.ask("chart it");
+        s.say("Here it is.");
+        let n = s.all().len() - 6;
+        s.lines[n - 4..n]
+            .clone_from_slice(&["", "  ┃", "  ┃  Earlier question", "  ┃"].map(str::to_owned));
+        s.draw();
+        s.wait(300);
+        s.wheel(2);
+        s.wait(800);
+        s.open_list(key);
+        let listed = s.at;
+        s.card(0x00f1_0001, 12);
+        s.wait(2000);
+        let closed = s.at;
+        s.close_list();
+        s.wheel_to_end();
+        s.wait(1000);
+        s.say("The chart:");
+        s.block(0x00f1_0001, 12);
+        s.say("Done.");
+        s.end();
+        let arrivals = replay(&s.log(), h.when(), Duration::ZERO, h.panel());
+        let a = &arrivals[0];
+        let wrong: Vec<_> = a
+            .samples
+            .iter()
+            .filter(|(at, ..)| {
+                u64::try_from(at.as_millis()).is_ok_and(|ms| (listed..closed).contains(&ms))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{key}: {wrong:?} {:?}", a.unders);
     }
 }
