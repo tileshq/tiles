@@ -22,7 +22,7 @@ All three moves below cost nothing: the repository is public, so GitHub's standa
 
 - `rust-macos` runs on `${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}`. A pull request gets Intel; a push to main, the daily run and a dispatch keep Apple silicon. The steps are the same on both.
 - Its limit is 90 minutes on a pull request and stays 75 elsewhere. The release dry run's Intel build with the tests took 38 minutes at the median and 70 at p90, against about 32 for the CI job on Apple silicon, and the Intel job starts with no cache: main saves its `test` cache from Apple silicon, whose key holds the host triple.
-- A push to main runs the job even when the main gate ([ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md)) would skip the other heavy jobs, since the pull request's run was on Intel and main's verdict is Apple silicon's.
+- A push to main runs the job even when the main gate ([ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md)) would skip the other heavy jobs, since the pull request's run was on Intel and main's verdict is Apple silicon's. So the gate no longer reads the pull request's macOS job: one the path filter skipped still lets main skip the other heavy jobs, as long as the pull request's run concluded `success`.
 
 ### A path filter on a pull request
 
@@ -38,9 +38,9 @@ Over the 245 pull requests merged from 16 to 29 December, 7 changed docs text al
 
 `.github/workflows/macos-rerun.yml` runs `scripts/ci-macos-rerun.py` every 10 minutes, and on a dispatch, over CI's runs of the last 24 hours that finished without passing. It re-runs a run's failed jobs only when all of these hold:
 
-- The run comes from a branch of this repository, not a fork, and is on its first, second or third attempt, so it is re-run at most three times.
+- The run comes from a branch of this repository, not a fork, concluded `failure`, and is on its first, second or third attempt, so it is re-run at most three times. A person's cancel, or a newer push's through the concurrency group, cancels the whole run, which then concludes `cancelled` and is left alone; a refusal leaves the run concluding `failure` through `checks passed`.
 - A macOS job of its newest attempt was refused: cancelled with no runner (`runner_id` 0) and no step, at least 14 minutes after it was queued. A cancel with a runner is a timeout, and a sooner cancel is a newer push's or a person's.
-- No other job failed or was cancelled, but `checks passed`, which only reads the others. So "re-run failed jobs" re-runs the refused job and the jobs waiting for it, and never a real failure.
+- No other job failed or was cancelled, but `checks passed`, which only reads the others, and the advisory `time budget` and `bench`, which `checks passed` ignores too. So "re-run failed jobs" re-runs the refused job, the jobs waiting for it and a failed advisory job, and never a real failure.
 - The run is still its branch's head: its commit is the head of an open pull request (or the tip of its branch, for a push, the daily run or a dispatch), and no newer CI run exists for that branch and event.
 - A run re-run before has its newest attempt at least 20 minutes old. Younger ones are left to the next sweep.
 
@@ -52,6 +52,7 @@ The workflow starts on a schedule, not on a run's completion (`workflow_run`), a
 - A pull request's macOS leg takes about twice as long. Longer jobs make the limit of five macOS jobs at once more likely to bind.
 - GitHub's Intel macOS images are due to end in 2027; this record's first move ends with them.
 - A macOS-only fault in a file the filter passes, one that names no platform and sits outside the listed folders, reaches main untested on macOS and is caught there.
+- A pull request that changes a public item in another crate can break macOS-only code in `tiles-cli` or `tiles-omni` that it does not touch; the leg skips, and main's Apple-silicon run is where it shows.
 - The re-run counts every attempt, a re-run by hand included, toward its three. A refused run with another job failed is left for a person.
 - A schedule runs the workflow file on main, so the re-runs start once this record's change is merged. A refusal waits up to 10 minutes, and as long again as GitHub delays a scheduled run, before its re-run.
-- Tests: `CiPlan` in `scripts/test_policy_scripts.py` checks each kind of file the filter runs or skips, the content check, and that only a pull request skips; `CiMacosRerun` checks each condition above against recorded job shapes; `CiWorkflow` checks the job's runner, limit and condition per event, and the re-run workflow's triggers, token and checkout.
+- Tests: `CiPlan` in `scripts/test_policy_scripts.py` checks each kind of file the filter runs or skips, the content check, and that only a pull request skips; `CiMacosRerun` checks each condition above against recorded job shapes; `CiMainGate` checks that a skipped macOS job on the pull request still lets main skip; `CiWorkflow` checks the job's runner, limit and condition per event, and the re-run workflow's triggers, token and checkout.

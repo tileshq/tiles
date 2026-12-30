@@ -3846,6 +3846,26 @@ class CiMainGate(unittest.TestCase):
         self.assertTrue(skip, line)
         self.assertIn("passed all 9 of its jobs", line)
 
+    def test_ignores_the_macos_leg_the_path_filter_skipped_on_the_pull_request_run(self):
+        # ADR-239: main runs the macOS leg whatever the gate says, so the pull request's skip does not count.
+        macos = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["rust-macos"]
+
+        def add_macos(r):
+            r["jobs"]["jobs"].append({"name": macos["name"], "status": "completed", "conclusion": "skipped"})
+            r["jobs"]["total_count"] += 1
+
+        skip, line = self.edited(add_macos)
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 9 of its jobs", line)
+
+        def add_macos_to_a_failed_run(r):
+            add_macos(r)
+            r["runs"]["workflow_runs"][0]["conclusion"] = "failure"
+
+        skip, line = self.edited(add_macos_to_a_failed_run)
+        self.assertFalse(skip)
+        self.assertIn("is completed with conclusion failure", line)
+
     def test_runs_everything_when_another_job_takes_the_gate_jobs_key(self):
         def add_job(r):
             r["jobs"]["jobs"].append({"name": "main-gate", "status": "completed", "conclusion": "skipped"})
@@ -4433,6 +4453,12 @@ class CiMacosRerun(unittest.TestCase):
     NOW = datetime.datetime(2026, 12, 29, 9, 0, tzinfo=datetime.timezone.utc)
 
     @staticmethod
+    def ignored() -> set[str]:
+        # What ci.yml's checks passed reads as a judge (itself) or advisory.
+        gate = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["checks-passed"]
+        return {gate["name"], *(line for line in gate["steps"][-1]["env"]["ADVISORY"].splitlines() if line)}
+
+    @staticmethod
     def stamp(moment: datetime.datetime) -> str:
         return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -4489,7 +4515,7 @@ class CiMacosRerun(unittest.TestCase):
                 return {"workflow_runs": [{"id": newest or runs[0]["id"]}]}
             raise AssertionError(f"unexpected call {method} {path}")
 
-        lines = ci_macos_rerun.sweep(api, self.REPO, "ci.yml", {"checks passed"}, self.NOW, datetime.timedelta(hours=24))
+        lines = ci_macos_rerun.sweep(api, self.REPO, "ci.yml", self.ignored(), self.NOW)
         return lines, calls
 
     def reruns(self, calls: list[str]) -> list[str]:
@@ -4541,6 +4567,22 @@ class CiMacosRerun(unittest.TestCase):
                 lines, calls = self.sweep([self.run_record()], jobs)
                 self.assertEqual(self.reruns(calls), [])
                 self.assertIn(f"{other['name']} concluded {other['conclusion']}", lines[0])
+
+    def test_re_runs_a_refusal_beside_a_failed_advisory_job(self):
+        # bench never blocks a merge, so its failure is not a person's to look at first.
+        lines, calls = self.sweep([self.run_record()], self.jobs(self.passed("bench", "failure")))
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"], lines)
+        self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): re-ran lint and test (macOS), refused a runner."])
+
+    def test_never_re_runs_a_run_a_person_cancelled(self):
+        # Linux done, the macOS job queued 15.5 minutes, then a person cancels
+        # the run from the UI: the job looks refused, but the run concluded cancelled.
+        for judge in ("failure", "cancelled"):
+            with self.subTest(judge):
+                jobs = [self.passed("plan"), self.passed("test (Linux)"), self.refused(), self.passed("checks passed", judge)]
+                lines, calls = self.sweep([self.run_record(conclusion="cancelled")], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): left alone, it concluded cancelled, as a person's or a newer push's cancel leaves it."])
 
     def test_leaves_a_fork_an_unfinished_run_and_a_run_re_run_three_times(self):
         for run, why in (
@@ -4663,12 +4705,13 @@ class CiWorkflow(unittest.TestCase):
         job = ci["jobs"]["rust-macos"]
         self.assertEqual(job["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}")
         self.assertEqual(job["timeout-minutes"], "${{ github.event_name == 'pull_request' && 90 || 75 }}")
-        condition = [part.strip() for part in re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1].split("&&")]
-        self.assertNotIn("||", job["if"])
-        self.assertIn("needs.plan.outputs.skip-macos != 'true'", condition)
-        self.assertIn("needs.plan.outputs.skip-build != 'true'", condition)
-        # Main's push runs it whatever the main gate finds: the pull request's leg ran on Intel.
-        self.assertNotIn("main-gate.outputs.skip", job["if"])
+        condition = {part.strip() for part in re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1].split("&&")}
+        # Every conjunct, and no other: main's push runs it whatever the main
+        # gate finds (the pull request's leg ran on Intel), and no `||` widens it.
+        self.assertEqual(condition, {
+            "vars.PUBLIC == 'true'", "!cancelled()", "needs.plan.result != 'skipped'",
+            "needs.plan.outputs.skip-build != 'true'", "needs.plan.outputs.skip-macos != 'true'",
+        })
         self.assertEqual(ci["jobs"]["plan"]["outputs"]["skip-macos"], "${{ steps.decide.outputs.skip-macos }}")
         # No other job, and no other workflow, changed its runner.
         for name, other in ci["jobs"].items():
@@ -4697,12 +4740,30 @@ class CiWorkflow(unittest.TestCase):
             "sparse-checkout": "scripts/ci-macos-rerun.py", "sparse-checkout-cone-mode": False,
         })
         self.assertEqual(step["run"], "python3 scripts/ci-macos-rerun.py")
+        self.assertEqual(set(step["env"]), {"GITHUB_TOKEN", "WORKFLOW", "JUDGES", "ADVISORY"})
         self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
         self.assertEqual(step["env"]["WORKFLOW"], "ci.yml")
-        self.assertNotIn("secrets.", self.workflow("macos-rerun.yml"))
-        # The judges it may find failed are the required check alone.
+
+        def scalars(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield key
+                    yield from scalars(value)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from scalars(item)
+            else:
+                yield node
+
+        expressions = [expr for value in scalars(doc) if isinstance(value, str) for expr in re.findall(r"\$\{\{(.*?)\}\}", value, re.S)]
+        self.assertIn(" github.token ", expressions)
+        self.assertEqual([expr for expr in expressions if re.search(r"\bsecrets\b", expr)], [])
+        # The judges it may find failed are the required check alone, and the
+        # advisory jobs it ignores are those checks passed ignores.
         judges = {line for line in step["env"]["JUDGES"].splitlines() if line}
         self.assertEqual(judges, {ci["jobs"]["checks-passed"]["name"]})
+        advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
+        self.assertEqual(advisory, {line for line in ci["jobs"]["checks-passed"]["steps"][-1]["env"]["ADVISORY"].splitlines() if line})
         self.assertEqual(ci["jobs"]["rust-macos"]["name"], "lint and test (macOS)")
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):

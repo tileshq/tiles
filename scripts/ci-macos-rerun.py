@@ -11,14 +11,18 @@ A run is re-run only when all of these hold; anything else, an API error
 included, leaves it alone:
 
   1. It is a run of CI (WORKFLOW) from a branch of this repository, never a
-     fork's, and has finished.
+     fork's, and has finished with the conclusion `failure`. A person's
+     cancel, or a newer push's through the concurrency group, cancels the
+     whole run, which then concludes `cancelled`; a refusal leaves the run
+     concluding `failure` through `checks passed`.
   2. It has been re-run fewer than MAX_RERUNS times (its attempt number is at
      most MAX_RERUNS).
   3. A macOS job of its newest attempt was refused: cancelled, with no runner,
      no step, and at least REFUSED_AFTER after it was queued. A cancel with a
      runner is a timeout, and a sooner one a newer push's or a person's.
   4. No other job failed or was cancelled, but the jobs that only judge the
-     others (JUDGES, such as `checks passed`): a real failure is not re-run.
+     others (JUDGES, such as `checks passed`) and the advisory ones that never
+     block a merge (ADVISORY, such as `bench`): a real failure is not re-run.
   5. It is still its branch's head: its commit is the branch's tip (for a
      pull request, the head of an open pull request) and no newer run of CI
      exists for that branch and event.
@@ -27,14 +31,16 @@ included, leaves it alone:
      sweep.
 
 The re-run is GitHub's "re-run failed jobs", which by 4 re-runs the refused
-macOS jobs and the judges that wait for them, nothing else.
+macOS jobs, the judges that wait for them and a failed advisory job, nothing
+else.
 
 It exits 0 whatever it finds, and prints one line per run it looked at; an
 API error on one run is printed and the others are still read.
 
+It reads CI's runs created in the last WINDOW.
+
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, WORKFLOW (CI's file
-name, default ci.yml), JUDGES (job names, one a line), and SINCE_HOURS (how
-far back to read finished runs, default 24).
+name, default ci.yml), and JUDGES and ADVISORY (job names, one a line).
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ Api = Callable[[str, str], object]
 MAX_RERUNS = 3
 REFUSED_AFTER = datetime.timedelta(minutes=14)
 SPACING = datetime.timedelta(minutes=20)
+WINDOW = datetime.timedelta(hours=24)
 PASSED = {"success", "skipped", "neutral"}
 
 
@@ -75,13 +82,15 @@ def is_refused(job: dict) -> bool:
     return queued is not None and ended is not None and ended - queued >= REFUSED_AFTER
 
 
-def refusals(run: dict, jobs: list[dict], judges: set[str], repo: str) -> tuple[list[dict], str | None]:
+def refusals(run: dict, jobs: list[dict], ignored: set[str], repo: str) -> tuple[list[dict], str | None]:
     """The refused macOS jobs of a run's newest attempt, or the reason it is left alone.
 
     Conditions 1 to 4 of the module's list; they need no API call but the jobs.
     """
     if run.get("status") != "completed":
         return [], "it has not finished"
+    if run.get("conclusion") != "failure":
+        return [], f"it concluded {run.get('conclusion')}, as a person's or a newer push's cancel leaves it"
     if (run.get("head_repository") or {}).get("full_name") != repo:
         return [], "it is not from a branch of this repository"
     if int(run.get("run_attempt") or 1) > MAX_RERUNS:
@@ -90,7 +99,7 @@ def refusals(run: dict, jobs: list[dict], judges: set[str], repo: str) -> tuple[
     if not refused:
         return [], "no macOS job was refused a runner"
     for job in jobs:
-        if job in refused or job.get("name") in judges:
+        if job in refused or job.get("name") in ignored:
             continue
         if job.get("status") != "completed":
             return [], f"{job.get('name')} is {job.get('status')}"
@@ -157,13 +166,13 @@ def finished_runs(api: Api, repo: str, workflow: str, since: datetime.datetime) 
     return runs
 
 
-def sweep(api: Api, repo: str, workflow: str, judges: set[str], now: datetime.datetime, since: datetime.timedelta) -> list[str]:
+def sweep(api: Api, repo: str, workflow: str, ignored: set[str], now: datetime.datetime) -> list[str]:
     """Re-run every refused run that qualifies; one line per run looked at."""
     lines = []
-    for run in finished_runs(api, repo, workflow, now - since):
+    for run in finished_runs(api, repo, workflow, now - WINDOW):
         name = f"run {run.get('id')} ({run.get('event')}, {run.get('head_branch')}, attempt {run.get('run_attempt')})"
         try:
-            refused, why = refusals(run, jobs_of(api, repo, run), judges, repo)
+            refused, why = refusals(run, jobs_of(api, repo, run), ignored, repo)
             why = why or spaced(run, now) or head(api, repo, run)
             if why:
                 lines.append(f"{name}: left alone, {why}.")
@@ -196,11 +205,10 @@ def github(base: str, token: str) -> Api:
 
 def main() -> int:
     env = os.environ
-    judges = {line.strip() for line in env.get("JUDGES", "").splitlines() if line.strip()}
+    ignored = {line.strip() for name in ("JUDGES", "ADVISORY") for line in env.get(name, "").splitlines() if line.strip()}
     api = github(env.get("GITHUB_API_URL", "https://api.github.com"), env.get("GITHUB_TOKEN", ""))
     try:
-        since = datetime.timedelta(hours=float(env.get("SINCE_HOURS") or 24))
-        lines = sweep(api, env.get("GITHUB_REPOSITORY", ""), env.get("WORKFLOW") or "ci.yml", judges, datetime.datetime.now(datetime.timezone.utc), since)
+        lines = sweep(api, env.get("GITHUB_REPOSITORY", ""), env.get("WORKFLOW") or "ci.yml", ignored, datetime.datetime.now(datetime.timezone.utc))
     except Exception as error:
         print(f"::warning::CI's finished runs could not be read ({type(error).__name__}: {error}); nothing was re-run.")
         return 0

@@ -1,9 +1,11 @@
 # macOS capacity re-runs (ADR-239): every 10 minutes, re-run a CI macOS job
 # that GitHub cancelled because no runner took it (runner_id 0, no step, 15
-# minutes or more queued), on a run that is still its branch's head, from a
-# branch of this repository, with no other job failed: at most three times a
-# run, at least 20 minutes apart. It never re-runs a failed test, a timeout (a
-# cancel with a runner) or a run a newer push replaced.
+# minutes or more queued), on a run that concluded `failure` and is still its
+# branch's head, from a branch of this repository, with no other job failed
+# but an advisory one: at most three times a run, at least 20 minutes apart.
+# It never re-runs a failed test, a timeout (a cancel with a runner), a run a
+# person or a newer push cancelled (it concludes `cancelled`) or a run a newer
+# push replaced.
 # scripts/ci-macos-rerun.py decides.
 #
 # It starts on a schedule, not on a run's completion (no workflow_run), runs
@@ -52,4 +54,8 @@ jobs:
           # refusal's, and re-running the refused job re-runs them.
           JUDGES: |
             checks passed
+          # The jobs that never block a merge, as checks passed reads them.
+          ADVISORY: |
+            time budget
+            bench
         run: python3 scripts/ci-macos-rerun.py
