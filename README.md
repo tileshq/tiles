@@ -87,7 +87,9 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | kitty, Ghostty, iTerm2 | Inline, placed over the reply |
 | Warp, WezTerm, VS Code with images on, Rex, and herdr in any of these or in kitty or Ghostty | Inline, placed as the reply arrives |
 | foot, Windows Terminal, VS Code answering sixel but not kitty graphics | Inline, as sixel graphics |
-| Terminal.app, Alacritty, GNOME Terminal, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), herdr in any of these, tmux, GNU screen | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
+| Terminal.app, Alacritty, GNOME Terminal, herdr in any of these, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), tmux, GNU screen | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
+
+herdr hides which terminal it runs in, so in a terminal that nothing names behind it, such as VS Code with images off or xterm, Tiles sends cut pictures that terminal may not draw. If charts stay blank there, set `TILES_TERMINAL` to the terminal's name or `TILES_ROUTE=text`; `tiles doctor` says so.
 
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 

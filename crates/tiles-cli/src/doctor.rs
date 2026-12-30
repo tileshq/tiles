@@ -1023,9 +1023,11 @@ mod tests {
         );
     }
 
-    /// A route the person forces is still held back by a multiplexer that
-    /// passes no pictures, so the line never says they pass, though no
-    /// terminal was asked.
+    /// Where no terminal was asked, as when a tool runs `tiles doctor`, the
+    /// line says what `tiles run` decides once one answers: a route the
+    /// person forces is still held back by a multiplexer that passes no
+    /// pictures, and herdr in a terminal nothing names passes them, with no
+    /// time-out, since nothing was asked.
     #[test]
     fn doctor_does_not_pass_a_forced_route_a_multiplexer_holds_back() {
         let window = if cfg!(target_os = "macos") {
@@ -1089,6 +1091,16 @@ mod tests {
         );
         assert!(!tmux.contains("pictures pass through"), "{tmux}");
         assert!(!herdr.contains("pictures pass through"), "{herdr}");
+        let unnamed = unasked(&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")]);
+        assert!(
+            unnamed.contains(
+                "\n  herdr: pictures pass through to the terminal (nothing names it, so Tiles \
+                 sends cut pictures; if charts stay blank, set TILES_TERMINAL or \
+                 TILES_ROUTE=text)\n"
+            ),
+            "{unnamed}"
+        );
+        assert!(!unnamed.contains("did not answer in time"), "{unnamed}");
     }
 
     #[test]

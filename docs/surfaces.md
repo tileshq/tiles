@@ -35,8 +35,8 @@ In a terminal `tiles run` draws every card itself, for every harness, on the com
 | Warp, WezTerm, VS Code with `terminal.integrated.enableImages` on, Rex | cut pictures |
 | foot, Windows Terminal, VS Code answering sixel but not kitty graphics | sixel |
 | a terminal Tiles does not know, such as Konsole, and one whose own XTVERSION answer names another terminal than its variables do | by what it answers: cut pictures for kitty graphics, else sixel, else text |
-| anything inside herdr, such as Rex, Ghostty, kitty, WezTerm or Warp with herdr in it | cut pictures, which herdr passes on ([ADR-236](adr/ADR-236-pictures-pass-a-multiplexer-that-carries-kitty-graphics-to-a-terminal-its-variables-name.md)) |
-| Terminal.app, Alacritty, GNOME Terminal, VS Code with images off (its default: it answers neither kitty graphics nor sixel), with herdr inside them or not, anything inside tmux or GNU screen, and herdr whose own kitty graphics are off | as text in the block's place: the title, the values and the PNG path |
+| anything else inside herdr, such as Rex, Ghostty, kitty, WezTerm or Warp with herdr in it, and a terminal nothing names behind herdr, such as VS Code with images off or xterm, which may not draw them (`TILES_TERMINAL` or `TILES_ROUTE=text` is the way out) | cut pictures, which herdr passes on ([ADR-236](adr/ADR-236-pictures-pass-a-multiplexer-that-carries-kitty-graphics-to-a-terminal-its-variables-name.md)) |
+| Terminal.app, Alacritty, GNOME Terminal, with herdr inside them or not, VS Code with images off (its default: it answers neither kitty graphics nor sixel) without herdr, anything inside tmux or GNU screen, and herdr whose own kitty graphics are off | as text in the block's place: the title, the values and the PNG path |
 
 Where `tiles run`'s input or output is not a terminal, the harness writes each card's summary and PNG path as text, and its bytes pass through.
 

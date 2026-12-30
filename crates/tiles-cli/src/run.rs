@@ -244,14 +244,19 @@ impl Screen {
 /// second round of questions, where `replies` is the first round's in a
 /// terminal: the text route, and why, where the composed screen draws each
 /// card of another route as text. With no terminal it is `detected`. The
-/// [`route::route`] choice it is drawn by comes with it.
+/// [`route::route`] choice it is drawn by comes with it; with no terminal,
+/// nothing was asked, so no time-out decides it.
 #[must_use]
 pub(crate) fn drawn(
     harness: Harness,
     mut detected: detect::Detected,
     replies: Option<&Replies>,
 ) -> (detect::Detected, Choice) {
-    let facts = replies.map(Facts::from_replies).unwrap_or_default();
+    let unasked = || Facts {
+        answered: true,
+        ..Facts::default()
+    };
+    let facts = replies.map_or_else(unasked, Facts::from_replies);
     let choice = route::route(harness.name(), &detected, &facts);
     if let (Some(_), Choice::Text(why)) = (replies, choice)
         && detected.route != detect::Route::Text
