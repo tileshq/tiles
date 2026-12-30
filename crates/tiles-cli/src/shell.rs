@@ -455,6 +455,17 @@ pub struct Plan {
     /// How to put [`Plan::path`] on `PATH` by hand, for the startup file of
     /// the login shell, when the scripts do not.
     pub hint: Option<String>,
+    /// Whether a new terminal tab starts one of [`Plan::reached`], so reads
+    /// what the edits put on `PATH`: not for a tcsh or other login shell,
+    /// nor one with a startup file that holds changed Tiles lines.
+    pub reaches_login: bool,
+    /// Whether the startup file [`Plan::hint`] names gets the edits' `PATH`
+    /// lines: the last startup file of the login shell, unless it holds
+    /// changed Tiles lines.
+    pub hint_written: bool,
+    /// The shells with a startup file in [`Plan::files`], so whose new
+    /// terminal tab reads what the edits put on `PATH`.
+    pub reached: Vec<Kind>,
 }
 
 impl Plan {
@@ -679,6 +690,18 @@ fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
     out
 }
 
+/// Sets [`Plan::reaches_login`]: `login` is one of [`Plan::reached`] and
+/// none of its startup files holds changed Tiles lines; and
+/// [`Plan::hint_written`].
+fn reach_login(out: &mut Plan, login: Option<Kind>, held_by: &[(Kind, PathBuf, Held)]) {
+    let files = || held_by.iter().filter(|(k, _, _)| Some(*k) == login);
+    out.reaches_login = login.is_some_and(|k| out.reached.contains(&k))
+        && files().all(|(_, _, h)| *h != Held::Changed);
+    out.hint_written = files()
+        .next_back()
+        .is_some_and(|(_, _, h)| *h != Held::Changed);
+}
+
 /// The plan on this machine for scripts that run `tiles` for each of
 /// the harnesses `found` names; `None` when no zsh, bash or fish is found.
 #[must_use]
@@ -727,6 +750,9 @@ pub fn plan(
             }
             Held::Changed => out.left.push(rc.clone()),
         }
+        if h != Held::Changed && !out.reached.contains(&kind) {
+            out.reached.push(kind);
+        }
         let path_block = places.path_block(&rc);
         if keep.is_some() && h != Held::Changed && !text.is_some_and(|t| t.contains(&path_block)) {
             out.edits.push(Edit::Append(rc.clone(), path_block));
@@ -760,6 +786,7 @@ pub fn plan(
     let fished = read(&places.fish);
     if login == Some(Kind::Fish) || places.fish_dir.is_dir() {
         out.shells.push(Kind::Fish);
+        out.reached.push(Kind::Fish);
         out.files.push(places.fish.clone());
         if fished.is_some() {
             out.wired.push((Kind::Fish, places.fish.clone()));
@@ -776,6 +803,7 @@ pub fn plan(
             }
         }
     }
+    reach_login(&mut out, login, &held_by);
     let ours = [written, fished]
         .into_iter()
         .flatten()

@@ -1230,7 +1230,13 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
         )
     } else {
         let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
-            format!("; it also adds {} to PATH", dir.display())
+            let reached: Vec<&str> = plan.reached.iter().map(|k| Kind::name(*k)).collect();
+            let files = if plan.reaches_login {
+                String::new()
+            } else {
+                format!(" in {}'s files", listed(&reached))
+            };
+            format!("; it also adds {} to PATH{files}", dir.display())
         });
         let row = match change {
             Change::Will => Row::new(
@@ -1270,17 +1276,23 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
     row
 }
 
+/// The folder the wiring puts on `PATH`, the one it would in a dry run,
+/// and whether the hint still names a line to add.
+type OnPath<'a> = (Option<&'a Path>, Option<&'a Path>, bool);
+
 /// Makes the shell's edits when `go` and not `dry_run`. Returns why they
 /// failed, if they did, and the folder a new terminal tab gets on `PATH`
 /// from the wiring, which `PATH` here does not name: once its files are
-/// written, and the one they would add in a dry run.
+/// written, and the one they would add in a dry run; and whether the hint
+/// still names a line to add, which it does not once the file it names
+/// gets the edits' `PATH` lines, or would in a dry run.
 fn shell_edits(
     shell: Option<&crate::shell::Plan>,
     dry_run: bool,
     go: bool,
-) -> (Option<String>, (Option<&Path>, Option<&Path>)) {
+) -> (Option<String>, OnPath<'_>) {
     let Some(shell) = shell else {
-        return (None, (None, None));
+        return (None, (None, None, true));
     };
     let written = shell.edits.is_empty() || (go && !dry_run);
     let failed = (go && !dry_run && !shell.edits.is_empty())
@@ -1289,12 +1301,13 @@ fn shell_edits(
     let added = shell
         .path
         .as_deref()
-        .filter(|_| written && failed.is_none() && !shell.files.is_empty());
+        .filter(|_| written && failed.is_none() && shell.reaches_login);
     let would = shell
         .path
         .as_deref()
-        .filter(|_| dry_run && !shell.files.is_empty() && !shell.edits.is_empty());
-    (failed, (added, would))
+        .filter(|_| dry_run && shell.reaches_login && !shell.edits.is_empty());
+    let hinted = !(shell.hint_written && ((written && failed.is_none()) || dry_run));
+    (failed, (added, would, hinted))
 }
 
 /// Prints the shell's step, whose edits [`shell_edits`] made when `answer`
@@ -1322,12 +1335,12 @@ fn shell_step(
 /// The step for the running `tiles`: `already` when this machine has nothing
 /// left to do, `added` the folder the shell wiring puts on `PATH`, `would`
 /// the folder it would put there in a dry run, and `shell` the wiring,
-/// whose hint says how to put the folder there by hand when the wiring does
-/// not.
+/// whose hint, when `hinted`, says how to put the folder there by hand when
+/// the wiring does not.
 fn binary_row(
     copies: &Copies,
     already: bool,
-    (added, would): (Option<&Path>, Option<&Path>),
+    (added, would, hinted): OnPath<'_>,
     shell: Option<&crate::shell::Plan>,
 ) -> Row {
     let row = if copies.on_path {
@@ -1353,7 +1366,7 @@ fn binary_row(
             ),
         )
     } else if let Some((dir, hint)) =
-        shell.and_then(|p| Some((p.path.as_deref()?, p.hint.as_deref()?)))
+        shell.and_then(|p| Some((p.path.as_deref()?, p.hint.as_deref().filter(|_| hinted)?)))
     {
         Row::new(
             Mark::Attention,
@@ -1957,7 +1970,7 @@ pub fn run_auto(
     };
     let shell = report.shell.as_ref().filter(|_| !tools);
     let off = report.shell_off && !tools;
-    let (failed, (added, _)) = shell_edits(shell, false, true);
+    let (failed, (added, _, hinted)) = shell_edits(shell, false, true);
     let mut done = Done {
         on_path: report.on_path,
         shell_off: off,
@@ -1968,7 +1981,7 @@ pub fn run_auto(
             &binary_row(
                 &report.copies,
                 false,
-                (added.filter(|_| off), None),
+                (added.filter(|_| off), None, hinted),
                 report.shell.as_ref(),
             ),
             out,
