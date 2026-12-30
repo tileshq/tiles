@@ -1769,6 +1769,96 @@ fn keys_after_a_notch_past_the_end_keep_the_card_standing() {
     }
 }
 
+/// A scene at `OpenCode` 2's end after the person wheeled up and back
+/// down past twenty lines written, the card standing under the last, then
+/// one notch past the end at 3100 ms.
+fn notched_past_the_end() -> super::super::scene::Scene {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&more(0), None, "", &[], 16);
+    scene.make_ahead(&end, 50, &mut card, at(0)).expect("made");
+    scene.wheel_over(&end, 50, at(100));
+    let written = more(20);
+    let up = opencode2(&written, Some(8), UP, &[], 16);
+    assert_eq!(scene.make_ahead(&up, 50, &mut card, at(250)), None);
+    scene.wheel_over(&up, 50, at(2900));
+    let back = opencode2(&written, None, "", &[], 16);
+    let made = scene
+        .make_ahead(&back, 50, &mut card, at(3050))
+        .expect("back");
+    stands_under(&made, "     more 20");
+    scene.wheel_over(&back, 50, at(3100));
+    scene
+}
+
+/// After a notch past the end, the person types key after key, under
+/// 500 ms apart, while the agent writes more than a view's height: the
+/// view is at the end all along, and once 500 ms is past the notch the
+/// card stands under the conversation's new end on every frame.
+#[test]
+fn keys_after_a_notch_past_the_end_follow_the_agent_s_writing() {
+    use std::time::Duration;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = notched_past_the_end();
+    let mut card = two_cards;
+    let back = opencode2(&more(20), None, "", &[], 16);
+    scene.touched(at(3200));
+    stands_under(
+        &scene
+            .make_ahead(&back, 50, &mut card, at(3250))
+            .expect("3250"),
+        "     more 20",
+    );
+    scene.touched(at(3500));
+    for (key, ms, n) in [
+        (3800, 3700, 35),
+        (4100, 3900, 45),
+        (4400, 4200, 60),
+        (4700, 4500, 70),
+        (5000, 4800, 80),
+    ] {
+        let view = opencode2(&more(n), None, "", &[], 16);
+        let made = scene.make_ahead(&view, 50, &mut card, at(ms));
+        stands_under(&made.expect("typing"), &format!("     more {n}"));
+        scene.touched(at(key));
+    }
+}
+
+/// After a notch past the end, the person opens `OpenCode`'s list over the
+/// mark's row, and the agent writes more than a view's height: once 500 ms
+/// is past the notch, the card stands at the conversation's new end.
+#[test]
+fn a_list_after_a_notch_past_the_end_keeps_no_card_off() {
+    use std::time::Duration;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = notched_past_the_end();
+    let mut card = two_cards;
+    let item = screen(50, &["  ┃ /compact     Compact session          ┃"], 0);
+    let listed = |n: usize| {
+        let mut g = opencode2(&more(n), None, "", &[], 16);
+        for x in 0..50 {
+            g.cells[11 * 50 + x] = item.cells[x];
+        }
+        g
+    };
+    scene.touched(at(3200));
+    assert_eq!(view_mark(&listed(40), 50), None);
+    let _ = scene.make_ahead(&listed(40), 50, &mut card, at(3300));
+    for (ms, n) in [(3700, 50), (4000, 60), (5000, 70)] {
+        let made = scene.make_ahead(&listed(n), 50, &mut card, at(ms));
+        stands_under(&made.expect("its list open"), &format!("     more {n}"));
+    }
+}
+
 /// `OpenCode` 1, which draws no mark: the person wheels up and the window
 /// is resized, then the view comes back to the end with no wheel (Enter on
 /// a new prompt) once the agent has drawn for the new size, more than a

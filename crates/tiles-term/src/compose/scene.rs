@@ -1824,18 +1824,18 @@ impl Scene {
 
     /// Follows the agent's own `mark` of its view ([`made_ahead::view_mark`])
     /// at `now`: whether the view is off the conversation's end. The mark
-    /// shown, it is, whatever the person types or the window's size. Its
-    /// row blank, it is back at the end: at once where the mark stood
-    /// before, as the person's wheel takes the view back down; where no
-    /// mark came yet for a wheel, or the person's key or click went in
-    /// [`FOLLOWS`] before (`OpenCode` takes its mark off at a click on it,
-    /// or at Enter, and moves its view after), once that is past. Where no
-    /// mark has stood since the wheel, the view is off the end only once
-    /// the line the conversation ended with at the wheel is off the view
-    /// (not `back`), whatever the row says or a key: a notch past the end
-    /// moves nothing. No frame tells it while the agent may still be
-    /// `drawing` for a new size, or its list or a dialog stands over that
-    /// row.
+    /// shown, it is, whatever the person types or the window's size. Where
+    /// it stood, its row blank is the view back at the end: at once, as the
+    /// person's wheel takes the view back down, or once [`FOLLOWS`] is past
+    /// the person's key or click (`OpenCode` takes its mark off at a click
+    /// on it, or at Enter, and moves its view after); no frame tells it
+    /// while the agent may still be `drawing` for a new size, or its list
+    /// or a dialog stands over that row. A wheel for which no mark came is
+    /// off the end only within [`FOLLOWS`], as the agent may not have drawn
+    /// the mark yet, and only once the line the conversation ended with at
+    /// the wheel is off the view (not `back`): a notch past the end moves
+    /// nothing. Past that, with no mark, the view is at the end, whatever
+    /// the row says or the person types.
     fn follow_mark(
         &mut self,
         mark: Option<bool>,
@@ -1844,23 +1844,20 @@ impl Scene {
         now: Duration,
     ) -> bool {
         self.view_wake = None;
-        match mark {
-            Some(true) => {
-                self.ahead_wheeled = true;
-                self.view_marked = true;
+        let wake = |t: Duration| Some(t + FOLLOWS + Duration::from_millis(1));
+        if mark == Some(true) {
+            (self.ahead_wheeled, self.view_marked) = (true, true);
+        } else if !self.view_marked {
+            match self.wheel.filter(|w| follows(Some(*w), now)) {
+                Some(w) if self.ahead_wheeled => self.view_wake = wake(w),
+                _ => self.ahead_wheeled = false,
             }
-            Some(false) if self.ahead_wheeled && !drawing => {
-                let key = self.key().filter(|k| follows(Some(*k), now));
-                let wheel = self
-                    .wheel
-                    .filter(|w| !self.view_marked && follows(Some(*w), now));
-                if let Some(t) = key.into_iter().chain(wheel).max() {
-                    self.view_wake = Some(t + FOLLOWS + Duration::from_millis(1));
-                } else {
-                    (self.ahead_wheeled, self.view_marked) = (false, false);
-                }
+        } else if mark == Some(false) && !drawing {
+            if let Some(k) = self.key().filter(|k| follows(Some(*k), now)) {
+                self.view_wake = wake(k);
+            } else {
+                (self.ahead_wheeled, self.view_marked) = (false, false);
             }
-            _ => {}
         }
         self.ahead_wheeled && (self.view_marked || !back)
     }
