@@ -44,7 +44,8 @@ pub struct Lay {
 /// Why no place is made ahead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refuse {
-    /// The person reads above, in Tiles' own scroll.
+    /// The person reads above, in Tiles' own scroll or the agent's own
+    /// scrolled view ([`scrolled`]).
     Scrolled,
     /// No input box of a known shape: where the conversation ends can not
     /// be told.
