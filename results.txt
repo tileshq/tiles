@@ -1,0 +1,6 @@
+job P488 sha 2e7c357f641f040d3d9922970aca079444cc001e host arm64 26.6.2 start 2026-12-30T19:41:44Z
+VOID: checkout 2e7c357f641f040d3d9922970aca079444cc001e failed
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0
