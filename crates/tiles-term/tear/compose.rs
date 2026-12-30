@@ -26,9 +26,9 @@
 //!   piece of it typed past the furthest one seen comes into view, and, once
 //!   [`REDRAW`] has passed since the first look at a resize (one seen before
 //!   the card's first frame included), when the last row of the block in
-//!   view is another (the person's wheel). So the card
-//!   is never given up while a row typed since the last look is in view,
-//!   and a resize loses no typed row and types none.
+//!   view is another (the person's wheel). So the card is never given up
+//!   while a row typed since the last look is in view, and a resize loses no
+//!   typed row and types none.
 //!
 //! The faults found on main are masked as known bugs, each only where its
 //! own failure can show: the frame must have the fault's shape, on the
