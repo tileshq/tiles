@@ -58,7 +58,7 @@ signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz
 # The public half of the nightly key, which signs only nightly builds, under
 # the namespace tiles-nightly. Its private half is a secret only the
 # nightly release job reads. Empty, no nightly checks out.
-nightly_signing_key=''
+nightly_signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3n2V446qtJx+cYp2l9dWJwbU/20OiYdtt0GCR7LoIK tiles-nightly'
 repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"
