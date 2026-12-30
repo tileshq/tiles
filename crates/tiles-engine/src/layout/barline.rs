@@ -8,6 +8,7 @@ use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice, tick_step, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
+use tiles_intent::Tone;
 
 /// Least space between two values set side by side.
 const LINE_LABEL_GAP: f32 = 4.0;
@@ -167,30 +168,49 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
 
-    // Colours: columns keep their series (or single-series) colours, and the
-    // line takes the next series colour so all three marks read apart.
-    let mut names = series.clone();
-    names.push(c.column_name("line"));
-    let (all_colors, _) = series_colors(c, &names, true);
-    let (colors, series_hl) = if grouped {
-        series_colors(c, &series, true)
-    } else {
-        (vec![c.mark_color(false)], vec![false])
-    };
-    // A highlight names a category, a series or the line: a named line
-    // takes the accent and is drawn firm, and the columns beside it grey.
+    // Colours (ADR-239): columns keep their series colours, or beside a
+    // single-series bar-line's named category the named one takes the
+    // highlight and the rest slot 2; the line always takes the categorical
+    // slot right after its columns, firm when the highlight names it, red on
+    // a bad finding.
+    let (colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
     let line_named = super::names_line(c.form, c.intent);
-    let (line_color, line_width) = if line_named {
-        (c.named(), c.t.marks.line_width_named)
+    // Count the column series of the card with every series shown, so a
+    // hidden series never moves the line to another slot (ADR-214).
+    let column_series = if let Some(all) = c.all {
+        let yc = all.column("y").unwrap_or(0);
+        let sc = all.column("series");
+        let mut names: Vec<String> = Vec::new();
+        for row in &all.table.rows {
+            if row[yc].number().is_none() {
+                continue;
+            }
+            let l = sc.map_or_else(|| c.column_name("y"), |s| row[s].label());
+            if !names.contains(&l) {
+                names.push(l);
+            }
+        }
+        names.len().max(1)
     } else {
-        (
-            all_colors
-                .last()
-                .copied()
-                .unwrap_or((Emphasis::Ink, c.pal.ink)),
-            c.t.marks.line_width,
-        )
+        series.len().max(1)
+    };
+    let line_slot = if !grouped && x_hl_any {
+        2
+    } else {
+        column_series
+    };
+    let line_i = line_slot % c.pal.series;
+    let line_slot_color = (Emphasis::Series(line_i), c.pal.categorical[line_i]);
+    let (line_color, line_width) = if line_named {
+        let color = if c.intent.claim.tone == Tone::Bad {
+            c.named()
+        } else {
+            line_slot_color
+        };
+        (color, c.t.marks.line_width_named)
+    } else {
+        (line_slot_color, c.t.marks.line_width)
     };
     // The values are placed clear of the line as the call drew it: a focus
     // that names the line, or takes the accent off it, draws it firm or thin
@@ -505,14 +525,12 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         let label = &xs[xi];
         let named_x = x_hl_any && c.is_highlight(label);
         let hl = series_hl[si] || named_x;
-        let (e, col) = if !x_hl_any {
+        let (e, col) = if !x_hl_any || grouped {
             colors[si]
-        } else if !named_x {
-            (Emphasis::Grey, c.pal.grey)
-        } else if grouped {
-            colors[si]
-        } else {
+        } else if named_x {
             c.named()
+        } else {
+            (Emphasis::Series(1), c.pal.categorical[1])
         };
         col_style[xi][si] = (hl, (e, col));
         let corners = if v >= 0.0 {

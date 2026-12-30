@@ -178,10 +178,27 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
         c.items[at].grow = Grow::Fade;
     }
     let dashes = dashes_from..c.items.len();
+    let any_named = c.any_highlight();
+    let mut unnamed = 0usize;
     let mut note_at = None;
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
-        let (e, col) = c.mark_color(hl);
+        let (e, col) = if style == BarStyle::Bar {
+            let k = if any_named {
+                if hl {
+                    0
+                } else {
+                    let k = unnamed;
+                    unnamed += 1;
+                    k
+                }
+            } else {
+                i
+            };
+            c.bar_color(hl, any_named, k)
+        } else {
+            c.mark_color(hl)
+        };
         let cy = band.center(i);
         let xv = x.map(p.value);
         let muted = (Emphasis::Muted, c.pal.muted);

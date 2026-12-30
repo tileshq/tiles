@@ -59,3 +59,8 @@ Categorical slot 4 was red, though K2 makes red mean a bad finding, so it goes: 
 ## Amendment, 2026-12-22: each design lists its own near slots
 
 The slots allowed near a context grey were a fixed list in `tests/themes.rs`, written for pack 1's light and dark `cat_2`, `cat_3` and `cat_5`, so a design that colours every slot failed on all six. Each theme now lists them in its own tokens as `near_context` (slots counted from 1, empty when left out), and the test reads that list from whichever tokens file it checks. The rule is unchanged: a listed slot must sit within 8 of a context grey and every other slot at least 8 from all of them. The plain themes list none, and a test holds them to that.
+
+
+## Amended by ADR-239, 2026-12-30: the context greys serve only lines
+
+The context greys now serve only lines beside a named line; the neutrals no longer draw series beside a named stack or group. Side-by-side series take the categorical slots after the accent, and bars and columns take their own category colours (ADR-239).

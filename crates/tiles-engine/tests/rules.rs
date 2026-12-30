@@ -211,8 +211,6 @@ fn k2_bad_tone_colours_the_highlight_red_and_good_tone_does_not() {
 #[test]
 fn k3_single_series_without_highlight_is_all_accent() {
     for form in [
-        "column",
-        "bar",
         "lollipop",
         "dot-plot",
         "line",
@@ -535,14 +533,23 @@ fn k6_a_card_reads_no_series_from_its_title_that_the_card_with_every_series_did_
 
 #[test]
 fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
-    // Five stacked series draw apart with none named and not beside a
-    // focused one: laid out against that card, two of the four left would
-    // share a grey, so the card left is laid out by itself.
+    // Seven stacked series with one focused need a slot for the accent and
+    // six more: laid out against that card, the card left with one hidden is
+    // laid out by itself, as the card with every series has no colours to
+    // keep (ADR-214, ADR-239).
     let e = engine();
     let (opts, align) = (Options::default(), tiles_engine::Align::default());
     let mut v = fixture("stacked-bar");
     v.as_object_mut().unwrap().remove("highlight");
-    let plans = ["Free", "Starter", "Growth", "Scale", "Enterprise"];
+    let plans = [
+        "Free",
+        "Starter",
+        "Growth",
+        "Scale",
+        "Enterprise",
+        "Team",
+        "Business",
+    ];
     let rows: Vec<serde_json::Value> = ["Q1", "Q2", "Q3"]
         .iter()
         .flat_map(|q| {
@@ -553,10 +560,13 @@ fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
         .collect();
     v["data"] = serde_json::json!({ "rows": rows });
     let call = tiles_intent::parse(&v.to_string()).unwrap();
-    assert!(e.scene(&call, &opts).is_ok());
+    assert!(
+        e.scene(&call, &opts).is_err(),
+        "seven stacked series are refused unmended"
+    );
     let all = focused_on(&call, "Growth");
-    assert!(e.scene(&all, &opts).is_err(), "five refuse the focus");
-    for gone in ["Free", "Starter", "Scale", "Enterprise"] {
+    assert!(e.scene(&all, &opts).is_err(), "seven refuse the focus");
+    for gone in ["Free", "Starter", "Scale", "Enterprise", "Team", "Business"] {
         let left = focused_on(&without_series(&call, gone), "Growth");
         let own = e.scene_aligned(&left, &opts, align).unwrap();
         let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
@@ -3505,8 +3515,588 @@ fn scatter_labels_stay_inside_the_plot_and_points_off_its_edge() {
     }
 }
 
+/// `v` laid out in every theme the build carries, each with its palette.
+fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
+    let e = engine();
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    Theme::all()
+        .iter()
+        .map(|&theme| {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            (s, e.tokens().palette(theme).clone())
+        })
+        .collect()
+}
+
+/// The legend swatches of a scene, as roles and colours.
+fn legend_swatches(s: &Scene) -> Vec<(Emphasis, Rgba)> {
+    s.part(Part::Legend)
+        .filter(|i| i.text().is_none())
+        .map(|i| (i.emphasis, i.color))
+        .collect()
+}
+
 #[test]
-fn k6_unnamed_series_take_distinct_ordered_neutrals_matching_the_legend() {
+fn adr239_a_bar_card_draws_each_bar_in_its_own_category_colour() {
+    let e = engine();
+    for form in ["bar", "column"] {
+        for (s, pal) in in_every_theme(&fixture(form)) {
+            let theme = s.theme.name();
+            let bad = fixture(form)["claim"]["tone"] == "bad";
+            let mut unnamed = 0usize;
+            let mut named = 0usize;
+            for m in s.marks() {
+                if m.highlighted {
+                    let want = if bad {
+                        (Emphasis::Bad, pal.bad)
+                    } else {
+                        (Emphasis::Accent, pal.accent)
+                    };
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        want,
+                        "ADR-239 {form} {theme}: a named bar takes the highlight"
+                    );
+                    named += 1;
+                } else {
+                    let slot = 1 + unnamed % (pal.series - 1);
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        (Emphasis::Series(slot), pal.categorical[slot]),
+                        "ADR-239 {form} {theme}: unnamed bar {unnamed} is in slot {}",
+                        slot + 1
+                    );
+                    unnamed += 1;
+                }
+            }
+            assert!(named > 0 && unnamed > 0, "ADR-239 {form} {theme}");
+        }
+        let mut v = fixture(form);
+        v.as_object_mut().unwrap().remove("highlight");
+        v["title"] = "The finding names no mark".into();
+        for (s, pal) in in_every_theme(&v) {
+            let theme = s.theme.name();
+            for (k, m) in s.marks().enumerate() {
+                let slot = k % pal.series;
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    (Emphasis::Series(slot), pal.categorical[slot]),
+                    "ADR-239 {form} {theme}: unnamed bar {k} wraps in the categorical order"
+                );
+            }
+        }
+    }
+    // More bars than slots wrap, in drawing order: bar is ranked descending,
+    // so dictionary values keep the rows in the order sent.
+    let rows: Vec<serde_json::Value> = (0..9)
+        .map(|i| serde_json::json!({"c": format!("C{i}"), "v": 100 - i}))
+        .collect();
+    let fields = serde_json::json!({"x": "c", "y": "v"});
+    for form in ["bar", "column"] {
+        let v = intent(form, &fields, &rows);
+        for (s, pal) in in_every_theme(&v) {
+            let theme = s.theme.name();
+            for (k, m) in s.marks().enumerate() {
+                let slot = k % pal.series;
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    (Emphasis::Series(slot), pal.categorical[slot]),
+                    "ADR-239 {form} {theme}: bar {k} wraps past the last slot"
+                );
+            }
+        }
+        let mut named = v.clone();
+        named["highlight"] = serde_json::json!(["C4"]);
+        for (s, pal) in in_every_theme(&named) {
+            let theme = s.theme.name();
+            let mut unnamed = 0usize;
+            for (k, m) in s.marks().enumerate() {
+                let row = m.datum.expect("a bar marks its row");
+                if row == 4 {
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        (Emphasis::Accent, pal.accent),
+                        "ADR-239 {form} {theme}: C4 is named"
+                    );
+                } else {
+                    let slot = 1 + unnamed % (pal.series - 1);
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        (Emphasis::Series(slot), pal.categorical[slot]),
+                        "ADR-239 {form} {theme}: unnamed bar {unnamed} at mark {k}"
+                    );
+                    unnamed += 1;
+                }
+            }
+        }
+    }
+    let _ = e;
+}
+
+#[test]
+fn adr239_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
+    let mut v = fixture("bar");
+    v["claim"]["tone"] = "bad".into();
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let mut unnamed = 0usize;
+        for m in s.marks() {
+            if m.highlighted {
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    (Emphasis::Bad, pal.bad),
+                    "ADR-239 {theme}: a named bar on a bad finding is red"
+                );
+            } else {
+                let slot = 1 + unnamed % (pal.series - 1);
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    (Emphasis::Series(slot), pal.categorical[slot]),
+                    "ADR-239 {theme}: unnamed bar {unnamed}"
+                );
+                unnamed += 1;
+            }
+        }
+    }
+}
+
+#[test]
+fn adr239_series_beside_a_named_series_take_the_slots_after_the_accent() {
+    // The grouped-bar fixture's title names 2026, the second series.
+    for (s, pal) in in_every_theme(&fixture("grouped-bar")) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let row = m.datum.expect("a bar marks its row");
+            let is_2026 = row % 2 == 1;
+            let want = if is_2026 {
+                (Emphasis::Accent, pal.accent)
+            } else {
+                (Emphasis::Series(1), pal.categorical[1])
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "ADR-239 grouped-bar {theme}: {}",
+                if is_2026 { "2026" } else { "2025" }
+            );
+        }
+        assert_eq!(
+            legend_swatches(&s),
+            vec![
+                (Emphasis::Series(1), pal.categorical[1]),
+                (Emphasis::Accent, pal.accent),
+            ],
+            "ADR-239 grouped-bar {theme}: the legend matches the marks"
+        );
+    }
+    // Stacked-bar, Enterprise named third of three.
+    for (s, pal) in in_every_theme(&fixture("stacked-bar")) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let row = m.datum.expect("a segment marks its row");
+            let plan = fixture("stacked-bar")["data"]["rows"][row]["plan"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let want = match plan.as_str() {
+                "Enterprise" => (Emphasis::Accent, pal.accent),
+                "Starter" => (Emphasis::Series(1), pal.categorical[1]),
+                "Growth" => (Emphasis::Series(2), pal.categorical[2]),
+                other => panic!("unknown plan {other}"),
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "ADR-239 stacked-bar {theme}: {plan}"
+            );
+        }
+        assert_eq!(
+            legend_swatches(&s),
+            vec![
+                (Emphasis::Series(1), pal.categorical[1]),
+                (Emphasis::Series(2), pal.categorical[2]),
+                (Emphasis::Accent, pal.accent),
+            ],
+            "ADR-239 stacked-bar {theme}: the legend matches the marks"
+        );
+    }
+    // 100% stacked, Chat named first of four.
+    for (s, pal) in in_every_theme(&fixture("stacked-100-bar")) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let row = m.datum.expect("a segment marks its row");
+            let channel = fixture("stacked-100-bar")["data"]["rows"][row]["channel"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let want = match channel.as_str() {
+                "Chat" => (Emphasis::Accent, pal.accent),
+                "Email" => (Emphasis::Series(1), pal.categorical[1]),
+                "Phone" => (Emphasis::Series(2), pal.categorical[2]),
+                "Other" => (Emphasis::Series(3), pal.categorical[3]),
+                other => panic!("unknown channel {other}"),
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "ADR-239 stacked-100-bar {theme}: {channel}"
+            );
+        }
+        assert_eq!(
+            legend_swatches(&s),
+            vec![
+                (Emphasis::Accent, pal.accent),
+                (Emphasis::Series(1), pal.categorical[1]),
+                (Emphasis::Series(2), pal.categorical[2]),
+                (Emphasis::Series(3), pal.categorical[3]),
+            ],
+            "ADR-239 stacked-100-bar {theme}: the legend matches the marks"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn adr239_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is_named() {
+    let token_marks = engine().tokens().marks.clone();
+    for (s, pal) in in_every_theme(&fixture("bar-line")) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            match m.shape {
+                Shape::Rect { .. } => {
+                    let row = m.datum.expect("a column marks its row");
+                    let (slot, want) = if row % 2 == 0 {
+                        (0, Emphasis::Series(0))
+                    } else {
+                        (1, Emphasis::Series(1))
+                    };
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        (want, pal.categorical[slot]),
+                        "ADR-239 bar-line {theme}: column row {row}"
+                    );
+                    assert!(
+                        !m.highlighted,
+                        "ADR-239 bar-line {theme}: columns stay unlit"
+                    );
+                }
+                Shape::Line { width, .. } => {
+                    assert_eq!(
+                        (m.emphasis, m.color),
+                        (Emphasis::Series(2), pal.categorical[2]),
+                        "ADR-239 bar-line {theme}: the named line keeps slot 3"
+                    );
+                    assert!(
+                        (width - token_marks.line_width_named).abs() < 1e-6,
+                        "M4 {theme}: the named line is firm"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    // With nothing named the colours are the same, at the ordinary width.
+    let mut v = fixture("bar-line");
+    v.as_object_mut().unwrap().remove("highlight");
+    v["title"] = "The finding names no mark".into();
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        let Shape::Line { width, .. } = line.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-239 bar-line {theme}: unnamed line slot"
+        );
+        assert!(
+            (width - token_marks.line_width).abs() < 1e-6,
+            "M4 {theme}: the unnamed line is ordinary width"
+        );
+        for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+            let row = m.datum.expect("a column marks its row");
+            let slot = row % 2;
+            assert_eq!(
+                (m.emphasis, m.color),
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-239 bar-line {theme}: column row {row}"
+            );
+        }
+    }
+    // A bad finding that names the line draws it red at the named width.
+    let mut bad = fixture("bar-line");
+    bad["claim"]["tone"] = "bad".into();
+    for (s, pal) in in_every_theme(&bad) {
+        let theme = s.theme.name();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        let Shape::Line { width, .. } = line.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Bad, pal.bad),
+            "K2 {theme}: a bad finding's named line is red"
+        );
+        assert!(
+            (width - token_marks.line_width_named).abs() < 1e-6,
+            "M4 {theme}: the named bad line is firm"
+        );
+    }
+    // A one-series bar-line naming its line: column slot 1, line slot 2.
+    let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| serde_json::json!({"week": w, "orders": 100 + i, "refund rate": 2.0 + f64::from(u32::try_from(i).unwrap()) * 0.5}))
+        .collect();
+    let one = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Refund rate rose",
+        "claim": {"kind": "trend", "tone": "good"},
+        "highlight": ["refund rate"],
+        "fields": {"x": "week", "y": "orders", "line": "refund rate"},
+        "data": {"rows": rows}
+    });
+    for (s, pal) in in_every_theme(&one) {
+        let theme = s.theme.name();
+        for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+            assert_eq!(
+                (m.emphasis, m.color),
+                (Emphasis::Series(0), pal.categorical[0]),
+                "ADR-239 one-series bar-line {theme}: column"
+            );
+        }
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        let Shape::Line { width, .. } = line.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(1), pal.categorical[1]),
+            "ADR-239 one-series bar-line {theme}: named line keeps slot 2"
+        );
+        assert!(
+            (width - token_marks.line_width_named).abs() < 1e-6,
+            "M4 {theme}: the named line is firm"
+        );
+    }
+}
+
+#[test]
+fn adr239_a_one_series_bar_line_naming_a_month_moves_its_line_one_slot_on() {
+    let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| serde_json::json!({"week": w, "orders": 100 + i, "refund rate": 2.0 + f64::from(u32::try_from(i).unwrap()) * 0.5}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "W3 slipped",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "highlight": ["W3"],
+        "fields": {"x": "week", "y": "orders", "line": "refund rate"},
+        "data": {"rows": rows}
+    });
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let columns: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .collect();
+        assert_eq!(columns.len(), 4, "ADR-239 {theme}: four columns");
+        for (i, m) in columns.iter().enumerate() {
+            let want = if i == 2 {
+                (Emphasis::Accent, pal.accent)
+            } else {
+                (Emphasis::Series(1), pal.categorical[1])
+            };
+            assert_eq!((m.emphasis, m.color), want, "ADR-239 {theme}: column {i}");
+            assert_eq!(m.highlighted, i == 2, "ADR-239 {theme}: column {i} lit");
+        }
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-239 {theme}: the line moves to slot 3"
+        );
+    }
+    let mut bad = v;
+    bad["claim"]["tone"] = "bad".into();
+    for (s, pal) in in_every_theme(&bad) {
+        let theme = s.theme.name();
+        let columns: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .collect();
+        for (i, m) in columns.iter().enumerate() {
+            let want = if i == 2 {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Series(1), pal.categorical[1])
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "K2 ADR-239 {theme}: column {i}"
+            );
+        }
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        assert_eq!(
+            (line.emphasis, line.color),
+            (Emphasis::Series(2), pal.categorical[2]),
+            "ADR-239 {theme}: the line still takes slot 3"
+        );
+    }
+}
+
+#[test]
+fn adr239_a_category_named_on_a_grouped_card_keeps_every_series_colour() {
+    let mut v = fixture("grouped-bar");
+    v["highlight"] = serde_json::json!(["South"]);
+    let rows = v["data"]["rows"].as_array().unwrap().clone();
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let mut named = 0;
+        for m in s.marks() {
+            let row = m.datum.expect("a bar marks its row");
+            let year = rows[row]["year"].as_str().unwrap();
+            let region = rows[row]["region"].as_str().unwrap();
+            let want = if year == "2025" {
+                (Emphasis::Series(0), pal.categorical[0])
+            } else {
+                (Emphasis::Series(1), pal.categorical[1])
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "ADR-239 {theme}: {region} {year} keeps its series colour"
+            );
+            assert_ne!(m.emphasis, Emphasis::Grey, "ADR-239 {theme}: no grey");
+            assert_eq!(
+                m.highlighted,
+                region == "South",
+                "ADR-239 {theme}: only the named region is lit"
+            );
+            named += usize::from(m.highlighted);
+        }
+        assert_eq!(named, 2, "ADR-239 {theme}: South has two bars");
+    }
+}
+
+#[test]
+fn adr239_too_many_series_are_refused_against_the_category_slots() {
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
+    let limit = engine().tokens().palette(Theme::default()).series;
+    let mut too_many = intent("grouped-bar", &fields, &series_rows(limit + 1));
+    too_many["highlight"] = serde_json::json!(["S0"]);
+    assert_eq!(
+        scene_of(&too_many).unwrap_err().to_string(),
+        format!(
+            "fields.series: {} distinct values, at most {limit} can be told apart; \
+             keep the top {} and group the rest as Other, or pick another form",
+            limit + 1,
+            limit - 1
+        )
+    );
+    let mut v = intent("grouped-bar", &fields, &series_rows(limit));
+    v["highlight"] = serde_json::json!(["S0"]);
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let last = format!("S{}", limit - 1);
+        let mut seen = 0;
+        for m in s.marks() {
+            let r = m.datum.expect("a bar marks its row");
+            if v["data"]["rows"][r]["s"].as_str().unwrap() == last {
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    (Emphasis::Series(limit - 1), pal.categorical[limit - 1]),
+                    "ADR-239 {theme}: the last unnamed series takes the last slot"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "ADR-239 {theme}: {last} drawn");
+    }
+    for highlight in [None, Some("r")] {
+        let mut rows = series_rows(6);
+        for row in &mut rows {
+            row["r"] = 5.into();
+        }
+        let f = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
+        let mut v = intent("bar-line", &f, &rows);
+        if let Some(h) = highlight {
+            v["highlight"] = serde_json::json!([h]);
+        }
+        assert_eq!(
+            scene_of(&v).unwrap_err().to_string(),
+            "fields.series: 6 distinct values, at most 5 can be told apart; keep the top 4 \
+             and group the rest as Other, or pick another form",
+            "bar-line with {highlight:?}"
+        );
+    }
+}
+
+#[test]
+fn adr239_lines_beside_a_named_line_keep_the_context_greys() {
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
+    let mut v = intent("multi-line", &fields, &series_rows(3));
+    v["highlight"] = serde_json::json!(["S1"]);
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let Some(row) = m.datum else { continue };
+            let series = v["data"]["rows"][row]["s"].as_str().unwrap();
+            let want = match series {
+                "S0" => (Emphasis::Context(0), pal.context[0]),
+                "S1" => (Emphasis::Accent, pal.accent),
+                "S2" => (Emphasis::Context(1), pal.context[1]),
+                other => panic!("unknown series {other}"),
+            };
+            assert_eq!(
+                (m.emphasis, m.color),
+                want,
+                "ADR-239 {theme}: {series} keeps its ordered context grey"
+            );
+        }
+    }
+}
+
+#[test]
+fn adr239_every_build_tells_six_series_apart() {
+    let e = engine();
+    for pal in e.tokens().themes.all() {
+        assert_eq!(
+            pal.series, 6,
+            "ADR-239: {} tells six series apart",
+            pal.name
+        );
+        assert!(
+            pal.categorical.len() >= 6,
+            "ADR-239: {} carries six categorical colours",
+            pal.name
+        );
+    }
+}
+
+#[test]
+fn k6_unnamed_series_take_distinct_ordered_category_slots_matching_the_legend() {
     let s = scene("stacked-bar");
     let swatches: Vec<_> = s
         .part(Part::Legend)
@@ -3515,8 +4105,8 @@ fn k6_unnamed_series_take_distinct_ordered_neutrals_matching_the_legend() {
         .collect();
     assert_eq!(
         swatches.iter().map(|s| s.0).collect::<Vec<_>>(),
-        [Emphasis::Neutral(0), Emphasis::Neutral(1), Emphasis::Accent],
-        "K6: Starter, Growth, then the named Enterprise"
+        [Emphasis::Series(1), Emphasis::Series(2), Emphasis::Accent],
+        "K6, ADR-239: Starter and Growth take the slots after the named Enterprise"
     );
     assert_ne!(
         swatches[0].1, swatches[1].1,
@@ -3578,10 +4168,11 @@ fn k1_a_grouped_bar_accents_the_series_its_title_names() {
 }
 
 #[test]
-fn k1_a_bar_line_accents_the_line_its_title_names() {
+fn k1_a_bar_line_keeps_its_line_slot_and_column_colours_its_title_names() {
     // "Trial rate passed 10% in June as trials grew faster than visits":
-    // the trial rate is named first, so the line takes the accent, firm,
-    // its points and values with it, and the columns beside it are grey.
+    // the line keeps its own slot after the columns, firm, its points and
+    // values with it, and the columns beside it keep their series colours
+    // (ADR-239).
     let marks = engine().tokens().marks.clone();
     for (s, pal) in in_light_and_dark("bar-line") {
         let theme = s.theme.name();
@@ -3595,8 +4186,8 @@ fn k1_a_bar_line_accents_the_line_its_title_names() {
         };
         assert_eq!(
             (lines[0].emphasis, lines[0].color, lines[0].highlighted),
-            (Emphasis::Accent, pal.accent, true),
-            "K1 {theme}: the named line in the accent"
+            (Emphasis::Series(2), pal.categorical[2], true),
+            "ADR-239 {theme}: the named line keeps its own slot, drawn firm"
         );
         assert!(
             (width - marks.line_width_named).abs() < 1e-6,
@@ -3606,7 +4197,10 @@ fn k1_a_bar_line_accents_the_line_its_title_names() {
             .marks()
             .filter(|m| matches!(m.shape, Shape::Circle { .. }))
         {
-            assert_eq!(p.color, pal.accent, "K1 {theme}: the line's points");
+            assert_eq!(
+                p.color, pal.categorical[2],
+                "ADR-239 {theme}: the line's points"
+            );
         }
         let columns: Vec<&Item> = s
             .marks()
@@ -3614,19 +4208,21 @@ fn k1_a_bar_line_accents_the_line_its_title_names() {
             .collect();
         assert_eq!(columns.len(), 12, "M22: two columns a month");
         for m in columns {
-            assert!(
-                matches!(m.emphasis, Emphasis::Neutral(_))
-                    && m.color != pal.accent
-                    && !m.highlighted,
-                "K1 {theme}: a column beside the named line is grey: {m:?}"
+            let row = m.datum.expect("a column marks its row");
+            let slot = row % 2;
+            assert_eq!(
+                (m.emphasis, m.color),
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-239 {theme}: a column beside the named line keeps its series colour"
             );
+            assert!(!m.highlighted, "ADR-239 {theme}: columns are not named");
         }
         for v in s.part(Part::Value) {
             let rate = v.text().is_some_and(|t| t.ends_with('%'));
             assert_eq!(
-                v.color == pal.accent,
-                rate,
-                "K4 {theme}: the line's values in its accent, the columns' not: {v:?}"
+                v.color,
+                if rate { pal.categorical[2] } else { pal.muted },
+                "K4 {theme}: the line's values in its slot, the columns' muted: {v:?}"
             );
         }
     }
@@ -3638,7 +4234,11 @@ fn k1_a_bar_line_accents_the_line_its_title_names() {
         .collect();
     assert_eq!(
         keys,
-        [Emphasis::Neutral(0), Emphasis::Neutral(1), Emphasis::Accent],
+        [
+            Emphasis::Series(0),
+            Emphasis::Series(1),
+            Emphasis::Series(2)
+        ],
         "the legend keys the marks as drawn"
     );
 }
@@ -3693,9 +4293,13 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_series_keeps_the_line() {
         for m in s.marks() {
             let line = matches!(m.shape, Shape::Line { .. } | Shape::Circle { .. });
             assert_eq!(
-                m.color == pal.accent,
+                m.color == pal.categorical[2],
                 line,
-                "K1 {theme}: only the line and its points in the accent: {m:?}"
+                "ADR-239 {theme}: the line and its points keep slot 3: {m:?}"
+            );
+            assert_eq!(
+                m.highlighted, line,
+                "K1 {theme}: only the line and its points are named: {m:?}"
             );
         }
     }
@@ -3742,12 +4346,16 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
                 .iter()
                 .find(|j| j.datum.map(|r| r % 2) == m.datum.map(|r| r % 2) && j.datum < Some(2))
                 .unwrap();
+            let slot = m.datum.expect("a column marks its row") % 2;
             assert_eq!(
                 (m.emphasis, m.color, m.highlighted),
                 (jan.emphasis, jan.color, false),
-                "K1 {theme}: every month's column drawn alike: {m:?}"
+                "ADR-239 {theme}: every month's column drawn alike: {m:?}"
             );
-            assert_ne!(m.color, pal.accent, "K1 {theme}: {m:?}");
+            assert_eq!(
+                m.color, pal.categorical[slot],
+                "ADR-239 {theme}: every column keeps its series colour: {m:?}"
+            );
         }
         let column_values: Vec<&Item> = s
             .part(Part::Value)
@@ -4207,6 +4815,8 @@ fn cloud_spend() -> serde_json::Value {
         ("Network", 6.0),
         ("Storage", 18.0),
         ("Database", 25.0),
+        ("Backup", 4.0),
+        ("Logging", 9.0),
     ];
     let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
         .iter()
@@ -4231,18 +4841,26 @@ fn cloud_spend() -> serde_json::Value {
 /// corrects nothing, still refuses.
 #[test]
 fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
-    // The plan's cloud spend: five services in a stacked bar, one named.
+    // The plan's cloud spend: seven services in a stacked bar, one named.
     let v = cloud_spend();
-    assert!(scene_of(&v).is_err(), "unmended, five services are refused");
+    assert!(
+        scene_of(&v).is_err(),
+        "unmended, seven services are refused"
+    );
     let (mended, s) = mended_scene(&v);
     let s = s.unwrap_or_else(|e| panic!("cloud spend: {e}"));
     let sums = series_sums(&mended);
     let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["Compute", "Storage", "Database", "Other"]);
     assert_eq!(
-        sums[3].1,
-        (2.0 + 3.0 + 4.0) + (6.0 + 7.0 + 8.0),
-        "Other is Support and Network summed"
+        names,
+        [
+            "Compute", "Network", "Storage", "Database", "Logging", "Other"
+        ]
+    );
+    assert_eq!(
+        sums[5].1,
+        (2.0 + 3.0 + 4.0) + (4.0 + 5.0 + 6.0),
+        "Other is Support and Backup summed"
     );
     let total: f64 = series_sums(&tiles_intent::parse(&v.to_string()).unwrap())
         .iter()
@@ -4253,11 +4871,11 @@ fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
     assert_eq!(
         mended.notes,
         [
-            "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
-             and the 2 largest besides and summed the other 2 as one series, \"Other\"."
+            "Form stacked-bar tells at most 6 series apart, so Tiles kept the named series \
+             and the 4 largest besides and summed the other 2 as one series, \"Other\"."
         ]
     );
-    for n in ["Support", "Network"] {
+    for n in ["Support", "Backup"] {
         assert!(!mended.notes[0].contains(n), "the note names no series");
     }
     let compute: Vec<_> = s.marks().filter(|m| m.highlighted).collect();
@@ -4265,19 +4883,20 @@ fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
         !compute.is_empty() && compute.iter().all(|m| m.emphasis == Emphasis::Bad),
         "Compute keeps its red, the bad claim's highlight"
     );
-    // Series that fit are left alone.
-    let (mended, _) = mended_scene(&{
+    // Series that fit are left alone: six services draw unmended.
+    let (mended, s) = mended_scene(&{
         let mut v = cloud_spend();
-        let four: Vec<serde_json::Value> = v["data"]["rows"]
+        let six: Vec<serde_json::Value> = v["data"]["rows"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|r| r["service"] != "Support")
             .cloned()
             .collect();
-        v["data"]["rows"] = four.into();
+        v["data"]["rows"] = six.into();
         v
     });
+    s.unwrap_or_else(|e| panic!("six services: {e}"));
     assert!(mended.notes.is_empty(), "{:?}", mended.notes);
 }
 
@@ -4290,7 +4909,7 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     let pal = engine().tokens().palette(Theme::default()).clone();
     // Six lines with nothing named: the five largest, the smallest left
     // out and nothing summed, since lines may be rates.
-    let rows: Vec<serde_json::Value> = (0..6)
+    let rows: Vec<serde_json::Value> = (0..7)
         .flat_map(|i| {
             ["W1", "W2", "W3"]
                 .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
@@ -4301,10 +4920,10 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
         &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
         &rows,
     );
-    v["title"] = "Six build jobs by week".into();
-    assert!(scene_of(&v).is_err(), "unmended, six lines are refused");
+    v["title"] = "Seven build jobs by week".into();
+    assert!(scene_of(&v).is_err(), "unmended, seven lines are refused");
     let (mended, s) = mended_scene(&v);
-    s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    s.unwrap_or_else(|e| panic!("seven lines: {e}"));
     let limit = pal.series;
     let sums = series_sums(&mended);
     let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
@@ -4313,7 +4932,7 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
         limit,
         "as many lines as the palette tells apart"
     );
-    assert_eq!(names, ["job1", "job2", "job3", "job4", "job5"]);
+    assert_eq!(names, ["job1", "job2", "job3", "job4", "job5", "job6"]);
     assert!(
         sums.iter().all(|(n, v)| {
             let i: f64 = n[3..].parse().unwrap();
@@ -4349,15 +4968,16 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     );
     v["title"] = "job0 cost less than every other build job".into();
     let (mended, s) = mended_scene(&v);
-    let s = s.unwrap_or_else(|e| panic!("six grouped bars: {e}"));
+    let s = s.unwrap_or_else(|e| panic!("seven grouped bars: {e}"));
     let sums = series_sums(&mended);
     let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names[0], "job0", "the titled series is kept: {names:?}");
-    let k = 1 + pal.neutrals.len();
+    let k = pal.series;
+    assert_eq!(names.len(), k, "one categorical slot per series: {names:?}");
     assert_eq!(
-        names.len(),
-        k,
-        "the accent and the theme's neutrals: {names:?}"
+        names,
+        ["job0", "job2", "job3", "job4", "job5", "job6"],
+        "{names:?}"
     );
     assert!(!names.contains(&"Other"), "{names:?}");
     assert!(
@@ -4367,9 +4987,7 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
         }),
         "every kept bar keeps its own values: {sums:?}"
     );
-    let largest: Vec<String> = (7 - names.len()..6).map(|i| format!("job{i}")).collect();
-    assert_eq!(names[1..], largest, "the rest are the largest");
-    let tail = 6 - k;
+    let tail = 7 - k;
     assert_eq!(
         mended.notes,
         [
@@ -4393,7 +5011,7 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
 /// gives only on grouped and bar-line charts (ADR-171, ADR-156).
 #[test]
 fn crowded_series_keep_the_one_the_title_names() {
-    let rows: Vec<serde_json::Value> = (0..6)
+    let rows: Vec<serde_json::Value> = (0..7)
         .flat_map(|i| {
             ["W1", "W2", "W3"]
                 .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
@@ -4406,11 +5024,11 @@ fn crowded_series_keep_the_one_the_title_names() {
     );
     v["title"] = "job0 failed twice as often in W3".into();
     let (mended, s) = mended_scene(&v);
-    let s = s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    let s = s.unwrap_or_else(|e| panic!("seven lines: {e}"));
     let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
     assert_eq!(
         names,
-        ["job0", "job2", "job3", "job4", "job5"],
+        ["job0", "job2", "job3", "job4", "job5", "job6"],
         "job0, the smallest, is kept and job1 left out"
     );
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
@@ -4456,9 +5074,10 @@ fn crowded_series_keep_the_one_the_title_names() {
             ("Compute".into(), 120.0),
             ("Storage".into(), 54.0),
             ("Database".into(), 75.0),
-            ("Other".into(), 3.0 * f64::from(9 + 6 + 4)),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(6 + 4)),
         ],
-        "Support keeps its own three months and Other holds only Logging, Network and Backup"
+        "Support and Logging keep their own three months and Other holds Network and Backup"
     );
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
 }
@@ -4534,10 +5153,11 @@ fn a_crowded_stacked_bar_folds_its_own_others_into_other() {
             ("Compute".to_string(), 120.0),
             ("Network".into(), 18.0),
             ("Storage".into(), 54.0),
+            ("Backup".into(), 12.0),
             ("Logging".into(), 27.0),
-            ("Other".into(), 3.0 * f64::from(25 + 1 + 4)),
+            ("Other".into(), 3.0 * f64::from(25 + 1)),
         ],
-        "Others joins Support and Backup in Other"
+        "Others joins Support in Other"
     );
 }
 
@@ -4574,34 +5194,37 @@ fn crowded_series_keep_every_series_the_title_names() {
         [
             ("Support".to_string(), 3.0),
             ("Compute".into(), 120.0),
+            ("Storage".into(), 54.0),
             ("Database".into(), 75.0),
             ("Backup".into(), 12.0),
-            ("Other".into(), 3.0 * f64::from(6 + 18 + 9)),
+            ("Other".into(), 3.0 * f64::from(6 + 9)),
         ]
     );
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
     assert_eq!(accented(&mended, &s), Vec::<String>::new());
     // A highlighted service beside a second its title names: Compute
-    // takes the accent, Support is kept in its own colour, and the accent
-    // and the neutrals tell apart the two, the largest besides and Other.
+    // takes the accent, Support is kept in its own colour, and the
+    // categorical slots tell apart the named, the largest besides and Other.
     let (mended, s) = mended_scene(&stacked("Compute overtook Support", &["Compute"]));
     let s = s.unwrap_or_else(|e| panic!("Compute and Support: {e}"));
     let sums = series_sums(&mended);
-    assert_eq!(sums.len(), 1 + pal.neutrals.len(), "{sums:?}");
+    assert_eq!(sums.len(), pal.series, "{sums:?}");
     assert_eq!(
         sums,
         [
             ("Support".to_string(), 3.0),
             ("Compute".into(), 120.0),
+            ("Storage".into(), 54.0),
             ("Database".into(), 75.0),
-            ("Other".into(), 3.0 * f64::from(6 + 18 + 4 + 9)),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(6 + 4)),
         ]
     );
     assert_eq!(mended.highlight, ["Compute"]);
     assert_eq!(accented(&mended, &s), ["Compute"]);
-    // Six lines whose title names two: job0, the smallest, and job3 are
+    // Seven lines whose title names two: job0, the smallest, and job3 are
     // both kept, and job1 left out in job0's place.
-    let rows: Vec<serde_json::Value> = (0..6)
+    let rows: Vec<serde_json::Value> = (0..7)
         .flat_map(|i| {
             ["W1", "W2", "W3"]
                 .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
@@ -4617,36 +5240,36 @@ fn crowded_series_keep_every_series_the_title_names() {
     let s = s.unwrap_or_else(|e| panic!("job0 and job3: {e}"));
     let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
     assert_eq!(names.len(), pal.series);
-    assert_eq!(names, ["job0", "job2", "job3", "job4", "job5"]);
+    assert_eq!(names, ["job0", "job2", "job3", "job4", "job5", "job6"]);
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
     assert_eq!(accented(&mended, &s), Vec::<String>::new());
-    // Four services named, as many as a stacked bar keeps beside Other:
-    // the four alone, Other the three largest, and the note says only the
-    // named were kept.
+    // Four services named: one more is kept as the largest besides, Other
+    // takes the remaining two, and the note says so.
     let (mended, s) = mended_scene(&stacked("Support, Backup, Network and Logging rose", &[]));
     s.unwrap_or_else(|e| panic!("four named: {e}"));
     assert_eq!(
         series_sums(&mended),
         [
             ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
             ("Network".into(), 18.0),
             ("Backup".into(), 12.0),
             ("Logging".into(), 27.0),
-            ("Other".into(), 3.0 * f64::from(40 + 18 + 25)),
+            ("Other".into(), 3.0 * f64::from(25 + 18)),
         ]
     );
     assert_eq!(
         mended.notes,
         [format!(
             "Form stacked-bar tells at most {} series apart, so Tiles kept the named series and \
-             summed the other 3 as one series, \"Other\".",
+             the 1 largest besides and summed the other 2 as one series, \"Other\".",
             pal.series
         )]
     );
-    // Five services named, more than a stacked bar keeps beside Other:
+    // Six services named, more than a stacked bar keeps beside Other:
     // refused, nothing grouped and nothing noted.
     let (mended, s) = mended_scene(&stacked(
-        "Support, Backup, Network, Logging and Storage all rose",
+        "Support, Compute, Backup, Network, Logging and Storage all rose",
         &[],
     ));
     assert!(s.is_err(), "the named services cannot all be told apart");
@@ -4661,7 +5284,7 @@ fn crowded_series_keep_every_series_the_title_names() {
 #[test]
 fn a_highlighted_period_keeps_the_series_the_title_names() {
     let limit = engine().tokens().palette(Theme::default()).series;
-    let rows: Vec<serde_json::Value> = (0..6)
+    let rows: Vec<serde_json::Value> = (0..7)
         .flat_map(|i| {
             ["W1", "W2", "W3"]
                 .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
@@ -4681,7 +5304,7 @@ fn a_highlighted_period_keeps_the_series_the_title_names() {
         assert_eq!(names.len(), limit, "{form}: {names:?}");
         assert_eq!(
             names,
-            ["job0", "job2", "job3", "job4", "job5"],
+            ["job0", "job2", "job3", "job4", "job5", "job6"],
             "{form}: job0, the smallest, is kept and job1 left out"
         );
         assert_eq!(mended.highlight, ["W3"], "{form}");
@@ -4736,11 +5359,21 @@ fn two_highlighted_crowded_series_draw_alike_in_any_row_order() {
     assert_eq!(late, early);
     assert_eq!(late.0, ["Compute"]);
     let names: Vec<&str> = late.1.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["Compute", "Database", "Other", "Storage"]);
     assert_eq!(
-        late.1[2].1,
-        3.0 * f64::from(1 + 6 + 4 + 9),
-        "Other is Support, Network, Backup and Logging"
+        names,
+        [
+            "Compute", "Database", "Logging", "Network", "Other", "Storage"
+        ]
+    );
+    let other = late
+        .1
+        .iter()
+        .find(|(n, _)| n == "Other")
+        .expect("Other is drawn");
+    assert_eq!(
+        other.1,
+        3.0 * f64::from(1 + 4),
+        "Other is Support and Backup"
     );
 }
 
@@ -4759,6 +5392,8 @@ fn crowded_series_never_reorder_the_periods() {
         ("Database", 25, 0),
         ("Network", 2, 0),
         ("Storage", 18, 0),
+        ("Backup", 4, 0),
+        ("Logging", 9, 0),
     ] {
         for m in &months[from..] {
             rows.push(serde_json::json!({"month": m, "service": s, "k": k}));
@@ -4779,10 +5414,10 @@ fn crowded_series_never_reorder_the_periods() {
     let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
     assert!(names.contains(&"Other".to_string()), "{names:?}");
     assert!(!names.iter().any(|n| n == "Analytics" || n == "Network"));
-    // Six lines whose first, the smallest, alone opens on W1 before the
+    // Seven lines whose first, the smallest, alone opens on W1 before the
     // next starts at W2.
     let mut rows: Vec<serde_json::Value> = Vec::new();
-    for i in 0..6 {
+    for i in 0..7 {
         let weeks: &[&str] = if i == 1 {
             &["W2", "W3"]
         } else {
@@ -4797,7 +5432,7 @@ fn crowded_series_never_reorder_the_periods() {
         &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
         &rows,
     );
-    v["title"] = "Six build jobs by week".into();
+    v["title"] = "Seven build jobs by week".into();
     let (mended, s) = mended_scene(&v);
     assert!(s.is_err(), "the kept lines would open on W2");
     assert!(mended.notes.is_empty(), "{:?}", mended.notes);
@@ -4838,11 +5473,11 @@ fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_cou
 }
 
 #[test]
-fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
-    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+fn adr239_unnamed_stacks_and_groups_beside_a_named_series_take_the_slots_after_the_accent() {
+    let limit = engine().tokens().palette(Theme::default()).series;
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     for form in ["grouped-bar", "stacked-bar"] {
-        let mut v = intent(form, &fields, &series_rows(neutrals + 1));
+        let mut v = intent(form, &fields, &series_rows(limit));
         v["highlight"] = serde_json::json!(["S0"]);
         let s = scene_of(&v).unwrap_or_else(|e| panic!("{form}: {e}"));
         let mut unnamed: Vec<Emphasis> = s
@@ -4853,20 +5488,19 @@ fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
         unnamed.sort_by_key(|e| format!("{e:?}"));
         unnamed.dedup();
         assert_eq!(
-            unnamed.len(),
-            neutrals,
-            "{form}: each unnamed series has its own neutral"
+            unnamed,
+            (1..limit).map(Emphasis::Series).collect::<Vec<_>>(),
+            "{form}: each unnamed series has its own slot after the accent"
         );
-        let mut v = intent(form, &fields, &series_rows(neutrals + 2));
+        let mut v = intent(form, &fields, &series_rows(limit + 1));
         v["highlight"] = serde_json::json!(["S0"]);
         assert_eq!(
             scene_of(&v).unwrap_err().to_string(),
             format!(
-                "fields.series: {} series outside the highlight, at most {neutrals} can be told \
-                 apart; keep the top {} beside the highlight and group the rest as Other, or \
-                 pick another form",
-                neutrals + 1,
-                neutrals - 1
+                "fields.series: {} distinct values, at most {limit} can be told apart; keep the \
+                 top {} and group the rest as Other, or pick another form",
+                limit + 1,
+                limit - 1
             ),
             "{form}"
         );
@@ -4875,9 +5509,9 @@ fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
 
 #[test]
 fn the_advice_beside_a_named_line_draws_when_followed() {
-    // Beside a bar-line's named line every series, Other too, takes a
-    // neutral, so keeping the top the refusal names plus Other must draw.
-    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+    // A bar-line's line always takes one slot after its columns, so keeping
+    // the top the refusal names must draw.
+    let most = engine().tokens().palette(Theme::default()).series - 1;
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
     let with_line = |n: usize| {
         let mut rows = series_rows(n);
@@ -4888,7 +5522,7 @@ fn the_advice_beside_a_named_line_draws_when_followed() {
         v["highlight"] = serde_json::json!(["r"]);
         v
     };
-    let err = scene_of(&with_line(neutrals + 1)).unwrap_err().to_string();
+    let err = scene_of(&with_line(most + 1)).unwrap_err().to_string();
     let top: usize = err
         .split("keep the top ")
         .nth(1)
@@ -7255,6 +7889,7 @@ fn m12_shares_stack_to_the_plot_width_with_their_shares_inside() {
             assert!((seam - 1.5).abs() < 0.01, "M12: a 1.5 px seam, {seam}");
         }
     }
+    let pal = engine().tokens().palette(s.theme).clone();
     let marks: Vec<&Item> = s.marks().collect();
     for v in s.part(Part::Value) {
         let Shape::Text { x, y, .. } = &v.shape else {
@@ -7267,14 +7902,16 @@ fn m12_shares_stack_to_the_plot_width_with_their_shares_inside() {
                 r.left < *x && *x < r.right && r.top < *y - 3.0 && *y - 3.0 < r.bottom
             })
             .expect("M12: each share sits inside its segment");
-        let want = if home.highlighted {
+        let on_card = matches!(home.emphasis, Emphasis::Accent | Emphasis::Bad)
+            || home.color.contrast(pal.card) > home.color.contrast(pal.ink);
+        let want = if on_card {
             Emphasis::Card
         } else {
             Emphasis::Ink
         };
         assert_eq!(
             v.emphasis, want,
-            "M12: card type on the accent, ink on grey"
+            "M12, ADR-239: whichever of card or ink reads stronger on the series colour"
         );
     }
     // Other's 4 to 6% go unwritten.
@@ -10069,11 +10706,14 @@ fn k1_a_highlight_the_title_does_not_name_is_dropped() {
              highlight; highlight only the items a title's claim names."
         ]
     );
-    assert!(
-        s.marks()
-            .all(|m| m.emphasis == Emphasis::Accent && !m.highlighted),
-        "K1/K3: every column in the accent"
-    );
+    for (k, m) in s.marks().enumerate() {
+        assert_eq!(
+            m.emphasis,
+            Emphasis::Series(k),
+            "K1, ADR-239: each column takes its own category colour"
+        );
+        assert!(!m.highlighted, "K1: no column is named");
+    }
     let (i, s) = titled("Signups by region", &["North", "East"], true);
     assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
     assert_eq!(i.notes.len(), 1, "{:?}", i.notes);
@@ -13555,7 +14195,7 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
     // takes a colour no column takes; one more would wrap it onto the first
     // column's, so that card is refused (the refusals are pinned in
     // `m22_too_many_listed_measures_are_refused_under_fields_y_as_sent`).
-    for (n, named) in [(4, None), (3, Some("M2"))] {
+    for (n, named) in [(5, None), (5, Some("M2"))] {
         let s = listed_measures(&e, "bar-line", n, named).unwrap();
         let line = s
             .marks()
@@ -13810,12 +14450,12 @@ fn m22_one_column_per_category_takes_the_highlight_as_a_column_chart() {
     assert_eq!(
         columns,
         [
-            Emphasis::Grey,
-            Emphasis::Grey,
+            Emphasis::Series(1),
+            Emphasis::Series(1),
             Emphasis::Bad,
-            Emphasis::Grey
+            Emphasis::Series(1)
         ],
-        "K1, K2: the named week in red, the rest grey"
+        "ADR-239, K2: the named week in red, the rest slot 2"
     );
     let named_point = s
         .marks()
@@ -14519,11 +15159,12 @@ fn m22_combo_chart_on_a_120_column_terminal() {
 }
 
 #[test]
-fn m22_combo_chart_highlight_accents_named_month_and_keeps_line_series_colour() {
+fn m22_combo_chart_highlight_keeps_column_colours_and_line_series_colour() {
     let e = engine();
-    // Highlight keeps the grouped-bar rule (other months grey, named month in
-    // series colours), and the named point + its value take the accent while
-    // the rest of the line keeps its third series colour.
+    // Highlight keeps the grouped-bar rule (ADR-239: every column keeps its
+    // series colour, the named month's columns stay highlighted), and the
+    // named point + its value take the accent while the rest of the line
+    // keeps its third series colour.
     let mut hl = fixture("bar-line-combo");
     hl["highlight"] = serde_json::json!(["2026-10"]);
     let hl_scene = e
@@ -14535,6 +15176,7 @@ fn m22_combo_chart_highlight_accents_named_month_and_keeps_line_series_colour() 
             },
         )
         .unwrap();
+    let pal = e.tokens().palette(hl_scene.theme).clone();
     let grey_cols = hl_scene
         .marks()
         .filter(|m| matches!(m.shape, Shape::Rect { .. }) && m.emphasis == Emphasis::Grey)
@@ -14545,9 +15187,24 @@ fn m22_combo_chart_highlight_accents_named_month_and_keeps_line_series_colour() 
         .count();
     assert_eq!(
         (grey_cols, named_cols),
-        (22, 2),
-        "highlight: 11 months grey, October's 2 columns highlighted"
+        (0, 2),
+        "ADR-239: no column is grey, October's 2 columns highlighted"
     );
+    let parsed = tiles_intent::parse(&hl.to_string()).unwrap();
+    let sc = parsed.column("series").expect("the wide card has series");
+    for m in hl_scene
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+    {
+        let row = m.datum.expect("a column marks its row");
+        let measure = parsed.table.rows[row][sc].label();
+        let slot = usize::from(measure == "orders");
+        assert_eq!(
+            (m.emphasis, m.color),
+            (Emphasis::Series(slot), pal.categorical[slot]),
+            "ADR-239: {measure} keeps its series colour"
+        );
+    }
     let accent_pts = hl_scene
         .marks()
         .filter(|m| matches!(m.shape, Shape::Circle { .. }) && m.emphasis == Emphasis::Accent)
@@ -15097,50 +15754,45 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         "slope",
         "bump",
     ] {
-        listed_measures(&e, form, 5, None).unwrap_or_else(|err| panic!("{form}: {err}"));
+        listed_measures(&e, form, 6, None).unwrap_or_else(|err| panic!("{form}: {err}"));
         assert_eq!(
-            listed_measures(&e, form, 6, None).unwrap_err(),
-            "fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 \
+            listed_measures(&e, form, 7, None).unwrap_err(),
+            "fields.y: lists 7 measure columns, at most 6 can be told apart; keep at most 6 \
              measure columns in the list, or pick another form",
             "{form}"
         );
     }
-    // Beside a highlighted measure, columns take three neutrals: 4 in all.
+    // A highlight no longer changes the count: every series takes the
+    // categorical slots, so six still draw and seven are refused.
     for form in ["grouped-bar", "stacked-bar", "stacked-100-bar"] {
-        listed_measures(&e, form, 4, Some("M2")).unwrap_or_else(|err| panic!("{form}: {err}"));
+        listed_measures(&e, form, 6, Some("M2")).unwrap_or_else(|err| panic!("{form}: {err}"));
         assert_eq!(
-            listed_measures(&e, form, 5, Some("M2")).unwrap_err(),
-            "fields.y: lists 5 measure columns, at most 4 can be told apart beside a highlight; \
-             keep at most 4 measure columns in the list, the highlighted one among them, or \
-             pick another form",
+            listed_measures(&e, form, 7, Some("M2")).unwrap_err(),
+            "fields.y: lists 7 measure columns, at most 6 can be told apart; keep at most 6 \
+             measure columns in the list, or pick another form",
             "{form}"
         );
     }
-    // Bar-line's line takes the next colour after its columns' (ADR-159), so
-    // its columns tell one fewer apart: 4, and 3 beside a highlight.
-    listed_measures(&e, "bar-line", 4, None).unwrap();
+    // Bar-line's line always takes one slot after its columns (ADR-239), so
+    // its columns tell one fewer apart: 5, beside a highlight or not.
+    listed_measures(&e, "bar-line", 5, None).unwrap();
     assert_eq!(
-        listed_measures(&e, "bar-line", 5, None).unwrap_err(),
-        "fields.y: lists 5 measure columns, at most 4 can be told apart; keep at most 4 \
+        listed_measures(&e, "bar-line", 6, None).unwrap_err(),
+        "fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 \
          measure columns in the list, or pick another form"
     );
-    listed_measures(&e, "bar-line", 3, Some("M2")).unwrap();
+    listed_measures(&e, "bar-line", 5, Some("M2")).unwrap();
     assert_eq!(
-        listed_measures(&e, "bar-line", 4, Some("M2")).unwrap_err(),
-        "fields.y: lists 4 measure columns, at most 3 can be told apart beside a highlight; \
-         keep at most 3 measure columns in the list, the highlighted one among them, or \
-         pick another form"
+        listed_measures(&e, "bar-line", 6, Some("M2")).unwrap_err(),
+        "fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 \
+         measure columns in the list, or pick another form"
     );
     // The schema says these limits from tiles-intent: every theme keeps them.
     for pal in e.tokens().themes.all() {
         assert_eq!(pal.series, tiles_intent::MEASURES_TOLD_APART);
-        assert_eq!(
-            pal.neutrals.len() + 1,
-            tiles_intent::MEASURES_TOLD_APART - 1
-        );
     }
     // Lines beside a highlighted line share the last context grey, and small
-    // multiples part measures by panel, so neither stops at 5.
+    // multiples part measures by panel, so neither stops at 6.
     listed_measures(&e, "multi-line", 8, Some("M2")).unwrap();
     listed_measures(&e, "small-multiples", tiles_intent::MAX_Y_MEASURES, None).unwrap();
     // A list past the most any form draws is refused as it is read.
@@ -15183,12 +15835,12 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         .unwrap_err()
         .to_string();
     assert!(
-        err.starts_with("fields.y: lists 7 measure columns, at most 4 can be told apart"),
+        err.starts_with("fields.y: lists 7 measure columns, at most 5 can be told apart"),
         "{err}"
     );
 
     // A long card keeps its own key: it sent fields.series.
-    let rows: Vec<serde_json::Value> = (1..=6)
+    let rows: Vec<serde_json::Value> = (1..=7)
         .map(|i| serde_json::json!({"month": "Jan", "kind": format!("K{i}"), "n": i}))
         .collect();
     let long = serde_json::json!({
@@ -15202,7 +15854,7 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         .scene(&intent, &Options::default())
         .unwrap_err()
         .to_string();
-    assert!(err.starts_with("fields.series: 6 distinct values"), "{err}");
+    assert!(err.starts_with("fields.series: 7 distinct values"), "{err}");
 }
 
 /// A month's line value from its index.

@@ -203,8 +203,8 @@ const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
     ("tokens.json", "obsidian", &[2, 3, 4, 5]),
     ("tokens.json", "light", &[2, 3, 4, 5]),
     ("tokens.json", "dark", &[2, 3, 4, 5]),
-    ("plain/tokens.json", "dark", &[3, 4]),
-    ("plain/tokens.json", "light", &[3, 4]),
+    ("plain/tokens.json", "dark", &[3, 4, 6]),
+    ("plain/tokens.json", "light", &[3, 4, 6]),
 ];
 
 /// ADR-047: a replaced slot stays apart from the two slots beside it for
