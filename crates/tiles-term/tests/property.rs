@@ -91,6 +91,9 @@ fn random_text_through_every_path_comes_out_plain() {
         for l in fallback::summary(&s, &values, &text(&mut rng, 40)) {
             assert!(plain(&l), "seed {seed}: summary {l:?}");
         }
+        let place = text(&mut rng, 40);
+        let drawn = fallback::line(&s, &place);
+        assert!(plain(&drawn), "seed {seed}: line {drawn:?}");
         let rows = u16::try_from(rng.below(120)).unwrap();
         let cols = rng.below(300);
         for l in block::lines("a1b2c3", rows, &s, cols) {

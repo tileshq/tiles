@@ -1,11 +1,24 @@
-//! What a terminal without inline images shows for a card: the title, the
-//! values on the card, and where the PNG was saved (ADR-004). Every line goes
-//! through the one sanitizer.
+//! What a terminal without inline images shows for a card: on the text route
+//! one line, its title and where it is (ADR-244). `summary` is the card's
+//! title, values and PNG line as the chart result lists them for the model.
+//! Every line goes through the one sanitizer.
 
 /// Most value lines shown before the rest are counted.
 pub const MAX_VALUE_LINES: usize = 12;
 
-/// The text summary of a card, line by line.
+/// A card on the text route, one line: its title and where the card is,
+/// with no value and no file path (ADR-244).
+#[must_use]
+pub fn line(title: &str, place: &str) -> String {
+    format!(
+        "▍ {} · {}",
+        crate::sanitize::line(title, 90),
+        crate::sanitize::line(place, 90)
+    )
+}
+
+/// The card's title, values and PNG line as the chart result lists them for
+/// the model; the text drawn on the text route is [`line`]'s.
 #[must_use]
 pub fn summary(title: &str, values: &[String], png: &str) -> Vec<String> {
     let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
@@ -54,33 +67,25 @@ pub fn wrapped(line: &str, cols: usize) -> Vec<String> {
     out
 }
 
-/// A card's `text`, its last line where its picture was saved, as the rows
-/// of a block `cols` columns wide: each line [`wrapped`], and of more than
-/// [`MAX_TEXT_LINES`] rows the first, a count of those left out, and the
-/// picture's.
+/// A card's `text` as the rows of a block `cols` columns wide: every line
+/// [`wrapped`], and of more than [`MAX_TEXT_LINES`] rows the first
+/// [`MAX_TEXT_LINES`] less one, then a count of those left out.
 #[must_use]
 pub fn block(text: &[String], cols: usize) -> Vec<String> {
-    let Some((png, body)) = text.split_last() else {
-        return Vec::new();
-    };
-    let mut png = wrapped(png, cols);
-    png.truncate(MAX_TEXT_LINES / 2);
-    let mut out: Vec<String> = body.iter().flat_map(|l| wrapped(l, cols)).collect();
-    let room = MAX_TEXT_LINES - png.len();
-    if out.len() > room {
-        let more = out.len() - (room - 1);
-        out.truncate(room - 1);
+    let mut out: Vec<String> = text.iter().flat_map(|l| wrapped(l, cols)).collect();
+    if out.len() > MAX_TEXT_LINES {
+        let left_out = out.len() - (MAX_TEXT_LINES - 1);
+        out.truncate(MAX_TEXT_LINES - 1);
         // As wide as a row at most, as every other row is.
-        let left_out = format!("  … {more} more lines");
-        out.push(left_out.chars().take(cols.max(1)).collect());
+        let more = format!("  … {left_out} more lines");
+        out.push(more.chars().take(cols.max(1)).collect());
     }
-    out.extend(png);
     out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, block, summary, wrapped};
+    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, block, line, summary, wrapped};
 
     #[test]
     fn a_line_that_fits_is_itself_and_a_longer_one_goes_on_whole() {
@@ -112,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn a_block_is_every_line_wrapped_and_never_loses_the_pictures_path() {
+    fn a_block_is_every_line_wrapped_and_at_most_its_most_rows() {
         let text: Vec<String> = ["▍ Signups", "  W1: 120", "  PNG: /c/cards/a1b2c3.png"]
             .map(String::from)
             .to_vec();
@@ -127,12 +132,11 @@ mod tests {
             ]
         );
         assert_eq!(block(&[], 40), Vec::<String>::new());
-        let mut long: Vec<String> = (0..200).map(|n| format!("  W{n}: {n}")).collect();
-        long.push("  PNG: /c/cards/a1b2c3.png".into());
+        let long: Vec<String> = (0..200).map(|n| format!("  W{n}: {n}")).collect();
         let rows = block(&long, 40);
         assert_eq!(rows.len(), MAX_TEXT_LINES);
-        assert_eq!(rows[MAX_TEXT_LINES - 2], "  … 138 more lines");
-        assert_eq!(rows[MAX_TEXT_LINES - 1], "  PNG: /c/cards/a1b2c3.png");
+        assert_eq!(rows[MAX_TEXT_LINES - 1], "  … 137 more lines");
+        assert_eq!(rows[MAX_TEXT_LINES - 2], "  W62: 62");
         assert_eq!(rows[MAX_TEXT_LINES - 3], "  W61: 61");
         // No row is wider than the block, the count of those left out
         // included.
@@ -140,23 +144,38 @@ mod tests {
         assert!(narrow.iter().all(|r| r.chars().count() <= 10), "{narrow:?}");
     }
 
-    /// SAI-517, seen in OpenCode in herdr in Rex: a chart drawn as text in
+    /// SAI-517, seen in `OpenCode` in herdr in Rex: a chart drawn as text in
     /// its block's place printed its title, 12 value rows, `… 6 more` and
     /// its picture's path in the cache, and the reply then gave the numbers
     /// again. On the text route a chart is one short plain line: its title
     /// and where the card is, with no value and no file path.
     #[test]
     fn a_chart_on_the_text_route_is_one_line_with_no_values_and_no_path() {
-        let values: Vec<String> = (1..=18)
-            .map(|w| format!("week: W{w} · signups: {}", 400 + w))
-            .collect();
-        let png = "/Users/someone/Library/Caches/tiles/cards/a1b2c3.png";
-        let rows = block(&summary("Signups dipped in W3", &values, png), 100);
+        let rows = block(
+            &[line(
+                "Signups dipped in W3",
+                "in the Tiles window beside this terminal",
+            )],
+            100,
+        );
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert!(rows[0].starts_with("▍ Signups dipped in W3"), "{rows:?}");
         for row in &rows {
             for drawn in ["signups: ", "more", "PNG", "/", ".png"] {
                 assert!(!row.contains(drawn), "{drawn:?} in {rows:?}");
+            }
+        }
+        let narrow = block(
+            &[line(
+                "Signups dipped in W3",
+                "in the Tiles window beside this terminal",
+            )],
+            20,
+        );
+        assert!(narrow.iter().all(|r| r.chars().count() <= 20), "{narrow:?}");
+        for row in &narrow {
+            for drawn in ["/", "PNG"] {
+                assert!(!row.contains(drawn), "{drawn:?} in {narrow:?}");
             }
         }
     }
