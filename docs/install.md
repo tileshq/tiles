@@ -69,7 +69,7 @@ It renames the old copy and never deletes it; delete `tiles-0.1.2-old` yourself 
 
 ## `install.sh`: no administrator, or a script
 
-`install.sh` installs `tiles` to `~/.local/bin`. When that folder is not on your `PATH` and your `$SHELL` is zsh, bash or fish, it says so in one line, `PATH (~/.local/bin is not on PATH yet; tiles setup below adds it)`, and the `tiles setup --auto` it runs next adds it; for another shell it says to add the folder in your shell's startup file. It needs only `curl` and the `ssh-keygen` every Mac ships: it finds the latest release, downloads the tarball for this Mac's architecture, `SHA256SUMS` and `SHA256SUMS.sig` over HTTPS, checks the signature against the release key it pins, and then checks the tarball against `SHA256SUMS`. Each download gives up when it has not connected in 10 seconds, when it has moved less than 1 KB a second for 30 seconds, or when it has taken longer in all than 30 minutes for the tarball or 2 minutes for anything else, so a stalled connection ends the script with a line that says what it could not read or download. Download `install.sh` from the latest release, check it as [below](#checking-a-download-by-hand), then:
+`install.sh` installs `tiles` to `~/.local/bin`. When that folder is not on your `PATH` and your `$SHELL` is zsh, bash or fish, it says so in one line, `PATH (~/.local/bin is not on PATH yet; tiles setup below adds it)`, and the `tiles setup --auto` it runs next adds it; for another shell it says to add the folder in your shell's startup file. It needs only `curl` and the `ssh-keygen` every Mac ships: it finds the latest release, downloads the tarball for this Mac's architecture, `SHA256SUMS` and `SHA256SUMS.sig` over HTTPS, checks the signature against the release key it pins, and then checks the tarball against `SHA256SUMS`. Each download gives up when it has not connected in 10 seconds or has moved less than 1 KB a second for 30 seconds, and the small files (the release list, the latest release's tag, `SHA256SUMS` and its signature) also when they take longer than 2 minutes in all, so a stalled connection ends the script with a line that says what it could not read or download; the tarball has no total limit, so a slow but steady link finishes it. Download `install.sh` from the latest release, check it as [below](#checking-a-download-by-hand), then:
 
 ```sh
 sh install.sh
@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-6b3d84a94833a402af56281d88e74bf8515b998d28b0fa0558f83a68feb99904
+2804f1f6c2cfbe7a9362726e21778dc5bc6480b68e9f5e702c0224c7bc9107f6
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.

@@ -63,15 +63,15 @@ repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 # The longest curl may take to connect, in seconds, as tiles update's
 # CONNECT_SECS: offline, a read fails then rather than at curl's own limit.
 connect_secs=10
-# The longest any read but the archive's may take in all, in seconds: the
-# release list, the latest release's redirect, SHA256SUMS and its signature.
+# The longest a small read may take in all, in seconds: the release list,
+# the latest release's redirect, SHA256SUMS and its signature. Each is a few
+# KB, so one that takes longer is a server trickling it, not a slow link.
+# The archive has no such limit.
 meta_secs=120
-# The longest the archive's download may take in all, in seconds: tens of
-# megabytes, over a slow link too.
-archive_secs=1800
 # A transfer slower than slow_bytes a second for slow_secs seconds stops,
 # as tiles update's SLOW_BYTES and SLOW_SECS: one that has stalled fails
-# then rather than at its time limit.
+# then. The archive relies on this alone, so a slow but steady link
+# finishes it.
 slow_bytes=1024
 slow_secs=30
 # Most requests the read of the latest release makes: one, and one more for
@@ -465,9 +465,9 @@ if [ -n "${TILES_ARCHIVE:-}" ]; then
 else
   command -v curl >/dev/null || { echo "tiles: curl is not installed; download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2; exit 1; }
   # HTTPS only, failing on an HTTP error rather than saving its page, or
-  # past <seconds> in all.
-  fetch() { # <url> <file> <seconds>
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$3" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
+  # past [seconds] in all when they are given.
+  fetch() { # <url> <file> [seconds]
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" ${3:+--max-time "$3"} --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
       echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
@@ -482,7 +482,7 @@ else
   fi
   tag="$(checked_tag "$tag")"
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
-  fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz" "$archive_secs"
+  fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS" "$meta_secs"
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
     echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
