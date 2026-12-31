@@ -1,0 +1,5 @@
+{"v": 1, "form": "bar", "title": "Signups peaked at 260 in W6", "subtitle": "Weekly signups, W1 to W6",
+ "claim": {"kind": "trend", "tone": "good"},
+ "fields": {"x": "week", "y": "signups"},
+ "data": {"rows": [{"week": "W1", "signups": 120}, {"week": "W2", "signups": 180}, {"week": "W3", "signups": 150},
+                   {"week": "W4", "signups": 240}, {"week": "W5", "signups": 210}, {"week": "W6", "signups": 260}]}}
