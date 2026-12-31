@@ -67,10 +67,10 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// frame the clock alone brings at the hold's end moves it to where the agent
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over. Still open where
-/// the agent types a row on its old screen [`REDRAW`] or more after the
-/// resize and then draws its screen for the new size: Pi's box at the foot,
-/// a row shorter.
-/// Token: `tpbt1_VFBCVAEBT2n6rFnjCZsFAAAkAAcAAwAAAwABAgAABAABIQAABAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAACEAAAIABAAABQMAAQMBAgMEAQAAAAcABAADAAIGAAEDAMgBsQkAAwAABAMAAgMCAgAABgcAAQDZBAABAAABABiVmh4`
+/// the window grows twice while Pi types a block, Pi never drawing its
+/// screen for the new size: the box moves at the hold's end, the clock
+/// alone on.
+/// Token: `tpbt1_VFBCVAEBGusfurlq674KAAAkAAcAAwAAAwABAgAABAAAIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAMEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAG-tAgABIQAAAgAEAAAFAwABAwECAwQBAAAABwADAgMAAQMAtgGxCQADAAADAwABAwECAAAABwAEAAMAAwYAAAMAjwKtAgADAAAEAwACAwICAAADBwACAQMAdLEJAAIAAAIDAAIAAAAHAAQBAwAQEgAAAwA6rQIAAwAABAMAAgMCAgAAAgcABQADAAADAFKtAgADIQAAAgAEAAAFAwABAwECAwQBAAADBwACAgMAuAiVIwACAAACAwACAFcFO6g`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1770,6 +1770,42 @@ mod tests {
         let shot = s.shot.as_ref().expect("a frame");
         assert!(shot.held, "held");
         assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+    }
+
+    /// Pi's box at the foot, a block begun, the window a row shorter, a row
+    /// typed on Pi's old screen [`REDRAW`] after it, then Pi's screen drawn
+    /// for the new size: the hold lays the box out where Pi has it, once,
+    /// and its stall moves no box. The tear model masked this as
+    /// [`HELD_AFTER_RESIZE`]: the row on the old screen ended the window in
+    /// which the hold takes the agent's drawing, and the box showed laid out
+    /// from the old size until the hold ended.
+    #[test]
+    fn a_redraw_after_a_row_on_the_old_screen_lays_a_box_at_the_foot_out_once() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 17,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 1 },
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 16,
+                cols: 58,
+                word: true,
+            },
+            ScreenAction::Type { ms: 500, chars: 3 },
+            ScreenAction::Redraw { ms: 0 },
+        ]);
+        let shot = s.shot.clone().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+        s.act(&ScreenAction::Type { ms: 4000, chars: 1 })
+            .expect("the stall moves no box");
     }
 
     /// `OpenCode`'s box at the foot, its block's fence open, the window

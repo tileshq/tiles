@@ -3829,12 +3829,23 @@ impl Scene {
     /// the screen are not in it to make again: a place that would open blank
     /// over half of the view or more is given up as typed ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
+        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
+        let roomless = self.room.is_none();
         let Some(still) = self.still.as_mut() else {
             return;
         };
         let mark = (g.typed, g.half, g.text);
         let (drawing, alternate) = match still.drawing {
-            Drawing::Done => return,
+            // Past the drawing window, a box at the foot of the main screen
+            // that moves is the agent's drawing for a new size all the same:
+            // a row typed on its old screen first ends no window there. Not
+            // under the room a stopped block kept ([`Room`]).
+            Drawing::Done
+                if grid.alternate || !roomless || kept == Some(boxed(grid, g.to, edge)) =>
+            {
+                return;
+            }
+            Drawing::Done => (Drawing::Done, false),
             Drawing::Sized => (
                 Drawing::As(mark, now + REDRAW, grid.alternate),
                 grid.alternate,
@@ -3853,7 +3864,6 @@ impl Scene {
             return;
         }
         let made = without(grid, g, edge, None);
-        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
         if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
             self.before = Some(made);
             self.keys = None;
