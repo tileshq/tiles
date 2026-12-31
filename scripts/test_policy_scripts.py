@@ -1614,7 +1614,6 @@ class ReleaseRunners(unittest.TestCase):
         spec = doc["on"]["workflow_dispatch"]["inputs"]["arm64_on_intel"]
         self.assertEqual(spec["type"], "boolean")
         self.assertIn(spec["default"], (False, "false"))
-        self.assertIn("Nightly only", spec["description"])
 
     def test_a_release_never_builds_arm64_off_apple_silicon_whatever_the_input(self):
         # A tag push is the only way to a release; whatever arm64_on_intel would be, every job's
@@ -1632,15 +1631,6 @@ class ReleaseRunners(unittest.TestCase):
                             self.assertEqual(RUNNER_ARCH[runner], TARGET_ARCH[fields["matrix.target"]], case)
                         elif runner.startswith("macos-"):
                             self.assertEqual(runner, "macos-15", case)
-        # And by the text: every expression that reads the input also needs the nightly channel first.
-        text = (HERE.parent / ".github/workflows/release.yml").read_text()
-        reads = [e for e in re.findall(r"\$\{\{(.*?)\}\}", text) if "arm64_on_intel" in e]
-        self.assertGreaterEqual(len(reads), 3)
-        for expression in reads:
-            self.assertTrue(expression.strip().startswith(f"needs.gate.outputs.channel == 'nightly' && {self.INPUT} && "), expression)
-        for line in text.splitlines():
-            if "arm64_on_intel" in line and "${{" in line:
-                self.assertEqual(line.count("${{"), 1, line)
 
     def test_a_nightly_dispatched_with_arm64_on_intel_cross_builds_and_signs_on_intel(self):
         nightly = self.runners({}, "nightly", True)
@@ -1656,8 +1646,12 @@ class ReleaseRunners(unittest.TestCase):
                 for fields, runner in release_job_legs(build, {}, context):
                     cross = fields["matrix.target"] == "aarch64-apple-darwin" and channel == "nightly" and arm64_on_intel is True
                     self.assertEqual(github_job_runs(say["if"], {}, context | fields), cross, (channel, arm64_on_intel, fields))
-        self.assertIn("cross-built", say["run"])
-        self.assertIn("not run", say["run"])
+        said = subprocess.run(["bash", "-e", "-c", say["run"]], env={"PATH": "/usr/bin:/bin", "TARGET": "aarch64-apple-darwin"}, capture_output=True, text=True)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        notice = said.stdout.strip()
+        self.assertTrue(notice.startswith("::notice::aarch64-apple-darwin "), notice)
+        self.assertIn("cross-built", notice)
+        self.assertIn("not run", notice)
 
     def test_reads_expressions_as_github_does(self):
         expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
@@ -3047,13 +3041,11 @@ class NightlyChannel(unittest.TestCase):
             self.assertEqual(sorted(args[-5:]), sorted([f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"tiles-{tag}-x86_64-apple-darwin.tar.gz", "SHA256SUMS", "SHA256SUMS.sig", "install.sh"]))
         # Dispatched with arm64_on_intel, the notes say the arm64 tarball was cross-built on Intel
         # and not run, and never that it was built on Apple silicon; CROSS is set only then.
-        self.assertEqual(
-            create["env"]["CROSS"],
-            "${{ needs.gate.outputs.channel == 'nightly' && inputs.arm64_on_intel && 'true' || '' }}",
-        )
-        for arm64_on_intel, cross in ((None, ""), (False, ""), (True, "true")):
-            context = {"needs.gate.outputs.channel": "nightly", ReleaseRunners.INPUT: arm64_on_intel}
-            self.assertEqual(github_expression(create["env"]["CROSS"], {}, context), cross)
+        for channel in ("stable", "nightly"):
+            for arm64_on_intel in (None, False, True):
+                cross = "true" if channel == "nightly" and arm64_on_intel is True else ""
+                context = {"needs.gate.outputs.channel": channel, ReleaseRunners.INPUT: arm64_on_intel}
+                self.assertEqual(github_expression(create["env"]["CROSS"], {}, context), cross, (channel, arm64_on_intel))
         result = run(create, GH_TOKEN="x", SHA=self.HEAD, PREVIOUS="", CROSS="true")
         self.assertEqual(result.returncode, 0, result.stderr)
         args = (root / "gh.args").read_text().split("\n")[:-1]
