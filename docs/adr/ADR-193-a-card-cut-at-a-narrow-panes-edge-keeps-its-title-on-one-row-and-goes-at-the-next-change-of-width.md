@@ -1,6 +1,6 @@
 # ADR-193: A card cut at a narrow pane's edge keeps its title on one row and goes at the next change of width
 
-- Status: Accepted; amends [ADR-189](ADR-189-a-narrowing-that-rewraps-a-placeholder-card-deletes-its-picture.md)'s "Nothing is sent at a widening"
+- Status: Superseded by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): every session in a terminal is composed, on the terminal's alternate screen, so no card is drawn on the main screen; the painter whose edge-cut deletes this record set was removed with the older path in pull request 271. Was: Accepted; amended [ADR-189](ADR-189-a-narrowing-that-rewraps-a-placeholder-card-deletes-its-picture.md)'s "Nothing is sent at a widening"
 - Date: 2026-12-24
 - Decision: On the placeholder route's main screen, a block whose first row the terminal wrapped draws its card's first row on the last row the title goes on to, and a card drawn cut at the screen's right edge has its picture deleted at the next change of width
 

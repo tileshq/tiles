@@ -1,5 +1,6 @@
 //! What the person's terminal sends the wrapper, keys and the terminal's own
-//! answers mixed: `input::typed`, which takes the answers out of what was
+//! answers mixed: `typed` (`tiles_term::detect::typed` as the second round
+//! reads), which takes the answers out of what was
 //! read while Tiles waited for them, and `Input::take`, which carries every
 //! later read to the agent on the invisible screen. The input is compiled
 //! from `crates/tiles-cli/src/wrap/compose/input.rs` itself, so this fuzzes
@@ -37,7 +38,13 @@ mod wrap {
     }
 }
 
-use wrap::compose::input::{Input, typed};
+use wrap::compose::input::Input;
+
+/// What a read of the live stream keeps as keys: the second round's
+/// read of the terminal's answers ([`tiles_term::detect::typed`]).
+fn typed(read: &[u8]) -> Vec<u8> {
+    tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
+}
 
 /// Whole answers to what Tiles asks, each one that `typed` takes out.
 const ANSWERS: [&[u8]; 9] = [

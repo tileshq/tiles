@@ -26,9 +26,9 @@ Record the Warp window (Cmd-Shift-5) for both prompts. Ask "Chart our weekly sig
 
 What the recording shows ([invisible-screen.md](invisible-screen.md)):
 
-- The whole card appears at once and fades and floats in over about half a second, where its block starts. Where the block has room, no row of it appears a band at a time while the reply is typed under it. A card shows in its block's own place from the block's second row; one taller than the blank room under it stops at the agent's last typed row and rises with its scroll ([invisible-screen.md](invisible-screen.md#a-card-at-its-first-row)), and Claude Code's input rule pinned at the foot of the full screen is never cut.
-- Press Esc while a card's rows are being typed: within 1.5 s the card is cut to the rows typed and the Interrupted line and input box show under it.
-- Under a card with room above a floating footer (such as Pi's editor or Claude Code's input box near the top of a short session's screen, or OpenCode's status lines above its input box), while its block is typed, the harness's own lines are hidden, and they come back below the card once the block is done; a footer pinned at the foot of a full screen (at most two blank rows below it) stays visible under the card.
+- The whole card appears at once and fades and floats in over about half a second, at the conversation's end within half a second of its chart tool returning, before the model types its block; the block, typed, takes the card's place ([invisible-screen.md](invisible-screen.md#a-card-at-its-tools-return)). No row of it appears a band at a time, it never covers a line of text, and Claude Code's input rule pinned at the foot of the full screen is never cut.
+- Press Esc while a card's rows are being typed: the card stays whole where it stood, and the Interrupted line and input box show under it.
+- While a card's block is typed, the harness's own lines (Pi's editor, Claude Code's working lines and input box, OpenCode's status lines) stay visible under the card, never hidden or covered; they move down by the rows the card takes when it first shows.
 - No frame shows the card's place empty, and no frame shows another card's picture there, in either theme. Step the recording (`ffmpeg -ss <t> -frames:v 1`) across the card's arrival and across a scroll.
 - With a card settled, make the window three rows shorter and back: the card never blinks out, and it stays where its block stands once the harness draws again ([invisible-screen.md](invisible-screen.md)).
 - Run Claude Code, then Pi, then OpenCode in the same tab: when the later sessions' cards arrive, scroll up and check the earlier sessions' cards in the tab are unchanged.
@@ -53,6 +53,16 @@ TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run claude
 ```
 
 Ask for the signups chart above. When the card lands, a window titled with the card's title opens right of the Terminal window, at the card's size, dark for Obsidian. Terminal stays the active app: its title bar stays lit and the next keystroke lands in the harness. In the terminal the card is drawn as text in its block's place: its title, its values and where its picture was saved, a line a row, with no token text or fence line around it. The tool's result says `It is drawn as text in this terminal.`, and neither the result nor the reply tells you to run `tiles open <id>`. Ask for the mini dashboard: the dashboard replaces the chart in the same window, which keeps its top-left corner unless the wider card would run past the screen's edge, and then shifts back so the whole window stays on the screen. Close the window with its close button, ask for one more chart: it opens again. Quit the harness: the window closes. The trace has `window: opened with <id>`, `window: swapped in <id>`, `window: closed by the user` and `window: closed as tiles run ended` lines. With `TILES_WINDOW=off tiles run claude` no window opens, each card is still drawn as text in its block's place, and the tool's result names `tiles open <id>`, which the reply may pass on.
+
+## OpenCode inside herdr in Rex
+
+On the MacBook with Rex and herdr ([ADR-236](adr/ADR-236-pictures-pass-a-multiplexer-that-carries-kitty-graphics-to-a-terminal-its-variables-name.md)), in under two minutes:
+
+1. Open a Rex window, start `herdr`, and in its pane run `tiles doctor | head -3`. PASS: the `terminal:` line reads `rex inside herdr, route kitty-precut (REX_* left in the herdr pane)` and the next line reads `herdr: pictures pass through to rex`. No `pictures:` line follows.
+2. In the same pane run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run opencode` and ask for the signups chart above. PASS: the card enters inline in Rex, in its block's place in the reply, as in Rex alone; no window opens beside Rex; the trace has no `compose: as text` line and no `window: opened` line.
+3. Quit OpenCode and run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check`. PASS: its `trace:` line passes, naming the card whole.
+
+Then in Terminal.app, start `herdr` and run `tiles doctor | head -3` in its pane. PASS: the line under `terminal:` reads `herdr: charts open in the window beside the terminal, because the terminal herdr runs in shows no pictures`, and `tiles run opencode` there shows the chart in the window beside Terminal.app, as text in the pane.
 
 ## Pi in Ghostty and iTerm2
 
