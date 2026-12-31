@@ -1,0 +1,3 @@
+{"v": 1, "form": "bar", "title": "Churn peaked at 14 in W3", "subtitle": "Weekly churned accounts, W1 to W4, made-up example data",
+ "fields": {"x": "week", "y": "churned"},
+ "data": {"rows": [{"week": "W1", "churned": 12}, {"week": "W2", "churned": 9}, {"week": "W3", "churned": 14}, {"week": "W4", "churned": 11}]}}
