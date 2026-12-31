@@ -1952,18 +1952,24 @@ impl Scene {
             return held;
         }
         let edge = usize::from(edge.min(grid.cols));
-        let order = std::mem::take(&mut self.order);
-        let stays = self.stays.take();
+        let (order, stays) = (std::mem::take(&mut self.order), self.stays.take());
         self.hidden = None;
         self.settles = false;
         self.standing = false;
+        let back = self.up > 0 && grid.up == 0;
         self.up = u16::try_from(grid.up).unwrap_or(u16::MAX);
         self.keep_pace(now);
         self.entering
             .retain(|e| step_at(e.clock, now, e.times()).is_some());
         if grid.up > 0 {
             // The person reads above: nothing is typed in view, and the
-            // snapshot stays the live screen's.
+            // snapshot stays the live screen's. A hold a resize came in lets
+            // its snapshot go, to make it again from the agent's screen when
+            // the person is back.
+            if self.still.as_ref().is_some_and(|s| s.resized) {
+                self.before = None;
+                self.keys = None;
+            }
             self.locate(look);
             return self.live(now);
         }
@@ -1994,7 +2000,7 @@ impl Scene {
         self.turn_over(grid, look, now);
         let growing = self
             .growing(grid, look, edge)
-            .or_else(|| self.settling(grid, look, edge, now));
+            .or_else(|| self.settling(grid, look, edge, now, back));
         let mut revealed = self.reveal((grid, look, edge), growing.as_ref(), now);
         self.locate(look);
         self.ahead_over((grid, look, edge), growing.as_ref(), now);
@@ -2769,15 +2775,16 @@ impl Scene {
         look: &Look,
         edge: usize,
         now: Duration,
+        back: bool,
     ) -> Option<Growing> {
         let (quiet, most) = self.settle;
-        let still = self.still.as_mut().filter(|_| !most.is_zero())?;
+        let still = self.still.as_ref().filter(|_| !most.is_zero())?;
         let done = &self.done;
         let (i, b) = look.blocks.iter().enumerate().rev().find(|(_, b)| {
             let open = b.card.is_some() && b.ends() && !b.folded;
             open && (still.id == b.id || (still.id.is_empty() && !done.contains(&b.id)))
         })?;
-        let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
+        let resized = still.resized;
         let beside = |y: u16| {
             let row = look.rows.get(usize::from(y));
             matches!(row, Some(Row::Block(n) | Row::Fence(n)) if *n == i)
@@ -2790,6 +2797,16 @@ impl Scene {
         while beside(to) {
             to += 1;
         }
+        // The person is back from Tiles' own scroll: the block may have been
+        // typed whole while they read above, so make the snapshot again from
+        // the agent's screen for the settle before the card shows.
+        if resized && back && self.before.is_none() {
+            let space = Growing::space(from, to);
+            self.before = Some(without(grid, &space, edge, self.scrolled(&space)));
+            self.keys = None;
+        }
+        let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
+        let still = self.still.as_mut()?;
         // Down to the first line under it that was there before.
         let (own, then) = (Keys::of(grid, edge), Keys::of(before, edge));
         // That is below the conversation's last line in the snapshot.
