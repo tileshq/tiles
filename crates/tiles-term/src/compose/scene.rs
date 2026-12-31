@@ -884,11 +884,11 @@ struct Room {
     under: Option<(u16, u16, u64)>,
 }
 
-/// The agent's box a hold the clock ended showed on another row than the
-/// agent's own: its rows stay where the hold showed it.
+/// The agent's box a hold the clock ended showed higher than the agent has
+/// it: its rows stay where the hold showed it.
 #[derive(Debug)]
 struct Stays {
-    /// The screen row the hold showed the box's first row on.
+    /// The screen row the hold showed the box's first row on, over `foot`.
     pin: u16,
     /// The box's first row on the agent's grid at the hold's end.
     foot: u16,
@@ -987,7 +987,7 @@ pub struct Scene {
     stood: Stand,
     tail: Option<Tail>,
     room: Option<Room>,
-    /// The agent's box a hold the clock ended showed on another row.
+    /// The agent's box a hold the clock ended showed higher.
     stays: Option<Stays>,
     /// Cards whose block has not been seen.
     expected: VecDeque<CardId>,
@@ -1972,8 +1972,7 @@ impl Scene {
     }
 
     /// Keeps the agent's box on the row a hold the clock ended showed it on,
-    /// where the agent still has it on another row and the rows between them
-    /// are blank.
+    /// where the agent has it lower and the rows between them are blank.
     fn stay(&mut self, shown: Option<u16>, grid: &Grid, from: u16, edge: usize) {
         let Some(pin) = shown else {
             return;
@@ -1984,7 +1983,7 @@ impl Scene {
         // Only the agent's own input box: any other last text on its screen
         // shows where the agent has it once the screen is still.
         let input = region::input(grid).is_some_and(|(top, end)| top <= foot && foot <= end);
-        if foot != pin && input {
+        if pin < foot && input {
             self.stays = Some(Stays {
                 pin,
                 foot,
@@ -1994,10 +1993,10 @@ impl Scene {
         }
     }
 
-    /// The agent's grid with the box a hold the clock ended showed on another
-    /// row kept on that row ([`Stays`]): blank rows over it taken out, or put
-    /// in, and the page at the screen's foot. `None` once the agent has moved
-    /// its box, changed the text in it, or written on those blank rows.
+    /// The agent's grid with the box a hold the clock ended showed higher
+    /// kept on that row ([`Stays`]): the blank rows over it taken out, and
+    /// the page at the screen's foot. `None` once the agent has moved its
+    /// box, changed the text in it, or written on those blank rows.
     fn keep_stays(
         &mut self,
         kept: Option<Stays>,
@@ -2012,23 +2011,12 @@ impl Scene {
         {
             return None;
         }
-        let blank_at = |y: u16| blank(&grid.row(y)[..edge]);
-        let order: Vec<From> = if stays.pin < stays.foot && (stays.pin..stays.foot).all(blank_at) {
-            let mut order: Vec<From> = (0..stays.pin).map(From::Live).collect();
-            order.extend((stays.foot..grid.rows).map(From::Live));
-            order.extend((0..stays.foot - stays.pin).map(|_| From::Page));
-            order
-        } else if stays.pin > stays.foot
-            && stays.pin < grid.rows
-            && (grid.rows - (stays.pin - stays.foot)..grid.rows).all(blank_at)
-        {
-            let mut order: Vec<From> = (0..stays.foot).map(From::Live).collect();
-            order.extend((0..stays.pin - stays.foot).map(|_| From::Page));
-            order.extend((stays.foot..grid.rows - (stays.pin - stays.foot)).map(From::Live));
-            order
-        } else {
+        if !(stays.pin..stays.foot).all(|y| blank(&grid.row(y)[..edge])) {
             return None;
-        };
+        }
+        let mut order: Vec<From> = (0..stays.pin).map(From::Live).collect();
+        order.extend((stays.foot..grid.rows).map(From::Live));
+        order.extend((0..stays.foot - stays.pin).map(|_| From::Page));
         let shown = build(grid, grid, &order, edge);
         self.order = rows_of(&order);
         self.before = Some(shown.clone());
