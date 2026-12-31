@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decide which of CI's jobs a run may skip (ADR-064).
+"""Decide which of CI's jobs a run may skip (ADR-064, ADR-239).
 
-Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
+Writes four outputs to GITHUB_OUTPUT, each `true` or `false`:
 
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
@@ -13,6 +13,12 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
   skip-deep   fuzz, tear, formal and frame-model skip: every changed file is
               docs text or under adapters/, which no fuzz target, model test
               or proof reads, or the pull request is outside.
+  skip-macos  the macOS leg, `lint and test (macOS)`, skips on a pull request
+              (ADR-239): no changed file is one a macOS build or test can
+              read differently from Linux's (see reaches_macos). A push, the
+              daily run and a run by hand write `false` unless skip-build is
+              `true`, so main keeps its Apple-silicon verdict. Whenever
+              skip-build is `true`, this is too.
 
 A job skips only on the literal `true`. Any doubt writes `false`: an event
 other than a pull request or a push, a diff git cannot produce, an empty diff.
@@ -30,6 +36,7 @@ import json
 import os
 import subprocess
 import sys
+from typing import Callable
 
 # Text no CI job but policy reads. docs/install.md is not one: the rust job's
 # scripts/test_install.sh checks that it prints install.sh's key and SHA-256.
@@ -44,6 +51,31 @@ READ_BY_A_BUILD_JOB = frozenset({"docs/install.md"})
 # reads them.
 ADAPTERS_DIR = "adapters/"
 
+# What the macOS leg can see that Linux's jobs cannot (ADR-239): a file here,
+# or one whose path or text names macOS, runs the leg on a pull request.
+# tiles-cli and tiles-omni hold the macOS code (Keychain, windows, update,
+# displays); the installer and package tests run on macOS alone; a dependency,
+# toolchain or workflow change can build or run differently there; and every
+# script and fixture the macOS job could read is counted rather than sorted.
+MACOS_DIRS = (
+    "crates/tiles-cli/",
+    "crates/tiles-omni/",
+    "adapters/",
+    "fixtures/",
+    "scripts/",
+    ".github/",
+    ".cargo/",
+)
+MACOS_FILES = frozenset({"docs/install.md", "rust-toolchain.toml", "rust-toolchain", "deny.toml"})
+# A dependency file anywhere in the tree: each crate's manifest, the lock
+# files, a build script.
+MACOS_NAMES = frozenset({"Cargo.toml", "Cargo.lock", "build.rs"})
+# Words in a path or in a file's text that mark code or data that differs by
+# platform: a cfg on the operating system or vendor, the OS name read at run
+# time, and the names macOS goes by. Matched without case, so `MacOS`,
+# `target_os = "macos"` and `worst-case-macos/` all count.
+MACOS_WORDS = (b"macos", b"darwin", b"apple", b"target_os", b"target_vendor", b"consts::os")
+
 WRITE_ACCESS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FULL_CI_LABEL = "full-ci"
 NULL_SHA = "0" * 40
@@ -57,6 +89,39 @@ def is_docs_text(path: str) -> bool:
 
 def is_adapter(path: str) -> bool:
     return path.startswith(ADAPTERS_DIR)
+
+
+def reaches_macos(path: str, text: bytes | None) -> bool:
+    """Whether a changed file can make the macOS leg's result differ from Linux's.
+
+    `text` is the file's content before and after the pull request, both as
+    one, so code a pull request takes out counts as much as code it puts in;
+    None when git can show neither, which counts as reaching macOS.
+    """
+    if is_docs_text(path):
+        return False
+    if path.startswith(MACOS_DIRS) or path in MACOS_FILES or path.rsplit("/", 1)[-1] in MACOS_NAMES:
+        return True
+    if text is None:
+        return True
+    lowered = path.encode().lower(), text.lower()
+    return any(word in part for word in MACOS_WORDS for part in lowered)
+
+
+def macos_plan(event: str, changed: list[str] | None, read: Callable[[str], bytes | None]) -> tuple[bool, str]:
+    """Return skip-macos and the log line saying why (ADR-239).
+
+    Only a pull request's macOS leg skips, and only on a diff that lists
+    files, none of which reaches macOS. `read` gives a changed file's text.
+    """
+    if event != "pull_request":
+        return False, "The macOS leg runs: only a pull request's leg may skip."
+    if not changed:
+        return False, "The macOS leg runs: this run has no diff to read."
+    for path in changed:
+        if reaches_macos(path, read(path)):
+            return False, f"The macOS leg runs: {path} can build or test differently on macOS."
+    return True, f"The macOS leg skips: none of the {len(changed)} changed files can build or test differently on macOS."
 
 
 def is_outside(event: str, repo: str, head_repo: str, association: str, labels: list[str]) -> bool:
@@ -106,6 +171,20 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=60).stdout
 
 
+def file_text(path: str) -> bytes | None:
+    """A changed file's text in the merge commit and in main, its first
+    parent, one after the other; None when git has it in neither."""
+    found = []
+    for rev in ("HEAD", "HEAD^1"):
+        try:
+            found.append(
+                subprocess.run(["git", "show", f"{rev}:{path}"], check=True, capture_output=True, timeout=60).stdout
+            )
+        except (subprocess.SubprocessError, OSError):
+            continue
+    return b"\n".join(found) if found else None
+
+
 def changed_files(event: str, before: str) -> list[str] | None:
     """The paths a pull request's merge or a push changes, or None."""
     try:
@@ -132,7 +211,13 @@ def main() -> int:
     except (ValueError, TypeError):
         labels = []
     outside = is_outside(event, env.get("REPO", ""), env.get("HEAD_REPO", ""), env.get("AUTHOR_ASSOCIATION", ""), labels)
-    outputs, line = plan(outside, None if outside else changed_files(event, env.get("BEFORE", "")))
+    changed = None if outside else changed_files(event, env.get("BEFORE", ""))
+    outputs, line = plan(outside, changed)
+    if outputs["skip-build"]:
+        outputs["skip-macos"] = True
+    else:
+        outputs["skip-macos"], macos_line = macos_plan(event, changed, file_text)
+        line = f"{line} {macos_line}"
     print(line)
     if "GITHUB_OUTPUT" in env:
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

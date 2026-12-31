@@ -32,8 +32,10 @@ case "$fp" in
 esac
 ssh-keygen -q -t ed25519 -N '' -C tiles-release -f "$work/key" < /dev/null
 ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other" < /dev/null
+ssh-keygen -q -t ed25519 -N '' -C tiles-nightly -f "$work/nightly" < /dev/null
 installer="$work/install.sh"
-sed "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" "$here/install.sh" > "$installer"
+grep -q "^nightly_signing_key='.*'\$" "$here/install.sh" || { echo "FAIL: install.sh has no nightly_signing_key line"; exit 1; }
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key='$(cat "$work/nightly.pub")'|" "$here/install.sh" > "$installer"
 ! cmp -s "$here/install.sh" "$installer" || { echo "FAIL: the test key was not put in the copy"; exit 1; }
 sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
   rm -f "$1.sig"
@@ -174,6 +176,30 @@ stopped silent 'exit 0' "did not run and printed no version"
 stopped killed 'kill -9 $$' "did not run and printed no version"
 stopped removed 'rm -f "$0"; kill -9 $$' "was removed as soon as it was written"
 refused other-version 'echo "tiles 6.6.6 (intent schema 1)"' "printed version 6.6.6, not the release's 5.0.0"
+# A quarantine flag that stays on the new tiles, as when xattr -d fails on
+# it, installs nothing: the working tiles is left byte for byte, nothing is
+# left beside it, and the line every other failure prints says it was kept.
+real_xattr="$(command -v xattr)"
+qx="$work/qx"
+mkdir -p "$qx/fake" "$qx/bin"
+cat > "$qx/fake/xattr" <<XATTR
+#!/bin/sh
+for f; do :; done
+case "\$f" in
+  */.tiles.new.*) case " \$* " in *" -d "*) echo "xattr: [Errno 1] Operation not permitted: '\$f'" >&2; exit 1 ;; *) exit 0 ;; esac ;;
+esac
+exec "$real_xattr" "\$@"
+XATTR
+chmod +x "$qx/fake/xattr"
+printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$qx/bin/tiles"
+chmod +x "$qx/bin/tiles"
+cp -p "$qx/bin/tiles" "$qx/working"
+if PATH="$qx/fake:$PATH" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$qx/bin" sh "$installer" > "$qx/out.txt" 2>&1; then
+  cat "$qx/out.txt"; echo "FAIL: a new tiles that kept its quarantine flag was installed"; exit 1
+fi
+grep -q "^tiles: cannot remove the com.apple.quarantine flag from $qx/bin/\.tiles\.new\.[0-9]*; not installed\$" "$qx/out.txt" || { cat "$qx/out.txt"; echo "FAIL: a quarantine flag that stays is not named"; exit 1; }
+grep -qxF "tiles: $qx/bin/tiles is kept as it was" "$qx/out.txt" || { cat "$qx/out.txt"; echo "FAIL: a quarantine flag that stays: not said that the old tiles was kept"; exit 1; }
+cmp -s "$qx/working" "$qx/bin/tiles" && [ "$(ls -A "$qx/bin")" = tiles ] || { ls -la "$qx/bin"; echo "FAIL: a quarantine flag that stays: the working tiles was changed or a file was left"; exit 1; }
 
 # SHA256SUMS counts only with the release key's signature over it: one
 # rewritten for another archive under the old signature, one signed by another
@@ -238,9 +264,17 @@ while [ \$# -gt 0 ]; do
   esac
   shift
 done
+# A renamed repository's releases/latest redirects to the new one's.
+case "\$url" in */acme/renamed/releases/latest) printf '%s' https://github.com/acme/new/releases/latest; exit 0 ;; esac
 case "\$url" in */latest) [ -n "\$effective" ] && printf '%s' "\${url%/latest}/tag/v5.0.0"; exit 0 ;; esac
-[ -f "$work/release/\${url##*/}" ] || exit 22
-cp "$work/release/\${url##*/}" "\$out"
+# A file under a folder named for its tag is that release's; else the one
+# release's. With no -o, as for the release list, it prints the file.
+tag="\${url%/*}"
+tag="\${tag##*/}"
+file="$work/release/\$tag/\${url##*/}"
+[ -f "\$file" ] || file="$work/release/\${url##*/}"
+[ -f "\$file" ] || exit 22
+if [ -n "\$out" ]; then cp "\$file" "\$out"; else cat "\$file"; fi
 EOF
 chmod +x "$work/fakebin/curl"
 printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\nexit 1\n' "$work" > "$work/fakebin/gh"
@@ -249,7 +283,139 @@ PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin3" env -u TILES_RELEASES_REPO
 grep -q "(installed $work/bin3/tiles, tiles 5.0.0" "$work/out3.txt" || { cat "$work/out3.txt"; echo "FAIL: curl install"; exit 1; }
 grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v5.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: not downloaded over HTTPS, redirects included, from the releases repository"; exit 1; }
 grep -q "https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS not downloaded"; exit 1; }
+! grep -q "api.github.com" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the stable install read the release list"; exit 1; }
 grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS.sig\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS.sig not downloaded over HTTPS"; exit 1; }
+# The latest release's tag comes from the redirect alone: one request that
+# follows nothing, even with a ~/.curlrc that says to (--no-location), so
+# the release's page is never downloaded. Every read
+# gives up connecting after 10 s, as tiles update's does, and stops slower
+# than 1024 bytes a second for 30 s, as tiles update's does. Every read but
+# the archive's also stops past 120 s in all; the archive has no total
+# limit, so a slow but steady link finishes it.
+[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 1 ] && grep -q -- "^--proto =https --proto-redir =https --tlsv1.2 --connect-timeout 10 --max-time 120 --speed-limit 1024 --speed-time 30 -fsS --no-location -o /dev/null -w %{redirect_url} https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the latest release was not read from its redirect in one request"; exit 1; }
+! grep -v -- "--connect-timeout 10 .*--speed-limit 1024 --speed-time 30 " "$work/curl.log" || { echo "FAIL: a read with no connect timeout or no stall limit"; exit 1; }
+grep -q -- "--connect-timeout 10 --speed-limit 1024 --speed-time 30 -fsSL -o [^ ]* https://github.com/tileshq/tiles/releases/download/v5.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the archive was not downloaded with only the connect and stall limits"; exit 1; }
+! grep -- "--max-time .*/$name.tar.gz\$" "$work/curl.log" || { echo "FAIL: the archive's download has a total time limit"; exit 1; }
+for f in SHA256SUMS SHA256SUMS.sig; do
+  grep -q -- "--max-time 120 --speed-limit 1024 --speed-time 30 -fsSL -o [^ ]* https://github.com/tileshq/tiles/releases/download/v5.0.0/$f\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: $f was not downloaded within 120 s"; exit 1; }
+done
+! grep -v -- "/$name.tar.gz\$" "$work/curl.log" | grep -v -- "--max-time 120 " || { echo "FAIL: a read but the archive's with no time limit"; exit 1; }
+# A renamed repository's redirect to its new releases/latest is followed,
+# once.
+: > "$work/curl.log"
+PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binren" TILES_RELEASES_REPO=acme/renamed sh "$installer" > "$work/outren.txt"
+grep -q "(installed $work/binren/tiles, tiles 5.0.0" "$work/outren.txt" || { cat "$work/outren.txt"; echo "FAIL: a renamed repository's latest release not installed"; exit 1; }
+[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 2 ] && grep -q " https://github.com/acme/new/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: a renamed repository's redirect not followed once"; exit 1; }
+
+# The time limits hold with the real curl over TLS, against a local server
+# that github.com is pointed at by a curlrc, as a user's ~/.curlrc could:
+# a latest release read whose response stalls after the TLS handshake ends
+# at its limit, while an archive that arrives slowly but steadily for
+# longer than that limit still installs, and one that stops arriving ends
+# at the stall limit. The copies here have limits of a few seconds.
+command -v python3 > /dev/null && command -v openssl > /dev/null || { echo "FAIL: python3 and openssl are needed to serve TLS locally"; exit 1; }
+tls="$work/tls"
+mkdir -p "$tls"
+printf '[req]\ndistinguished_name = dn\nx509_extensions = ext\nprompt = no\n[dn]\nCN = github.com\n[ext]\nsubjectAltName = DNS:github.com\nbasicConstraints = critical,CA:TRUE\n' > "$tls/cert.cnf"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$tls/cert.cnf" -keyout "$tls/key.pem" -out "$tls/cert.pem" > /dev/null 2>&1 || { echo "FAIL: openssl made no test certificate"; exit 1; }
+# Serves <releases>/latest and the release's files from $work/release, for
+# the repository acme/stall, whose latest redirect sends one of its ten
+# body bytes and then nothing, acme/slow, whose archive arrives in six
+# parts a second apart, and acme/dead, whose archive stops after its first
+# part. It logs each path it is asked for, and stops by itself after 120 s.
+cat > "$tls/serve.py" <<'SERVE'
+import http.server, os, socketserver, ssl, sys, threading, time
+tls, files = sys.argv[1], sys.argv[2]
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *args):
+        pass
+    def do_GET(self):
+        with open(os.path.join(tls, "requests.log"), "a") as log:
+            log.write(self.path + "\n")
+        parts = self.path.split("/")
+        repo, rest = "/".join(parts[1:3]), parts[3:]
+        if rest == ["releases", "latest"]:
+            self.send_response(302)
+            self.send_header("Location", "https://github.com/%s/releases/tag/v5.0.0" % repo)
+            if repo == "acme/stall":
+                self.send_header("Content-Length", "10")
+                self.end_headers()
+                self.wfile.write(b"x")
+                self.wfile.flush()
+                time.sleep(60)
+                return
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        path = ""
+        if rest[:3] == ["releases", "download", "v5.0.0"] and len(rest) == 4:
+            path = os.path.join(files, rest[3])
+        if not os.path.isfile(path):
+            self.send_error(404)
+            return
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not path.endswith(".tar.gz") or repo not in ("acme/slow", "acme/dead"):
+            self.wfile.write(body)
+            return
+        step = len(body) // 6 + 1
+        for i in range(0, len(body), step):
+            self.wfile.write(body[i:i + step])
+            self.wfile.flush()
+            time.sleep(60 if repo == "acme/dead" else 1)
+# HTTPServer's own bind looks up the host's name, which can take many
+# seconds on a Mac with no name for 127.0.0.1; nothing here needs it.
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+server = Server(("127.0.0.1", 0), Handler)
+server.daemon_threads = True
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(os.path.join(tls, "cert.pem"), os.path.join(tls, "key.pem"))
+server.socket = context.wrap_socket(server.socket, server_side=True)
+with open(os.path.join(tls, "port.tmp"), "w") as port:
+    port.write(str(server.server_address[1]))
+os.rename(os.path.join(tls, "port.tmp"), os.path.join(tls, "port"))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+time.sleep(120)
+SERVE
+python3 -I "$tls/serve.py" "$tls" "$work/release" < /dev/null > "$tls/serve.txt" 2>&1 &
+tls_server=$!
+waited=0
+while [ ! -s "$tls/port" ] && kill -0 "$tls_server" 2>/dev/null && [ "$waited" -lt 300 ]; do sleep 0.1; waited=$((waited + 1)); done
+[ -s "$tls/port" ] || { kill "$tls_server" 2>/dev/null || true; cat "$tls/serve.txt"; echo "FAIL: the local TLS server did not start in 30 s ($(command -v python3), $(python3 -I -c 'import ssl, sys; print(sys.version.split()[0], ssl.OPENSSL_VERSION)' 2>&1))"; exit 1; }
+printf 'cacert = "%s"\nconnect-to = "github.com:443:127.0.0.1:%s"\n' "$tls/cert.pem" "$(cat "$tls/port")" > "$tls/.curlrc"
+sed -e 's/^meta_secs=.*/meta_secs=3/' "$installer" > "$tls/install-meta3.sh"
+sed -e 's/^slow_secs=.*/slow_secs=2/' "$installer" > "$tls/install-slow2.sh"
+! cmp -s "$installer" "$tls/install-meta3.sh" && ! cmp -s "$installer" "$tls/install-slow2.sh" || { kill "$tls_server" 2>/dev/null; echo "FAIL: install.sh names no meta_secs or slow_secs"; exit 1; }
+tls_install() { # <label> <installer> <repository>: runs it with the real curl against the local server; sets tls_said and took
+  start="$(date +%s)"
+  if CURL_HOME="$tls" HOME="$tls" TILES_BIN_DIR="$tls/bin-$1" TILES_RELEASES_REPO="$3" env -u TILES_REPO -u TILES_ARCHIVE -u TILES_SUMS sh "$2" > "$tls/out-$1.txt" 2>&1 < /dev/null; then tls_said=0; else tls_said=$?; fi
+  took=$(($(date +%s) - start))
+}
+tls_fail() { # <message>
+  kill "$tls_server" 2>/dev/null || true
+  echo "FAIL: $1"
+  exit 1
+}
+tls_install slow "$tls/install-meta3.sh" acme/slow
+[ "$tls_said" = 0 ] && grep -q "(installed $tls/bin-slow/tiles, tiles 5.0.0" "$tls/out-slow.txt" || { cat "$tls/out-slow.txt"; tls_fail "an archive that arrives slowly but steadily was not installed"; }
+[ "$took" -gt 3 ] || tls_fail "the slow archive took $took s, no longer than the other reads' 3 s limit"
+grep -q "^/acme/slow/releases/download/v5.0.0/SHA256SUMS.sig\$" "$tls/requests.log" || { cat "$tls/requests.log"; tls_fail "the slow install did not go through the local server"; }
+tls_install stall "$tls/install-meta3.sh" acme/stall
+[ "$tls_said" != 0 ] && grep -q "^tiles: cannot read the latest release at https://github.com/acme/stall/releases/latest; " "$tls/out-stall.txt" || { cat "$tls/out-stall.txt"; tls_fail "a latest release read that stalls after TLS did not fail"; }
+[ "$took" -lt 10 ] || tls_fail "a latest release read that stalls held install.sh $took s, past its 3 s limit"
+[ "$(grep -c "^/acme/stall/" "$tls/requests.log")" = 1 ] || { cat "$tls/requests.log"; tls_fail "more than the stalled read was asked for"; }
+tls_install dead "$tls/install-slow2.sh" acme/dead
+[ "$tls_said" != 0 ] && grep -q "^tiles: cannot download https://github.com/acme/dead/releases/download/v5.0.0/$name.tar.gz; " "$tls/out-dead.txt" || { cat "$tls/out-dead.txt"; tls_fail "an archive that stops arriving did not fail"; }
+[ "$took" -lt 15 ] && [ ! -e "$tls/bin-dead/tiles" ] || tls_fail "an archive that stops arriving held install.sh $took s, past its 2 s stall limit, or installed"
+kill "$tls_server" 2>/dev/null || true
+wait "$tls_server" 2>/dev/null || true
 
 # TILES_RELEASES_REPO names another releases repository, as it does for
 # tiles update (ADR-032); TILES_REPO still works when it is unset.
@@ -269,6 +435,15 @@ if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin7" sh "$installer" 'v0/../
   echo "FAIL: a tag with a slash was used"; exit 1
 fi
 grep -q "no release tag to install" "$work/out7.txt" || { cat "$work/out7.txt"; echo "FAIL: bad tag not named"; exit 1; }
+# Only the tags tiles update takes: vX.Y.Z and a nightly's; a prerelease or
+# a short tag downloads nothing.
+for t in v5.0.0-rc.1 v5.0 v5.0.0.1 v5.0.0-nightly.2026010.1; do
+  : > "$work/curl.log"
+  if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin7" sh "$installer" "$t" > "$work/out7.txt" 2>&1; then
+    echo "FAIL: tag $t was used"; exit 1
+  fi
+  grep -q "no release tag to install" "$work/out7.txt" && [ ! -s "$work/curl.log" ] || { cat "$work/out7.txt" "$work/curl.log"; echo "FAIL: tag $t not refused before any download"; exit 1; }
+done
 if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin8" sh "$installer" v9.9.9 > "$work/out8.txt" 2>&1; then
   echo "FAIL: a missing release installed"; exit 1
 fi
@@ -541,6 +716,209 @@ mine="$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)"
 PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$installer" > "$work/hbmine.txt" 2>&1 < /dev/null || { cat "$work/hbmine.txt"; echo "FAIL: install.sh with a tap of the user's own failed"; exit 1; }
 [ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does when Tiles' tap cannot fast-forward"; exit 1; }
 [ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$mine" ] || { echo "FAIL: a tap with the user's own commit was rewritten"; exit 1; }
+# A tap pull that hangs, as an ssh asking for a passphrase does, is stopped
+# once it has taken tap_secs (2 s in this copy), with what it started, and
+# brew upgrades as it always does.
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+mkdir -p "$work/hanggit"
+printf '#!/bin/sh\n[ "$3" = config ] && exit 1\nsleep 30 &\necho $! > "%s/gitchild.pid"\necho $$ > "%s/git.pid"\nwait\n' "$work" "$work" > "$work/hanggit/git"
+chmod +x "$work/hanggit/git"
+sed 's/^tap_secs=.*/tap_secs=2/' "$installer" > "$work/install-tap2.sh"
+! cmp -s "$installer" "$work/install-tap2.sh" || { echo "FAIL: install.sh names no tap_secs"; exit 1; }
+start="$(date +%s)"
+PATH="$work/hanggit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$work/install-tap2.sh" > "$work/hbhang.txt" 2>&1 < /dev/null || { cat "$work/hbhang.txt"; echo "FAIL: install.sh with a tap pull that hangs failed"; exit 1; }
+took=$(($(date +%s) - start))
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does after a tap pull that hangs"; exit 1; }
+[ "$took" -lt 20 ] || { echo "FAIL: a tap pull that hangs held install.sh $took s"; exit 1; }
+! kill -0 "$(cat "$work/git.pid")" 2>/dev/null || { echo "FAIL: the tap pull that hangs still runs"; exit 1; }
+! kill -0 "$(cat "$work/gitchild.pid")" 2>/dev/null || { kill "$(cat "$work/gitchild.pid")"; echo "FAIL: a process the tap pull that hangs started still runs"; exit 1; }
+# The tap pull's ssh fails at once rather than ask for a passphrase or a
+# host key, unless the user names one of their own: GIT_SSH_COMMAND is
+# passed on as it is, and with the tap's core.sshCommand or GIT_SSH set
+# none is set, GIT_SSH left as it was. A git that records the
+# GIT_SSH_COMMAND and GIT_SSH its pull sees runs the real git for the rest.
+realgit="$(command -v git)"
+mkdir -p "$work/sshgit"
+cat > "$work/sshgit/git" <<EOF
+#!/bin/sh
+if [ "\$3" = pull ]; then printf '%s|%s\n' "\${GIT_SSH_COMMAND-unset}" "\${GIT_SSH-unset}" > "$work/gitssh.txt"; exit 1; fi
+exec "$realgit" "\$@"
+EOF
+chmod +x "$work/sshgit/git"
+tap_ssh() { # <label> <what the pull sees> <env arguments...>
+  brewed2 4.0.0
+  rm -f "$work/brew2.log" "$work/gitssh.txt"
+  tap_label="$1" tap_seen="$2"
+  shift 2
+  PATH="$work/sshgit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE "$@" sh "$installer" > "$work/hbssh.txt" 2>&1 < /dev/null || { cat "$work/hbssh.txt"; echo "FAIL: $tap_label: install.sh failed"; exit 1; }
+  [ "$(cat "$work/gitssh.txt")" = "$tap_seen" ] || { cat "$work/gitssh.txt"; echo "FAIL: $tap_label: the tap pull did not see GIT_SSH_COMMAND|GIT_SSH $tap_seen"; exit 1; }
+}
+tap_ssh "no ssh named" "ssh -o BatchMode=yes|unset" -u GIT_SSH_COMMAND -u GIT_SSH
+tap_ssh "the user's GIT_SSH_COMMAND" "ssh -i /keys/mine|unset" -u GIT_SSH "GIT_SSH_COMMAND=ssh -i /keys/mine"
+tap_ssh "the user's GIT_SSH" "unset|/keys/wrapper" -u GIT_SSH_COMMAND GIT_SSH=/keys/wrapper
+git -C "$hb2/Library/Taps/tileshq/homebrew-tap" config core.sshCommand "ssh -i /keys/tap"
+tap_ssh "the tap's core.sshCommand" "unset|unset" -u GIT_SSH_COMMAND -u GIT_SSH
+git -C "$hb2/Library/Taps/tileshq/homebrew-tap" config --unset core.sshCommand
+# Ctrl-C reaches install.sh alone, not the tap pull in its own process
+# group: an INT while the pull runs stops the pull with what it started,
+# and install.sh exits 130 with no brew run. It starts under job control,
+# as from a terminal, so it does not ignore INT as a background job would.
+brewed2 4.0.0
+rm -f "$work/brew2.log" "$work/git.pid" "$work/gitchild.pid"
+sed 's/^tap_secs=.*/tap_secs=30/' "$installer" > "$work/install-tap30.sh"
+set -m
+PATH="$work/hanggit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$work/install-tap30.sh" > "$work/hbint.txt" 2>&1 < /dev/null &
+interrupted=$!
+set +m
+waited=0
+while [ ! -s "$work/git.pid" ] && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done
+[ -s "$work/git.pid" ] || { kill "$interrupted"; cat "$work/hbint.txt"; echo "FAIL: the tap pull did not start"; exit 1; }
+kill -INT "$interrupted"
+if wait "$interrupted"; then said=0; else said=$?; fi
+[ "$said" = 130 ] || { cat "$work/hbint.txt"; echo "FAIL: install.sh interrupted during the tap pull exited $said, not 130"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran after install.sh was interrupted"; exit 1; }
+sleep 0.5
+for f in git gitchild; do
+  ! kill -0 "$(cat "$work/$f.pid")" 2>/dev/null || { kill "$(cat "$work/$f.pid")"; echo "FAIL: $f of the interrupted tap pull still runs"; exit 1; }
+done
+
+# The time-out stands whatever the pull does with TERM. One that ignores
+# TERM, and one that exits 0 on it, a late success, while a process it
+# started ignores TERM, are both ended with what they started, at most
+# tap_grace seconds later, and brew upgrades as it always does; so is the
+# second when install.sh is interrupted, which exits 130 with no brew run.
+# Under bash --posix, as macOS's sh is.
+mkdir -p "$work/stubgit"
+stub_git() { # <body>: a git whose pull runs <body>, with the pid files of the hanging one
+  printf '#!/bin/sh\n[ "$3" = config ] && exit 1\nwork="%s"\n%s\n' "$work" "$1" > "$work/stubgit/git"
+  chmod +x "$work/stubgit/git"
+}
+# Runs install.sh, in the copy <installer>, for at most 25 s; sets stub_said,
+# and took in whole seconds. <interrupt> sends it INT once the pull runs.
+stub_install() { # <label> <installer> [interrupt]
+  brewed2 4.0.0
+  rm -f "$work/brew2.log" "$work/git.pid" "$work/gitchild.pid" "$work/git.term"
+  start="$(date +%s)"
+  set -m
+  PATH="$work/stubgit:$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE /bin/bash --posix "$2" > "$work/hbstub.txt" 2>&1 < /dev/null &
+  stub=$!
+  set +m
+  waited=0
+  if [ -n "${3:-}" ]; then
+    while { [ ! -s "$work/gitchild.pid" ] || [ ! -s "$work/git.pid" ]; } && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done
+    kill -INT "$stub" 2>/dev/null || true
+  fi
+  waited=0
+  while kill -0 "$stub" 2>/dev/null && [ "$waited" -lt 250 ]; do sleep 0.1; waited=$((waited + 1)); done
+  if kill -0 "$stub" 2>/dev/null; then
+    kill -KILL -- -"$stub" 2>/dev/null || true
+    for f in git gitchild; do [ ! -s "$work/$f.pid" ] || kill -KILL "$(cat "$work/$f.pid")" 2>/dev/null || true; done
+    cat "$work/hbstub.txt"; echo "FAIL: $1: install.sh still waited on the tap pull after 25 s"; exit 1
+  fi
+  if wait "$stub"; then stub_said=0; else stub_said=$?; fi
+  took=$(($(date +%s) - start))
+  # A process killed a moment ago may still be there to be reaped.
+  waited=0
+  for f in git gitchild; do
+    [ -s "$work/$f.pid" ] || continue
+    while kill -0 "$(cat "$work/$f.pid")" 2>/dev/null && [ "$waited" -lt 10 ]; do sleep 0.1; waited=$((waited + 1)); done
+    ! kill -0 "$(cat "$work/$f.pid")" 2>/dev/null || { kill -KILL "$(cat "$work/$f.pid")"; cat "$work/hbstub.txt"; echo "FAIL: $1: $f of the tap pull still runs"; exit 1; }
+  done
+}
+stub_git 'trap '"'"'echo TERM >> "$work/git.term"'"'"' TERM
+echo $$ > "$work/git.pid"
+while :; do sleep 1; done'
+stub_install "a pull that ignores TERM" "$work/install-tap2.sh"
+[ "$stub_said" = 0 ] || { cat "$work/hbstub.txt"; echo "FAIL: install.sh with a pull that ignores TERM failed"; exit 1; }
+[ -s "$work/git.term" ] || { cat "$work/hbstub.txt"; echo "FAIL: the pull that ignores TERM was never sent TERM"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does after a pull that ignores TERM"; exit 1; }
+[ "$took" -lt 20 ] || { echo "FAIL: a pull that ignores TERM held install.sh $took s"; exit 1; }
+stub_git 'sh -c '"'"'trap "" TERM; echo $$ > "$1/gitchild.pid"; while :; do sleep 1; done'"'"' _ "$work" &
+echo $$ > "$work/git.pid"
+trap '"'"'exit 0'"'"' TERM
+wait'
+stub_install "a late success with a process that ignores TERM" "$work/install-tap2.sh"
+[ "$stub_said" = 0 ] || { cat "$work/hbstub.txt"; echo "FAIL: install.sh with a late success failed"; exit 1; }
+[ -s "$work/gitchild.pid" ] || { cat "$work/hbstub.txt"; echo "FAIL: the late success started nothing"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: a pull that exited 0 only once its time was up counted as a refreshed tap"; exit 1; }
+[ "$took" -lt 20 ] || { echo "FAIL: a late success held install.sh $took s"; exit 1; }
+stub_install "an interrupted pull with a process that ignores TERM" "$work/install-tap30.sh" interrupt
+[ "$stub_said" = 130 ] || { cat "$work/hbstub.txt"; echo "FAIL: install.sh interrupted during a pull with a process that ignores TERM exited $stub_said, not 130"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran after install.sh was interrupted"; exit 1; }
+[ "$took" -lt 20 ] || { echo "FAIL: an interrupted pull with a process that ignores TERM held install.sh $took s"; exit 1; }
+
+# The nightly track: a nightly's archive installs only with the nightly
+# key's signature under its namespace, tiles-nightly, and keeps the nightly
+# track for tiles update; the release key never accepts a nightly, nor the
+# nightly key a release. `sh -s nightly` reads the release list once and
+# installs the newest build, a nightly or a newer release.
+nv=5.0.1-nightly.20260102.7
+nname="tiles-v$nv-$target"
+mkdir "$work/$nname" "$work/release/v$nv"
+sed "s/^echo \"tiles 5.0.0\"\$/echo \"tiles $nv\"/" "$work/$name/tiles" > "$work/$nname/tiles"
+chmod +x "$work/$nname/tiles"
+tar -czf "$work/release/v$nv/$nname.tar.gz" -C "$work" "$nname"
+( cd "$work/release/v$nv" && shasum -a 256 "$nname.tar.gz" > SHA256SUMS )
+nightly_install() { # <bin> <output> [tag]: install.sh with the nightly's archive, or the tag from curl
+  if [ -n "${3:-}" ]; then
+    PATH="$work/fakebin:$PATH" HOME="$work/nhome" TILES_STATE_DIR="$work/nstate" TILES_BIN_DIR="$1" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" "$3" > "$2" 2>&1
+  else
+    HOME="$work/nhome" TILES_STATE_DIR="$work/nstate" TILES_ARCHIVE="$work/release/v$nv/$nname.tar.gz" TILES_SUMS="$work/release/v$nv/SHA256SUMS" TILES_BIN_DIR="$1" sh "$installer" > "$2" 2>&1
+  fi
+}
+for signed in "key tiles-nightly" "key tiles-release" "nightly tiles-release" "other tiles-nightly"; do
+  sign "$work/release/v$nv/SHA256SUMS" "$work/${signed% *}" "${signed#* }"
+  if nightly_install "$work/binnight" "$work/outnight.txt"; then cat "$work/outnight.txt"; echo "FAIL: a nightly signed by $signed installed"; exit 1; fi
+  [ "$(cat "$work/outnight.txt")" = "tiles: SHA256SUMS is not signed by the Tiles nightly key; not installed" ] || { cat "$work/outnight.txt"; echo "FAIL: a nightly signed by $signed was not refused in one line"; exit 1; }
+  [ ! -e "$work/binnight/tiles" ] && [ ! -e "$work/nstate/update-track" ] || { echo "FAIL: a refused nightly left a tiles or the track"; exit 1; }
+done
+sign "$work/release/v$nv/SHA256SUMS" "$work/nightly" tiles-nightly
+nightly_install "$work/binnight" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: a nightly signed by the nightly key was refused"; exit 1; }
+grep -qF "(installed $work/binnight/tiles, tiles $nv" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: the nightly was not installed"; exit 1; }
+grep -qF "  Signature  (matches the nightly key)" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: no nightly key step"; exit 1; }
+grep -qF "  Track      (nightly: tiles update installs the newest build; tiles update --channel stable goes back)" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: no track step"; exit 1; }
+[ "$(cat "$work/nstate/update-track")" = nightly ] && [ -n "$(find "$work/nstate/update-track" -perm 600)" ] || { ls -l "$work/nstate"; echo "FAIL: the nightly track was not kept, owner-only"; exit 1; }
+# A release signed with the nightly key, under either namespace, is refused.
+cp -R "$work/release" "$work/relsig"
+for ns in tiles-nightly tiles-release; do
+  sign "$work/relsig/SHA256SUMS" "$work/nightly" "$ns"
+  if TILES_ARCHIVE="$work/relsig/$name.tar.gz" TILES_SUMS="$work/relsig/SHA256SUMS" TILES_BIN_DIR="$work/binr" sh "$installer" > "$work/outr.txt" 2>&1; then cat "$work/outr.txt"; echo "FAIL: a release signed by the nightly key ($ns) installed"; exit 1; fi
+  grep -qx "tiles: SHA256SUMS is not signed by the Tiles release key; not installed" "$work/outr.txt" || { cat "$work/outr.txt"; echo "FAIL: wrong refusal of a release signed by the nightly key"; exit 1; }
+done
+# sh -s nightly: the newest among the list's tags, read once over HTTPS.
+rm -r "$work/binnight" "$work/nstate"
+printf '[\n  {\n    "tag_name": "v5.0.0",\n    "draft": false\n  },\n  {\n    "tag_name": "v%s",\n    "draft": false\n  },\n  {\n    "tag_name": "v5.0.2-rc.1"\n  },\n  {\n    "tag_name": "v5.0.0-nightly.20260101.6"\n  }\n]\n' "$nv" > "$work/release/releases?per_page=30"
+: > "$work/curl.log"
+nightly_install "$work/binnight" "$work/outnight.txt" nightly || { cat "$work/outnight.txt"; echo "FAIL: sh -s nightly failed"; exit 1; }
+grep -qF "(installed $work/binnight/tiles, tiles $nv" "$work/outnight.txt" || { cat "$work/outnight.txt"; echo "FAIL: sh -s nightly did not install the newest build"; exit 1; }
+[ "$(cat "$work/nstate/update-track")" = nightly ] || { echo "FAIL: sh -s nightly kept no track"; exit 1; }
+grep -q -- "--proto =https --proto-redir =https .* https://api.github.com/repos/tileshq/tiles/releases?per_page=30\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the release list was not read over HTTPS"; exit 1; }
+grep -q -- "--connect-timeout 10 --speed-limit 1024 --speed-time 30 -fsSL https://api.github.com/repos/tileshq/tiles/releases?per_page=30\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the release list was not read with the connect and stall limits"; exit 1; }
+! grep -- "--max-time .*/releases?per_page=30\$" "$work/curl.log" || { echo "FAIL: the release list's read has a total time limit"; exit 1; }
+grep -q "https://github.com/tileshq/tiles/releases/download/v$nv/$nname.tar.gz\$" "$work/curl.log" && ! grep -q "/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: sh -s nightly downloaded something else"; exit 1; }
+# A release newer than every nightly is the newest build: the release key's.
+printf '[{"tag_name":"v5.0.0","draft":false},{"tag_name":"v4.9.9-nightly.20260101.6","draft":false}]' > "$work/release/releases?per_page=30"
+nightly_install "$work/binl" "$work/outl.txt" nightly || { cat "$work/outl.txt"; echo "FAIL: sh -s nightly with a newer release failed"; exit 1; }
+grep -qF "(installed $work/binl/tiles, tiles 5.0.0" "$work/outl.txt" && grep -qF "  Signature  (matches the release key)" "$work/outl.txt" || { cat "$work/outl.txt"; echo "FAIL: sh -s nightly did not take the newer release"; exit 1; }
+# With no nightly key pinned, a nightly is refused in one line before any
+# of its files is downloaded: by tag, by sh -s nightly and by hand.
+nokey="$work/install-nokey.sh"
+printf '[{"tag_name":"v5.0.0","draft":false},{"tag_name":"v%s","draft":false}]' "$nv" > "$work/release/releases?per_page=30"
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key=''|" "$here/install.sh" > "$nokey"
+for how in "v$nv" nightly; do
+  : > "$work/curl.log"
+  if PATH="$work/fakebin:$PATH" HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_BIN_DIR="$work/binnk" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$nokey" "$how" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly installed with no nightly key pinned ($how)"; exit 1; fi
+  [ "$(cat "$work/outnk.txt")" = "tiles: v$nv is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or run this install.sh with no tag for the latest release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly was not refused in one line ($how)"; exit 1; }
+  ! grep -q "/releases/download/" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: with no nightly key a nightly's files were downloaded ($how)"; exit 1; }
+  [ ! -e "$work/binnk/tiles" ] && [ ! -e "$work/nkstate/update-track" ] || { echo "FAIL: a refused nightly left a tiles or the track ($how)"; exit 1; }
+done
+if HOME="$work/nhome" TILES_STATE_DIR="$work/nkstate" TILES_ARCHIVE="$work/release/v$nv/$nname.tar.gz" TILES_SUMS="$work/release/v$nv/SHA256SUMS" TILES_BIN_DIR="$work/binnk" sh "$nokey" > "$work/outnk.txt" 2>&1; then cat "$work/outnk.txt"; echo "FAIL: a nightly archive installed with no nightly key pinned"; exit 1; fi
+[ "$(cat "$work/outnk.txt")" = "tiles: $nname.tar.gz is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v$nv/install.sh | sh -s v$nv, or run this install.sh with no tag for the latest release" ] || { cat "$work/outnk.txt"; echo "FAIL: with no nightly key a nightly archive was not refused in one line"; exit 1; }
+printf '[]' > "$work/release/releases?per_page=30"
+if nightly_install "$work/bine" "$work/oute.txt" nightly; then echo "FAIL: an empty list installed"; exit 1; fi
+grep -qx "tiles: the release list of tileshq/tiles names no release or nightly build" "$work/oute.txt" || { cat "$work/oute.txt"; echo "FAIL: an empty list was not refused in one line"; exit 1; }
+rm "$work/release/releases?per_page=30"
 
 # tiles shell off sticks across install.sh (ADR-192), with the tiles built
 # here in a signed archive of its own (TILES_BUILT, else target/debug/tiles,
@@ -601,4 +979,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request that follows no other, a renamed one's followed, each read giving up connecting after 10 s and stopping once stalled for 30 s, each but the release list's and the archive's also past 120 s in all, those two having no total limit and relying on the stall guard, which holds with the real curl over TLS for a read that stalls and an archive that arrives slowly or stops arriving, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs, ignores TERM, or exits 0 late while a process it started ignores TERM is stopped with what it started, the tap pull's ssh asking nothing unless GIT_SSH_COMMAND, core.sshCommand or GIT_SSH names the user's own, an interrupted install.sh stops the tap pull with what it started, one that ignores TERM included, and exits 130, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"

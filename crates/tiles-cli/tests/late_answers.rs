@@ -57,6 +57,8 @@ if sys.argv[1:2] == ["--version"]:
     sys.exit(0)
 time.sleep(0.5)
 saved = termios.tcgetattr(0)
+if "MODES" in os.environ:
+    open(os.environ["MODES"], "w").write("isig" if saved[3] & termios.ISIG else "kept")
 tty.setraw(0, termios.TCSADRAIN)
 got, end = b"", time.time() + 3
 read = open(os.environ["READ"], "ab", buffering=0)
@@ -86,12 +88,14 @@ impl Drop for Lab {
 /// byte the harness read and the line it was typed, how long after its
 /// questions Tiles ended, when the session's last line came, what the
 /// test saw of the terminal's line settings ([`Polls`]) and when it wrote
-/// each of its writes.
+/// each of its writes. `modes` is what the harness found its terminal set
+/// to: `"isig"` as a terminal is, `"kept"` set to take kept keys.
 struct Seen {
     screen: Vec<u8>,
     report: String,
     read: Vec<u8>,
     keys: Option<String>,
+    modes: Option<String>,
     took: Option<Duration>,
     done: Option<Instant>,
     polls: Polls,
@@ -374,6 +378,7 @@ fn session_once(
     let report = lab.0.join("report");
     let read_by = lab.0.join("read");
     let keys = lab.0.join("keys");
+    let modes = lab.0.join("modes");
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(38, 111)).unwrap();
     // Only what the session sets: nothing of the machine's own terminal.
@@ -387,6 +392,7 @@ fn session_once(
         .env("REPORT", &report)
         .env("READ", &read_by)
         .env("KEYS", &keys)
+        .env("MODES", &modes)
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", lab.0.join("bin").display()),
@@ -441,6 +447,7 @@ fn session_once(
         report: std::fs::read_to_string(&report).unwrap_or_default(),
         read: std::fs::read(&read_by).unwrap_or_default(),
         keys: std::fs::read_to_string(&keys).ok(),
+        modes: std::fs::read_to_string(&modes).ok(),
         took: done.map(|at| at - asked),
         done,
         polls,
@@ -716,6 +723,192 @@ fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not
             "{name}: the report does not say the keys were not kept:\n{}",
             seen.report
         );
+    }
+}
+
+/// The start of a device attributes answer, the last answer Tiles
+/// waits for: cut, its rest never sent, it ends a terminal's wait.
+const CUT: &[u8] = b"\x1b[?62;";
+
+#[test]
+fn a_cut_answer_alone_at_the_end_of_the_wait_is_no_key_typed() {
+    // A terminal Tiles cannot name sends only the start of an answer and
+    // nothing more, so the 3 s wait ends inside it; no way says keys were
+    // not kept, while `tiles run` sets the harness's terminal to take the kept bytes the composed screen's input sends it, so none is echoed.
+    for (name, args) in [
+        ("cut-doctor", DOCTOR),
+        ("cut-check", "check > \"$REPORT\" 2>&1"),
+        ("cut-dry-run", "run --dry-run codex 2> \"$REPORT\""),
+        ("cut-missing", "run claude 2> \"$REPORT\""),
+        ("cut-run", "run codex 2> \"$REPORT\""),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Unnamed,
+            &[(Duration::from_millis(100), CUT)],
+        );
+        assert!(
+            !seen.report.contains("were not kept"),
+            "{name}: the report says keys were not kept:\n{}",
+            seen.report
+        );
+        if name == "cut-run" {
+            assert_eq!(
+                seen.modes.as_deref(),
+                Some("kept"),
+                "cut-run: the harness's terminal was not set to take the kept bytes"
+            );
+            // The cut answer reaches the agent, its rest never sent
+            // (ADR-109).
+            assert_eq!(
+                seen.read,
+                CUT,
+                "cut-run: the harness read {:?}",
+                String::from_utf8_lossy(&seen.read)
+            );
+            assert!(
+                !has(&seen.screen, b"?62;"),
+                "cut-run: the harness's terminal echoed the cut answer: {:?}",
+                String::from_utf8_lossy(&seen.screen)
+            );
+        }
+    }
+}
+
+#[test]
+fn keys_typed_before_a_cut_answer_are_still_kept_and_said_lost() {
+    // The same, with a key typed before the cut answer.
+    for (name, args) in [
+        ("keys-cut-doctor", DOCTOR),
+        ("keys-cut-check", "check > \"$REPORT\" 2>&1"),
+        ("keys-cut-dry-run", "run --dry-run codex 2> \"$REPORT\""),
+        ("keys-cut-missing", "run claude 2> \"$REPORT\""),
+        ("keys-cut-run", "run codex 2> \"$REPORT\""),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Unnamed,
+            &[
+                (Duration::from_millis(100), b"l"),
+                (Duration::from_millis(300), CUT),
+            ],
+        );
+        if name == "keys-cut-run" {
+            assert_eq!(
+                seen.modes.as_deref(),
+                Some("kept"),
+                "the harness's terminal was not set to take the kept key"
+            );
+            assert!(
+                seen.read.contains(&b'l'),
+                "{name}: the key typed before the cut answer did not reach the harness: {:?}",
+                seen.read
+            );
+        } else {
+            assert!(
+                seen.report.contains(
+                    "tiles: the keys typed while Tiles asked the terminal were not kept; type them again"
+                ),
+                "{name}: the report does not say the keys were not kept:\n{}",
+                seen.report
+            );
+        }
+    }
+}
+
+#[test]
+fn an_escape_typed_before_the_answers_is_kept_and_said_lost() {
+    // An Escape pressed while Tiles waits, the terminal's answers
+    // after it: not the last byte of the wait, so a key, not an
+    // answer cut by its end.
+    for (name, args) in [
+        ("esc-doctor", DOCTOR),
+        ("esc-check", "check > \"$REPORT\" 2>&1"),
+        ("esc-dry-run", "run --dry-run codex 2> \"$REPORT\""),
+        ("esc-missing", "run --terminal kitty claude 2> \"$REPORT\""),
+        ("esc-run", "run codex 2> \"$REPORT\""),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Kitty,
+            &[
+                (Duration::from_millis(100), b"\x1b"),
+                (Duration::from_secs(1), KITTY_2X),
+            ],
+        );
+        assert_eq!(echoed(name, &seen), None);
+        if name == "esc-run" {
+            assert_eq!(
+                seen.modes.as_deref(),
+                Some("kept"),
+                "esc-run: the harness's terminal was not set to take the kept Escape"
+            );
+            assert!(
+                seen.read.contains(&0x1b),
+                "esc-run: the Escape did not reach the harness: {:?}",
+                seen.read
+            );
+            assert_eq!(typed_in(name, &seen), None);
+            assert!(
+                !has(&seen.screen, b"^["),
+                "esc-run: the harness's terminal echoed the Escape: {:?}",
+                String::from_utf8_lossy(&seen.screen)
+            );
+        } else {
+            assert!(
+                seen.report.contains(
+                    "tiles: the keys typed while Tiles asked the terminal were not kept; type them again"
+                ),
+                "{name}: the report does not say the Escape was not kept:\n{}",
+                seen.report
+            );
+        }
+    }
+}
+
+#[test]
+fn an_escape_pressed_last_as_the_wait_ends_reaches_the_agent() {
+    // A terminal Tiles cannot name sends nothing; the person presses
+    // Escape and the 3 s wait ends with it. `tiles run` gives it to the
+    // agent, not echoed; it may be a cut answer, so `tiles doctor` does
+    // not say it was lost (ADR-109).
+    for (name, args) in [
+        ("esc-last-run", "run codex 2> \"$REPORT\""),
+        ("esc-last-doctor", DOCTOR),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Unnamed,
+            &[(Duration::from_millis(100), b"\x1b")],
+        );
+        if name == "esc-last-run" {
+            assert_eq!(
+                seen.read,
+                b"\x1b",
+                "esc-last-run: the harness read {:?}",
+                String::from_utf8_lossy(&seen.read)
+            );
+            assert_eq!(
+                seen.modes.as_deref(),
+                Some("kept"),
+                "esc-last-run: the harness's terminal was not set to take the kept Escape"
+            );
+            assert!(
+                !has(&seen.screen, b"^["),
+                "esc-last-run: the harness's terminal echoed the Escape: {:?}",
+                String::from_utf8_lossy(&seen.screen)
+            );
+        } else {
+            assert!(
+                !seen.report.contains("were not kept"),
+                "esc-last-doctor: the report says keys were not kept:\n{}",
+                seen.report
+            );
+        }
     }
 }
 
