@@ -716,3 +716,4 @@ Grok weekly % after R419: 65.5% (not readable live)
 
 P7 lines deleted: 120 in 24 files
 P7 remaining: 0
+guard: nothing dropped
