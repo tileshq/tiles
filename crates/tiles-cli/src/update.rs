@@ -1249,7 +1249,7 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         Path::new(PACKAGE_BIN),
         cargo_home(cx.env).as_deref(),
     );
-    let cargos = cargo_route(cx, installed, &source, args, current)?;
+    let cargos = cargo_route(cx, installed, &source, args, current, &repo)?;
     if args.check {
         return Ok(vec![check_line(
             current,
@@ -1271,7 +1271,16 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         )]);
     }
     if let Some((running, root)) = cargos {
-        return with_cargo(cx.cargo.as_deref(), running, &root, new, current, cx.target);
+        let install_sh = in_release_bin(&root, cx.env).then_some(repo.as_str());
+        return with_cargo(
+            cx.cargo.as_deref(),
+            running,
+            &root,
+            new,
+            current,
+            cx.target,
+            install_sh,
+        );
     }
     install(cx, &source, &repo, current, new)
 }
@@ -1727,7 +1736,11 @@ fn by_package(
 /// was changed, or `running` does not then report `new`; the line names
 /// cargo's command and, where there is a release build for this machine
 /// (`target` is not empty), how to switch to it: release `new` installed
-/// in place, with `--allow-older` when it is older than `current`.
+/// in place, with `--allow-older` when it is older than `current`, then
+/// cargo's copy uninstalled; or, with `install_sh`, the releases
+/// repository, for a `root` whose `bin` is the folder the release build
+/// goes to ([`in_release_bin`]), cargo's copy uninstalled first, then
+/// release `new` installed by that release's `install.sh`.
 fn with_cargo(
     cargo: Option<&Path>,
     running: &Path,
@@ -1735,6 +1748,7 @@ fn with_cargo(
     new: Version,
     current: Option<Version>,
     target: &str,
+    install_sh: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
@@ -1742,6 +1756,15 @@ fn with_cargo(
     // once cargo uninstall has taken cargo's away.
     let next = if target.is_empty() {
         format!("Run {install} to update it")
+    } else if let Some(repo) = install_sh {
+        // Cargo's tiles is the file the release build goes to, so the
+        // release build put there first would go with cargo's: cargo's
+        // goes first, and install.sh, which needs no tiles, puts it back.
+        format!(
+            "Run {install} to update it, or {}, then {}, to switch to the release build",
+            cargo_uninstall(root),
+            release_install_sh(repo, new, &format!("sh -s v{new}"))
+        )
     } else {
         let older = if current.is_some_and(|c| new < c) {
             " --allow-older"
@@ -1808,6 +1831,7 @@ fn cargo_route<'a>(
     source: &Source<'_>,
     args: &Args,
     current: Option<Version>,
+    repo: &str,
 ) -> Result<Option<(&'a Path, PathBuf)>, String> {
     let cargos = cx
         .running
@@ -1823,7 +1847,8 @@ fn cargo_route<'a>(
             worth_installing(current, v, args.allow_older) == Ok(true)
         }
     {
-        return Err(archive_by_cargo(running, root));
+        let install_sh = in_release_bin(root, cx.env).then_some((repo, hand, v));
+        return Err(archive_by_cargo(running, root, install_sh));
     }
     Ok(cargos)
 }
@@ -1832,13 +1857,57 @@ fn cargo_route<'a>(
 /// on a machine with a release build, refuses `TILES_ARCHIVE`: it rebuilds
 /// with cargo. The line names both ways on: without the archive, cargo;
 /// with [`TO_RELEASE`] too, the archive installed in place, then cargo's
-/// copy uninstalled.
-fn archive_by_cargo(running: &Path, root: &Path) -> String {
+/// copy uninstalled; or, with `install_sh`, the releases repository, the
+/// archive and its release, for a `root` whose `bin` is the folder the
+/// release build goes to ([`in_release_bin`]), cargo's copy uninstalled
+/// first, then the archive installed by that release's `install.sh`.
+fn archive_by_cargo(
+    running: &Path,
+    root: &Path,
+    install_sh: Option<(&str, &ByHand, Version)>,
+) -> String {
+    let switch = match install_sh {
+        None => format!(
+            "also set {TO_RELEASE} to install the archive there, then run {}",
+            cargo_uninstall(root)
+        ),
+        Some((repo, hand, v)) => format!(
+            "run {}, then {}",
+            cargo_uninstall(root),
+            release_install_sh(
+                repo,
+                v,
+                &format!(
+                    "TILES_ARCHIVE={} TILES_SUMS={} sh",
+                    sanitize::line(&crate::copies::word(&hand.archive), 400),
+                    sanitize::line(&crate::copies::word(&hand.sums), 400)
+                )
+            )
+        ),
+    };
     format!(
-        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or also set {TO_RELEASE} to install the archive there, then run {}, to switch to the release build",
+        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or {switch}, to switch to the release build",
         sanitize::line(&running.display().to_string(), 200),
-        cargo_uninstall(root)
     )
+}
+
+/// Whether `root`'s `bin` is `~/.local/bin`, the folder [`TO_RELEASE`]
+/// names, as `cargo install --root ~/.local` leaves it. The release build
+/// installed there from cargo's `tiles` goes over that same file, and the
+/// `cargo uninstall` after it deletes every `bin` cargo's record lists,
+/// whatever the file holds, so that switch would leave no `tiles`.
+fn in_release_bin(root: &Path, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    fs::canonicalize(Path::new(&home).join(".local/bin"))
+        .is_ok_and(|bin| fs::canonicalize(root.join("bin")).is_ok_and(|b| b == bin))
+}
+
+/// The `install.sh` on release `v`'s own page, piped to `sh`, which
+/// installs a `tiles` with no `tiles` to run it.
+fn release_install_sh(repo: &str, v: Version, sh: &str) -> String {
+    format!("curl -fsSL https://github.com/{repo}/releases/download/v{v}/install.sh | {sh}")
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else

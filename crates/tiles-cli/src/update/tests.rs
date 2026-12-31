@@ -2810,7 +2810,9 @@ fn follow_switch(m: &mut Machine, root: &Path, advice: &str, from: &str) {
                 .unwrap_or_else(|e| panic!("{step}: {e}"));
         } else if step == format!("cargo uninstall --root {} tiles-cli", root.display()) {
             let _ = std::fs::remove_file(root.join("bin/tiles"));
-        } else if let Some(rest) = step.strip_prefix("curl -fsSL https://github.com/tileshq/tiles/releases/download/v") {
+        } else if let Some(rest) =
+            step.strip_prefix("curl -fsSL https://github.com/tileshq/tiles/releases/download/v")
+        {
             let Some((tag, how)) = rest.split_once("/install.sh | ") else {
                 panic!("{step}: no install.sh");
             };
@@ -2868,7 +2870,10 @@ fn a_switch_from_cargos_tiles_in_a_root_of_local_never_leaves_no_tiles() {
     m.vars
         .insert("TILES_SUMS".into(), sums.display().to_string());
     let e = m.run(&Args::default()).unwrap_err();
-    assert!(e.contains("so it does not install TILES_ARCHIVE; nothing was changed."), "{e}");
+    assert!(
+        e.contains("so it does not install TILES_ARCHIVE; nothing was changed."),
+        "{e}"
+    );
     follow_switch(&mut m, &root, &e, " to rebuild it with cargo, or ");
     assert!(m.dest().exists(), "no tiles is left after {e}");
     assert_eq!(m.installed_says(), "tiles 9.9.9\n", "{e}");
