@@ -1,0 +1,45 @@
+job: P495-9276a4659b68 (pr 495 9276a4659b68414b15e10e358ff1ce0273dedab7)
+macleg: version 2, batch b65
+machine: mac-0184f4d5f604
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+start: 2026-12-31T02:55:06Z
+pr-head: 9276a4659b68414b15e10e358ff1ce0273dedab7 (refs/pull/495/head, git ls-remote)
+checked-out: 9276a4659b68414b15e10e358ff1ce0273dedab7
+ci-yml: d7b41c5760972bc950c69f2bceaef1dfaf6a85e8
+plan: toolchain clippy tests installer package (from ci.yml job 'lint and test (macOS)'; cargo test with --no-fail-fast)
+not-run: checkout: the clone at the exact sha does it
+not-run: rust-cache: no cache; the batch's jobs share one target folder, one after another
+not-run: upload-artifact (Keep the images of a failed comparison): a failed comparison's images stay in the target folder on this Mac
+not-run: window (tiles open window): opens a real tiles open window under osascript and presses its button; no GUI step runs here
+not-run: keychain (Keychain refusals): makes and locks a throwaway keychain through security(1); CI runs it only on a runner that is thrown away after
+not-run: pour: test_package.sh's Homebrew bottle pour runs only under GITHUB_ACTIONS (it installs into Homebrew); not here
+diff: 1 files against main (merge base 898c44dd46f2)
+uncovered: none
+STEP toolchain rc=0 secs=1 tail: info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed info: it's active because: overridden by '<macleg>/ws/P495-9276a4659b68/rust-toolchain.toml' info: checking for self-update (current version: 1.29.4) 
+cargo: cargo 1.99.1 (5f94df478 2026-08-27) 
+STEP clippy rc=0 secs=22 tail:     Checking tiles-mcp v0.0.0 (<macleg>/ws/P495-9276a4659b68/crates/tiles-mcp)     Checking tiles-cli v0.0.0 (<macleg>/ws/P495-9276a4659b68/crates/tiles-cli)     Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.65s 
+STEP tests rc=101 secs=1245 tail:  error: 1 target failed:     `-p tiles-cli --test mcp_life` 
+tests: binaries=98 passed=3309 failed=1 ignored=34
+failed: no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+cargo: error: test failed, to rerun pass `-p tiles-cli --test mcp_life`
+cargo: error: 1 target failed:
+cargo:     `-p tiles-cli --test mcp_life`
+head-at-end: same
+fail: step tests rc=101 (CI stops at a failed step; so does this)
+end: 2026-12-31T03:16:20Z
+MACLEG 495 9276a4659b68414b15e10e358ff1ce0273dedab7 arm64 FAIL
+
+P7 line removal on the push copy:
+P491-5e9807b49ccf/tests.plain.log: 45 lines removed as P7
+P491-5e9807b49ccf/tests.log: 45 lines removed as P7
+P495-9276a4659b68/tests.plain.log: 45 lines removed as P7
+P495-9276a4659b68/tests.log: 45 lines removed as P7
+P7 hits remaining: 0

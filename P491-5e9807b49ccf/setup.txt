@@ -1,0 +1,18 @@
+VM-B
+uname -m: arm64
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+cargo: cargo 1.98.1 (797e8a9bc 2026-08-05)
+sysctl.proc_translated: 0
+ncpu: 6
+memsize: 10737418240
+brief commit: e46028391b2d77f3d5233fa06041c5ad3a121316
+brief.md sha256: 213123959a64393f69a865b9c0944ec07c5496e1b9c8b50a44bf8b29d9119575
+loop.sh sha256: a76e8c9610bed34255cd9f54d56beaa9eb33bbd8c2a7fda4031609b11cf16c4d
+macleg.sh sha256: 6dd59b666f29ff734780cb9cf49331ce95c53e3422fd6d1e1554d352bd978d10
+jobs.txt sha256: 4c616e336539b2e2f8d9e59fcb405d3af7b1fd965845215c4d8b3621cd637750
+guard.sh sha256: 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+Grok weekly % at launch: 52.9% (not readable live on this VM)
+job LEGS wall: start 2026-12-31T02:55:06Z end 2026-12-31T03:37:44Z wall 2558 s
+PR 495 head 9276a4659b68414b15e10e358ff1ce0273dedab7
+PR 491 head 5e9807b49ccf6b0caefbee566cf9b089043775c7
+stills taken after the LEGS step ended

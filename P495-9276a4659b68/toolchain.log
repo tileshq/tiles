@@ -1,0 +1,4 @@
+info: using existing install for 1.99.1-aarch64-apple-darwin
+info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed
+info: it's active because: overridden by '/Users/lume/b65/ws/P495-9276a4659b68/rust-toolchain.toml'
+info: checking for self-update (current version: 1.29.4)

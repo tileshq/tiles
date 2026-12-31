@@ -1,0 +1,17 @@
+macleg: version 2, batch b65
+machine: mac-0184f4d5f604
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+jobs: 2
+start: 2026-12-31T02:55:06Z
+MACLEG 495 9276a4659b68414b15e10e358ff1ce0273dedab7 arm64 FAIL
+MACLEG 491 5e9807b49ccf6b0caefbee566cf9b089043775c7 arm64 FAIL
+end: 2026-12-31T03:37:44Z
+batch: 2 jobs, 0 PASS, 2 FAIL, 0 VOID
