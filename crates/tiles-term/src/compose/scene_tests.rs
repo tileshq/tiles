@@ -2430,6 +2430,51 @@ fn a_block_typed_whole_while_tiles_view_reads_above_after_a_resize_settles() {
     }
 }
 
+/// The window grown while the block is typed, with no scroll in Tiles' own
+/// view, and the block whole on the first look after: no held screen is
+/// made again for a settle, so the card shows at once on the live screen.
+#[test]
+fn a_block_whole_on_the_first_look_after_a_resize_shows_at_once() {
+    const ROWS: u16 = 6;
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    lab.card_rows = ROWS;
+    let mut s = None;
+    for state in &typed(FULL, ROWS)[..5 + 3 * 3] {
+        s = Some(lab.step(state));
+    }
+    assert!(s.is_some_and(|s| s.held));
+    let l = Layout { rows: 41, ..FULL };
+    lab.scene.resized();
+    lab.rows = l.rows;
+    let all = typed(l, ROWS);
+    let s = lab.step(all.last().expect("states"));
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{s:#?}");
+}
+
+/// The window grown while the block's settle runs, with no scroll in Tiles'
+/// own view: no held screen is made again for the settle, so the card shows
+/// at once on the live screen.
+#[test]
+fn a_resize_in_a_running_settle_shows_the_card_at_once() {
+    const ROWS: u16 = 6;
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    lab.card_rows = ROWS;
+    let all = typed(FULL, ROWS);
+    let mut s = None;
+    for state in &all {
+        s = Some(lab.step(state));
+    }
+    assert!(s.is_some_and(|s| s.held && s.bands.is_empty()));
+    let l = Layout { rows: 41, ..FULL };
+    lab.scene.resized();
+    lab.rows = l.rows;
+    let grown = typed(l, ROWS);
+    let s = lab.at(lab.now + 20 * MS, grown.last().expect("states"));
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{s:#?}");
+}
+
 #[test]
 fn a_dialog_over_the_conversation_shows_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
