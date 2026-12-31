@@ -1,0 +1,134 @@
+GROK-B66R R419 results
+VM: VM-A
+uname -m: arm64
+sw_vers: macOS 26.6.2, BuildVersion 25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+vm.loadavg: 2.95 4.34 4.98
+bash: GNU bash, version 3.2.57(1)-release
+python3: Python 3.9.6
+OpenCode: opencode v2.6.7
+cargo: cargo 1.98.1
+Ghostty: 1.4.0
+Screen: 1280x800, visible frame 1280x699 at 0,30
+Grok weekly % at start: 58.3% (not readable live). Hard stop 80%.
+
+Leftovers closed by pid before the batch: Device Hub 684 (kill, then kill -9), Warp 708. Warp child 971 left with its parent. Both were gone on the next ps.
+
+Heads
+main pinned 59ce6387026d16e66f37c6cce3dfc913e65c4db7, PR head now 6ac7c8f4b1da2a4b43a08e847081c178a282e2b6
+pull/419/head 21de0a530699a81192943e101697914929ab8f60 (matches pin)
+pull/500/head 9bb03a27c2fafa9a8c8b488e3897abc086a318e8 (matches pin)
+Every main result line is at 59ce6387, PR head now 6ac7c8f4. R419 head is at 21de0a53.
+
+B66 binaries were not on the VM. Built again.
+419 rev-parse 21de0a530699a81192943e101697914929ab8f60, wall 42.91 s, exit 0, tiles 0.0.0, sha256 5ef6d7c8dfa095d862a045383c5427d2b1d80555c40b2517ca8035f71ce16a80, Mach-O 64-bit executable arm64
+500 rev-parse 9bb03a27c2fafa9a8c8b488e3897abc086a318e8, wall 25.50 s, exit 0, tiles 0.0.0, sha256 62d3a124b6c49d643380d4f2670b56e3a35f86f1c3cd76d16e89e1bc7c1b9e26, Mach-O 64-bit executable arm64
+main rev-parse 59ce6387026d16e66f37c6cce3dfc913e65c4db7, wall 26.31 s, exit 0, tiles 0.0.0, sha256 669dc55a3086dc33149a76228f70528c116f67a19b365fcb19d9e2b7fe3df3b4, Mach-O 64-bit executable arm64
+at 59ce6387, PR head now 6ac7c8f4
+
+Rig sha256
+b66/brief.md 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+b66r/brief.md f0607db41aa1d139fe77aa1610ac0f2b7366926a010101fc7eba1f57069cbbc3
+b66/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+b66/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b66/rig/intents/arabic.json a8d1cc623131e9e3de4101ef235e8f427889acd43d8dbb03d50842d25a92701b
+b66/rig/intents/churn.json d61acc87f4ed71f6f02ef41720d782c8d3b9bf7a8d7a7ce32e52609ca631cd73
+b66/rig/intents/weekly.json 0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9
+b66/rig/jobs.txt 0bd95d6ba0e3327be6039ca19b0c0c187170ed52d4d839c6fdf8eed003da1b03
+b66/rig/macleg.sh ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+b66/rig/mcplife-loop.sh b25b52349614273da42014414c092bff62757630d935d0b079438b07d3e34c1f
+b66/rig/model.py 4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3
+b66/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b66/rig/slowmodel.py b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2
+b66r/rig/slowstart.sh 33ea7a2605ca6223e52abe8191d1b8635ed7737ce171b8d1bc5d41f9ecfab2a1
+b66r/rig/intents/arlabels.json d359411fb34b32bc39c2e8bbc8955c9f778755d82f61a8e97bb96899e2cd1a8a
+Brief commits a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9 and 70572eaa3c859a724249cca0e21d448b4f63829e, fetch full.
+
+Ghostty Sparkle defaults read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Model: scripted, slowmodel pace 0.5
+TILES_COMPOSE_EARLY=0 on every try. The export was placed before the env dump so -env.txt records it, and before TILES_TRACE.
+
+Auth: Logged in to github.com account cursor
+token-check branch scratch/grok-b66r-token-check was pushed empty through the guard and deleted.
+
+Pre-job
+prompts_now R419-start: dialogs none
+R419-start shows Tips and the Dock Tile notification. No dialog.
+
+A try counts with hold: resized and held-100 taken with fewer than 21 rows typed.
+Every try below counted. Each narrowed at about +0.65 s with 2 rows typed. held-100 was taken with 2 or 3 rows typed. Each trace has two hold: resized lines, then whole:.
+
+Head, bin 419, at 21de0a53
+R419-h1 COUNT. size 140 39. doctor terminal: ghostty, route kitty-placeholders. session 189478c1b1f9f9a8. held-100 rows 3. card a82fa8 cols 47 rows 21. Ghostty 25113, model 25094, both stopped. status tiles run exit 0.
+  trace: hold: resized; hold: resized; a82fa8 whole: its block is on screen with its card
+  R419-h1-3-held-100 top three lines above the input box:
+  Here is the chart of weekly signups from W1 to W6. The count starts at 120 in the first week
+  and climbs to 180 in the second, then falls back to 150 in the third week before the biggest
+  jump of the six, to 240 in the fourth. The fifth week dips again to 210, and the sixth sets
+  No line cut at the right edge. Overlay 100 x 39. No card while the block is held.
+  R419-h1-4-held-80 top three lines:
+  Here is the chart of weekly signups from W1 to W6. The count starts at 120 in the first
+  week and climbs to 180 in the second, then falls back to 150 in the third week before the
+  biggest jump of the six, to 240 in the fourth. The fifth week dips again to 210, and the sixth
+  No line cut. Overlay 80 x 39.
+  R419-h1-5-held-80b top three lines match held-80 and are not cut.
+  R419-h1-6-final shows the card whole and the reply under it.
+
+R419-h2 COUNT. session 1892d4cfa5d80418. held-100 rows 2. card 985f7d cols 47 rows 21. Ghostty 25696, model 25677, stopped.
+  trace: hold: resized; hold: resized; 985f7d whole: its block is on screen with its card
+  R419-h2-3-held-100 top three lines wrap inside the 100-column window and are not cut. Overlay 100 x 39. No card.
+  R419-h2-4-held-80 shows text from before the narrowing, cut at both edges. Overlay 80 x 39.
+  Visible cut lines include:
+  the ones whose new users come back, so the signup count reads best next to a measure of who i
+  ctivewe k or a month later.
+  ook inshort, read the trend rather than the single week, split it by source, look into lasting dips, andpair it with retention before drawing a firm conclusion. l
+  in thand climbs to 180 in the second, then falls back to 150 in the third week s
+  trorejump of the six, to 240 in the fourth. The fifth week dips again to 210, a
+  R419-h2-5-held-80b, one second later, shows the 80-column wrap and is not cut.
+  R419-h2-6-final shows the card whole.
+
+R419-h3 COUNT. session 189028da914263a8. held-100 rows 3. card b1fd1f cols 47 rows 21. Ghostty 26187, model 26165, stopped.
+  trace: hold: resized; hold: resized; b1fd1f whole: its block is on screen with its card
+  R419-h3-3-held-100, R419-h3-4-held-80 and R419-h3-5-held-80b wrap at the new width and are not cut.
+  R419-h3-4-held-80 top three lines:
+  Here is the chart of weekly signups from W1 to W6. The count starts at 120 in the first
+  week and climbs to 180 in the second, then falls back to 150 in the third week before the
+  biggest jump of the six, to 240 in the fourth. The fifth week dips again to 210, and the sixth
+  R419-h3-6-final shows the card whole.
+
+Head counted tries: 3 of 3. Head FAIL: R419-h2-4-held-80 shows lines cut at the right edge.
+
+Main contrast, bin main, at 59ce6387, PR head now 6ac7c8f4. No verdict of its own.
+R419-m1 COUNT. session 189ec7e84ffafde8. held-100 rows 2. card b8b344 cols 47 rows 21. Ghostty 26744, model 26725, stopped.
+  R419-m1-3-held-100 shows the new wrap, not a 140-column wrap. Lines are not cut.
+  R419-m1-4-held-80 keeps old wrap in the prose above the chart. Cut lines include:
+  e oneusers come back, so the signup count reads best next to a measure of who i
+  ctivewe k or a month later.
+  ook idip, andpair it with retention before drawing a firm conclusion. l
+  The chart block itself is wrapped at 80 and is not cut.
+  R419-m1-5-held-80b shows the new wrap and is not cut.
+  R419-m1-6-final shows the card whole.
+R419-m2 COUNT. session 189ce8f3dcb293f8. held-100 rows 3. card cdeda0 cols 47 rows 21. Ghostty 27276, model 27257, stopped.
+  R419-m2-3-held-100 shows the new wrap. Lines are not cut.
+  R419-m2-4-held-80 keeps a left-cut prose line: that put people off.
+  The chart block is wrapped at 80 and is not cut.
+  R419-m2-5-held-80b shows the new wrap and is not cut.
+  R419-m2-6-final shows the card whole.
+Main counted tries: 2 of 2. The held-80 stills keep some old wrap. The held-100 and held-80b stills show the new wrap.
+
+Verdict: R419 FAIL
+R419-h2-4-held-80 shows text cut at the right edge.
+Exit 0 is not a pass.
+
+Timings
+R419 start 2026-12-31T08:54:41Z
+Each try wall about 50 s
+R419 end 2026-12-31T08:59:30Z
+R419 job wall 289 s
+
+gh auth status before R419 push: Logged in to github.com account cursor
+Grok weekly % at end: 58.3% (not readable live)
+P7 files 11 lines 51
+P7 remain files 0 lines 0
+guard: nothing dropped

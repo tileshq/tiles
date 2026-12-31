@@ -1,0 +1,11 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b66r/ws/R419-h2/cache
+TILES_COMPOSE_EARLY=0
+O=/Users/lume/b66r/out/R419
+T=/Users/lume/b66r/bin/419/tiles
+W=/Users/lume/b66r/ws/R419-h2
+TILES_SCALE=1
+LANG=en_US.UTF-8
+HOME=/Users/lume/b66r/home-s
