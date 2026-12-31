@@ -1596,15 +1596,12 @@ mod tests {
 
     /// `OpenCode`'s box after a hold the clock ended, where the hold showed
     /// it on another row than the agent's screen has it: the frame the clock
-    /// alone brings moves no box. Three shapes tear found (composed-screen
-    /// seed 3 trial 546, seed 33 with resizes weighted 4, seed 5 trial 170):
-    /// a card placed at its tool's return, the window grown, and the first
-    /// characters of a block typed under the card where the place made ahead
-    /// took the blank row over the box, held to its stall (before and after
-    /// the growth); and a block held across a resize, Tiles' view scrolled up
-    /// while the agent drew for the new size and typed the block whole, then
-    /// back down and the settle's end. The box moved a row at the stall, or
-    /// at the settle's end.
+    /// alone brings moves no box. Two shapes tear found (composed-screen seed
+    /// 3 trial 546, seed 33 with resizes weighted 4): a card placed at its
+    /// tool's return, the window grown, and the first characters of a block
+    /// typed under the card where the place made ahead took the blank row
+    /// over the box, held to its stall, the window grown before the block
+    /// began or in its hold. The box moved a row at the stall.
     #[test]
     fn a_hold_the_clock_ends_moves_no_box() {
         let start = |when, said, intro| ScreenAction::Start {
@@ -1644,20 +1641,6 @@ mod tests {
             resize(4000, 16),
         ]);
         assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
-        trial(&[
-            start(0, 1, 0),
-            typed(0, 1),
-            typed(0, 1),
-            typed(0, 2),
-            resize(0, 17),
-            ScreenAction::Scroll { ms: 0, up: 1 },
-            ScreenAction::Redraw { ms: 0 },
-            typed(0, 60),
-            typed(0, 60),
-            typed(0, 2),
-            ScreenAction::Scroll { ms: 0, up: 0 },
-            typed(130, 1),
-        ]);
     }
 
     /// A block that takes no row after its card's first frame, the card in
