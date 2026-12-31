@@ -550,3 +550,45 @@ fn a_focus_keeps_every_series_of_a_six_series_card_apart() {
         }
     });
 }
+
+#[test]
+fn sorting_a_column_card_leaves_every_column_its_colour() {
+    let json = unnamed(fixture("column")).to_string();
+    on_pane(&json, (60, 120), |app| {
+        let fills = |(scene, intent): &(Scene, Intent)| -> BTreeMap<String, String> {
+            let x = intent.column("x").expect("a column has a category");
+            scene
+                .marks()
+                .map(|item| {
+                    let row = item.datum.expect("a column marks its row");
+                    let week = intent.table.rows[row][x].label();
+                    (week, format!("{:?} {:?}", item.emphasis, item.color))
+                })
+                .collect()
+        };
+        let before = fills(&card(app));
+        assert_eq!(before.len(), 6, "the column card draws six weeks");
+        assert!(
+            before["W1"].starts_with("Series(0)"),
+            "W1 is drawn in the accent: {before:?}"
+        );
+        for order in [state::Order::Desc, state::Order::Asc] {
+            let next = {
+                let Content::Dashboard { shown, state, .. } = &app.content else {
+                    panic!("a chart call is a dashboard")
+                };
+                let mut next = state.clone();
+                assert_eq!(next.sort(&shown[0], 0).unwrap(), Some(order));
+                next
+            };
+            app.restate(next, "sort", None).unwrap();
+            let after = fills(&card(app));
+            assert_eq!(
+                after,
+                before,
+                "sorted {}: a week changed colour",
+                order.name()
+            );
+        }
+    });
+}

@@ -3581,12 +3581,28 @@ fn assert_nine_bars_wrap(form: &str, s: &Scene, pal: &Palette) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     let e = engine();
     for form in ["bar", "column"] {
-        for (s, pal) in in_every_theme(&fixture(form)) {
+        let v = fixture(form);
+        let x = v["fields"]["x"].as_str().unwrap();
+        let rows = v["data"]["rows"].as_array().unwrap();
+        let order: Vec<String> = rows
+            .iter()
+            .map(|r| r[x].as_str().unwrap().to_string())
+            .collect();
+        let named_label = v["highlight"][0].as_str().unwrap().to_string();
+        let unnamed_before = |label: &str| {
+            order
+                .iter()
+                .filter(|l| **l != named_label)
+                .take_while(|l| **l != label)
+                .count()
+        };
+        for (s, pal) in in_every_theme(&v) {
             let theme = s.theme.name();
-            let bad = fixture(form)["claim"]["tone"] == "bad";
+            let bad = v["claim"]["tone"] == "bad";
             let mut unnamed = 0usize;
             let mut named = 0usize;
             for m in s.marks() {
@@ -3603,11 +3619,14 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                     );
                     named += 1;
                 } else {
-                    let slot = 1 + unnamed % (pal.series - 1);
+                    let row = m.datum.expect("a bar marks its row");
+                    let label = rows[row][x].as_str().unwrap();
+                    let k = unnamed_before(label);
+                    let slot = 1 + k % (pal.series - 1);
                     assert_eq!(
                         (m.emphasis, m.color),
                         (Emphasis::Series(slot), pal.categorical[slot]),
-                        "ADR-240 {form} {theme}: unnamed bar {unnamed} is in slot {}",
+                        "ADR-240 {form} {theme}: unnamed bar {k} is in slot {}",
                         slot + 1
                     );
                     unnamed += 1;
@@ -3618,9 +3637,19 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
         let mut v = fixture(form);
         v.as_object_mut().unwrap().remove("highlight");
         v["title"] = "The finding names no mark".into();
+        let x = v["fields"]["x"].as_str().unwrap();
+        let order: Vec<String> = v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r[x].as_str().unwrap().to_string())
+            .collect();
         for (s, pal) in in_every_theme(&v) {
             let theme = s.theme.name();
-            for (k, m) in s.marks().enumerate() {
+            for m in s.marks() {
+                let row = m.datum.expect("a bar marks its row");
+                let label = v["data"]["rows"][row][x].as_str().unwrap();
+                let k = order.iter().position(|l| l == label).unwrap();
                 let slot = wrapped_bar_slot(k, &pal);
                 assert_eq!(
                     (m.emphasis, m.color),
@@ -3630,8 +3659,8 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
             }
         }
     }
-    // More bars than slots wrap, in drawing order: bar is ranked descending,
-    // so dictionary values keep the rows in the order sent.
+    // More bars than slots wrap, in the call's category order: bar is ranked
+    // descending, so dictionary values keep the rows in the order sent.
     let rows: Vec<serde_json::Value> = (0..9)
         .map(|i| serde_json::json!({"c": format!("C{i}"), "v": 100 - i}))
         .collect();
@@ -3673,6 +3702,13 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
 fn adr240_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
     let mut v = fixture("bar");
     v["claim"]["tone"] = "bad".into();
+    let x = v["fields"]["x"].as_str().unwrap();
+    let rows = v["data"]["rows"].as_array().unwrap();
+    let order: Vec<String> = rows
+        .iter()
+        .map(|r| r[x].as_str().unwrap().to_string())
+        .collect();
+    let named_label = v["highlight"][0].as_str().unwrap().to_string();
     for (s, pal) in in_every_theme(&v) {
         let theme = s.theme.name();
         let mut unnamed = 0usize;
@@ -3684,14 +3720,103 @@ fn adr240_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
                     "ADR-240 {theme}: a named bar on a bad finding is red"
                 );
             } else {
-                let slot = 1 + unnamed % (pal.series - 1);
+                let row = m.datum.expect("a bar marks its row");
+                let label = rows[row][x].as_str().unwrap();
+                let k = order
+                    .iter()
+                    .filter(|l| **l != named_label)
+                    .take_while(|l| **l != label)
+                    .count();
+                let slot = 1 + k % (pal.series - 1);
                 assert_eq!(
                     (m.emphasis, m.color),
                     (Emphasis::Series(slot), pal.categorical[slot]),
-                    "ADR-240 {theme}: unnamed bar {unnamed}"
+                    "ADR-240 {theme}: unnamed bar {k}"
                 );
                 unnamed += 1;
             }
+        }
+        assert!(unnamed > 0, "ADR-240 {theme}: no unnamed bars");
+    }
+}
+
+#[test]
+fn adr240_a_bar_keeps_its_category_colour_in_any_order() {
+    use std::collections::BTreeMap;
+    let e = engine();
+    let opts = Options::default();
+    let label = |intent: &tiles_intent::Intent, row: usize| {
+        let x = intent.column("x").unwrap();
+        intent.table.rows[row][x].label()
+    };
+    let fills = |scene: &Scene, intent: &tiles_intent::Intent| {
+        scene
+            .marks()
+            .map(|m| {
+                let row = m.datum.expect("a column marks its row");
+                (label(intent, row), (m.emphasis, m.color))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let descending = |intent: &tiles_intent::Intent| {
+        let y = intent.column("y").unwrap();
+        let mut out = intent.clone();
+        out.table
+            .rows
+            .sort_by(|a, b| b[y].number().unwrap().total_cmp(&a[y].number().unwrap()));
+        out
+    };
+    // The column card with nothing named keeps each week's colour when its
+    // rows are reordered largest first.
+    let mut v = fixture("column");
+    v.as_object_mut().unwrap().remove("highlight");
+    let unsorted = tiles_intent::parse(&v.to_string()).unwrap();
+    let sorted = descending(&unsorted);
+    let before = e.scene(&unsorted, &opts).unwrap();
+    let after = e
+        .scene_keeping(&sorted, &unsorted, &opts, Align::default())
+        .unwrap();
+    let before = fills(&before, &unsorted);
+    let after = fills(&after, &sorted);
+    assert_eq!(before, after, "a sorted column recoloured a week");
+    assert_eq!(before["W1"].0, Emphasis::Series(0), "W1 is the accent");
+    // With a highlight, the named week keeps its named colour and every
+    // other week keeps its own colour through the sort.
+    let mut v2 = v.clone();
+    v2["highlight"] = serde_json::json!(["W3"]);
+    let unsorted = tiles_intent::parse(&v2.to_string()).unwrap();
+    let sorted = descending(&unsorted);
+    let before = e.scene(&unsorted, &opts).unwrap();
+    let after = e
+        .scene_keeping(&sorted, &unsorted, &opts, Align::default())
+        .unwrap();
+    let before = fills(&before, &unsorted);
+    let after = fills(&after, &sorted);
+    assert_eq!(
+        before, after,
+        "a sorted highlighted column recoloured a week"
+    );
+    // A bar card sorts its rows itself, but its colours stay with the
+    // categories in the order the call gave them.
+    let rows = vec![
+        serde_json::json!({"c": "A", "v": 10}),
+        serde_json::json!({"c": "B", "v": 40}),
+        serde_json::json!({"c": "C", "v": 20}),
+        serde_json::json!({"c": "D", "v": 30}),
+    ];
+    let fields = serde_json::json!({"x": "c", "y": "v"});
+    let v = intent("bar", &fields, &rows);
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let row = m.datum.expect("a bar marks its row");
+            let slot = wrapped_bar_slot(row, &pal);
+            assert_eq!(
+                (m.emphasis, m.color),
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-240 bar {theme}: {} takes its category's slot",
+                rows[row]["c"].as_str().unwrap()
+            );
         }
     }
 }

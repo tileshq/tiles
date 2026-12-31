@@ -3421,33 +3421,56 @@ impl Ctx<'_> {
         }
     }
 
-    /// A bar's or column's colour (ADR-240): with a highlight, each named
-    /// bar takes the highlight and the `k`-th unnamed bar, counted from
-    /// zero in drawing order, takes the categorical slot after the accent,
-    /// wrapping past the last slot and never returning to the accent; with
-    /// nothing named, the first bar takes the accent, `Series(0)`, and the
-    /// `k`-th bar after it takes `Series(1 + (k - 1) % (pal.series - 1))`,
-    /// wrapping round the slots after the accent and never taking the
-    /// accent again. `i` is its position and `unnamed` counts the unnamed
-    /// bars seen before it.
+    /// The call's categories in the order they first appear in its rows,
+    /// before the form's sort: the rows of `all` when the pane hands the
+    /// unsorted card there, else the call's own rows.
+    fn category_order(&self) -> Vec<String> {
+        let source = self.all.unwrap_or(self.intent);
+        let Some(x) = source.column("x") else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = Vec::new();
+        for row in &source.table.rows {
+            let label = row[x].label();
+            if !out.contains(&label) {
+                out.push(label);
+            }
+        }
+        out
+    }
+
+    /// A bar's or column's colour (ADR-240): keyed to its category's place
+    /// in the call's category order, the order its categories first appear
+    /// in the call's rows, before any sort. With a highlight, each named
+    /// bar takes the highlight and the `k`-th unnamed category in the call's
+    /// order, counted from zero, takes the categorical slot after the
+    /// accent, wrapping past the last slot and never returning to the
+    /// accent; with nothing named, the first category in the call's order
+    /// takes the accent, `Series(0)`, and the `k`-th category after it takes
+    /// `Series(1 + (k - 1) % (pal.series - 1))`, wrapping round the slots
+    /// after the accent and never taking the accent again.
     fn bar_color(
         &self,
         highlighted: bool,
         any_named: bool,
-        i: usize,
-        unnamed: &mut usize,
+        label: &str,
+        order: &[String],
     ) -> (Emphasis, Rgba) {
-        let slot = if !any_named {
+        let slot = if any_named && highlighted {
+            return self.named();
+        } else if !any_named {
+            let i = order.iter().position(|l| l == label).unwrap_or(0);
             if i == 0 {
                 0
             } else {
                 1 + (i - 1) % (self.pal.series - 1)
             }
-        } else if highlighted {
-            return self.named();
         } else {
-            let k = *unnamed;
-            *unnamed += 1;
+            let k = order
+                .iter()
+                .filter(|l| !self.is_highlight(l))
+                .position(|l| l == label)
+                .unwrap_or(0);
             1 + k % (self.pal.series - 1)
         };
         (Emphasis::Series(slot), self.pal.categorical[slot])

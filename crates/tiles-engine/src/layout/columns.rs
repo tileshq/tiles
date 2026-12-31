@@ -106,12 +106,12 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         c.y_axis(&y, Some(AXIS_TICKS), band.start, right);
     }
     let any_named = c.any_highlight();
-    let mut unnamed = 0usize;
+    let order = c.category_order();
     let mut named: Option<(Rect, Rect)> = None;
     let mut tops = Vec::new();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
-        let (e, col) = c.bar_color(hl, any_named, i, &mut unnamed);
+        let (e, col) = c.bar_color(hl, any_named, &p.label, &order);
         let (x0, w) = (band.at(i), band.width);
         let yv = y.map(p.value);
         let (rect, corners) = if p.value >= 0.0 {

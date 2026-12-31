@@ -179,12 +179,12 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     }
     let dashes = dashes_from..c.items.len();
     let any_named = c.any_highlight();
-    let mut unnamed = 0usize;
+    let order = c.category_order();
     let mut note_at = None;
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = if style == BarStyle::Bar {
-            c.bar_color(hl, any_named, i, &mut unnamed)
+            c.bar_color(hl, any_named, &p.label, &order)
         } else {
             c.mark_color(hl)
         };
