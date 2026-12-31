@@ -181,18 +181,20 @@ impl Input {
     }
 
     /// Whether `stop` is told as a stop: every stop of another agent; of
-    /// one that stops at an Escape only when its screen shows the hint
-    /// ([`Input::twice`]), an Escape only when `again` says its screen shows
+    /// one that stops at an Escape only when its screen asks for another
+    /// ([`Input::twice`]), an Escape only when `again` says its footer shows
     /// "esc again to interrupt", and never Ctrl-C. A stop the agent never
-    /// takes would cut a card while its rows still come. The screen shows
+    /// takes would cut a card while its rows still come. The footer shows
     /// that hint only for an Escape the agent counts, so one that closes a
     /// list or a dialog, or comes at an idle prompt, is not told, nor is
-    /// Ctrl-C, which clears its prompt or quits it.
-    fn stops(&self, stop: Stop, again: bool) -> bool {
+    /// Ctrl-C, which clears its prompt or quits it. Two Escapes in one read,
+    /// or a second before the agent has drawn the hint, are left to the 4 s
+    /// stall.
+    fn stops(&self, stop: Stop, again: impl FnOnce() -> bool) -> bool {
         if !self.twice {
             return true;
         }
-        stop == Stop::Esc && again
+        stop == Stop::Esc && again()
     }
 
     /// When the loop must come back though nothing is typed, with
@@ -247,8 +249,7 @@ impl Input {
                 Act::Scroll(lines) => pipe.scroll(lines),
                 Act::Live => pipe.typed(),
                 Act::Interrupt(stop) => {
-                    let again = self.twice && stop == Stop::Esc && pipe.shows(INTERRUPT_HINT);
-                    if self.stops(stop, again) {
+                    if self.stops(stop, || pipe.footer_shows(INTERRUPT_HINT)) {
                         pipe.scene.interrupt(now);
                     }
                 }
@@ -935,12 +936,12 @@ mod tests {
     fn opencodes_escape_is_a_stop_only_when_its_screen_asks_for_again_and_its_ctrl_c_never() {
         for again in [true, false] {
             let once = Input::default();
-            assert!(once.stops(Stop::Esc, again), "another agent's Escape");
-            assert!(once.stops(Stop::CtrlC, again), "another agent's Ctrl-C");
+            assert!(once.stops(Stop::Esc, || again), "another agent's Escape");
+            assert!(once.stops(Stop::CtrlC, || again), "another agent's Ctrl-C");
             let twice = Input::twice();
-            assert_eq!(twice.stops(Stop::Esc, again), again, "OpenCode's Escape");
+            assert_eq!(twice.stops(Stop::Esc, || again), again, "OpenCode's Escape");
             assert!(
-                !twice.stops(Stop::CtrlC, again),
+                !twice.stops(Stop::CtrlC, || again),
                 "OpenCode's Ctrl-C, hint {again}"
             );
         }
@@ -1038,17 +1039,25 @@ mod tests {
         }
     }
 
+    /// `OpenCode`'s footer while it works.
+    const WORKING: &str = "  esc interrupt";
+    /// `OpenCode`'s footer once it has counted one Escape toward its
+    /// interrupt.
+    const AGAIN: &str = "  esc again to interrupt";
+    /// A line `OpenCode` writes under its reply's block.
+    const THINKING: &str = "  thinking";
+
     /// `OpenCode`'s screen, 40 rows, its reply's block of 22 rows typed to
     /// row `k`, `under` on the row right under it, and its box pinned to
-    /// the foot with the cursor in it.
-    fn opencode(k: u16, under: &str) -> Vec<u8> {
+    /// the foot with the cursor in it and `foot` under it.
+    fn opencode(k: u16, under: &str, foot: &str) -> Vec<u8> {
         let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
         talk.push("  Here is the chart.".into());
         talk.push("  ```tiles".into());
         talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/22]")));
         let mut rows: Vec<String> = talk.split_off(talk.len() - 34);
         rows.push(under.into());
-        rows.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "  esc interrupt"].map(String::from));
+        rows.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", foot].map(String::from));
         let mut out = Vec::new();
         for (y, row) in rows.iter().enumerate() {
             out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
@@ -1058,40 +1067,52 @@ mod tests {
     }
 
     /// The rows of the card the frame shows once `OpenCode`'s screen is
-    /// typed to the block's row `k` with `under` under it.
-    fn rows(pipe: &mut Pipe, k: u16, under: &str, now: Duration) -> Option<u16> {
-        pipe.feed(&opencode(k, under), now);
+    /// typed to the block's row `k` with `under` under it and `foot` under
+    /// its box.
+    fn rows(pipe: &mut Pipe, k: u16, under: &str, foot: &str, now: Duration) -> Option<u16> {
+        pipe.feed(&opencode(k, under, foot), now);
         let _ = pipe.frame(&mut Tall, now);
         pipe.shown().and_then(|f| f.bands.first()).map(|b| b.rows)
     }
 
-    /// An early `OpenCode` card stays whole while its rows come under the
-    /// "esc again to interrupt" its first Escape writes, and the second
-    /// Escape within 5 s cuts it at its typed rows: `OpenCode` stops at the
-    /// second only. An agent any Escape stops has its card cut at once.
+    /// A pipe for `OpenCode`'s screen with its early card shown ahead, its
+    /// block typed to row 10, at the time returned.
+    fn shown_ahead() -> (Pipe, Duration) {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+        pipe.scene.early(When::Always);
+        let mut now = Duration::ZERO;
+        for k in 1..=10 {
+            now += Duration::from_millis(45);
+            rows(&mut pipe, k, "", WORKING, now);
+        }
+        assert_eq!(
+            rows(&mut pipe, 10, "", WORKING, now),
+            Some(22),
+            "shown ahead"
+        );
+        (pipe, now)
+    }
+
+    /// An early `OpenCode` card stays whole while its rows come over the
+    /// "esc again to interrupt" its first Escape writes in its footer, and
+    /// the second Escape, told as that hint shows, cuts it at its typed
+    /// rows: `OpenCode` stops at the second only. An agent any Escape stops
+    /// has its card cut at once.
     #[test]
     fn opencodes_first_escape_typed_leaves_its_early_card_whole_and_the_second_cuts_it() {
-        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
-        const AGAIN_LINE: &str = "  esc again to interrupt";
         for twice in [true, false] {
-            let facts = Facts::default();
-            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
-            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
-            pipe.scene.early(When::Always);
+            let (mut pipe, mut now) = shown_ahead();
             let mut input = if twice {
                 Input::twice()
             } else {
                 Input::default()
             };
-            let mut now = Duration::ZERO;
-            for k in 1..=10 {
-                now += Duration::from_millis(45);
-                rows(&mut pipe, k, "", now);
-            }
-            assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
-            let first = rows(&mut pipe, 10, AGAIN_LINE, now);
+            let first = rows(&mut pipe, 10, THINKING, AGAIN, now);
             if !twice {
                 assert_eq!(first, Some(10), "any Escape a stop: cut at once");
                 continue;
@@ -1099,58 +1120,85 @@ mod tests {
             assert_eq!(first, Some(22), "the first Escape");
             for k in 11..=15 {
                 now += Duration::from_millis(45);
-                assert_eq!(rows(&mut pipe, k, AGAIN_LINE, now), Some(22), "row {k}");
+                assert_eq!(
+                    rows(&mut pipe, k, THINKING, AGAIN, now),
+                    Some(22),
+                    "row {k}"
+                );
             }
             now += Duration::from_secs(1);
-            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(22), "no stop");
+            assert_eq!(
+                rows(&mut pipe, 15, THINKING, AGAIN, now),
+                Some(22),
+                "no stop"
+            );
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
-            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+            assert_eq!(
+                rows(&mut pipe, 15, THINKING, AGAIN, now),
+                Some(15),
+                "the second"
+            );
         }
     }
 
-    /// An Escape that `OpenCode` does not count (one that closed its list)
-    /// and one at a press with no "esc again to interrupt" on screen leave
-    /// the card whole; only an Escape with that hint on screen cuts it at
-    /// its typed rows.
+    /// An Escape that `OpenCode` does not count (one that closed its list),
+    /// and one with "esc again to interrupt" only in the conversation over
+    /// its box, as a reply that quotes it, leave the card whole; only an
+    /// Escape with that hint in its footer cuts it at its typed rows.
     #[test]
     fn an_escape_opencode_does_not_count_does_not_make_the_next_one_cut_its_early_card() {
-        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
-        const AGAIN_LINE: &str = "  esc again to interrupt";
-        const THINKING: &str = "  thinking";
-        let facts = Facts::default();
-        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
-        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
-        pipe.scene.early(When::Always);
+        let (mut pipe, mut now) = shown_ahead();
         let mut input = Input::twice();
-        let mut now = Duration::ZERO;
-        for k in 1..=10 {
-            now += Duration::from_millis(45);
-            rows(&mut pipe, k, "", now);
-        }
-        assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
         assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
         now += Duration::from_millis(45);
         for k in 11..=13 {
             now += Duration::from_millis(45);
-            assert_eq!(rows(&mut pipe, k, "", now), Some(22), "row {k}");
+            assert_eq!(rows(&mut pipe, k, "", WORKING, now), Some(22), "row {k}");
         }
         now += Duration::from_secs(1);
+        assert_eq!(rows(&mut pipe, 13, AGAIN, WORKING, now), Some(22), "quoted");
         assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
         now += Duration::from_millis(45);
         assert_eq!(
-            rows(&mut pipe, 13, THINKING, now),
+            rows(&mut pipe, 13, THINKING, WORKING, now),
             Some(22),
             "the Escape OpenCode does not count leaves the card whole"
         );
         now += Duration::from_millis(45);
-        assert_eq!(rows(&mut pipe, 14, AGAIN_LINE, now), Some(22), "row 14");
+        assert_eq!(
+            rows(&mut pipe, 14, THINKING, AGAIN, now),
+            Some(22),
+            "row 14"
+        );
         assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
         now += Duration::from_millis(45);
         assert_eq!(
-            rows(&mut pipe, 14, AGAIN_LINE, now),
+            rows(&mut pipe, 14, THINKING, AGAIN, now),
             Some(14),
             "the Escape OpenCode stops at cuts it"
+        );
+    }
+
+    /// A second Escape that comes once `OpenCode` has drawn "esc again to
+    /// interrupt" in its footer, before Tiles has made a frame of that
+    /// screen, is told as the stop it is, and cuts the card at its typed
+    /// rows.
+    #[test]
+    fn opencodes_second_escape_before_the_frame_of_its_hint_cuts_its_early_card() {
+        let (mut pipe, mut now) = shown_ahead();
+        let mut input = Input::twice();
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(rows(&mut pipe, 11, "", WORKING, now), Some(22), "row 11");
+        now += Duration::from_millis(45);
+        pipe.feed(&opencode(11, THINKING, AGAIN), now);
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        let _ = pipe.frame(&mut Tall, now);
+        assert_eq!(
+            pipe.shown().and_then(|f| f.bands.first()).map(|b| b.rows),
+            Some(11),
+            "the second Escape cuts it"
         );
     }
 
@@ -1159,27 +1207,16 @@ mod tests {
     /// once.
     #[test]
     fn opencodes_ctrl_c_does_not_cut_its_early_card() {
-        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
-        const THINKING: &str = "  thinking";
         for twice in [true, false] {
-            let facts = Facts::default();
-            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
-            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
-            pipe.scene.early(When::Always);
+            let (mut pipe, mut now) = shown_ahead();
             let mut input = if twice {
                 Input::twice()
             } else {
                 Input::default()
             };
-            let mut now = Duration::ZERO;
-            for k in 1..=10 {
-                now += Duration::from_millis(45);
-                rows(&mut pipe, k, "", now);
-            }
-            assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
             assert_eq!(input.take(b"\x03", &mut pipe, now), b"\x03");
             now += Duration::from_millis(45);
-            let cut = rows(&mut pipe, 10, THINKING, now);
+            let cut = rows(&mut pipe, 10, THINKING, WORKING, now);
             if !twice {
                 assert_eq!(cut, Some(10), "another agent's Ctrl-C cuts at once");
                 continue;
@@ -1187,7 +1224,11 @@ mod tests {
             assert_eq!(cut, Some(22), "OpenCode's Ctrl-C cuts no card");
             for k in 11..=12 {
                 now += Duration::from_millis(45);
-                assert_eq!(rows(&mut pipe, k, THINKING, now), Some(22), "row {k}");
+                assert_eq!(
+                    rows(&mut pipe, k, THINKING, WORKING, now),
+                    Some(22),
+                    "row {k}"
+                );
             }
         }
     }

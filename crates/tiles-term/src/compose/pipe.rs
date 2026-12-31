@@ -4,6 +4,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
+use super::ahead;
 use super::encode::{Encoder, Uploads};
 use super::facts::Facts;
 use super::frame::{self, Card, Show};
@@ -545,12 +546,25 @@ impl Pipe {
         self.router.ledger.owns_mouse()
     }
 
-    /// Whether any row of the agent's last whole screen shows `text`.
-    #[must_use]
-    pub fn shows(&self, text: &str) -> bool {
-        (0..self.body.grid.rows).any(|y| {
-            let row: String = self.body.grid.chars(y).into_iter().collect();
-            row.contains(text)
+    /// Whether the agent's own screen shows `text` left of its panel on a
+    /// row from the top of its input box down, where its footer tells what
+    /// a key does, not in the conversation over it: the screen as it stands
+    /// when the agent has drawn since its last whole screen was read and is
+    /// not inside an update, else that last whole screen.
+    pub fn footer_shows(&mut self, text: &str) -> bool {
+        let edge = self.body.edge();
+        let mut fresh = Grid::default();
+        let grid = if self.body.dirty && self.body.in_update.is_none() {
+            self.body.memory.screen(&mut fresh);
+            &fresh
+        } else {
+            &self.body.grid
+        };
+        ahead::box_of(grid, edge).is_some_and(|top| {
+            (top..grid.rows).any(|y| {
+                let row: String = grid.chars(y).into_iter().take(usize::from(edge)).collect();
+                row.contains(text)
+            })
         })
     }
 
