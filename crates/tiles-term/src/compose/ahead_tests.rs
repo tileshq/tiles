@@ -2352,3 +2352,66 @@ fn the_end_over_queued_prompts_under_a_bordered_block_is_its_last_line() {
     scene.expect(CARD);
     assert_eq!(scene.make_ahead(&moved, 50, &mut card, at(20)), None);
 }
+
+/// After a notch past the end under a bordered block's padding row, the
+/// agent writes one more line to the block: the line the end was told with
+/// stands as far from the box or farther, and the card stays on every
+/// frame past the wait for `OpenCode`'s mark.
+#[test]
+fn a_line_written_on_a_bordered_block_after_a_notch_keeps_the_card_standing() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let all = bordered();
+    let mut grown = all.clone();
+    grown.insert(grown.len() - 1, "  ┃  line 51".to_owned());
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2(&all, None, "", &[], 16);
+    assert!(scene.make_ahead(&end, 50, &mut card, at(0)).is_some());
+    assert!(shows(
+        &opencode2(&grown, None, "", &[], 16),
+        50,
+        &end_of(&end, 50).unwrap()
+    ));
+    scene.wheel_over(&end, 50, at(100));
+    let on = opencode2(&grown, None, "", &[], 16);
+    for ms in [150, 300, 450, 700] {
+        assert!(
+            scene.make_ahead(&on, 50, &mut card, at(ms)).is_some(),
+            "{ms}"
+        );
+    }
+}
+
+/// After a notch past the end with prompts queued, the agent writes one
+/// more line above the dock: that line stands as far from the box or
+/// farther, and the card stays on every frame past the wait for
+/// `OpenCode`'s mark.
+#[test]
+fn a_line_written_over_queued_prompts_after_a_notch_keeps_the_card_standing() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let at = |ms: u64| Duration::from_millis(ms);
+    let mut scene = Scene::default();
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = two_cards;
+    let end = opencode2_queued(&more(0), None, "", 1);
+    assert!(scene.make_ahead(&end, 50, &mut card, at(0)).is_some());
+    let on = opencode2_queued(&more(1), None, "", 1);
+    assert!(shows(&on, 50, &end_of(&end, 50).unwrap()));
+    scene.wheel_over(&end, 50, at(100));
+    for ms in [150, 300, 450, 700] {
+        assert!(
+            scene.make_ahead(&on, 50, &mut card, at(ms)).is_some(),
+            "{ms}"
+        );
+    }
+}

@@ -366,10 +366,11 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 }
 
 /// Row `y` and the line over it, as an [`Anchor`]; where `y` is a left
-/// border alone, the last row of a bordered block, the line over it also
-/// names the first line with text over that block (not a border alone)
-/// and how far it stands from the block.
-fn end_anchor(grid: &Grid, y: u16, edge: u16) -> Anchor {
+/// border alone, the last row of a bordered block, the end is the first
+/// line with text over that block's border (not a border alone), `l`, as
+/// its own anchor with how far it stands from the box's first row `top`
+/// after a newline, and `y`'s plain anchor where there is none.
+fn end_anchor(grid: &Grid, y: u16, edge: u16, top: u16) -> Anchor {
     let base = anchor_of(grid, y, edge);
     if row_text(grid, y, edge).trim() != "┃" {
         return base;
@@ -382,25 +383,19 @@ fn end_anchor(grid: &Grid, y: u16, edge: u16) -> Anchor {
     else {
         return base;
     };
-    let mut top = y;
-    while top > 0 && at(grid, top - 1, side) == "┃" {
-        top -= 1;
+    let mut first = y;
+    while first > 0 && at(grid, first - 1, side) == "┃" {
+        first -= 1;
     }
-    let Some(over) = (0..top)
-        .rev()
-        .find(|row| !blank(grid, *row, edge) && row_text(grid, *row, edge).trim() != "┃")
-    else {
+    let Some(l) = (0..first).rev().find(|row| {
+        !blank(grid, *row, edge)
+            && row_text(grid, *row, edge).trim() != "┃"
+            && !footer(grid, *row, edge)
+    }) else {
         return base;
     };
-    let (line_over, line) = base;
-    (
-        format!(
-            "{line_over}\n{}\n{}",
-            row_text(grid, over, edge).trim(),
-            top - over - 1
-        ),
-        line,
-    )
+    let (over, line) = anchor_of(grid, l, edge);
+    (format!("{over}\n{}", top - l), line)
 }
 
 /// The lowest row over `top` whose line and the line over it are
@@ -537,7 +532,7 @@ pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
     let top = box_of(grid, edge)?;
     let (last, _) = conversation_end(grid, top, edge)?;
     let end = text_end(grid, last, edge)?;
-    Some(end_anchor(grid, end, edge))
+    Some(end_anchor(grid, end, edge, top))
 }
 
 /// The first row of the agent's input box on `grid`, its conversation left
@@ -548,17 +543,29 @@ pub fn box_row(grid: &Grid, edge: u16) -> Option<u16> {
 }
 
 /// Whether `anchor`'s lines stand over the agent's box on `grid`, its last
-/// line there as it was or written on since.
+/// line there as it was or written on since: where `anchor`'s first part
+/// names a least distance after its last newline, a row matches only at
+/// that distance from the box's first row or farther.
 #[must_use]
 pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
     if !fits(grid) {
         return false;
     }
     let edge = edge.min(grid.cols);
+    let (over, least) = match over.rsplit_once('\n') {
+        Some((over, distance)) => match distance.parse::<u16>() {
+            Ok(distance) => (over, Some(distance)),
+            Err(_) => return false,
+        },
+        None => (over.as_str(), None),
+    };
     box_of(grid, edge).is_some_and(|top| {
         (0..top).any(|y| {
-            let (o, l) = end_anchor(grid, y, edge);
-            !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
+            let (o, l) = anchor_of(grid, y, edge);
+            !blank(grid, y, edge)
+                && o == over
+                && l.starts_with(line.as_str())
+                && least.is_none_or(|d| top - y >= d)
         })
     })
 }
