@@ -1,0 +1,66 @@
+job: P507-1f679c8db4b4 (pr 507 1f679c8db4b445b6747c919b64eff7abd89f1012)
+macleg: version 2, batch b67
+machine: grok-vm-b
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+start: 2026-12-31T12:40:09Z
+pr-head: 1f679c8db4b445b6747c919b64eff7abd89f1012 (refs/pull/507/head, git ls-remote)
+checked-out: 1f679c8db4b445b6747c919b64eff7abd89f1012
+ci-yml: 7e7a861dee9c25593150ac7a34e5b3c4166a6c7d
+plan: toolchain clippy tests installer package (from ci.yml job 'lint and test (macOS)'; cargo test with --no-fail-fast)
+not-run: checkout: the clone at the exact sha does it
+not-run: rust-cache: no cache; the batch's jobs share one target folder, one after another
+not-run: upload-artifact (Keep the images of a failed comparison): a failed comparison's images stay in the target folder on this Mac
+not-run: window (tiles open window): opens a real tiles open window under osascript and presses its button; no GUI step runs here
+not-run: keychain (Keychain refusals): makes and locks a throwaway keychain through security(1); CI runs it only on a runner that is thrown away after
+not-run: pour: test_package.sh's Homebrew bottle pour runs only under GITHUB_ACTIONS (it installs into Homebrew); not here
+diff: 10 files against main (merge base 2169d08ac172)
+uncovered: window:crates/tiles-cli/src/window.rs
+STEP toolchain rc=0 secs=4 tail: info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed info: it's active because: overridden by '<macleg>/ws/P507-1f679c8db4b4/rust-toolchain.toml' info: checking for self-update (current version: 1.29.4) 
+cargo: cargo 1.99.1 (5f94df478 2026-08-27) 
+STEP clippy rc=0 secs=290 tail:     Checking tiles-omni v0.0.0 (<macleg>/ws/P507-1f679c8db4b4/crates/tiles-omni)     Checking tiles-cli v0.0.0 (<macleg>/ws/P507-1f679c8db4b4/crates/tiles-cli)     Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 40s 
+STEP tests rc=0 secs=1245 tail:  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  
+tests: binaries=98 passed=3357 failed=0 ignored=34
+STEP installer rc=0 secs=79 tail: install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally a
+STEP package rc=0 secs=11 tail: bottle codename from Homebrew: big_sur package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step 
+head-at-end: same
+void: the PR changes what a step not run here tests: window:crates/tiles-cli/src/window.rs
+end: 2026-12-31T13:07:33Z
+MACLEG 507 1f679c8db4b445b6747c919b64eff7abd89f1012 arm64 VOID
+
+=== summary.txt ===
+macleg: version 2, batch b67
+machine: grok-vm-b
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+jobs: 1
+start: 2026-12-31T12:40:09Z
+MACLEG 507 1f679c8db4b445b6747c919b64eff7abd89f1012 arm64 VOID
+end: 2026-12-31T13:07:34Z
+batch: 1 jobs, 0 PASS, 0 FAIL, 1 VOID
+tests: binaries=98 passed=3357 failed=0 ignored=34
+failing tests: none
+VM-B
+Grok weekly % at start: 61% (not readable live on this VM)
+heads: main e80a7868c2256273f5dad2c58749d25fc9b4d86e ; pull/507 1f679c8db4b445b6747c919b64eff7abd89f1012 ; pull/419 21de0a530699a81192943e101697914929ab8f60
+auth-check branch: pushed through the guard and deleted
+wall: start 2026-12-31T12:40:08Z end 2026-12-31T13:07:34Z
+
+P7 line removal on the push copy:
+P507-1f679c8db4b4/tests.plain.log: 46 lines removed as P7
+P507-1f679c8db4b4/tests.log: 46 lines removed as P7
+P7 hits remaining: 0
