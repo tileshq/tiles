@@ -390,7 +390,7 @@ pub trait Art {
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
     /// Card `card` as lines of text, for a terminal that shows no picture:
-    /// its title, its values and where its picture was saved. Empty where
+    /// its title and where it is, one line wrapped (ADR-244). Empty where
     /// none can be had.
     fn text(&mut self, _card: CardId) -> Vec<String> {
         Vec::new()
