@@ -23,13 +23,21 @@
 //! has sent nothing more for a moment. An ESC followed by a report the
 //! terminal sends (a mouse or focus report, a reply), which never carries
 //! Alt as an ESC before it, is the Escape key too, read before the report.
+//!
+//! An ESC and `]`, `P` or `_` begin a string (OSC, DCS, APC) only when the
+//! byte after them is how a string the terminal sends goes on
+//! ([`Parser::waits`]). Before any other byte, and when the terminal sends
+//! nothing after them for a moment, they are that character typed with Alt
+//! held, dropped as any such character is, and what follows is read. An
+//! ESC and `^` or `X` are always that: no terminal sends a PM or an SOS
+//! string.
 
 /// Most parameter and intermediate bytes one control sequence keeps; a
 /// longer one is read to its end and dropped.
 pub const MAX_PARAMS: usize = 32;
 
-/// Most bytes of a string sequence (OSC, DCS, APC, PM, SOS) before the
-/// parser stops waiting for its end and reads keys again.
+/// Most bytes of a string sequence (OSC, DCS, APC) before the parser stops
+/// waiting for its end and reads keys again.
 pub const MAX_STRING: usize = 1 << 16;
 
 /// Most bytes of one paste the parser keeps. A longer paste is read to its
@@ -160,8 +168,14 @@ enum State {
         owed: bool,
     },
     Ss3,
-    /// Inside an OSC, DCS, APC, PM or SOS string; `escape` when the last
-    /// byte was ESC, which a `\` makes the string's end.
+    /// After an ESC and `kind`, one of `]`, `P` and `_`: the start of a
+    /// string if a string's first byte follows ([`opens`]), and that
+    /// character typed with Alt held if anything else does, or nothing.
+    Opening {
+        kind: u8,
+    },
+    /// Inside an OSC, DCS or APC string; `escape` when the last byte was
+    /// ESC, which a `\` makes the string's end.
     Text {
         escape: bool,
         seen: usize,
@@ -232,13 +246,29 @@ impl Parser {
         matches!(self.state, State::Escape { .. })
     }
 
-    /// The terminal sent nothing more for a moment: an ESC that
-    /// [`Parser::escape_waits`] is the Escape key. Anything else cut short
-    /// goes on waiting for its end.
+    /// Whether what was read last is told from something else only by
+    /// the terminal sending nothing after it: an ESC that
+    /// [`Parser::escape_waits`], or an ESC and `]`, `P` or `_` that began
+    /// no string yet. The reader calls [`Parser::quiet`] once nothing has
+    /// come for a moment.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        matches!(self.state, State::Escape { .. } | State::Opening { .. })
+    }
+
+    /// The terminal sent nothing more for a moment. An ESC that
+    /// [`Parser::escape_waits`] is the Escape key. An ESC and `]`, `P` or
+    /// `_` with nothing after them were that character typed with Alt
+    /// held, and say nothing: a string the terminal sends comes with its
+    /// body. Anything else cut short goes on waiting for its end.
     pub fn quiet(&mut self, out: &mut Vec<Event>) {
-        if self.escape_waits() {
-            self.state = State::Ground;
-            out.push(Event::Key(Key::Escape));
+        match self.state {
+            State::Escape { .. } => {
+                self.state = State::Ground;
+                out.push(Event::Key(Key::Escape));
+            }
+            State::Opening { .. } => self.state = State::Ground,
+            _ => {}
         }
     }
 
@@ -305,42 +335,19 @@ impl Parser {
             return;
         }
         match self.state {
-            State::Ground => self.ground(b, out),
-            State::Escape { owed } => match b {
-                b'[' => self.start_sequence(State::Csi { owed }),
-                b'O' => self.start_sequence(State::Ss3),
-                b']' | b'P' | b'_' | b'^' | b'X' => {
-                    self.state = State::Text {
-                        escape: false,
-                        seen: 0,
-                    };
-                }
-                0x1b => self.state = State::Escape { owed: true },
-                // A character typed with Alt held, which the pane has no
-                // use for: dropped whole, as an ASCII one is.
-                0x80..=0xff => self.lead(b, true, out),
-                _ => self.state = State::Ground,
-            },
+            State::Escape { owed } => self.escaped(b, owed, out),
             State::Csi { owed } => self.csi(b, owed, out),
-            State::Ss3 => {
-                self.state = State::Ground;
-                let key = match b {
-                    b'A' => Key::Up,
-                    b'B' => Key::Down,
-                    b'C' => Key::Right,
-                    b'D' => Key::Left,
-                    b'H' => Key::Home,
-                    b'F' => Key::End,
-                    0x1b => {
-                        self.state = State::Escape { owed: false };
-                        return;
-                    }
-                    // No key ends in a byte outside ASCII: it is text.
-                    0x80..=0xff => return self.lead(b, false, out),
-                    _ => return,
+            State::Ss3 => self.ss3(b, out),
+            State::Opening { kind } if opens(kind, b) => {
+                self.state = State::Text {
+                    escape: false,
+                    seen: 1,
                 };
-                out.push(Event::Key(key));
             }
+            // With no sequence open the byte is read as it is. So it is
+            // after an ESC and a `]`, `P` or `_` that no string followed:
+            // that was a character typed with Alt held, and is dropped.
+            State::Ground | State::Opening { .. } => self.ground(b, out),
             State::Text { escape, seen } => {
                 self.state = match b {
                     b'\\' if escape => State::Ground,
@@ -357,7 +364,45 @@ impl Parser {
         }
     }
 
+    /// The byte after an ESC that began nothing yet.
+    fn escaped(&mut self, b: u8, owed: bool, out: &mut Vec<Event>) {
+        match b {
+            b'[' => self.start_sequence(State::Csi { owed }),
+            b'O' => self.start_sequence(State::Ss3),
+            b']' | b'P' | b'_' => self.state = State::Opening { kind: b },
+            0x1b => self.state = State::Escape { owed: true },
+            // A character typed with Alt held, which the pane has no use
+            // for: dropped whole, as an ASCII one is. `^` and `X` are
+            // among them, since no terminal sends a PM or an SOS string.
+            0x80..=0xff => self.lead(b, true, out),
+            _ => self.state = State::Ground,
+        }
+    }
+
+    /// The byte after `ESC O`, which names a key in application mode.
+    fn ss3(&mut self, b: u8, out: &mut Vec<Event>) {
+        self.state = State::Ground;
+        let key = match b {
+            b'A' => Key::Up,
+            b'B' => Key::Down,
+            b'C' => Key::Right,
+            b'D' => Key::Left,
+            b'H' => Key::Home,
+            b'F' => Key::End,
+            0x1b => {
+                self.state = State::Escape { owed: false };
+                return;
+            }
+            // No key ends in a byte outside ASCII: it is text.
+            0x80..=0xff => return self.lead(b, false, out),
+            _ => return,
+        };
+        out.push(Event::Key(key));
+    }
+
+    /// A byte read with no sequence open.
     fn ground(&mut self, b: u8, out: &mut Vec<Event>) {
+        self.state = State::Ground;
         let key = match b {
             0x1b => {
                 self.state = State::Escape { owed: false };
@@ -476,6 +521,20 @@ impl Parser {
             // terminal and leave the sequence going; the pane drops them.
             _ => {}
         }
+    }
+}
+
+/// Whether `b` is how a string the terminal sends goes on after ESC and
+/// `kind`. An OSC is numbered, so a digit follows `]`. A DCS reply (a
+/// setting's, a capability's, the terminal's version) has a parameter or
+/// an intermediate byte before its final one, so one of those follows
+/// `P`. The one APC a terminal sends is the kitty graphics reply, so `G`
+/// follows `_`.
+fn opens(kind: u8, b: u8) -> bool {
+    match kind {
+        b']' => b.is_ascii_digit(),
+        b'P' => matches!(b, 0x20..=0x3f),
+        _ => b == b'G',
     }
 }
 
@@ -793,12 +852,22 @@ mod tests {
         let mut p = Parser::new();
         let mut out = p.parse(b"\x1b");
         assert_eq!(out, []);
-        assert!(p.escape_waits());
+        assert!(p.escape_waits() && p.waits());
         p.quiet(&mut out);
         assert_eq!(out, keys(&[Key::Escape]));
-        assert!(!p.escape_waits());
+        assert!(!p.escape_waits() && !p.waits());
+        // A second silence says nothing more.
+        p.quiet(&mut out);
+        assert_eq!(out, keys(&[Key::Escape]));
         // The key after it is itself again.
         assert_eq!(p.parse(b"q"), keys(&[Key::Char('q')]));
+        // A known limit: a sequence whose ESC came a silence before the
+        // rest is Escape and then typed text.
+        let mut p = Parser::new();
+        let mut out = p.parse(b"\x1b");
+        p.quiet(&mut out);
+        p.feed(b"[B", &mut out);
+        assert_eq!(out, [&keys(&[Key::Escape])[..], &typed("[B")].concat());
         // Quiet with no ESC waiting says nothing, and ends nothing cut
         // short: a report, a string, a character and a paste go on.
         for (cut, rest, want) in [
@@ -814,7 +883,7 @@ mod tests {
         ] {
             let mut p = Parser::new();
             let mut out = p.parse(cut);
-            assert!(!p.escape_waits(), "{cut:?}");
+            assert!(!p.waits(), "{cut:?}");
             p.quiet(&mut out);
             p.feed(rest, &mut out);
             assert_eq!(out, [want], "{cut:?}");
@@ -946,6 +1015,125 @@ mod tests {
             b"\x1b\x1b\x03\x1b[I",
             &[Event::Key(Key::Interrupt), Event::Focus(true)],
         );
+    }
+
+    // The finding's test: `ESC P` is Alt-P, and the key after it is read.
+    #[test]
+    fn a_key_after_alt_p_is_read() {
+        assert_eq!(parse(b"\x1bPq"), [Event::Key(Key::Char('q'))]);
+    }
+
+    #[test]
+    fn alt_and_a_byte_that_could_begin_a_string_is_dropped_and_what_follows_is_read() {
+        let press = mouse(MouseKind::Press(0), 0, 0);
+        for alt in *b"]P_^X" {
+            // A key, an arrow, a click and a paste after it are read.
+            let bytes = [&[0x1b, alt][..], b"q\x1b[B\x1b[<0;1;1M\x1b[200~r\x1b[201~"].concat();
+            let want = [
+                Event::Key(Key::Char('q')),
+                Event::Key(Key::Down),
+                press.clone(),
+                paste(b"r"),
+            ];
+            reads(&bytes, &want);
+            // Typed again and again it is dropped each time.
+            let bytes = [0x1b, alt, 0x1b, alt, 0x1b, alt, b'q'];
+            reads(&bytes, &typed("q"));
+            // With nothing after it until the terminal is quiet, what a
+            // string would begin with is typed text too.
+            let mut p = Parser::new();
+            let mut out = p.parse(&[0x1b, alt]);
+            // Only `]`, `P` and `_` wait for that silence: a string the
+            // terminal sends begins with one of them.
+            assert_eq!(p.waits(), b"]P_".contains(&alt), "{:?}", char::from(alt));
+            assert!(!p.escape_waits());
+            p.quiet(&mut out);
+            assert!(!p.waits());
+            p.feed(b"1;G $q", &mut out);
+            assert_eq!(out, typed("1;G $q"), "{:?}", char::from(alt));
+        }
+        // After an Escape owed to a report, and after Control-C, the same.
+        reads(
+            b"\x1b\x1b]q\x1b\x1bPq\x1b]\x03\x1b_q",
+            &[
+                Event::Key(Key::Char('q')),
+                Event::Key(Key::Char('q')),
+                Event::Key(Key::Interrupt),
+                Event::Key(Key::Char('q')),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_string_the_terminal_sends_is_told_by_its_first_byte() {
+        // A colour, the clipboard, a setting, a capability, the terminal's
+        // version and its unit id, and the kitty graphics reply: each is
+        // skipped whole, ended by BEL or by ST, and the key after it read.
+        for string in [
+            &b"\x1b]11;rgb:0000/0000/0000\x07"[..],
+            b"\x1b]52;c;cXVpdA==\x1b\\",
+            b"\x1b]4;1;rgb:ff/00/00\x1b\\",
+            b"\x1bP1$r0m\x1b\\",
+            b"\x1bP1+r5443=787465726d\x1b\\",
+            b"\x1bP>|a terminal 1.0 q\x1b\\",
+            b"\x1bP!|00000000\x1b\\",
+            b"\x1b_Gi=31;OK\x1b\\",
+            b"\x1b_Gi=1;ENOENT:q\x1b\\",
+        ] {
+            reads(&[string, b"q"].concat(), &typed("q"));
+            // Once its first byte is read it waits for no silence, and one
+            // does not end it.
+            let mut p = Parser::new();
+            let mut out = p.parse(&string[..3]);
+            assert!(!p.waits(), "{string:?}");
+            p.quiet(&mut out);
+            p.feed(&string[3..], &mut out);
+            p.feed(b"q", &mut out);
+            assert_eq!(out, typed("q"), "{string:?}");
+        }
+        // Any other byte after `]`, `P` or `_` is read as itself: a letter,
+        // a control, the ESC of the next sequence.
+        reads(
+            b"\x1b]L\x1bPp\x1b_g\x1b]\r\x1bP\x1b[A\x1b_\x1b\\",
+            &[
+                Event::Key(Key::Char('L')),
+                Event::Key(Key::Char('p')),
+                Event::Key(Key::Char('g')),
+                Event::Key(Key::Enter),
+                Event::Key(Key::Up),
+            ],
+        );
+    }
+
+    #[test]
+    fn punctuation_straight_after_alt_and_a_bracket_is_typed() {
+        // A string that begins `ESC ]` goes on with a digit, so a space, a
+        // mark or a sign typed after Alt-] is that key.
+        assert_eq!(parse(b"\x1b];q"), typed(";q"));
+        for mark in (0x20..=0x3f).filter(|b: &u8| !b.is_ascii_digit()) {
+            let want = [Key::Char(char::from(mark)), Key::Char('q')];
+            reads(&[0x1b, b']', mark, b'q'], &keys(&want));
+        }
+    }
+
+    // What bytes alone cannot tell, and so reads as it did (ADR-210).
+    #[test]
+    fn what_bytes_alone_cannot_tell_reads_as_before() {
+        // Text pasted with no markers around it, by a terminal without
+        // bracketed paste, is the same bytes as that text typed.
+        assert_eq!(
+            parse(b"q quits\r"),
+            [&typed("q quits")[..], &keys(&[Key::Enter])].concat()
+        );
+        // Two ESCs and then a silence are Escape pressed twice, or once
+        // with Alt held: one Escape.
+        let mut p = Parser::new();
+        let mut out = p.parse(b"\x1b\x1b");
+        p.quiet(&mut out);
+        assert_eq!(out, keys(&[Key::Escape]));
+        // Two ESCs and an arrow are Escape and then the arrow, or the
+        // arrow with Alt held as some terminals send it: the arrow alone.
+        reads(b"\x1b\x1b[A", &keys(&[Key::Up]));
     }
 
     #[test]
@@ -1108,16 +1296,21 @@ mod tests {
             parse(b"\x1b_Gi=1;OK\x1b\\\x1bP1$r0m\x1b\\\x1b]52;c;cQ==\x07q"),
             [Event::Key(Key::Char('q'))]
         );
-        let mut endless = b"\x1b]".to_vec();
-        endless.extend(std::iter::repeat_n(b'q', MAX_STRING + 1));
-        endless.push(b'z');
-        assert_eq!(parse(&endless), [Event::Key(Key::Char('z'))]);
+        for start in [&b"\x1b]0"[..], b"\x1bP1", b"\x1b_G"] {
+            let mut endless = start.to_vec();
+            endless.extend(std::iter::repeat_n(b'q', MAX_STRING));
+            endless.push(b'z');
+            assert_eq!(parse(&endless), [Event::Key(Key::Char('z'))]);
+            // One byte fewer and the `z` is still the string's.
+            endless.remove(start.len());
+            assert_eq!(parse(&endless), []);
+        }
     }
 
     #[test]
     fn control_c_ends_any_sequence() {
         assert_eq!(
-            parse(b"\x1b]never ends\x03q"),
+            parse(b"\x1b]0;never ends\x03q"),
             [Event::Key(Key::Interrupt), Event::Key(Key::Char('q'))]
         );
         assert_eq!(parse(b"\x1b[<35;1\x03"), [Event::Key(Key::Interrupt)]);
