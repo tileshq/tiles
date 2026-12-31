@@ -58,11 +58,11 @@ Ask for the signups chart above. When the card lands, a window titled with the c
 
 On the MacBook with Rex and herdr ([ADR-236](adr/ADR-236-pictures-pass-a-multiplexer-that-carries-kitty-graphics-to-a-terminal-its-variables-name.md)), in under two minutes:
 
-1. Open a Rex window, start `herdr`, and in its pane run `tiles doctor | head -3`. PASS: the `terminal:` line reads `rex inside herdr, route kitty-precut (REX_* left in the herdr pane)` and the next line reads `herdr: pictures pass through to rex`. No `pictures:` line follows.
+1. Open a Rex window, start `herdr`, and in its pane run `tiles doctor | grep -A2 '^terminal:'`. PASS: the `terminal:` line reads `rex inside herdr, route kitty-precut (REX_* left in the herdr pane)` and the next line reads `herdr: pictures pass through to rex`. No `pictures:` line follows.
 2. In the same pane run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run opencode` and ask for the signups chart above. PASS: the card enters inline in Rex, in its block's place in the reply, as in Rex alone; no window opens beside Rex; the trace has no `compose: as text` line and no `window: opened` line.
 3. Quit OpenCode and run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check`. PASS: its `trace:` line passes, naming the card whole.
 
-Then in Terminal.app, start `herdr` and run `tiles doctor | head -3` in its pane. PASS: the line under `terminal:` reads `herdr: charts open in the window beside the terminal, because the terminal herdr runs in shows no pictures`, and `tiles run opencode` there shows the chart in the window beside Terminal.app, as text in the pane.
+Then in Terminal.app, start `herdr` and run `tiles doctor | grep -A2 '^terminal:'` in its pane. PASS: the line under `terminal:` reads `herdr: charts open in the window beside the terminal, because the terminal herdr runs in shows no pictures`, and `tiles run opencode` there shows the chart in the window beside Terminal.app, as text in the pane.
 
 ## Pi in Ghostty and iTerm2
 
