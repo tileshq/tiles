@@ -1229,9 +1229,13 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
                 .map(|p| format!("read from {}", p.display())),
         )
     } else {
-        let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
-            format!("; it also adds {} to PATH", dir.display())
-        });
+        let adds = plan
+            .path
+            .as_ref()
+            .filter(|_| !plan.puts_path_already())
+            .map_or_else(String::new, |dir| {
+                format!("; it also adds {} to PATH", dir.display())
+            });
         let row = match change {
             Change::Will => Row::new(
                 Mark::Pending,
@@ -1338,11 +1342,15 @@ fn binary_row(
         };
         Row::new(Mark::Done, ON_PATH, state)
     } else if let Some(dir) = added {
-        Row::new(
-            Mark::Done,
-            ON_PATH,
-            format!("added {} to PATH; open a new terminal tab", dir.display()),
-        )
+        let state = if shell.is_some_and(crate::shell::Plan::puts_path_already) {
+            format!(
+                "already set up: the shell wiring puts {} on PATH; open a new terminal tab",
+                dir.display()
+            )
+        } else {
+            format!("added {} to PATH; open a new terminal tab", dir.display())
+        };
+        Row::new(Mark::Done, ON_PATH, state)
     } else if let Some(dir) = would {
         Row::new(
             Mark::Pending,

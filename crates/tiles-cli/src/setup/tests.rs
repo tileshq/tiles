@@ -2951,3 +2951,217 @@ fn with_no_harness_yet_the_next_setup_is_in_a_new_terminal_tab() {
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
+
+/// Run again with the shell already wired and the folder of `tiles` still
+/// off this tab's `PATH`, setup changes nothing, so the `Tiles on PATH` line
+/// says the wiring already puts the folder there, not that setup added it.
+#[test]
+fn a_shell_wired_already_does_not_say_it_added_the_folder_to_path() {
+    let dirs = dirs("shell-path-again");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let plan = || {
+        let mut r = report(
+            vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+            warp(),
+            &copies,
+            &[],
+        );
+        r.shell = crate::shell::plan(
+            &places,
+            &|k| match k {
+                "SHELL" => Some("/bin/zsh".into()),
+                "PATH" => Some("/usr/bin:/bin".into()),
+                _ => None,
+            },
+            &bin.join("tiles"),
+            &crate::shell::Found {
+                harnesses: vec![Harness::Pi],
+                ..crate::shell::Found::default()
+            },
+        );
+        r
+    };
+    let dir = bin.display();
+    let added = format!("  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n");
+    let (text, _, ok) = drive(Args::default(), &plan(), Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(text.contains(&added), "{text}");
+    let zshrc = std::fs::read_to_string(&places.zshrc).unwrap();
+
+    let kept = format!(
+        "  Tiles on PATH  (already set up: the shell wiring puts {dir} on PATH; open a new terminal tab)\n"
+    );
+    let again = plan();
+    assert!(again.shell.as_ref().is_some_and(|p| p.edits.is_empty()));
+    for args in [
+        Args::default(),
+        answered(true, false),
+        answered(false, true),
+    ] {
+        let (text, _, ok) = drive(args, &again, None);
+        assert!(ok, "{args:?}: {text}");
+        assert!(!text.contains("[y/N]"), "{args:?}: {text}");
+        assert!(
+            text.contains("  Shell          (already set up in zsh)\n"),
+            "{args:?}: {text}"
+        );
+        assert!(!text.contains(&added), "{args:?}: {text}");
+        assert!(text.contains(&kept), "{args:?}: {text}");
+        assert!(!text.contains("not on PATH"), "{args:?}: {text}");
+    }
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), zshrc);
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+/// Run again with the shell already wired and the folder of `tiles` still
+/// off this tab's `PATH` after one more harness turns up, setup's only edit
+/// rewrites Tiles' script and leaves the `PATH` lines as they are, so the
+/// Shell line before the question and the `Tiles on PATH` line after it do
+/// not say setup adds the folder there.
+#[test]
+fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
+    let dirs = dirs("shell-path-rewrite");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let plan = |found: &[Harness]| {
+        let mut r = report(
+            found
+                .iter()
+                .map(|&h| {
+                    (
+                        h,
+                        Plan::Current(PathBuf::from(format!("/bin/{}", h.name()))),
+                    )
+                })
+                .collect(),
+            warp(),
+            &copies,
+            &[],
+        );
+        r.shell = crate::shell::plan(
+            &places,
+            &|k| match k {
+                "SHELL" => Some("/bin/zsh".into()),
+                "PATH" => Some("/usr/bin:/bin".into()),
+                _ => None,
+            },
+            &bin.join("tiles"),
+            &crate::shell::Found {
+                harnesses: found.to_vec(),
+                ..crate::shell::Found::default()
+            },
+        );
+        r
+    };
+    let dir = bin.display();
+    let added = format!("  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n");
+    let also = format!("; it also adds {dir} to PATH");
+    let (text, _, ok) = drive(Args::default(), &plan(&[Harness::Pi]), Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(text.contains(&added), "{text}");
+    assert!(text.contains(&also), "{text}");
+    let zshrc = std::fs::read_to_string(&places.zshrc).unwrap();
+    let path_sh = std::fs::read_to_string(&places.path_sh).unwrap();
+    let script = std::fs::read_to_string(&places.script).unwrap();
+
+    let again = plan(&[Harness::Pi, Harness::Codex]);
+    let shell = again.shell.as_ref().unwrap();
+    assert_eq!(
+        shell
+            .edits
+            .iter()
+            .map(crate::shell::Edit::describe)
+            .collect::<Vec<_>>(),
+        vec![format!("write {}", places.script.display())],
+    );
+    let (text, _, ok) = drive(Args::default(), &again, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("  Shell          (will add Tiles to zsh: "),
+        "{text}"
+    );
+    assert!(!text.contains(&also), "{text}");
+    assert!(!text.contains(&added), "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (already set up: the shell wiring puts {dir} on PATH; open a new terminal tab)\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), zshrc);
+    assert_eq!(std::fs::read_to_string(&places.path_sh).unwrap(), path_sh);
+    assert_ne!(std::fs::read_to_string(&places.script).unwrap(), script);
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+/// After `tiles shell off`, which keeps `path.sh` and the lines that read
+/// it, interactive setup wires the shell again: the Shell line before the
+/// question and the `Tiles on PATH` line after it agree that setup puts the
+/// folder of `tiles` on `PATH`.
+#[test]
+fn wiring_again_after_shell_off_says_the_same_of_path_before_and_after() {
+    let dirs = dirs("shell-off-rewire");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    auto_with_shell_off(&places, &bin, "zsh");
+    assert!(places.path_sh.is_file());
+    assert!(!places.script.exists());
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let path_sh = std::fs::read_to_string(&places.path_sh).unwrap();
+    let dir = bin.display();
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!("; it also adds {dir} to PATH")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n"
+        )),
+        "{text}"
+    );
+    assert!(places.script.is_file());
+    assert_eq!(std::fs::read_to_string(&places.path_sh).unwrap(), path_sh);
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
