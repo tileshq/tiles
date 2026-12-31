@@ -1,0 +1,1021 @@
+GROK-B67 R419 results
+VM: VM-A
+Evidence only. No PASS or FAIL.
+uname -m: arm64
+sw_vers: macOS 26.6.2, BuildVersion 25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+vm.loadavg at step 0: 1.92 1.35 0.64
+bash: GNU bash, version 3.2.57(1)-release
+python3: Python 3.9.6
+OpenCode: opencode v2.6.7
+cargo: cargo 1.98.1
+Ghostty: 1.4.0
+Screen: 1280x800, visible frame 1280x699 at 0,30
+Grok weekly % at start: 61% (not readable live). Hard stop 80%.
+LEGS: NOT RUN on VM-A. VM-B runs LEGS.
+
+Leftovers closed by pid before the batch: Warp 866 and child 1021; Device Hub 3568 (kill, then kill -9).
+Ghostty Sparkle defaults read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+
+Heads
+main e80a7868c2256273f5dad2c58749d25fc9b4d86e (matches pin)
+pull/419/head 21de0a530699a81192943e101697914929ab8f60 (matches pin)
+pull/507/head 1f679c8db4b445b6747c919b64eff7abd89f1012 (LEGS, not run here)
+
+Builds
+419 rev-parse 21de0a530699a81192943e101697914929ab8f60, wall 102.858 s, exit 0, tiles 0.0.0, sha256 d8829c36c987369ce1d7be1af15b606645c01f965977280e5d6e80f72e65d645, Mach-O 64-bit executable arm64
+main rev-parse e80a7868c2256273f5dad2c58749d25fc9b4d86e, wall 29.117 s, exit 0, tiles 0.0.0, sha256 a191518e773344d29a96d8ae48cb18083accbb8ff3bec43ed1ec1981d484c1b8, Mach-O 64-bit executable arm64
+
+Rig sha256
+b67/brief.md 25ea419a16557f533e29db63aff3b914d514cdf663db5fb5e32c2943f937fa06
+b66/brief.md 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+b67/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+b67/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b67/rig/intents/weekly.json 0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9
+b67/rig/jobs.txt 91ce52b1d6de3eac49c8d5b2f3f0116c9089e2fac97893477843baa71aa9587f
+b67/rig/macleg.sh ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+b67/rig/model.py 4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3
+b67/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b67/rig/slowmodel.py b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2
+b67/rig/slowstart.sh 33ea7a2605ca6223e52abe8191d1b8635ed7737ce171b8d1bc5d41f9ecfab2a1
+Brief commits 61bd95d893017f2262b459269b0f7e82f5fde2ec and a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9, fetch full.
+
+Model: scripted, slowmodel pace 0.5
+Row scripts export TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD before the env dump, and before TILES_TRACE, so -env.txt records both.
+Auth: Logged in to github.com account cursor
+
+Pre-job
+prompts_now R419-start: dialogs none
+R419-start shows Tips and the Dock Tile notification. No dialog.
+
+A try counts with hold: resized and held-100 taken with fewer than 21 rows typed.
+Every try below counted. No VOID try. No try lacked a hold: line.
+Counted tries with a cut or mixed line: head 0 of 5, main 1 of 2.
+
+R419-h1 COUNT. bin 419 at 21de0a53. held-100 rows 3. card 6227b7. wall 51.902 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 382494 bytes, first bytes TILESLOG 1
+  trace:
+    25608.3 hold: resized
+    26304.6 hold: resized
+    35513.5 6227b7 whole: its block is on screen with its card
+  log:
+    12:49:56Z narrow to 100 at +.639451 rows typed 2
+    12:49:57Z held-100 still at +1.029451 rows 3
+    12:49:57Z narrow to 80 at +1.348451 rows 3
+    12:49:57Z narrow to 80 placed at +1.642451
+    12:49:59Z burst R419-h1-4: 15 stills, window 57
+    12:49:59Z held-80b still at +3.513451 rows 7
+    12:50:15Z R419-h1 wall 51.902 s
+  R419-h1-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b01 offset .315 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b02 offset .430 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b03 offset .551 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b04 offset .669 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b05 offset .787 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b06 offset .900 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b07 offset 1.016 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b08 offset 1.133 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b09 offset 1.258 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b10 offset 1.382 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b11 offset 1.505 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b12 offset 1.627 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b13 offset 1.744 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b14 offset 1.857 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-4-b15 offset 1.978 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-h1-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h1-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-h2 COUNT. bin 419 at 21de0a53. held-100 rows 3. card 7b80ed. wall 46.456 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 379991 bytes, first bytes TILESLOG 1
+  trace:
+    26463.9 hold: resized
+    27154.9 hold: resized
+    36404.8 7b80ed whole: its block is on screen with its card
+  log:
+    12:51:06Z narrow to 100 at +.6287672 rows typed 2
+    12:51:06Z held-100 still at +1.0047672 rows 3
+    12:51:06Z narrow to 80 at +1.3237672 rows 3
+    12:51:07Z narrow to 80 placed at +1.6207672
+    12:51:08Z burst R419-h2-4: 15 stills, window 71
+    12:51:08Z held-80b still at +3.4817672 rows 7
+    12:51:24Z R419-h2 wall 46.456 s
+  R419-h2-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b01 offset .320 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b02 offset .440 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b03 offset .560 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b04 offset .674 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b05 offset .788 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b06 offset .908 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b07 offset 1.024 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b08 offset 1.139 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b09 offset 1.258 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b10 offset 1.381 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b11 offset 1.506 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b12 offset 1.625 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b13 offset 1.741 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b14 offset 1.858 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-4-b15 offset 1.974 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-h2-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h2-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-h3 COUNT. bin 419 at 21de0a53. held-100 rows 3. card 0a6533. wall 46.533 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 382902 bytes, first bytes TILESLOG 1
+  trace:
+    26969.7 hold: resized
+    27663.5 hold: resized
+    36846.8 0a6533 whole: its block is on screen with its card
+  log:
+    12:51:52Z narrow to 100 at +.676482 rows typed 2
+    12:51:53Z held-100 still at +1.054482 rows 3
+    12:51:53Z narrow to 80 at +1.374482 rows 3
+    12:51:53Z narrow to 80 placed at +1.685482
+    12:51:55Z burst R419-h3-4: 15 stills, window 85
+    12:51:55Z held-80b still at +3.631482 rows 8
+    12:52:11Z R419-h3 wall 46.533 s
+  R419-h3-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b01 offset .341 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b02 offset .459 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b03 offset .578 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b04 offset .702 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b05 offset .823 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b06 offset .944 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b07 offset 1.064 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b08 offset 1.186 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b09 offset 1.310 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b10 offset 1.434 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b11 offset 1.559 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b12 offset 1.682 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b13 offset 1.806 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b14 offset 1.926 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-4-b15 offset 2.046 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-h3-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h3-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-h4 COUNT. bin 419 at 21de0a53. held-100 rows 2. card 50463d. wall 46.826 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 378160 bytes, first bytes TILESLOG 1
+  trace:
+    26827.8 hold: resized
+    27490.9 hold: resized
+    36770.5 50463d whole: its block is on screen with its card
+  log:
+    12:52:39Z narrow to 100 at +.6560049 rows typed 2
+    12:52:39Z held-100 still at +.9940049 rows 2
+    12:52:39Z narrow to 80 at +1.3140049 rows 3
+    12:52:40Z narrow to 80 placed at +1.6020049
+    12:52:41Z burst R419-h4-4: 15 stills, window 99
+    12:52:41Z held-80b still at +3.4400049 rows 7
+    12:52:58Z R419-h4 wall 46.826 s
+  R419-h4-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is
+    smaller than the rise before it, so every low week is still higher than the low week before
+    it, which is the pattern a healthy channel mix tends to show over a short stretch like this
+    next drawn line: one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b01 offset .306 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b02 offset .422 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b03 offset .540 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b04 offset .657 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b05 offset .772 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b06 offset .890 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b07 offset 1.005 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b08 offset 1.124 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b09 offset 1.238 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b10 offset 1.358 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b11 offset 1.478 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b12 offset 1.599 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b13 offset 1.714 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b14 offset 1.831 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-4-b15 offset 1.946 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-h4-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h4-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-h5 COUNT. bin 419 at 21de0a53. held-100 rows 3. card bef533. wall 46.415 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 375925 bytes, first bytes TILESLOG 1
+  trace:
+    26890.1 hold: resized
+    27559.4 hold: resized
+    36805.5 bef533 whole: its block is on screen with its card
+  log:
+    12:53:26Z narrow to 100 at +.7052 rows typed 2
+    12:53:26Z held-100 still at +1.0582 rows 3
+    12:53:26Z narrow to 80 at +1.3802 rows 3
+    12:53:26Z narrow to 80 placed at +1.6522
+    12:53:28Z burst R419-h5-4: 15 stills, window 113
+    12:53:28Z held-80b still at +3.4882 rows 7
+    12:53:44Z R419-h5 wall 46.415 s
+  R419-h5-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b01 offset .294 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b02 offset .413 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b03 offset .532 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b04 offset .649 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b05 offset .766 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b06 offset .886 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b07 offset 1.003 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b08 offset 1.119 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b09 offset 1.234 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b10 offset 1.352 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b11 offset 1.467 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b12 offset 1.583 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b13 offset 1.700 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b14 offset 1.818 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-4-b15 offset 1.933 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-h5-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-h5-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-m1 COUNT. bin main at e80a7868. held-100 rows 3. card eb4efa. wall 46.533 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 382486 bytes, first bytes TILESLOG 1
+  trace:
+    26936.9 hold: resized
+    27592.9 hold: resized
+    36886.0 eb4efa whole: its block is on screen with its card
+  log:
+    12:54:16Z narrow to 100 at +.655124 rows typed 2
+    12:54:16Z held-100 still at +1.013124 rows 3
+    12:54:17Z narrow to 80 at +1.328124 rows 3
+    12:54:17Z narrow to 80 placed at +1.607124
+    12:54:19Z burst R419-m1-4: 15 stills, window 127
+    12:54:19Z held-80b still at +3.463124 rows 7
+    12:54:35Z R419-m1 wall 46.533 s
+  R419-m1-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b01 offset .299 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b02 offset .425 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b03 offset .544 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b04 offset .661 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b05 offset .779 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b06 offset .894 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b07 offset 1.011 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b08 offset 1.127 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b09 offset 1.244 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b10 offset 1.371 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b11 offset 1.487 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b12 offset 1.604 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b13 offset 1.718 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b14 offset 1.838 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-4-b15 offset 1.957 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  cut or mixed line in the burst: none
+  R419-m1-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m1-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+R419-m2 COUNT. bin main at e80a7868. held-100 rows 2. card bd0fbd. wall 46.353 s.
+  size 140 39. doctor terminal: ghostty, route kitty-placeholders.
+  env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD present.
+  rec.log present, 378667 bytes, first bytes TILESLOG 1
+  trace:
+    26854.2 hold: resized
+    27517.2 hold: resized
+    36780.3 bd0fbd whole: its block is on screen with its card
+  log:
+    12:55:03Z narrow to 100 at +.6527648 rows typed 2
+    12:55:03Z held-100 still at +1.0037648 rows 2
+    12:55:03Z narrow to 80 at +1.3237648 rows 3
+    12:55:04Z narrow to 80 placed at +1.5967648
+    12:55:05Z burst R419-m2-4: 15 stills, window 141
+    12:55:05Z held-80b still at +3.4427648 rows 7
+    12:55:21Z R419-m2 wall 46.353 s
+  R419-m2-3-held-100 top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line; each dip is smaller
+    than the rise before it, so every low week is still higher than the low week before it, which
+    is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b01 offset .292 s, rows 4
+    top three lines above the input box:
+      each dip is smaller than the rise before it, so every low week is still
+      higher than the low week before it, which is the pattern a healthy
+      channel mix tends to show over a short stretch like this one.
+    those three chart lines are wrapped at 80 and are not cut.
+    higher on the still, prose from the 140-column wrap is cut and mixed:
+      e oneusers come back, so the signup count reads best next to a measure of who i
+      ctivewe k or a month later.
+      ook idip, andpair it with retention before drawing a firm conclusion. l
+    cut or mixed line: yes
+  R419-m2-4-b02 offset .406 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b03 offset .524 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b04 offset .641 s, rows 4
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b05 offset .759 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b06 offset .877 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b07 offset .998 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b08 offset 1.115 s, rows 5
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b09 offset 1.232 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b10 offset 1.352 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b11 offset 1.482 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b12 offset 1.596 s, rows 6
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b13 offset 1.712 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b14 offset 1.826 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-4-b15 offset 1.948 s, rows 7
+    top three lines above the input box:
+      Read it as a climb with two small pauses rather than as a straight line:
+      each dip is smaller than the rise before it, so every low week is still higher than the low week
+      before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  first burst still with a cut or mixed line: R419-m2-4-b01 at +0.292 s
+  last burst still with a cut or mixed line: R419-m2-4-b01 at +0.292 s
+  R419-m2-5-held-80b top three lines above the input box:
+    Read it as a climb with two small pauses rather than as a straight line:
+    each dip is smaller than the rise before it, so every low week is still higher than the low week
+    before it, which is the pattern a healthy channel mix tends to show over a short stretch like this one.
+    no line cut at the right edge, none longer than the window, none mixed.
+  R419-m2-6-final top three lines above the input box:
+    each dip is smaller than the rise before it, so every low week is still
+    higher than the low week before it, which is the pattern a healthy
+    channel mix tends to show over a short stretch like this one.
+    the card is whole above those lines. no line cut, none mixed.
+
+Head counted tries: 5 of 5. Tries with a cut or mixed line: 0 of 5.
+Main counted tries: 2 of 2. Tries with a cut or mixed line: 1 of 2 (R419-m2, burst still b01 only).
+VOID tries: none.
+
+Push size of out/R419 before the push copy: 15.6 MB, under 90 MB. All stills kept.
+
+Timings
+R419 start 2026-12-31T12:49:22Z
+R419 tries end 2026-12-31T12:55:21Z
+gh auth status before push: Logged in to github.com account cursor
+Grok weekly % at end: 61% (not readable live)
+
+prompts.txt:
+== prompts_now 12:49:23Z (R419-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-start: dialogs none
+== prompts_now 12:49:23Z (R419-h1-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+52 pid 191 layer 2147483630 Window Server: StatusIndicator
+51 pid 191 layer 2147483630 Window Server: StatusIndicator
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h1-start: dialogs none
+== prompts_now 12:50:38Z (R419-h2-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h2-start: dialogs none
+== prompts_now 12:51:25Z (R419-h3-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h3-start: dialogs none
+== prompts_now 12:52:11Z (R419-h4-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h4-start: dialogs none
+== prompts_now 12:52:58Z (R419-h5-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h5-start: dialogs none
+== prompts_now 12:53:49Z (R419-m1-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-m1-start: dialogs none
+== prompts_now 12:54:35Z (R419-m2-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-m2-start: dialogs none
+Grok weekly % after R419: 61% (not readable live)
+
+P7: lines removed from the push copy (case-insensitive match). rec.log bytes unchanged.
+P7: results.txt removed 1
+P7: total lines removed 1
+P7: lines remaining after scrub 0
+guard: nothing dropped
+Auth check: empty branch pushed through the guard and then deleted. Commit a4e1b72f29d624b3821875535196e2386fcb9d7e. The results line that named that branch was removed by P7.
+Wall time: R419 start 12:49:22Z; push prep 12:59:43Z. Tries ended 12:55:21Z.

@@ -1,0 +1,76 @@
+== prompts_now 12:49:23Z (R419-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-start: dialogs none
+== prompts_now 12:49:23Z (R419-h1-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+52 pid 191 layer 2147483630 Window Server: StatusIndicator
+51 pid 191 layer 2147483630 Window Server: StatusIndicator
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h1-start: dialogs none
+== prompts_now 12:50:38Z (R419-h2-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h2-start: dialogs none
+== prompts_now 12:51:25Z (R419-h3-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h3-start: dialogs none
+== prompts_now 12:52:11Z (R419-h4-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h4-start: dialogs none
+== prompts_now 12:52:58Z (R419-h5-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-h5-start: dialogs none
+== prompts_now 12:53:49Z (R419-m1-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-m1-start: dialogs none
+== prompts_now 12:54:35Z (R419-m2-start)
+dialogs: none
+31 pid 650 layer 25 Control Center: Item-0
+28 pid 650 layer 25 Control Center: BentoBox-0
+27 pid 650 layer 25 Control Center: Clock
+18 pid 191 layer 24 Window Server: Menubar
+17 pid 706 layer 21 Notification Center: Notification Center
+6 pid 649 layer 20 Dock: Dock
+prompts_now R419-m2-start: dialogs none

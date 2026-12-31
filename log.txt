@@ -1,0 +1,347 @@
+12:49:22Z R419 start
+12:49:22Z Grok weekly % : 61% (not readable live)
+12:49:22Z leftovers closed: Warp 866 and child 1021; Device Hub 3568
+12:49:23Z whole-screen still R419-start
+12:49:23Z R419-h1 start bin 419
+12:49:27Z model pid 5999
+12:49:27Z model answers
+12:49:31Z ghostty pid 6063
+  PID  PPID TTY      COMM
+ 6063     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:49:31Z screen 1280x800, visible frame 1280x699 at 0,30
+12:49:32Z fits R419-h1: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:49:32Z geom 0, 30, 1124, 699
+12:49:44Z still R419-h1-1-ready (window 57)
+12:49:44Z trace first lines
+tiles session 18e1998e9d31d4a8 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:49:44Z size
+140
+39
+12:49:44Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:49:44Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-h1/rec.log
+TILES_COMPOSE_EARLY=0
+12:49:45Z model answers
+12:49:55Z still R419-h1-2-prose (window 57)
+12:49:55Z model answers
+12:49:56Z block starts at 1798721396.038549 (waited 0 s)
+12:49:56Z narrow to 100 at +.639451 rows typed 2
+12:49:56Z asked size 804x699 pt of pid 6063
+12:49:56Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:49:57Z still R419-h1-3-held-100 (window 57)
+12:49:57Z held-100 still at +1.029451 rows 3
+12:49:57Z narrow to 80 at +1.348451 rows 3
+12:49:57Z asked size 644x699 pt of pid 6063
+12:49:57Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:49:57Z narrow to 80 placed at +1.642451
+12:49:59Z burst R419-h1-4: 15 stills, window 57
+12:49:59Z still R419-h1-5-held-80b (window 57)
+12:49:59Z held-80b still at +3.513451 rows 7
+12:50:11Z rows at end of wait 21
+12:50:11Z still R419-h1-6-final (window 57)
+4:  25608.3 hold: resized
+5:  26304.6 hold: resized
+6:  35513.5 6227b7 whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  382494 Dec 31 04:50 /Users/lume/b67/ws/R419-h1/rec.log
+TILESLOG 1
+12:50:14Z stopped pid 6063
+12:50:15Z stopped model 5999
+12:50:15Z R419-h1 wall 51.902 s
+12:50:38Z R419-h2 start bin 419
+12:50:38Z model pid 6917
+12:50:38Z model answers
+12:50:41Z ghostty pid 6938
+  PID  PPID TTY      COMM
+ 6938     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:50:41Z screen 1280x800, visible frame 1280x699 at 0,30
+12:50:42Z fits R419-h2: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:50:42Z geom 0, 30, 1124, 699
+12:50:54Z still R419-h2-1-ready (window 71)
+12:50:54Z trace first lines
+tiles session 18ed659e93fa3f00 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:50:54Z size
+140
+39
+12:50:54Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:50:54Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-h2/rec.log
+TILES_COMPOSE_EARLY=0
+12:50:54Z model answers
+12:51:04Z still R419-h2-2-prose (window 71)
+12:51:04Z model answers
+12:51:05Z block starts at 1798721465.4492328 (waited 0 s)
+12:51:06Z narrow to 100 at +.6287672 rows typed 2
+12:51:06Z asked size 804x699 pt of pid 6938
+12:51:06Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:51:06Z still R419-h2-3-held-100 (window 71)
+12:51:06Z held-100 still at +1.0047672 rows 3
+12:51:06Z narrow to 80 at +1.3237672 rows 3
+12:51:06Z asked size 644x699 pt of pid 6938
+12:51:07Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:51:07Z narrow to 80 placed at +1.6207672
+12:51:08Z burst R419-h2-4: 15 stills, window 71
+12:51:08Z still R419-h2-5-held-80b (window 71)
+12:51:08Z held-80b still at +3.4817672 rows 7
+12:51:20Z rows at end of wait 21
+12:51:20Z still R419-h2-6-final (window 71)
+4:  26463.9 hold: resized
+5:  27154.9 hold: resized
+6:  36404.8 7b80ed whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  379991 Dec 31 04:51 /Users/lume/b67/ws/R419-h2/rec.log
+TILESLOG 1
+12:51:23Z stopped pid 6938
+12:51:24Z stopped model 6917
+12:51:24Z R419-h2 wall 46.456 s
+12:51:25Z R419-h3 start bin 419
+12:51:25Z model pid 7594
+12:51:25Z model answers
+12:51:28Z ghostty pid 7614
+  PID  PPID TTY      COMM
+ 7614     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:51:28Z screen 1280x800, visible frame 1280x699 at 0,30
+12:51:28Z fits R419-h3: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:51:28Z geom 0, 30, 1124, 699
+12:51:40Z still R419-h3-1-ready (window 85)
+12:51:40Z trace first lines
+tiles session 18eb82a94cb6e138 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:51:40Z size
+140
+39
+12:51:40Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:51:40Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-h3/rec.log
+TILES_COMPOSE_EARLY=0
+12:51:40Z model answers
+12:51:51Z still R419-h3-2-prose (window 85)
+12:51:51Z model answers
+12:51:52Z block starts at 1798721511.970518 (waited 0 s)
+12:51:52Z narrow to 100 at +.676482 rows typed 2
+12:51:52Z asked size 804x699 pt of pid 7614
+12:51:52Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:51:53Z still R419-h3-3-held-100 (window 85)
+12:51:53Z held-100 still at +1.054482 rows 3
+12:51:53Z narrow to 80 at +1.374482 rows 3
+12:51:53Z asked size 644x699 pt of pid 7614
+12:51:53Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:51:53Z narrow to 80 placed at +1.685482
+12:51:55Z burst R419-h3-4: 15 stills, window 85
+12:51:55Z still R419-h3-5-held-80b (window 85)
+12:51:55Z held-80b still at +3.631482 rows 8
+12:52:07Z rows at end of wait 21
+12:52:07Z still R419-h3-6-final (window 85)
+4:  26969.7 hold: resized
+5:  27663.5 hold: resized
+6:  36846.8 0a6533 whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  382902 Dec 31 04:52 /Users/lume/b67/ws/R419-h3/rec.log
+TILESLOG 1
+12:52:10Z stopped pid 7614
+12:52:11Z stopped model 7594
+12:52:11Z R419-h3 wall 46.533 s
+12:52:11Z R419-h4 start bin 419
+12:52:11Z model pid 8287
+12:52:11Z model answers
+12:52:14Z ghostty pid 8306
+  PID  PPID TTY      COMM
+ 8306     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:52:15Z screen 1280x800, visible frame 1280x699 at 0,30
+12:52:15Z fits R419-h4: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:52:15Z geom 0, 30, 1124, 699
+12:52:27Z still R419-h4-1-ready (window 99)
+12:52:27Z trace first lines
+tiles session 18d6dbb426d23138 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:52:27Z size
+140
+39
+12:52:27Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:52:27Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-h4/rec.log
+TILES_COMPOSE_EARLY=0
+12:52:27Z model answers
+12:52:37Z still R419-h4-2-prose (window 99)
+12:52:37Z model answers
+12:52:38Z block starts at 1798721558.4849951 (waited 0 s)
+12:52:39Z narrow to 100 at +.6560049 rows typed 2
+12:52:39Z asked size 804x699 pt of pid 8306
+12:52:39Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:52:39Z still R419-h4-3-held-100 (window 99)
+12:52:39Z held-100 still at +.9940049 rows 2
+12:52:39Z narrow to 80 at +1.3140049 rows 3
+12:52:39Z asked size 644x699 pt of pid 8306
+12:52:40Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:52:40Z narrow to 80 placed at +1.6020049
+12:52:41Z burst R419-h4-4: 15 stills, window 99
+12:52:41Z still R419-h4-5-held-80b (window 99)
+12:52:41Z held-80b still at +3.4400049 rows 7
+12:52:54Z rows at end of wait 21
+12:52:54Z still R419-h4-6-final (window 99)
+4:  26827.8 hold: resized
+5:  27490.9 hold: resized
+6:  36770.5 50463d whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  378160 Dec 31 04:52 /Users/lume/b67/ws/R419-h4/rec.log
+TILESLOG 1
+12:52:57Z stopped pid 8306
+12:52:58Z stopped model 8287
+12:52:58Z R419-h4 wall 46.826 s
+12:52:58Z R419-h5 start bin 419
+12:52:58Z model pid 8975
+12:52:58Z model answers
+12:53:01Z ghostty pid 8994
+  PID  PPID TTY      COMM
+ 8994     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:53:01Z screen 1280x800, visible frame 1280x699 at 0,30
+12:53:01Z fits R419-h5: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:53:02Z geom 0, 30, 1124, 699
+12:53:14Z still R419-h5-1-ready (window 113)
+12:53:14Z trace first lines
+tiles session 18d56fbf0eba7e88 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:53:14Z size
+140
+39
+12:53:14Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:53:14Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-h5/rec.log
+TILES_COMPOSE_EARLY=0
+12:53:14Z model answers
+12:53:24Z still R419-h5-2-prose (window 113)
+12:53:24Z model answers
+12:53:25Z block starts at 1798721605.3158 (waited 0 s)
+12:53:26Z narrow to 100 at +.7052 rows typed 2
+12:53:26Z asked size 804x699 pt of pid 8994
+12:53:26Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:53:26Z still R419-h5-3-held-100 (window 113)
+12:53:26Z held-100 still at +1.0582 rows 3
+12:53:26Z narrow to 80 at +1.3802 rows 3
+12:53:26Z asked size 644x699 pt of pid 8994
+12:53:26Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:53:26Z narrow to 80 placed at +1.6522
+12:53:28Z burst R419-h5-4: 15 stills, window 113
+12:53:28Z still R419-h5-5-held-80b (window 113)
+12:53:28Z held-80b still at +3.4882 rows 7
+12:53:40Z rows at end of wait 21
+12:53:40Z still R419-h5-6-final (window 113)
+4:  26890.1 hold: resized
+5:  27559.4 hold: resized
+6:  36805.5 bef533 whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  375925 Dec 31 04:53 /Users/lume/b67/ws/R419-h5/rec.log
+TILESLOG 1
+12:53:43Z stopped pid 8994
+12:53:44Z stopped model 8975
+12:53:44Z R419-h5 wall 46.415 s
+12:53:48Z R419-m1 start bin main
+12:53:49Z model pid 9686
+12:53:49Z model answers
+12:53:52Z ghostty pid 9705
+  PID  PPID TTY      COMM
+ 9705     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:53:52Z screen 1280x800, visible frame 1280x699 at 0,30
+12:53:52Z fits R419-m1: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:53:52Z geom 0, 30, 1124, 699
+12:54:04Z still R419-m1-1-ready (window 127)
+12:54:04Z trace first lines
+tiles session 18d3a8cad401b9a8 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:54:04Z size
+140
+39
+12:54:04Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:54:04Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-m1/rec.log
+TILES_COMPOSE_EARLY=0
+12:54:04Z model answers
+12:54:15Z still R419-m1-2-prose (window 127)
+12:54:15Z model answers
+12:54:16Z block starts at 1798721655.974876 (waited 0 s)
+12:54:16Z narrow to 100 at +.655124 rows typed 2
+12:54:16Z asked size 804x699 pt of pid 9705
+12:54:16Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:54:16Z still R419-m1-3-held-100 (window 127)
+12:54:16Z held-100 still at +1.013124 rows 3
+12:54:17Z narrow to 80 at +1.328124 rows 3
+12:54:17Z asked size 644x699 pt of pid 9705
+12:54:17Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:54:17Z narrow to 80 placed at +1.607124
+12:54:19Z burst R419-m1-4: 15 stills, window 127
+12:54:19Z still R419-m1-5-held-80b (window 127)
+12:54:19Z held-80b still at +3.463124 rows 7
+12:54:31Z rows at end of wait 21
+12:54:31Z still R419-m1-6-final (window 127)
+4:  26936.9 hold: resized
+5:  27592.9 hold: resized
+6:  36886.0 eb4efa whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  382486 Dec 31 04:54 /Users/lume/b67/ws/R419-m1/rec.log
+TILESLOG 1
+12:54:34Z stopped pid 9705
+12:54:35Z stopped model 9686
+12:54:35Z R419-m1 wall 46.533 s
+12:54:35Z R419-m2 start bin main
+12:54:35Z model pid 10344
+12:54:35Z model answers
+12:54:39Z ghostty pid 10364
+  PID  PPID TTY      COMM
+10364     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+12:54:39Z screen 1280x800, visible frame 1280x699 at 0,30
+12:54:39Z fits R419-m2: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:54:39Z geom 0, 30, 1124, 699
+12:54:51Z still R419-m2-1-ready (window 141)
+12:54:51Z trace first lines
+tiles session 18dec6d5ae736708 on the kitty-placeholders route, 39 rows by 140 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+12:54:51Z size
+140
+39
+12:54:51Z doctor terminal
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+12:54:51Z env compose
+TILES_COMPOSE_RECORD=/Users/lume/b67/ws/R419-m2/rec.log
+TILES_COMPOSE_EARLY=0
+12:54:51Z model answers
+12:55:01Z still R419-m2-2-prose (window 141)
+12:55:01Z model answers
+12:55:02Z block starts at 1798721702.4992352 (waited 0 s)
+12:55:03Z narrow to 100 at +.6527648 rows typed 2
+12:55:03Z asked size 804x699 pt of pid 10364
+12:55:03Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:55:03Z still R419-m2-3-held-100 (window 141)
+12:55:03Z held-100 still at +1.0037648 rows 2
+12:55:03Z narrow to 80 at +1.3237648 rows 3
+12:55:03Z asked size 644x699 pt of pid 10364
+12:55:04Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+12:55:04Z narrow to 80 placed at +1.5967648
+12:55:05Z burst R419-m2-4: 15 stills, window 141
+12:55:05Z still R419-m2-5-held-80b (window 141)
+12:55:05Z held-80b still at +3.4427648 rows 7
+12:55:17Z rows at end of wait 21
+12:55:17Z still R419-m2-6-final (window 141)
+4:  26854.2 hold: resized
+5:  27517.2 hold: resized
+6:  36780.3 bd0fbd whole: its block is on screen with its card
+tiles run exit 0
+-rw-------@ 1 lume  staff  378667 Dec 31 04:55 /Users/lume/b67/ws/R419-m2/rec.log
+TILESLOG 1
+12:55:20Z stopped pid 10364
+12:55:21Z stopped model 10344
+12:55:21Z R419-m2 wall 46.353 s
