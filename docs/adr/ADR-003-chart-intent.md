@@ -31,7 +31,7 @@ The MCP tool's only chart input is a **chart intent**: about 50 tokens plus the 
 | `title` | The headline the reader sees: the finding in words | Required, at most 90 characters, plain text |
 | `claim` | What kind of finding the title states, and its tone | `kind` from a closed list (`rank`, `change`, `compare`, `trend`, `share`, `distribution`, `relation`, `target`); `tone` is `good`, `bad` or `neutral`. The tone picks the accent colour, replacing the prototype's word list |
 | `fields` | Which column fills each role the form declares | Roles per form, below. Every named column must exist in the data |
-| `highlight` | The values the title names | Optional, and only when the title makes a claim about the items it names (amendment of 2026-12-21). Each value must occur in the data, or the intent is refused: no silent wrong highlight |
+| `highlight` | The values the title names | Optional, and only when the title makes a claim about the items it names (amendment of 2026-12-21). Each value must occur in the data, or the intent is refused: no silent wrong highlight. Since ADR-240 the named mark takes the accent and the other marks keep their own category colours (bars, columns and side-by-side series) or the context greys (lines) |
 | `data` | Where the rows come from | `rows` inline (at most 10,000 rows), or an Omni source (ADR-008). Exactly one |
 | `subtitle` | Optional second line | At most 120 characters |
 
