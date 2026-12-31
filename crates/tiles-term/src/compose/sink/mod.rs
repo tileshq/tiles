@@ -85,7 +85,11 @@ pub fn make_paced(
         Sink::PlaceholderSteps => {
             Box::new(placeholder::Placeholder::of_session(false, steps, session).paced(split))
         }
-        Sink::Precut => Box::new(precut::Precut::of_session(steps, session).paced(split)),
+        Sink::Precut => Box::new(
+            precut::Precut::of_session(steps, session)
+                .paced(split)
+                .crops(facts.source_rect),
+        ),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
         Sink::Text => Box::new(text::Text::default()),
     }

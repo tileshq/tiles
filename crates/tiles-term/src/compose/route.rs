@@ -99,6 +99,18 @@ fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: b
     off.map_or(Choice::Compose(sink), |(.., why)| Choice::Text(why))
 }
 
+/// Whether the terminal cuts a placed picture to its source rectangle:
+/// Rex, `WezTerm` and VS Code do, whatever multiplexer is between, while
+/// Warp ignores crop rectangles (ADR-004, ADR-011). herdr keeps a
+/// placement's source rectangle.
+#[must_use]
+pub fn source_rect(detected: &Detected) -> bool {
+    matches!(
+        detected.terminal,
+        Terminal::Rex | Terminal::Wezterm | Terminal::Vscode
+    )
+}
+
 /// Why the multiplexer between Tiles and the terminal holds the pictures
 /// back, or `None` where none is between or they pass (ADR-236). herdr
 /// passes kitty graphics on, as cut pictures: [`detect`](crate::detect::detect)
