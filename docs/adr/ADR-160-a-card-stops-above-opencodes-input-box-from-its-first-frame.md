@@ -1,6 +1,6 @@
 # ADR-160: A card stops above OpenCode's input box from its first frame, whatever the box's colour
 
-- Status: Accepted; supersedes [ADR-145](ADR-145-inline-card-shows-from-the-foot-without-a-blank-hole.md)'s footer test (a box border or a background of its own within the card's columns) and its foot-of-screen reach over blank cells, and [ADR-017](ADR-017-early-card-and-entrance.md)'s early placement stopping at a footer only from the third row under the typed row
+- Status: Accepted; supersedes [ADR-145](ADR-145-inline-card-shows-from-the-foot-without-a-blank-hole.md)'s footer test (a box border or a background of its own within the card's columns) and its foot-of-screen reach over blank cells, and [ADR-017](ADR-017-early-card-and-entrance.md)'s early placement stopping at a footer only from the third row under the typed row; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter (`crates/tiles-cli/src/wrap/paint.rs`) was removed with the older path in pull request 271, so what this record names of it, its code and its tests, describes no code on main
 - Date: 2026-12-21
 - Decision: A harness footer row is one with a box border or a background of its own within the card's columns or a box border left of them; a block typed at the foot of the screen stops before such a row as well as before any non-blank cell, and kitty's early placement looks for it from the row right under the typed rows
 

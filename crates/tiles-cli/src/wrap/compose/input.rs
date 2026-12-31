@@ -122,6 +122,10 @@ enum Stop {
 
 enum What {
     Key,
+    /// A key that moves the view of an agent that scrolls its own:
+    /// `OpenCode`'s Page Up, Home and Ctrl-Alt-U up, Page Down, End and
+    /// Ctrl-Alt-D down.
+    Scroll,
     Interrupt(Stop),
     /// A focus report, a key's release, a late answer: not a key press.
     Quiet,
@@ -162,15 +166,16 @@ pub struct Input {
     /// one that shows the lines a settle held ([`Pipe::withholds`]).
     waiting: Vec<u8>,
     /// The agent stops at a second Escape only, within [`AGAIN`] of the
-    /// first (`OpenCode`'s "esc again to interrupt"); and when the last
-    /// Escape that did not stop it came.
+    /// first (`OpenCode`'s "esc again to interrupt"), and its scroll keys
+    /// move its own view, as its wheel does; and when the last Escape that
+    /// did not stop it came.
     twice: bool,
     armed: Option<Duration>,
 }
 
 impl Input {
     /// The input for an agent that a first Escape does not stop: it waits
-    /// for a second, as `OpenCode`.
+    /// for a second, as `OpenCode`, whose scroll keys are told as its wheel.
     #[must_use]
     pub fn twice() -> Self {
         Self {
@@ -323,10 +328,13 @@ impl Input {
                     acts.push(Act::Answer(bytes.to_vec()));
                 }
                 What::Quiet | What::Unread => agent(&mut acts, bytes),
-                What::Key | What::Interrupt(_) | What::Paste => {
+                What::Key | What::Scroll | What::Interrupt(_) | What::Paste => {
                     self.pressed = true;
                     if std::mem::take(&mut self.scrolled) {
                         acts.push(Act::Live);
+                    }
+                    if self.twice && matches!(what, What::Scroll) {
+                        acts.push(Act::Wheel);
                     }
                     agent(&mut acts, bytes);
                     match what {
@@ -504,9 +512,15 @@ fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
             Some(n) => Seq::Whole(n, What::Quiet),
             None => Seq::Whole(2, What::Key),
         },
+        // Ctrl-Alt with u, d, b, f, y, e or g: `OpenCode`'s half page,
+        // page, line and last-message keys.
+        [0x1b, 0x15 | 0x04 | 0x02 | 0x06 | 0x19 | 0x05 | 0x07, ..] => Seq::Whole(2, What::Scroll),
+        [0x1b, b'O', b'H' | b'F', ..] => Seq::Whole(3, What::Scroll),
         [0x1b, _, ..] => Seq::Whole(2, What::Key),
+        // Ctrl-G: `OpenCode`'s first-message key.
+        [0x07, ..] => Seq::Whole(1, What::Scroll),
         _ => {
-            let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
+            let n = data.iter().position(|b| matches!(b, 0x03 | 0x07 | 0x1b));
             Seq::Whole(n.unwrap_or(data.len()), What::Key)
         }
     }
@@ -611,8 +625,23 @@ fn key(body: &[u8], last: u8) -> What {
         b'u' if code == 99 && mods == 4 => What::Interrupt(Stop::CtrlC),
         // modifyOtherKeys: `CSI 27 ; modifiers ; code ~`
         b'~' if code == 27 && part(2, 0) == Some(99) && mods == 4 => What::Interrupt(Stop::CtrlC),
+        // `OpenCode`'s scroll keys: Ctrl-Alt with u, d, b, f, y, e or g,
+        // Ctrl-G, the page and line keys, and Home or Alt-Home and End.
+        b'~' if code == 27 && part(2, 0).is_some_and(scroll_letter) && mods == 6 => What::Scroll,
+        b'~' if code == 27 && part(2, 0) == Some(103) && mods == 4 => What::Scroll,
+        b'~' if matches!(code, 1 | 4..=8) && mods == 0 => What::Scroll,
+        b'H' | b'F' if code <= 1 && mods == 0 => What::Scroll,
+        b'H' if code <= 1 && mods == 2 => What::Scroll,
+        b'u' if scroll_letter(code) && mods == 6 => What::Scroll,
+        b'u' if code == 103 && mods == 4 => What::Scroll,
         _ => What::Key,
     }
+}
+
+/// Whether `code` is a letter `OpenCode` scrolls its view with under
+/// Ctrl-Alt: b, d, e, f, g, u or y.
+fn scroll_letter(code: u32) -> bool {
+    matches!(code, 98 | 100 | 101 | 102 | 103 | 117 | 121)
 }
 
 /// The cell's size, width first, in an answer to `CSI 16 t`.
@@ -633,17 +662,14 @@ pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
     tiles_term::detect::reply_cell(cell, window).0
 }
 
-/// What was typed, out of everything read while the terminal answered
-/// Tiles' own questions: the same bytes in the same order without the
-/// answers. An answer cut by the end of the wait is left in, as its rest
-/// comes with the keys.
-pub fn typed(read: &[u8]) -> Vec<u8> {
-    tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a read of the live stream keeps as keys ([`tiles_term::detect::typed`]).
+    fn typed(read: &[u8]) -> Vec<u8> {
+        tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
+    }
 
     fn view(mouse: Mouse) -> View {
         View {
@@ -992,6 +1018,70 @@ mod tests {
         assert!(!twice.stops(Stop::Esc, s(41)), "Ctrl-C is no first Escape");
     }
 
+    /// `OpenCode` moves its own view at Page Up, Page Down, Home, End,
+    /// Ctrl-Alt-U and Ctrl-Alt-D, in every form: each is told as its wheel,
+    /// and reaches it as typed. Another agent's are keys only, as is every
+    /// other key, and a release.
+    #[test]
+    fn opencodes_scroll_keys_are_told_as_its_wheel_and_reach_it() {
+        let base: &[&[u8]] = &[
+            b"\x1b[5~",
+            b"\x1b[6~",
+            b"\x1b[H",
+            b"\x1b[F",
+            b"\x1b[1~",
+            b"\x1b[4~",
+            b"\x1b[7~",
+            b"\x1b[8~",
+            b"\x1bOH",
+            b"\x1bOF",
+            b"\x1b\x15",
+            b"\x1b\x04",
+            b"\x1b[5;1:2~",
+            b"\x1b[1;1H",
+            b"\x1b[117;7u",
+            b"\x1b[100;7u",
+            b"\x1b[27;7;117~",
+        ];
+        let keys: Vec<&[u8]> = base
+            .iter()
+            .copied()
+            .chain(
+                OPENCODE_SCROLLS
+                    .iter()
+                    .flat_map(|(_, up, down)| [*up, *down]),
+            )
+            .collect();
+        let others: &[&[u8]] = &[
+            b"\x1b[A",
+            b"\x1b[3~",
+            b"\x1b[5;5~",
+            b"\x1b[117;5u",
+            b"\x15",
+            b"\x1bu",
+            b"\x1bO",
+            b"\x1b[5;1:3~",
+        ];
+        for mouse in [Mouse::Cells, Mouse::Off] {
+            let view = view(mouse);
+            for key in &keys {
+                assert_eq!(
+                    Input::twice().feed(key, false, &view),
+                    [Act::Wheel, Act::Agent(key.to_vec())],
+                    "{key:?}"
+                );
+                assert_eq!(feed(key, &view), [Act::Agent(key.to_vec())], "{key:?}");
+            }
+            for other in others {
+                assert_eq!(
+                    Input::twice().feed(other, false, &view),
+                    [Act::Agent(other.to_vec())],
+                    "{other:?}"
+                );
+            }
+        }
+    }
+
     /// The card `a1b2c3`, 30 columns by 22 rows.
     struct Tall;
 
@@ -1088,6 +1178,153 @@ mod tests {
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
             assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+        }
+    }
+
+    /// The card `a1b2c3` of 4 rows, its tool returned once `fresh` is
+    /// set.
+    #[derive(Default)]
+    struct Due {
+        fresh: Vec<u32>,
+    }
+
+    impl tiles_term::compose::types::Art for Due {
+        fn png(&mut self, _: u32, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            Some(vec![1; 16])
+        }
+        fn size(&mut self, _: u32) -> Option<(u16, u16)> {
+            Some((30, 4))
+        }
+    }
+
+    impl tiles_term::compose::pipe::Deck for Due {
+        fn card(&mut self, id: &str) -> Option<tiles_term::compose::frame::Card> {
+            (id == "a1b2c3").then_some(tiles_term::compose::frame::Card {
+                id: 0x00a1_b2c3,
+                cols: 30,
+                rows: 4,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<u32> {
+            std::mem::take(&mut self.fresh)
+        }
+    }
+
+    /// `OpenCode`'s screen, 40 rows, its view `scroll` lines up from the
+    /// end of its talk, and its box pinned to the foot with the cursor in
+    /// it.
+    fn opencode_at(scroll: usize) -> Vec<u8> {
+        let mut talk: Vec<String> = (1..=60).map(|i| format!("     line {i}")).collect();
+        talk.extend(["", "     Here it is.", "", "     ▣  Build · scripted"].map(String::from));
+        let end = talk.len() - scroll;
+        let mut rows = talk[end - 36..end].to_vec();
+        rows.extend(
+            [
+                "  ┃",
+                "  ┃  Build · scripted loop",
+                "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+                "   ⬝⬝⬝■■■  esc interrupt",
+            ]
+            .map(String::from),
+        );
+        let mut out = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
+        }
+        out.extend(b"\x1b[38;7H\x1b[?25h");
+        out
+    }
+
+    /// The last line over the card the frame shows, `None` for no card.
+    fn under(pipe: &Pipe) -> Option<String> {
+        let frame = pipe.shown()?;
+        let band = frame.bands.first()?;
+        (0..band.row).rev().find_map(|y| {
+            let line: String = frame
+                .row(y)
+                .iter()
+                .map(|c| match c.text.as_str() {
+                    "" => " ",
+                    t => t,
+                })
+                .collect();
+            let line = line.trim_end();
+            (!line.is_empty()).then(|| line.to_owned())
+        })
+    }
+
+    /// `OpenCode`'s default keys that move its view up and back down
+    /// (its keybinds: messages page, half page, line, first and last), in
+    /// their plain, kitty-protocol and modifyOtherKeys forms.
+    const OPENCODE_SCROLLS: &[(&str, &[u8], &[u8])] = &[
+        ("page up / page down", b"\x1b[5~", b"\x1b[6~"),
+        ("ctrl+alt+b / ctrl+alt+f", b"\x1b\x02", b"\x1b\x06"),
+        ("ctrl+alt+u / ctrl+alt+d", b"\x1b\x15", b"\x1b\x04"),
+        ("ctrl+alt+y / ctrl+alt+e", b"\x1b\x19", b"\x1b\x05"),
+        ("ctrl+g / ctrl+alt+g", b"\x07", b"\x1b\x07"),
+        ("home / end", b"\x1b[H", b"\x1b[F"),
+        ("alt+home / end", b"\x1b[1;3H", b"\x1b[4~"),
+        ("kitty ctrl+g / ctrl+alt+g", b"\x1b[103;5u", b"\x1b[103;7u"),
+        (
+            "kitty ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[98;7u",
+            b"\x1b[102;7u",
+        ),
+        (
+            "kitty ctrl+alt+y / ctrl+alt+e",
+            b"\x1b[121;7u",
+            b"\x1b[101;7u",
+        ),
+        (
+            "other keys ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[27;7;98~",
+            b"\x1b[27;7;102~",
+        ),
+    ];
+
+    /// A card due as the person reads above with any of `OpenCode`'s
+    /// scroll keys is off their view with its line, not under an old
+    /// message, and stands under its line again once the matching key
+    /// brings the view back.
+    #[test]
+    fn a_card_due_as_opencode_s_page_up_moves_its_view_stands_under_no_old_message() {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        const LINE: &str = "     Here it is.";
+        let ms = Duration::from_millis;
+        for (name, up, down) in OPENCODE_SCROLLS {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.ahead_cards(true);
+            let mut input = Input::twice();
+            let mut deck = Due::default();
+            pipe.feed(&opencode_at(0), ms(0));
+            let _ = pipe.frame(&mut deck, ms(0));
+            assert_eq!(under(&pipe), None, "{name}: no card due");
+            deck.fresh.push(0x00a1_b2c3);
+            let _ = pipe.frame(&mut deck, ms(100));
+            assert_eq!(under(&pipe).as_deref(), Some(LINE), "{name}: due");
+            assert_eq!(input.take(up, &mut pipe, ms(200)), *up, "{name}: up passes");
+            pipe.feed(&opencode_at(15), ms(350));
+            for at in [350, 1500, 3000] {
+                let _ = pipe.frame(&mut deck, ms(at));
+                assert_eq!(under(&pipe), None, "{name}: read above, {at} ms");
+            }
+            assert_eq!(
+                input.take(down, &mut pipe, ms(3100)),
+                *down,
+                "{name}: down passes"
+            );
+            pipe.feed(&opencode_at(0), ms(3250));
+            let _ = pipe.frame(&mut deck, ms(3250));
+            assert_eq!(
+                under(&pipe).as_deref(),
+                Some(LINE),
+                "{name}: back at the end"
+            );
         }
     }
 

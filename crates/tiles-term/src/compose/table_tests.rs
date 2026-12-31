@@ -1419,6 +1419,73 @@ fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
 }
 
 #[test]
+fn mode_1047_with_origin_mode_lands_where_the_memory_terminal_has_it() {
+    // xterm 390 shares one origin mode and one scroll region between its
+    // screens, and keeps the cursor's place on the screen across 1047. The
+    // memory terminal keeps both per screen and reads the switch's move
+    // under those of the screen switched to (see `switched`), so the two can
+    // part whenever that screen's origin mode or scroll region is not
+    // xterm's one setting, either way. Each row is the bytes, whether it
+    // ends on the alternate screen, the model's cursor, and xterm 390's. The
+    // rows that part are the limit documented in `switched` in table.rs: a
+    // fix there flips their model cursor to xterm's.
+    for (bytes, alternate, model, xterm) in [
+        // Set on the alternate screen and used on the main one: the model's
+        // main screen has origin mode off, so `2;3 H` goes elsewhere there,
+        // and the switch back ends in xterm's place all the same.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (3, 2),
+        ),
+        // Parts: origin mode turned off on the main screen only.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?6l\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (1, 2),
+        ),
+        // Parts: the scroll region reset on the main screen only.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[r\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (1, 2),
+        ),
+        // Parts: the same on the way back to the main screen.
+        (
+            "\x1b[3;6r\x1b[?6h\x1b[?1047h\x1b[?6l\x1b[2;3H\x1b[?1047l",
+            false,
+            (3, 2),
+            (1, 2),
+        ),
+        // Set on the screen left, so the screen switched to has it off.
+        (
+            "\x1b[3;6r\x1b[?6h\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (3, 2),
+        ),
+        // Set on the alternate screen, which keeps it across a visit.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?1047h\x1b[1;1H",
+            true,
+            (2, 0),
+            (2, 0),
+        ),
+    ] {
+        let m = modelled(bytes);
+        assert_eq!(m.screen().alternate_screen(), alternate, "{bytes:?}");
+        assert_eq!(
+            m.screen().cursor_position(),
+            model,
+            "{bytes:?}, where xterm has {xterm:?}"
+        );
+    }
+}
+
+#[test]
 fn with_autowrap_off_a_row_ends_at_the_last_column() {
     // Pi runs its whole session so. A terminal keeps the cursor on the last
     // column and writes each further character over it.
@@ -1905,10 +1972,11 @@ fn modelled_rows(bytes: &[u8], step: usize) -> Vec<String> {
 
 /// The rows a terminal shows: it decodes UTF-8 before it reads sequences,
 /// so a broken character is a U+FFFD wherever it stands. A character after
-/// an ESC and its intermediates ends the escape, and any string it was in,
-/// and is dropped with it, as xterm 390 and kitty show; a control inside
-/// the escape is done in place. `vt100` reads past such a character, so the
-/// oracle puts a CAN, which ends all and draws nothing, there.
+/// an ESC and its intermediates, or inside a CSI, ends the escape, and any
+/// string it was in, and is dropped with it, as xterm 390 and kitty show; a
+/// control inside the escape is done in place. `vt100` reads past such a
+/// character, so the oracle puts a CAN, which ends all and draws nothing,
+/// there.
 /// `vt100` draws no U+FFFD, so `¿` stands for it on both sides; a
 /// character not yet whole is not drawn.
 fn shown(bytes: &[u8]) -> Vec<String> {
@@ -1922,6 +1990,26 @@ fn shown(bytes: &[u8]) -> Vec<String> {
     let mut text = String::new();
     let mut at = 0;
     while at < chars.len() {
+        if chars[at] == '\x1b' && chars.get(at + 1) == Some(&'[') {
+            // So it is inside a CSI, after its parameters and intermediates.
+            let inside = |c: &char| {
+                (' '..='?').contains(c) || (c.is_ascii_control() && !"\x18\x1a\x1b".contains(*c))
+            };
+            let after = chars[at + 2..]
+                .iter()
+                .position(|c| !inside(c))
+                .map(|n| at + 2 + n);
+            if let Some(char_at) = after.filter(|&n| !chars[n].is_ascii()) {
+                text.extend(
+                    chars[at + 2..char_at]
+                        .iter()
+                        .filter(|c| c.is_ascii_control() && **c != '\x7f'),
+                );
+                text.push('\x18');
+                at = char_at + 1;
+                continue;
+            }
+        }
         if chars[at] == '\x1b' {
             // A control inside the escape is done there, and the escape
             // stays open; CAN, SUB and ESC end it.
@@ -1997,6 +2085,18 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
         // A character cut short there ends where its bytes stop.
         (b"ab\x1b\xe4\xb87cd", "ab7cd"),
         (b"ab\x1b\xe4\x1b7cd", "abcd"),
+        // A C1 control spelt in UTF-8 is such a character: Tiles never acts
+        // on one, as kitty 0.32.2, foot 1.16.2 and xterm #413 show.
+        ("ab\x1b\u{9b}7cd".as_bytes(), "ab7cd"),
+        ("ab\x1b\u{9b}[5Ccd".as_bytes(), "ab[5Ccd"),
+        // So does a character inside a CSI, and the final after it is text.
+        (b"ab\x1b[\xb8cd", "abcd"),
+        ("ab\x1b[1\u{d6}Zcd".as_bytes(), "abZcd"),
+        ("ab\x1b[1\u{4e16}Zcd".as_bytes(), "abZcd"),
+        ("ab\x1b[5\u{c3}cd".as_bytes(), "abcd"),
+        ("ab\x1b[1 \u{e9}Zcd".as_bytes(), "abZcd"),
+        (b"ab\x1b[1\xe4\xb8Zcd", "abZcd"),
+        (b"ab\x1b[1\xe4\x1b[5Ccd", "ab     cd"),
         // A character cut by a sequence is one U+FFFD there, and the bytes
         // after it are no part of it.
         (
@@ -2032,6 +2132,30 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
             );
         }
     }
+}
+
+#[test]
+fn a_character_inside_a_csi_sets_no_mode() {
+    // xterm 390 and kitty 0.32.2 refuse a mode change that holds one: the
+    // cursor stays shown, and no mouse mode reaches the terminal.
+    for bytes in [
+        "ab\x1b[?\u{d6}25lcd",
+        "ab\x1b[?\u{e9}25lcd",
+        "ab\x1b[?25\u{d6}lcd",
+    ] {
+        let m = modelled(bytes);
+        assert!(!m.screen().hide_cursor(), "{bytes:?}");
+        assert!(m.screen().contents().starts_with("ab"), "{bytes:?}");
+    }
+    assert_eq!(
+        modelled("ab\x1b[?\u{d6}25lcd").screen().contents(),
+        "ab25lcd"
+    );
+    let mut lab = Lab::new();
+    lab.feed(b"\x1b[?1000\xc3\xa9h\x1b[?1006\xe4\xb8\x96h\x1b[?1004\xffh");
+    assert_eq!(lab.terminal(), "");
+    assert_eq!(lab.drawn(), "hhh");
+    assert_eq!(lab.counted(), 0);
 }
 
 #[test]
