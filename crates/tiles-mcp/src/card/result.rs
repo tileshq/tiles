@@ -125,7 +125,7 @@ pub fn text_result(
     shared: &[String],
     reader: Reader,
 ) -> String {
-    result(card, draw, companion, shared, reader, None, WINDOW)
+    result(card, draw, companion, shared, reader, None, card.window)
 }
 
 /// The note that opens a card's notes once the composed screen gave its
@@ -172,12 +172,16 @@ pub fn inline_instead(
     reader: Reader,
     why: &str,
 ) -> String {
-    result(card, draw, companion, shared, reader, Some(why), WINDOW)
+    result(
+        card,
+        draw,
+        companion,
+        shared,
+        reader,
+        Some(why),
+        card.window,
+    )
 }
-
-/// Whether `tiles open` shows a card in a window of its own on this system
-/// (ADR-023).
-pub(super) const WINDOW: bool = cfg!(target_os = "macos");
 
 /// Whether `why`, the pane's words on why it is not up, hold a command for
 /// the user to run: a line of its own after words that end in a colon, as
@@ -281,7 +285,7 @@ pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
 
 /// [`text_result`], with `aside` as a paragraph of its own before the reply
 /// note, which then asks for it ([`inline_instead`]). With `window`, `tiles
-/// open` shows a card in a window of its own ([`WINDOW`]).
+/// open` shows a card in a window of its own ([`Card::window`]).
 pub(super) fn result(
     card: &Card,
     draw: Draw,
@@ -485,7 +489,7 @@ fn closing(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
 }
 
 /// Where the person sees the card besides the terminal, in one line: with
-/// `window`, in a window of its own ([`WINDOW`]).
+/// `window`, in a window of its own ([`Card::window`]).
 fn seen_at(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
     if draw == Draw::Text && companion {
         "It is in the Tiles window beside this terminal.".to_string()

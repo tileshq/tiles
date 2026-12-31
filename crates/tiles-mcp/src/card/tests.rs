@@ -121,6 +121,7 @@ pub(crate) fn card() -> Card {
         block: (40, 3),
         text_route: false,
         drawn_as_text: false,
+        window: cfg!(target_os = "macos"),
         size_px: (640, 90),
         faces: vec![face()],
         heading: None,
@@ -1282,6 +1283,46 @@ fn where_no_window_shows_a_card_drawn_as_text_kept_values_are_not_guessed() {
     let block = super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
     assert_eq!(reply_line(&block), reply_line(&plain), "{block}");
     assert!(!reply_line(&block).contains("after the chart"), "{block}");
+}
+
+/// On macOS with `TILES_WINDOW` off, `tiles open` opens no window, so in a
+/// session that draws each card as text, with no window beside the
+/// terminal, nothing shows the card: its line sends the person to the
+/// file's path, not to a window, and the reply gives its key numbers. With
+/// windows on, the line names `tiles open`'s window and the reply none.
+#[test]
+fn with_windows_off_a_card_drawn_as_text_gives_its_key_numbers() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    for json in [
+        column_named("Signups by week", "W1"),
+        column_named("Signups by city", ARABIC),
+    ] {
+        for window in [false, true] {
+            let look = Look {
+                text: true,
+                companion: false,
+                window,
+                term_cols: 100,
+                ..Look::default()
+            };
+            let card = make(&json, &painter, &no_omni, &cache, &look).unwrap();
+            let meta = cache.read_meta(&card.id).unwrap();
+            let line = meta["text"][0].as_str().unwrap().to_string();
+            let told = super::text_result(&card, Draw::Block, false, &[], Reader::ById);
+            let opens = format!("tiles open {} shows it in a window of its own", card.id);
+            if window {
+                assert!(line.ends_with(&opens), "{line}");
+                assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+                assert!(told.contains("by running `tiles open"), "{told}");
+            } else {
+                let path = format!("tiles open {} prints its file's path", card.id);
+                assert!(line.ends_with(&path), "{line}");
+                assert!(reply_line(&told).contains("key number"), "{told}");
+                assert!(!told.contains("window of its own"), "{told}");
+            }
+        }
+    }
 }
 
 /// A card whose text is Latin, Greek and Cyrillic is shown whole by the
