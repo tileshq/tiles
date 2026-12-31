@@ -1,6 +1,6 @@
 # ADR-123: A cut card is never in two pieces: a copy goes only under one that covers it whole, and a card in several bands changes them in one update
 
-- Status: Accepted
+- Status: Accepted; its moves sent ahead, of a card cut shorter where it stands, of a card in several bands and of a cut that changed on the way, are superseded by [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md): every band of a card changes in the frame that moves its text
 - Date: 2026-12-03
 - Decision: On the composed cut-picture route a replaced picture waits only under a copy of its card at its place that covers all its rows and columns; a card cut shorter where it stands goes as a moved card does, a card drawn in more than one band keeps its copies as they are until a picture of each new band has been in the terminal a tick and then changes them all in one update, and a picture sent ahead is timed from when the loop says the terminal took it in
 - Supersedes: [ADR-122](ADR-122-a-replaced-cut-picture-goes-once-what-covers-it-is-in.md)'s "a copy of its card at its row and column" (now: one that covers it whole) and [ADR-115](ADR-115-a-moved-cut-picture-is-never-at-two-places.md)'s spare, timed from the first draw after it was sent

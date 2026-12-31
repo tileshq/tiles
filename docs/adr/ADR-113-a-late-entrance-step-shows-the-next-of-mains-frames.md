@@ -21,5 +21,5 @@ The entrance asked for is main's entrance, frame for frame and on time, in every
 ## Consequences
 
 - An entrance with late steps ends later than main's by as much as its steps were late; an entrance with none is unchanged, frame for frame and on main's times.
-- Main's own painter outside the composed screen (`crates/tiles-cli/src/wrap/paint.rs`) is unchanged: its late tick still skips (ADR-030).
+- Main's own painter outside the composed screen (`crates/tiles-cli/src/wrap/paint.rs`) is unchanged: its late tick still skips (ADR-030). (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter was removed with the older path in pull request 271, so no path outside the composed screen remains.)
 - `crates/tiles-term/tests/compose_entrance.rs` holds the loop as the live runs recorded it, on every route at 50 ms and at 60 fps (`a_late_frame_keeps_every_one_of_mains_frames`). `crates/tiles-term/src/compose/scene_tests.rs` plays a late step frame after frame (`a_late_frame_shows_the_next_frame_and_each_after_it_its_time`); its tests that jumped from a reveal to the settled card now wake at each step, as the pipe's due time does.

@@ -1564,7 +1564,7 @@ mod tests {
         assert!(result.out.is_empty(), "{}", result.out);
         assert_eq!(
             result.err,
-            "tiles: Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)\n"
+            "tiles: Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (tiles omni --help)\n"
         );
     }
 }

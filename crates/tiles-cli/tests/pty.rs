@@ -243,6 +243,57 @@ fn rex_draws_a_placed_picture_without_placeholders() {
     done(&lab);
 }
 
+/// ADR-236: herdr hides the terminal it runs in and answers its questions
+/// itself, but leaves Rex's `REX_*` in its panes. With them a card is a
+/// placed picture, which herdr passes on to Rex; in a Terminal.app, which
+/// draws none, it is its text.
+#[test]
+fn a_picture_passes_a_multiplexer_to_the_terminal_its_variables_name() {
+    let lab = lab("mux-rex");
+    // What a herdr 0.9.5 pane answered the first round in a lab.
+    let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\\x1b[6;16;8t\x1b[?62;22c";
+    let (block, card) = (lab.block.to_str().unwrap(), lab.card.to_str().unwrap());
+    let pane = [
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("TILES_TEST_BLOCK", block),
+        ("TILES_TEST_CARD", card),
+        ("TILES_MOTION", "on"),
+        ("TILES_DISPLAYS", "off"),
+        ("REX_BLOCK", "b1"),
+    ];
+    let line = "\"$TILES\" run codex";
+    let out = typed_answering(&lab, line, &pane, herdr);
+    assert!(
+        has(&out, b"\x1b_Ga=T,f=100,t=d,q=2,C=1,i="),
+        "a placed picture: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(!has(&out, "\u{10EEEE}".as_bytes()), "no placeholders");
+    done(&lab);
+    let lab = self::lab("mux-none");
+    let (block, card) = (lab.block.to_str().unwrap(), lab.card.to_str().unwrap());
+    let pane = [
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("TILES_TEST_BLOCK", block),
+        ("TILES_TEST_CARD", card),
+        ("TILES_MOTION", "on"),
+        ("TILES_DISPLAYS", "off"),
+        ("__CFBundleIdentifier", "com.apple.Terminal"),
+    ];
+    let out = typed_answering(&lab, line, &pane, herdr);
+    assert!(!has(&out, b"\x1b_Ga="), "no picture");
+    assert!(
+        has(&out, b"PNG: /"),
+        "the card as text: {}",
+        String::from_utf8_lossy(&out)
+    );
+    done(&lab);
+}
+
 /// The security review's F9: a block naming a card made for no session or
 /// for another `tiles run` (an earlier session in scrollback, a second tab,
 /// a file the harness shows) is not drawn on any route, even when the card
@@ -1290,7 +1341,7 @@ fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
 
 /// [`typed`] in a terminal that answers `answer` when first asked device
 /// attributes, and device attributes each time after that.
-fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> {
+fn typed_answering(lab: &Lab, line: &str, vars: &[(&str, &str)], answer: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1510,7 +1561,7 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
         ),
         "{doctor}"
     );
-    // herdr's own answer keeps it herdr.
+    // herdr's own answer keeps it herdr, which passes the pictures on.
     let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c";
     let doctor = printed(&typed_answering(
         &lab,
@@ -1519,7 +1570,8 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
         herdr,
     ));
     assert!(
-        doctor.contains("terminal: ghostty inside herdr, route text"),
+        doctor.contains("terminal: ghostty inside herdr, route kitty-precut")
+            && doctor.contains("  herdr: pictures pass through to ghostty"),
         "{doctor}"
     );
     done(&lab);
@@ -1527,7 +1579,8 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
 
 /// `tiles run --dry-run` reports the route `tiles run` draws with: Konsole,
 /// which Tiles does not know, by the kitty graphics it answered, and a herdr
-/// pane as text, though herdr passes kitty graphics on.
+/// pane, whether a variable it leaves names Rex or nothing names the
+/// terminal, by the cut pictures herdr passes on.
 #[test]
 fn a_dry_run_reports_the_route_tiles_run_draws_with() {
     let lab = quiet_lab("dry-drawn");
@@ -1552,11 +1605,26 @@ fn a_dry_run_reports_the_route_tiles_run_draws_with() {
     );
     let said = String::from_utf8_lossy(&out);
     assert!(
-        has(&out, b"terminal: unknown inside herdr, route text (")
-            && has(
-                &out,
-                b"drawn as text: herdr is between Tiles and the terminal"
-            ),
+        has(
+            &out,
+            b"terminal: unknown inside herdr, route kitty-precut ("
+        ) && has(&out, b"herdr passes kitty graphics through"),
+        "{said}"
+    );
+    let rex: Vars = &[
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1-t1-p2"),
+        ("REX_BLOCK", "b1"),
+    ];
+    let out = typed_answering(
+        &lab,
+        "\"$TILES\" run --dry-run codex",
+        rex,
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+    );
+    let said = String::from_utf8_lossy(&out);
+    assert!(
+        has(&out, b"terminal: rex inside herdr, route kitty-precut ("),
         "{said}"
     );
     done(&lab);
