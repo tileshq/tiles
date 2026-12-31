@@ -216,6 +216,9 @@ struct Arrival {
     /// text written over it, or by a place told again.
     slid: usize,
     first_slid: Option<String>,
+    /// The first frame since its record whose bytes place a kitty picture
+    /// (`a=T` or `a=p`): a session of one card, its picture.
+    pictured: Option<Duration>,
 }
 
 impl Arrival {
@@ -381,6 +384,7 @@ impl Arrival {
             kept: None,
             slid: 0,
             first_slid: None,
+            pictured: None,
         }
     }
 
@@ -547,7 +551,14 @@ impl Lab {
     fn run(&mut self, until: Duration) {
         while let Some(due) = self.pipe.due().filter(|d| *d < until) {
             self.now = self.now.max(due);
-            self.pipe.frame(&mut self.cards, self.now);
+            let out = self.pipe.frame(&mut self.cards, self.now);
+            if places(&out) {
+                for a in &mut self.arrivals {
+                    if self.now >= a.made {
+                        a.pictured.get_or_insert(self.now);
+                    }
+                }
+            }
             self.look(self.now);
             if self.pipe.due() == Some(due) {
                 break;
@@ -792,6 +803,24 @@ impl Lab {
         self.talk_before = talk(&self.agent).into_iter().collect();
         self.text_before = text;
     }
+}
+
+/// Whether a frame's bytes place a kitty picture: a graphics command
+/// whose keys hold `a=T` (sent and placed) or `a=p` (placed).
+fn places(out: &[u8]) -> bool {
+    out.windows(3)
+        .enumerate()
+        .filter(|(_, w)| *w == b"\x1b_G")
+        .any(|(i, _)| {
+            let keys = &out[i + 3..];
+            let end = keys
+                .iter()
+                .position(|b| *b == b';' || *b == 0x1b)
+                .unwrap_or(keys.len());
+            keys[..end]
+                .split(|b| *b == b',')
+                .any(|k| k == b"a=T" || k == b"a=p")
+        })
 }
 
 /// Moves the row each of `arrivals` first stood under with the frame's
@@ -2292,6 +2321,18 @@ fn a_card_shows_in_reading_order_and_never_moves_under_its_text() {
                     typed.map(|t| t.as_millis()),
                     whole.map(|w| w.as_millis())
                 )),
+            }
+            // The pre-cut sink (Rex, Warp, WezTerm, VS Code) places each
+            // picture itself: none before the words over the block.
+            if sink == Sink::Precut {
+                match (a.typed_at, a.pictured) {
+                    (Some(typed), Some(at)) if at >= typed => {}
+                    (typed, at) => faults.push(format!(
+                        "{card}: its block's first row typed at {:?} ms, its picture first placed at {:?} ms",
+                        typed.map(|t| t.as_millis()),
+                        at.map(|p| p.as_millis())
+                    )),
+                }
             }
             if a.partial > 0 {
                 faults.push(format!(
