@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decide which of CI's jobs a run may skip (ADR-064, ADR-239).
+"""Decide which of CI's jobs a run may skip (ADR-064, ADR-239, ADR-026).
 
-Writes four outputs to GITHUB_OUTPUT, each `true` or `false`:
+Writes five outputs to GITHUB_OUTPUT, each `true` or `false`:
 
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
@@ -19,6 +19,13 @@ Writes four outputs to GITHUB_OUTPUT, each `true` or `false`:
               daily run and a run by hand write `false` unless skip-build is
               `true`, so main keeps its Apple-silicon verdict. Whenever
               skip-build is `true`, this is too.
+  skip-frame-model
+              the frame model, TLC on the composed screen's TLA+ model,
+              skips on a pull request (ADR-026, amended 2026-12-31): no
+              changed file is one of its inputs (see reaches_frame_model).
+              A push, the daily run and a run by hand write `false` unless
+              skip-deep is `true`, so main keeps its verdict on every tree.
+              Whenever skip-deep is `true`, this is too.
 
 A job skips only on the literal `true`. Any doubt writes `false`: an event
 other than a pull request or a push, a diff git cannot produce, an empty diff.
@@ -76,6 +83,30 @@ MACOS_NAMES = frozenset({"Cargo.toml", "Cargo.lock", "build.rs"})
 # `target_os = "macos"` and `worst-case-macos/` all count.
 MACOS_WORDS = (b"macos", b"darwin", b"apple", b"target_os", b"target_vendor", b"consts::os")
 
+# The frame model's inputs (ADR-026, amended 2026-12-31): the job runs
+# verify/formal/pipe/check.sh, which runs TLC on Pipe.tla with the folder's
+# configs and fetches the pinned tla2tools.jar through scripts/fetch-tla2tools.sh.
+# ci.yml defines the job and pins its runner, and this script decides whether
+# it runs, so a change to either runs it too. The Rust the model mirrors, the
+# files its README and Pipe.tla name, is an input as well: TLC does not read
+# it, but a change there can leave the model behind the code, and the run on
+# that pull request is where its author is asked to look.
+FRAME_MODEL_DIRS = ("verify/formal/pipe/",)
+FRAME_MODEL_FILES = frozenset(
+    {
+        "scripts/fetch-tla2tools.sh",
+        ".github/workflows/ci.yml",
+        "scripts/ci-plan.py",
+        # The wrapper's loop, the pipe and the scene, and the test of the
+        # code against the model's CardStays.
+        "crates/tiles-cli/src/wrap/compose/mod.rs",
+        "crates/tiles-cli/src/wrap/compose/input.rs",
+        "crates/tiles-term/src/compose/pipe.rs",
+        "crates/tiles-term/src/compose/scene.rs",
+        "crates/tiles-term/tests/compose_card_stays.rs",
+    }
+)
+
 WRITE_ACCESS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FULL_CI_LABEL = "full-ci"
 NULL_SHA = "0" * 40
@@ -122,6 +153,27 @@ def macos_plan(event: str, changed: list[str] | None, read: Callable[[str], byte
         if reaches_macos(path, read(path)):
             return False, f"The macOS leg runs: {path} can build or test differently on macOS."
     return True, f"The macOS leg skips: none of the {len(changed)} changed files can build or test differently on macOS."
+
+
+def reaches_frame_model(path: str) -> bool:
+    """Whether a changed file is one the frame model job reads."""
+    return path.startswith(FRAME_MODEL_DIRS) or path in FRAME_MODEL_FILES
+
+
+def frame_model_plan(event: str, changed: list[str] | None) -> tuple[bool, str]:
+    """Return skip-frame-model and the log line saying why (ADR-026, amended 2026-12-31).
+
+    Only a pull request's frame model skips, and only on a diff that lists
+    files, none of which is one of its inputs.
+    """
+    if event != "pull_request":
+        return False, "The frame model runs: only a pull request's may skip."
+    if not changed:
+        return False, "The frame model runs: this run has no diff to read."
+    for path in changed:
+        if reaches_frame_model(path):
+            return False, f"The frame model runs: {path} is one of its inputs."
+    return True, f"The frame model skips: none of the {len(changed)} changed files is one of its inputs."
 
 
 def is_outside(event: str, repo: str, head_repo: str, association: str, labels: list[str]) -> bool:
@@ -218,6 +270,11 @@ def main() -> int:
     else:
         outputs["skip-macos"], macos_line = macos_plan(event, changed, file_text)
         line = f"{line} {macos_line}"
+    if outputs["skip-deep"]:
+        outputs["skip-frame-model"] = True
+    else:
+        outputs["skip-frame-model"], frame_model_line = frame_model_plan(event, changed)
+        line = f"{line} {frame_model_line}"
     print(line)
     if "GITHUB_OUTPUT" in env:
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
