@@ -2841,7 +2841,7 @@ impl Scene {
         // the agent's screen for the settle before the card shows.
         if resized && back && self.before.is_none() {
             let space = Growing::space(from, to);
-            self.before = Some(without(grid, &space, edge, self.scrolled(&space)));
+            self.before = Some(without(grid, &space, edge, self.scrolled(&space), 0).0);
             self.keys = None;
         }
         let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
