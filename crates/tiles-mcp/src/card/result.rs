@@ -108,10 +108,11 @@ fn list_values(
 /// card ([`crate::companion_from_env`], ADR-046), it sends the person to no
 /// `tiles open` window (ADR-201). It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
 /// (ADR-084). Its reply note asks for no number of the card, but on the
-/// plain text route, where the person sees no chart, it asks for the
-/// title's claim and its key numbers, or for a dashboard or row of cards
-/// each card's label with its key number (ADR-155), and for a card whose
-/// values stay here names no chart to reply after (ADR-195). Its notes to
+/// plain text route, and where a card drawn as text in its block's place has
+/// no window to show it (ADR-244), where the person sees no chart, it asks
+/// for the title's claim and its key numbers, or for a dashboard or row of
+/// cards each card's label with its key number (ADR-155), and for a card
+/// whose values stay here names no chart to reply after (ADR-195). Its notes to
 /// the model come before its last two lines, which are for the person
 /// ([`closing`]). A card that takes the text route ([`Card::text_route`])
 /// gets the [`Draw::Text`] result: with `companion`, it says the card is in
@@ -355,7 +356,8 @@ pub(super) fn result(
     }
     let all = card.faces.iter().all(shared);
     out.push('\n');
-    out.push_str(&reply_note(card, draw, companion, all, aside));
+    let no_window = draw == Draw::Block && card.drawn_as_text && !companion && !window;
+    out.push_str(&reply_note(card, draw, companion, all, no_window, aside));
     out.push_str("\n\n");
     out.push_str(&closing(card, draw, companion, window));
     out
@@ -382,10 +384,11 @@ fn copy_note(card: &Card) -> String {
     )
 }
 
-/// The note on what the reply holds, in one line. On the plain text route
-/// the person sees no chart, so the reply carries what it would have shown
-/// them (ADR-155); `shared` says whether every card's values are in the
-/// result. With `aside`, the pane's words on why a card asked for the pane
+/// The note on what the reply holds, in one line. On the plain text route,
+/// and where a card drawn as text in its block's place has no window to show
+/// it (ADR-244), the person sees no chart, so the reply carries what it
+/// would have shown them (ADR-155); `shared` says whether every card's
+/// values are in the result. With `aside`, the pane's words on why a card asked for the pane
 /// is drawn here, the note then asks for them: the person reads the reason,
 /// and the command that opens the pane, only where the reply says them
 /// (ADR-203).
@@ -394,9 +397,10 @@ fn reply_note(
     draw: Draw,
     companion: bool,
     shared: bool,
+    no_window: bool,
     aside: Option<&str>,
 ) -> String {
-    let no_chart = draw == Draw::Text && !companion;
+    let no_chart = (draw == Draw::Text && !companion) || no_window;
     let note = if shared && no_chart {
         if card.faces.len() == 1 {
             "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \

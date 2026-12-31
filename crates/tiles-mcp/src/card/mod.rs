@@ -648,6 +648,11 @@ pub struct Card {
     /// route instead, with no block, so the model writes its title and
     /// values in the person's own script.
     pub text_route: bool,
+    /// In a session that draws each card as text ([`Look::text`]), the card
+    /// keeps its block and the terminal draws its one line, its title and
+    /// where it is, in the block's place (ADR-244); false where it takes the
+    /// text route or the session draws pictures.
+    pub drawn_as_text: bool,
     /// Pixel size.
     pub size_px: (u32, u32),
     /// Each card on the picture.

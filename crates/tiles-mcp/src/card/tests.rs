@@ -120,6 +120,7 @@ pub(crate) fn card() -> Card {
         cells: (40, 3),
         block: (40, 3),
         text_route: false,
+        drawn_as_text: false,
         size_px: (640, 90),
         faces: vec![face()],
         heading: None,

@@ -133,6 +133,7 @@ pub(super) fn save(
         cells,
         block,
         text_route,
+        drawn_as_text: look.text && !text_route,
         size_px: (art.width_px, art.height_px),
         png: art.png,
         faces: art.faces,
