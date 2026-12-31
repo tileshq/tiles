@@ -2415,3 +2415,102 @@ fn a_line_written_over_queued_prompts_after_a_notch_keeps_the_card_standing() {
         );
     }
 }
+
+/// A Codex screen with the mark's words at the right of a row of the
+/// conversation, over its `›` box.
+fn codex_with_mark() -> Grid {
+    let mark = format!("{UP:>48}");
+    screen(
+        50,
+        &[
+            "❯ chart first please",
+            "",
+            "● Here is the chart.",
+            &mark,
+            "",
+            "› ask anything",
+            "",
+        ],
+        5,
+    )
+}
+
+/// A Claude Code screen with the mark's words at the right of a row of the
+/// conversation, over its box between two rules.
+fn claude_with_mark() -> Grid {
+    let mark = format!("{UP:>48}");
+    let rule = "─".repeat(50);
+    screen(
+        50,
+        &[
+            "❯ chart first please",
+            "",
+            "● Here is the chart.",
+            &mark,
+            &rule,
+            "> some typed text",
+            &rule,
+        ],
+        5,
+    )
+}
+
+/// The mark's words at the right of a row of another agent's screen tell
+/// nothing: the mark is looked for over `OpenCode`'s own box only, its `┃`
+/// side over `╹▀`. A Codex screen with its `›` box and a Claude Code screen
+/// with its box between two rules have none, while `OpenCode` 2's own box
+/// still tells.
+#[test]
+fn a_mark_s_words_over_another_agent_s_box_tell_nothing() {
+    let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
+    assert_eq!(view_mark(&codex_with_mark(), 50), None);
+    assert_eq!(view_mark(&claude_with_mark(), 50), None);
+    assert_eq!(
+        view_mark(&opencode2(&all, Some(3), UP, &[], 16), 50),
+        Some(true)
+    );
+}
+
+/// The end and the lines over the box, found from the box's first row once,
+/// are those found with the box looked up each time, on every agent's
+/// screen: `OpenCode` 2 at the end, up, over a bordered block, with
+/// prompts queued and 1, Codex, and Claude Code; and a screen with no box
+/// has no box, no end.
+#[test]
+fn the_end_over_a_box_found_once_is_the_end_found_with_it() {
+    let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
+    let screens = [
+        opencode2(&all, None, "", &[], 16),
+        opencode2(&all, Some(3), UP, &[], 16),
+        opencode2(&bordered(), None, "", &[], 16),
+        opencode2_queued(&more(0), None, "", 1),
+        codex_with_mark(),
+        claude_with_mark(),
+        opencode1(&all, None, &[], 16),
+    ];
+    for grid in &screens {
+        assert_eq!(
+            end_of(grid, 50),
+            box_row(grid, 50).and_then(|top| end_at(grid, 50, top))
+        );
+    }
+    for a in &screens {
+        let Some(anchor) = end_of(a, 50) else {
+            continue;
+        };
+        for b in &screens {
+            assert_eq!(
+                shows(b, 50, &anchor),
+                box_row(b, 50).is_some_and(|top| shows_at(b, 50, top, &anchor)),
+                "{anchor:?}"
+            );
+        }
+    }
+    let plain = screen(
+        50,
+        &["a line", "", "another line", "", "and one more", ""],
+        0,
+    );
+    assert_eq!(box_row(&plain, 50), None);
+    assert_eq!(end_of(&plain, 50), None);
+}

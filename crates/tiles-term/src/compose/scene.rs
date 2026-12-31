@@ -1795,16 +1795,16 @@ impl Scene {
     /// the view's end: its end moves with no wheel, the agent not drawing
     /// for a new size, and its box on its row.
     fn follow_end(&mut self, grid: &Grid, edge: u16, now: Duration) -> bool {
-        let end = made_ahead::end_of(grid, edge);
-        let boxed = (made_ahead::box_row(grid, edge), grid.rows, grid.cols);
+        let top = made_ahead::box_row(grid, edge);
+        let end = top.and_then(|top| made_ahead::end_at(grid, edge, top));
+        let boxed = (top, grid.rows, grid.cols);
         let mark = made_ahead::view_mark(grid, edge);
         self.view_marks |= mark == Some(true);
         let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
         let back = !self.ahead_wheeled
-            || self
-                .at_end
-                .as_ref()
-                .is_none_or(|end| made_ahead::shows(grid, edge, end));
+            || self.at_end.as_ref().is_none_or(|end| {
+                top.is_some_and(|top| made_ahead::shows_at(grid, edge, top, end))
+            });
         let off = if self.view_marks {
             self.follow_mark(mark, back, drawing, now)
         } else {
