@@ -1,0 +1,55 @@
+GROK-B67W WIN results
+VM: VM-A
+Grok weekly % at start: 61% (not readable live)
+uname -m: arm64
+sw_vers:
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+sysctl.proc_translated: 0
+cargo: cargo 1.98.1 (797e8a9bc 2026-08-05)
+PR 507 head:
+1f679c8db4b445b6747c919b64eff7abd89f1012	refs/pull/507/head
+leftovers closed: Warp 527 and child 539
+Brief b67w/brief.md sha256 9a01ffbe7bf74d5f268af0a8036246139fe227307a21070c1d7253ec18c1af1f at d6ba8eafc6529aac25b7d9520e911dfcb1d4da3b
+Guard sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+B66 brief sha256 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+PR 507 head matches pin 1f679c8db4b445b6747c919b64eff7abd89f1012
+
+Leftovers closed by pid: Warp 527 and child 539; Device Hub 3194.
+WIN-start showed Device Hub with an iPhone simulator, plus the Dock Tile Extension and Tips notifications. No dialog.
+WIN-after-close shows the desktop, Finder menu bar, the same two notifications, and no dialog.
+
+rev.txt: 1f679c8db4b445b6747c919b64eff7abd89f1012
+build seconds 25.204
+build exit 0
+
+window.txt:
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/open.rs (/Users/lume/b67w/target/debug/deps/open-ec77b50c3880508e)
+
+running 1 test
+the window was up after 463.206625ms
+the card was saved after 1.296107375s
+test the_real_window_saves_the_card_when_its_download_button_is_pressed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 3.05s
+
+test exit 0
+CI check: ok. 1 passed
+test wall seconds 4.479
+
+Stills: WIN-01, WIN-02 and WIN-03 show the desktop, Finder menu bar, Dock Tile Extension notification and Tips notification. No Tiles window is on the screen. WIN-04 shows the same desktop and notifications, and the Dock has a new icon drawn as a small bar chart with red and dark bars. The Tiles window itself is not up in WIN-04.
+No still shows the Tiles window up.
+Dialogs: none. Nothing was clicked. No Automation, Accessibility or Screen Recording ask. No password prompt.
+
+Verdict: FAIL. window.txt has the ok line, test result ok. 1 passed, and the window was up after 463.206625ms, but no still shows the Tiles window up. Exit 0 alone is not a pass.
+
+gh auth status: Logged in to github.com account cursor
+Grok weekly % at start: 61% (not readable live)
+Grok weekly % at end: 61% (not readable live)
+
+P7: lines removed from the push copy.
+P7: 0 lines removed
+P7: lines remaining after scrub 0
+guard: nothing dropped
