@@ -18173,6 +18173,26 @@ fn assert_marks_between_gridlines(label: &str, s: &Scene) {
     }
 }
 
+/// A copy of `v` with the numeric cells in `columns` and any target value
+/// scaled by `factor`, for decimal-valued cases.
+fn scaled_values(mut v: serde_json::Value, columns: &[&str], factor: f64) -> serde_json::Value {
+    if let Some(value) = v
+        .get_mut("target")
+        .and_then(|target| target.get_mut("value"))
+        && let Some(n) = value.as_f64()
+    {
+        *value = (n * factor).into();
+    }
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        for key in columns {
+            if let Some(n) = row[*key].as_f64() {
+                row[*key] = (n * factor).into();
+            }
+        }
+    }
+    v
+}
+
 /// The band-line cases whose value axis must hold every mark: the fixture,
 /// its worst cases, and the fixture without a target with values from 0 to
 /// 87.
@@ -18195,6 +18215,14 @@ fn band_line_value_cases() -> Vec<(&'static str, serde_json::Value)> {
         ("band-line-worst", worst_case("band-line-worst")),
         ("band-line-one-row", worst_case("band-line-one-row")),
         ("band-line-0-to-87", rising),
+        (
+            "band-line-decimals",
+            scaled_values(
+                fixture("band-line"),
+                &["p5", "p25", "p50", "p75", "p95"],
+                1e-7,
+            ),
+        ),
     ]
 }
 
@@ -19029,6 +19057,10 @@ fn m4_a_line_cards_lines_stay_between_its_top_and_bottom_gridlines() {
         ("area-one-row", worst_case("area-one-row")),
         ("area-labelled-worst", worst_case("area-labelled-worst")),
         ("area-labelled-one-row", worst_case("area-labelled-one-row")),
+        (
+            "line-decimals",
+            scaled_values(fixture("line"), &["teams"], 2.3e-6),
+        ),
     ];
     for (name, v) in cases {
         if v["scale"] == "log" {
@@ -20206,6 +20238,10 @@ fn m29_a_scatters_points_stay_between_its_top_and_bottom_gridlines() {
         ("scatter-worst", worst_case("scatter-worst")),
         ("scatter-one-row", worst_case("scatter-one-row")),
         ("scatter-bubble-worst", worst_case("scatter-bubble-worst")),
+        (
+            "scatter-decimals",
+            scaled_values(fixture("scatter"), &["seats", "features"], 1e-6),
+        ),
     ] {
         if v.get("scale").and_then(serde_json::Value::as_str) == Some("log") {
             continue;

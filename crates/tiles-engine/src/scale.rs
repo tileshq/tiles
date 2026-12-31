@@ -53,8 +53,8 @@ pub fn nice(mut lo: f64, mut hi: f64, count: f64) -> (f64, f64) {
 #[must_use]
 pub fn ticks(lo: f64, hi: f64, count: f64) -> Vec<f64> {
     let step = tick_step(lo, hi, count);
-    let first = (lo / step).ceil();
-    let last = (hi / step).floor();
+    let first = (lo / step - 1e-9).ceil();
+    let last = (hi / step + 1e-9).floor();
     let mut out = Vec::new();
     let mut i = first;
     while i <= last + 1e-9 && out.len() < 50 {
@@ -170,6 +170,34 @@ pub fn points(n: usize, r0: f32, r1: f32, padding: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::{Band, nice, points, tick_step, ticks};
+
+    #[test]
+    #[allow(clippy::float_cmp)] // A case is skipped unless its step is exactly the domain's step.
+    fn ticks_reach_both_ends_of_a_nice_domain() {
+        for exp in -6_i32..=6 {
+            let power = 10_f64.powf(f64::from(exp));
+            for factor in [1.0, 2.0, 5.0] {
+                let step = factor * power;
+                for k in -300_i32..=300 {
+                    for n in 3_i32..=8 {
+                        let lo = f64::from(k) * step;
+                        let hi = f64::from(k + n) * step;
+                        let actual_step = tick_step(lo, hi, f64::from(n));
+                        if actual_step != step {
+                            continue;
+                        }
+                        let t = ticks(lo, hi, f64::from(n));
+                        let first = *t.first().expect("ticks are not empty");
+                        let last = *t.last().expect("ticks are not empty");
+                        assert!(
+                            (first - lo).abs() <= step * 1e-6 && (last - hi).abs() <= step * 1e-6,
+                            "step {step}, k {k}, n {n}: lo {lo}, hi {hi}, first {first}, last {last}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn nice_matches_d3() {
