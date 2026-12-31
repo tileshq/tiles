@@ -981,8 +981,8 @@ jobs:
   # minutes, above the slowest job measured before the split but fuzz, so a
   # warning marks a job that has grown and should be split or sped up. The
   # fuzz job, which fuzzes its targets one after another, has its own (amended
-  # 2026-12-31): 420 s on a pull request, 900 s on a push, the daily run or a
-  # run by hand, read from the runner's GITHUB_EVENT_NAME.
+  # 2026-12-31): 60 s and 70 s for each target the plan gave it, every target
+  # in fuzz/fuzz_targets/ when the plan named none.
   budget:
     name: time budget
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -996,7 +996,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-budget.py
+          sparse-checkout: |
+            scripts/ci-budget.py
+            fuzz/fuzz_targets/
           sparse-checkout-cone-mode: false
       - name: Warn about any job over its budget
         continue-on-error: true
@@ -1004,4 +1006,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BUDGET_SECONDS: "180"
+          FUZZ_TARGETS: ${{ needs.plan.outputs.fuzz-targets }}
         run: python3 scripts/ci-budget.py

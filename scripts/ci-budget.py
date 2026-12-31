@@ -4,13 +4,15 @@
 Reads this run attempt's jobs from the GitHub API, writes a table of their
 run times to the job summary, slowest first, and prints a GitHub warning for
 each job that took longer than its budget: BUDGET_SECONDS, but for the fuzz
-job, which fuzzes its targets one after another and has a budget of its own
-(see budget_of). It never fails the run: a job over budget is a prompt to
+job, which fuzzes its targets one after another and has a budget that grows
+with their number (see budget_of). It never fails the run: a job over budget is a prompt to
 split or speed it up, not a broken merge gate. It always exits 0, an
 unreadable API answer included.
 
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
-GITHUB_TOKEN, GITHUB_EVENT_NAME and BUDGET_SECONDS.
+GITHUB_TOKEN, BUDGET_SECONDS and FUZZ_TARGETS, the plan's fuzz-targets
+output: the targets the fuzz job ran, one space between, or empty for every
+target in fuzz/fuzz_targets/, as the fuzz job reads it.
 """
 
 from __future__ import annotations
@@ -20,25 +22,33 @@ import os
 import sys
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 Api = Callable[[str], object]
 
-# The fuzz job's budgets (ADR-064, amended 2026-12-31): its measured time with
-# a margin. A pull request fuzzes the four security readers, about 5.4
-# minutes, and more only when it reaches more; a push, the daily run and a run
-# by hand fuzz all eleven, about 13 minutes, as does a run whose event cannot
-# be read.
+# The fuzz job's budget (ADR-064, amended 2026-12-31): its measured time with
+# a margin, about 26 s of setup and 32 s of build, then under 2 s to link and
+# 61 s to fuzz each target it runs.
 FUZZ_JOB = "fuzz"
-FUZZ_BUDGET_PULL_REQUEST = 420
-FUZZ_BUDGET_EVERY_TARGET = 900
+FUZZ_BASE_SECONDS = 60
+FUZZ_SECONDS_PER_TARGET = 70
+FUZZ_TARGETS_DIR = Path(__file__).resolve().parent.parent / "fuzz" / "fuzz_targets"
 
 
-def budget_of(name: str, budget: int, event: str) -> int:
-    """The seconds a job may take: `budget`, or the fuzz job's own."""
+def budget_of(name: str, budget: int, fuzz_targets: int) -> int:
+    """The seconds a job may take: `budget`, or the fuzz job's own for the
+    number of targets it ran."""
     if name != FUZZ_JOB:
         return budget
-    return FUZZ_BUDGET_PULL_REQUEST if event == "pull_request" else FUZZ_BUDGET_EVERY_TARGET
+    return FUZZ_BASE_SECONDS + FUZZ_SECONDS_PER_TARGET * fuzz_targets
+
+
+def fuzz_target_count(planned: str) -> int:
+    """How many targets the fuzz job ran: those the plan named, or with none
+    named, every target in fuzz/fuzz_targets/."""
+    named = planned.split()
+    return len(named) if named else len(list(FUZZ_TARGETS_DIR.glob("*.rs")))
 
 
 def seconds(job: dict) -> int | None:
@@ -50,17 +60,17 @@ def seconds(job: dict) -> int | None:
     return max(0, int((end - start).total_seconds()))
 
 
-def report(jobs: list[dict], budget: int, event: str) -> tuple[list[str], list[str]]:
+def report(jobs: list[dict], budget: int, fuzz_targets: int) -> tuple[list[str], list[str]]:
     """Return (the summary's lines, one warning per job over its budget)."""
     timed = []
     for job in jobs:
         took = seconds(job)
         if took is not None:
-            timed.append((job["name"], took, job.get("conclusion"), budget_of(job["name"], budget, event)))
+            timed.append((job["name"], took, job.get("conclusion"), budget_of(job["name"], budget, fuzz_targets)))
     timed.sort(key=lambda row: (-row[1], row[0]))
     over = [f"{name} took {took} s, over the {limit} s budget" for name, took, _, limit in timed if took > limit]
     lines = [
-        f"CI job times, budget {budget} s each, {FUZZ_JOB} {budget_of(FUZZ_JOB, budget, event)} s; {len(over)} over.",
+        f"CI job times, budget {budget} s each, {FUZZ_JOB} {budget_of(FUZZ_JOB, budget, fuzz_targets)} s for {fuzz_targets} targets; {len(over)} over.",
         "",
         "| Job | Seconds | Conclusion |",
         "|---|---:|---|",
@@ -109,7 +119,7 @@ def main() -> int:
     except Exception as error:
         print(f"::warning title=CI budget::The job times could not be read ({type(error).__name__}: {error}).")
         return 0
-    lines, over = report(jobs, budget, env.get("GITHUB_EVENT_NAME", ""))
+    lines, over = report(jobs, budget, fuzz_target_count(env.get("FUZZ_TARGETS", "")))
     print("\n".join(lines))
     for warning in over:
         print(f"::warning title=CI budget::{warning}")

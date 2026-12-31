@@ -4861,47 +4861,52 @@ class CiBudget(unittest.TestCase):
             self.job("rust (macos-15)", "00:00", "03:00"),
             self.job("time budget", "05:00", None),
         ]
-        lines, over = ci_budget.report(jobs, 180, "pull_request")
+        lines, over = ci_budget.report(jobs, 180, 4)
         self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
-        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 420 s; 2 over.")
+        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 340 s for 4 targets; 2 over.")
         self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
 
     def test_a_skipped_job_has_no_time(self):
         skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
-        self.assertEqual(ci_budget.report([skipped], 180, "push"), (["CI job times, budget 180 s each, fuzz 900 s; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+        self.assertEqual(ci_budget.report([skipped], 180, 11), (["CI job times, budget 180 s each, fuzz 830 s for 11 targets; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
 
-    def test_the_fuzz_job_is_held_to_its_own_budget_for_the_event(self):
-        """ADR-064, amended 2026-12-31: fuzz may take 420 s on a pull request
-        and 900 s on a push, the daily run, a run by hand or an unread event;
-        every other job keeps the 180 s budget."""
+    def test_the_fuzz_job_is_held_to_a_budget_for_the_targets_it_ran(self):
+        """ADR-064, amended 2026-12-31: fuzz may take 60 s and 70 s for each
+        target it ran, so 340 s for the four security readers, 690 s for the
+        nine a tiles-term change reaches and 830 s for all eleven; every
+        other job keeps the 180 s budget."""
         cases = (
-            ("pull_request", "06:40", None),
-            ("pull_request", "07:30", "fuzz took 450 s, over the 420 s budget"),
-            ("push", "14:10", None),
-            ("push", "15:50", "fuzz took 950 s, over the 900 s budget"),
-            ("schedule", "15:50", "fuzz took 950 s, over the 900 s budget"),
-            ("workflow_dispatch", "14:10", None),
-            ("", "14:10", None),
-            ("", "15:50", "fuzz took 950 s, over the 900 s budget"),
+            (4, "05:30", None),
+            (4, "06:00", "fuzz took 360 s, over the 340 s budget"),
+            (9, "10:50", None),
+            (9, "12:00", "fuzz took 720 s, over the 690 s budget"),
+            (11, "13:20", None),
+            (11, "14:10", "fuzz took 850 s, over the 830 s budget"),
         )
-        for event, end, warning in cases:
-            with self.subTest(event=event, end=end):
+        for targets, end, warning in cases:
+            with self.subTest(targets=targets, end=end):
                 jobs = [self.job("fuzz", "00:00", end), self.job("formal", "00:00", "03:01")]
-                lines, over = ci_budget.report(jobs, 180, event)
+                lines, over = ci_budget.report(jobs, 180, targets)
                 self.assertEqual(over, [w for w in (warning, "formal took 181 s, over the 180 s budget") if w])
                 self.assertEqual(lines[4].startswith("| fuzz (over) |"), warning is not None)
 
-    def test_reads_the_event_from_the_runner(self):
-        jobs = [self.job("fuzz", "00:00", "07:30"), self.job("policy", "00:00", "00:22")]
-        for event, warned in (("pull_request", True), ("push", False)):
-            with self.subTest(event):
-                env = {"GITHUB_EVENT_NAME": event, "BUDGET_SECONDS": "180", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+    def test_reads_the_plans_targets_and_counts_every_target_when_it_names_none(self):
+        jobs = [self.job("fuzz", "00:00", "13:30"), self.job("policy", "00:00", "00:22")]
+        every = len(list((HERE.parent / "fuzz/fuzz_targets").glob("*.rs")))
+        self.assertEqual(every, 11)
+        for planned, warned in (
+            ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 340 s budget"),
+            ("", None),
+            ("  ", None),
+        ):
+            with self.subTest(planned=planned):
+                env = {"FUZZ_TARGETS": planned, "BUDGET_SECONDS": "180", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
                 with unittest.mock.patch.dict(os.environ, env, clear=True), \
                         unittest.mock.patch.object(ci_budget, "jobs_of", return_value=jobs), \
                         contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(ci_budget.main(), 0)
-                self.assertEqual("::warning title=CI budget::fuzz took 450 s, over the 420 s budget" in out.getvalue(), warned)
-                self.assertNotIn("policy took", out.getvalue())
+                warnings = [line for line in out.getvalue().splitlines() if line.startswith("::warning")]
+                self.assertEqual(warnings, [f"::warning title=CI budget::{warned}"] if warned else [])
 
     def test_reads_every_page_of_jobs(self):
         pages = {
