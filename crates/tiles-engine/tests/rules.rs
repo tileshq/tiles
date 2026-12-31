@@ -9876,6 +9876,103 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
     assert!(e.tile_width(&column, &Options::default()).is_err());
 }
 
+/// A scorecard's comparison among others is cut to the room it has, keeping
+/// the words `vs ` and two letters of the period's name before the ellipsis,
+/// and left out where even those do not fit (ADR-204).
+#[test]
+fn a_scorecards_comparison_is_cut_to_its_width_never_past_the_edge() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let v = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": "mrr" },
+        "data": { "rows": [
+            { "month": "October 2026 (restated)", "mrr": 1.0 },
+            { "month": "November 2026 (restated)", "mrr": 2.0 },
+            { "month": "December 2026 (preliminary)", "mrr": 4.0 }
+        ] }
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let at = |width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(&intent, &opts, among)
+    };
+    // (text, x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let style = tiles_engine::text::Style::new(e.tokens().text.delta_size, 400).tabular();
+    for width in 160_u16..=640 {
+        let px = f32::from(width);
+        let Ok(scene) = at(px) else {
+            continue;
+        };
+        let lines = value_lines(&scene);
+        let inner = px - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(
+                *end <= inner + 0.5,
+                "at {width} px, {text:?} ends at {end} of {inner}"
+            );
+        }
+        let comparison = lines.iter().find(|l| l.0.trim_start().starts_with("vs "));
+        let under = px < tiles_engine::MIN_WIDTH;
+        let start = if under { lines[0].1 } else { lines[1].3 };
+        let room = inner - start;
+        let nov_fits = e.text_width("vs Nov…", style) <= room;
+        if width == 280 || nov_fits {
+            assert!(
+                comparison.is_some(),
+                "at {width} px the comparison is drawn: {lines:?}"
+            );
+        }
+        if let Some((text, _, _, _)) = comparison {
+            let shown = text.trim_start();
+            if shown != "vs November 2026 (restated)" {
+                assert!(
+                    shown.ends_with('…'),
+                    "at {width} px the comparison is cut with an ellipsis: {text:?}"
+                );
+                let kept = shown
+                    .strip_prefix("vs ")
+                    .unwrap()
+                    .strip_suffix('…')
+                    .unwrap();
+                let letters = kept.chars().take_while(|c| c.is_alphabetic()).count();
+                assert!(
+                    letters >= 2,
+                    "at {width} px the comparison keeps two letters of the name: {text:?}"
+                );
+            }
+        }
+        if width == 640 {
+            let (text, x, y, _) = comparison.expect("the comparison beside the change at 640");
+            assert_eq!(text, " vs November 2026 (restated)");
+            assert!(
+                *x > lines[1].1 && (*y - lines[1].2).abs() < 0.01,
+                "at 640 px the comparison stands beside the change: {lines:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [
