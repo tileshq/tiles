@@ -407,8 +407,12 @@ impl Precut {
             for image in unused {
                 out.extend(kitty::delete(image));
             }
-            self.flush_waiting(out);
         }
+    }
+
+    /// Whether pictures wait to be freed and none sent ahead waits now.
+    fn freeable(&self) -> bool {
+        !self.waiting.is_empty() && !self.reel_waiting()
     }
 
     /// Frees the pictures waiting once no reel holds one sent ahead unplaced.
@@ -996,6 +1000,9 @@ impl BandSink for Precut {
                 out.extend(kitty::delete(image));
             }
         }
+        // Before a frame, not in the one that ends the entrance: a slow
+        // terminal would show that frame late by its deletes.
+        self.flush_waiting(out);
     }
 
     /// The copies placed since the last frame were in the terminal by
@@ -1102,13 +1109,12 @@ impl BandSink for Precut {
         self.makes.retain(|card, _| {
             cards.contains(card) || unshown.contains(card) || ahead.iter().any(|a| a.0 == *card)
         });
-        self.flush_waiting(out);
     }
 
-    /// A replaced picture waits for its delete, or a card drawn anew to go
-    /// up.
+    /// A replaced picture waits for its delete, a picture kept for an
+    /// entrance may be freed, or a card drawn anew to go up.
     fn pending(&self) -> bool {
-        !self.doomed.is_empty() || self.placed.iter().any(|p| p.stale)
+        !self.doomed.is_empty() || self.freeable() || self.placed.iter().any(|p| p.stale)
     }
 
     /// A card drawn anew at the tick; a replaced picture once the copy over
@@ -1131,7 +1137,7 @@ impl BandSink for Precut {
                 .min()
                 .unwrap_or(tick)
         });
-        drawn
+        (drawn || self.freeable())
             .then_some(tick)
             .into_iter()
             .chain(doomed)
