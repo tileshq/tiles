@@ -951,9 +951,13 @@ impl Curl {
 /// that, empty when it does not. HTTPS only, redirects included, unless
 /// `host`, [`Context::host`], is a test's `http://`; failing on an HTTP
 /// error rather than saving its page, as `scripts/install.sh` does; no
-/// file larger than a release file.
+/// file larger than a release file. A `~/.curlrc` is read, so a proxy or a
+/// certificate a network needs is used, but its `insecure` and `include`
+/// are not: the certificate is always checked, and no header is written
+/// into the file.
 fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
     let mut cmd = Command::new(curl);
+    cmd.args(["--no-insecure", "--no-include"]);
     if to.is_some() {
         cmd.arg("-fsSL");
     } else {

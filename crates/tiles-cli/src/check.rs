@@ -2278,7 +2278,7 @@ mod snapshot_tests {
             format!(
                 "\
 pass version: tiles 0.0.0 is release v0.0.0
-pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
@@ -2488,7 +2488,7 @@ fail cell size: the terminal was not asked, so cards use 16x32 device px (window
             format!(
                 "\
 pass version: tiles 0.0.0 is release v0.0.0
-pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
