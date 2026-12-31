@@ -1952,11 +1952,11 @@ impl Scene {
             return held;
         }
         let edge = usize::from(edge.min(grid.cols));
-        let order = std::mem::take(&mut self.order);
-        let stays = self.stays.take();
+        let (order, stays) = (std::mem::take(&mut self.order), self.stays.take());
         self.hidden = None;
         self.settles = false;
         self.standing = false;
+        let back = self.up > 0 && grid.up == 0;
         self.up = u16::try_from(grid.up).unwrap_or(u16::MAX);
         self.keep_pace(now);
         self.entering
@@ -2000,7 +2000,7 @@ impl Scene {
         self.turn_over(grid, look, now);
         let growing = self
             .growing(grid, look, edge)
-            .or_else(|| self.settling(grid, look, edge, now));
+            .or_else(|| self.settling(grid, look, edge, now, back));
         let mut revealed = self.reveal((grid, look, edge), growing.as_ref(), now);
         self.locate(look);
         self.ahead_over((grid, look, edge), growing.as_ref(), now);
@@ -2775,6 +2775,7 @@ impl Scene {
         look: &Look,
         edge: usize,
         now: Duration,
+        back: bool,
     ) -> Option<Growing> {
         let (quiet, most) = self.settle;
         let still = self.still.as_ref().filter(|_| !most.is_zero())?;
@@ -2796,7 +2797,10 @@ impl Scene {
         while beside(to) {
             to += 1;
         }
-        if resized && self.before.is_none() {
+        // The person is back from Tiles' own scroll: the block may have been
+        // typed whole while they read above, so make the snapshot again from
+        // the agent's screen for the settle before the card shows.
+        if resized && back && self.before.is_none() {
             let space = Growing::space(from, to);
             self.before = Some(without(grid, &space, edge, self.scrolled(&space)));
             self.keys = None;
