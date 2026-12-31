@@ -1,9 +1,9 @@
 //! The text sink: for a terminal that answered neither kitty graphics nor
 //! sixel, and one behind a multiplexer that passes no picture on. Each card
-//! is drawn as text in its block's place, with the same hold: its title, its
-//! values and where its picture was saved, a line a row. The block is the
-//! text's, as many rows as its lines, where the session's server was told
-//! it draws text (ADR-201); a card of an older server is drawn in its
+//! is drawn as text in its block's place, with the same hold: its title and
+//! where it is, one line wrapped to the block's rows (ADR-244). The block
+//! is the text's, as many rows as its lines, where the session's server was
+//! told it draws text (ADR-201); a card of an older server is drawn in its
 //! picture's rows, its lines from the top. It writes no picture command;
 //! the encoder writes its rows as text.
 

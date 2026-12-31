@@ -176,7 +176,7 @@ pub fn inline_instead(
 
 /// Whether `tiles open` shows a card in a window of its own on this system
 /// (ADR-023).
-const WINDOW: bool = cfg!(target_os = "macos");
+pub(super) const WINDOW: bool = cfg!(target_os = "macos");
 
 /// Whether `why`, the pane's words on why it is not up, hold a command for
 /// the user to run: a line of its own after words that end in a colon, as

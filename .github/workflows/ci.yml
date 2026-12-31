@@ -5,6 +5,14 @@
 #
 # The macOS jobs and the daily run wait for the repository variable PUBLIC to be
 # "true" (ADR-101), since a private repository pays for its runner minutes.
+#
+# A draft pull request runs every job but lint and test (macOS); marking it
+# ready starts a run with every job. On a pull request that is not a draft,
+# `checks passed` fails unless that job ran and passed or the plan skipped it;
+# it reads the draft state live from the API, so a re-run of a draft's run
+# after the pull request is ready needs macOS too. A draft run's green
+# `checks passed` can still stand on a pull request just marked ready until
+# the ready run's own finishes (ADR-191).
 name: CI
 
 on:
@@ -13,7 +21,9 @@ on:
     # request's full suite (ADR-064). Any other label runs the whole workflow
     # again, as a push would: a run that skipped its jobs would publish
     # skipped checks over the ones it replaced and hide a failure.
-    types: [opened, synchronize, reopened, labeled]
+    # ready_for_review starts the run with macOS that a draft's runs left out
+    # (ADR-191).
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   push:
     branches: [main]
   # Once a day every job runs on main and saves its cache, the only caches a
@@ -190,25 +200,23 @@ jobs:
   # runs on Linux alone. It restores main's macOS `test` cache, the larger
   # build of the two.
   #
-  # A pull request runs it on an Intel runner, whose free pool GitHub turned
-  # away 5% of the time in a week it turned away 43% of the Apple-silicon
-  # requests; a push to main, the daily run and a run by hand keep Apple
-  # silicon, and run it whatever the main gate says,
-  # since the pull request's leg ran on the other one (ADR-239). Intel finds
-  # no cache, which main saves for Apple silicon alone. A pull request whose
-  # files cannot build or test differently on macOS skips it (plan's
-  # skip-macos), and `checks passed` takes the skip as a pass. A cancel for
-  # want of a runner is re-run by macos-rerun.yml.
+  # Every event runs it on Apple silicon, the machine most users run
+  # (ADR-243). A push to main, the daily run and a run by hand run it
+  # whatever the main gate says, since a pull request's leg may have
+  # skipped (ADR-239). A pull request whose files cannot build or test
+  # differently on macOS skips it (plan's skip-macos), and `checks passed`
+  # takes the skip as a pass. A draft pull request skips it until it is
+  # marked ready, which `checks passed` allows only on a draft (ADR-191). A
+  # cancel for want of a runner is re-run by macos-rerun.yml.
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
-    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' }}
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
+    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
     # this one replaces; clippy adds a few, and tiles-term's compose tests
-    # about 9. Intel, cold, takes about twice as long: the release dry run's
-    # Intel build and tests took 38 minutes at the median and 70 at p90.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 75 }}
+    # about 9.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -876,7 +884,14 @@ jobs:
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
-  # job of this run attempt, legs one by one, from the API (ADR-180).
+  # job of this run attempt, legs one by one, from the API (ADR-180). On a
+  # pull request that is not a draft, it fails unless lint and test (macOS)
+  # ran and passed, the plan skipped it, or a mac-verdict stands in for its
+  # refusal as below. It reads the draft state live from the API, not from
+  # the event, which a re-run of a draft's run replays after the pull
+  # request is ready, and fails when it cannot read it. A draft run's green
+  # check can still stand on a pull request marked ready with no new push
+  # until the ready run's own finishes (ADR-191).
   # On a pull request, a macOS job GitHub refused a runner passes only when the
   # run is still its open pull request's newest run at that pull request's
   # head, and a `mac-verdict` commit status on the run's head commit is
@@ -934,6 +949,10 @@ jobs:
           ADVISORY: |
             time budget
             bench
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SKIP_MACOS: ${{ needs.plan.outputs.skip-macos }}
+          MACOS: lint and test (macOS)
         run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than the budget (ADR-064): three

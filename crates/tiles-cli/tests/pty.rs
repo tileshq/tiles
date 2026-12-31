@@ -49,7 +49,11 @@ fn lab_beside(name: &str, prefix: &str, suffix: &str) -> Lab {
 /// alone (`TILES_BARE_BLOCK`), as `tiles run` asks of its server in a
 /// terminal that shows no picture.
 fn text_lab(name: &str) -> Lab {
-    let vars = [("TILES_TEXT_BLOCK", "1"), ("TILES_BARE_BLOCK", "1")];
+    let vars = [
+        ("TILES_TEXT_BLOCK", "1"),
+        ("TILES_BARE_BLOCK", "1"),
+        ("TILES_COLS", "120"),
+    ];
     lab_made(name, "", "", &vars)
 }
 
@@ -272,7 +276,7 @@ fn a_picture_passes_a_multiplexer_to_the_terminal_its_variables_name() {
     );
     assert!(!has(&out, "\u{10EEEE}".as_bytes()), "no placeholders");
     done(&lab);
-    let lab = self::lab("mux-none");
+    let lab = text_lab("mux-none");
     let (block, card) = (lab.block.to_str().unwrap(), lab.card.to_str().unwrap());
     let pane = [
         ("TERM", "xterm-256color"),
@@ -287,8 +291,13 @@ fn a_picture_passes_a_multiplexer_to_the_terminal_its_variables_name() {
     let out = typed_answering(&lab, line, &pane, herdr);
     assert!(!has(&out, b"\x1b_Ga="), "no picture");
     assert!(
-        has(&out, b"PNG: /"),
+        has(&out, "Signups dipped in W3 · ".as_bytes()),
         "the card as text: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !has(&out, b"PNG: ") && !has(&out, b".png"),
+        "no path of the card's picture: {}",
         String::from_utf8_lossy(&out)
     );
     done(&lab);
@@ -505,11 +514,11 @@ fn foot_draws_sixel() {
 }
 
 /// ADR-201: a terminal that shows no picture is composed too, and the card
-/// is drawn as its text in its block's place: its title, and the path of
-/// its picture on its last row, with no picture sent and no marker shown.
+/// is drawn as its text in its block's place: its title, and where it is,
+/// with no picture sent and no marker shown.
 #[test]
 fn a_terminal_without_images_draws_each_card_as_its_text() {
-    let lab = lab("text");
+    let lab = text_lab("text");
     let out = run(&lab, "apple-terminal");
     assert!(
         !has(&out, b"\x1b_Ga=") && !has(&out, b"\x1bP0;1;0q"),
@@ -519,22 +528,22 @@ fn a_terminal_without_images_draws_each_card_as_its_text() {
         !has(&out, b"[tile:") && !has(&out, "\u{10EEEE}".as_bytes()),
         "no marker is shown"
     );
-    assert!(has(&out, b"Signups dipped in W3"), "the card's title");
     assert!(
-        has(&out, b"PNG: /"),
-        "the path of the card's picture: {}",
+        has(&out, "Signups dipped in W3 · ".as_bytes()),
+        "the card's title and where it is: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !has(&out, b"PNG: ") && !has(&out, b".png"),
+        "no path of the card's picture: {}",
         String::from_utf8_lossy(&out)
     );
     done(&lab);
 }
 
-/// Seen in tmux and as Terminal.app on 25 December 2026: a six-value card
-/// drawn as text took its picture's rows, eight of text and then fifteen
-/// blank before the reply went on, its values' dot was written `?`, their
-/// indent was gone and the picture's path was cut at the card's width. The
-/// block of a session that draws text is the text's: the reply goes on on
-/// the row under the card's last line, each line is whole, and the path
-/// can be read to its end.
+/// Since SAI-517 a card drawn as text is one line, its title and where it
+/// is: the card takes one row at 120 columns, the reply goes on under it,
+/// and no value or path is drawn.
 #[test]
 fn a_card_drawn_as_text_takes_the_rows_of_its_text_and_no_more() {
     let lab = text_lab("text-rows");
@@ -554,34 +563,21 @@ fn a_card_drawn_as_text_takes_the_rows_of_its_text_and_no_more() {
             .position(|r| r.trim_end() == what)
             .unwrap_or_else(|| panic!("no row {what:?} in:\n{shown}"))
     };
-    let title = at("\u{258d} Signups dipped in W3");
-    for (n, value) in ["W1 \u{b7} signups: 412", "W6 \u{b7} signups: 489"]
-        .iter()
-        .enumerate()
-    {
-        let row = &rows[title + 1 + n * 5];
-        assert_eq!(row.trim_end(), format!("  week: {value}"), "{shown}");
-    }
-    let path = rows[title + 7..]
-        .iter()
-        .take_while(|r| r.starts_with("  "))
-        .map(|r| r.trim())
-        .collect::<String>();
-    // The folder may be written by another of its names (macOS).
     let id = lab.card.file_stem().unwrap().to_str().unwrap();
-    assert!(
-        path.starts_with("PNG: /") && path.ends_with(&format!("/cache/cards/{id}.png")),
-        "{path:?} in:\n{shown}"
-    );
-    // The reply goes on under the card: no blank row of a picture's height.
+    let place = if cfg!(target_os = "macos") {
+        format!("tiles open {id} shows it in a window of its own")
+    } else {
+        format!("tiles open {id} prints its file's path")
+    };
+    let title = at(&format!("▍ Signups dipped in W3 · {place}"));
+    for row in &rows {
+        for drawn in ["signups: ", "PNG"] {
+            assert!(!row.contains(drawn), "{drawn:?} in:\n{shown}");
+        }
+    }
+    // The reply goes on right under the card: no blank row of a picture's height.
     let after = at("done");
-    let last = rows[..after].iter().rposition(|r| !r.trim().is_empty());
-    assert_eq!(last, Some(after - 1), "{shown}");
-    assert!(
-        after - title <= 12,
-        "{} rows for a card of text:\n{shown}",
-        after - title
-    );
+    assert_eq!(after, title + 1, "{shown}");
     assert!(!shown.contains("[tile:") && !shown.contains('?'), "{shown}");
     done(&lab);
 }
