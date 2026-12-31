@@ -2532,3 +2532,98 @@ fn the_end_over_a_box_found_once_is_the_end_found_with_it() {
     assert_eq!(box_row(&plain, 50), None);
     assert_eq!(end_of(&plain, 50), None);
 }
+
+/// `OpenCode` paints its own page, its messages and tool output on panels
+/// of their own colour.
+const PAGE: Colour = Colour::Rgb(8, 8, 8);
+const PANEL: Colour = Colour::Rgb(32, 32, 32);
+
+/// `OpenCode` in herdr two charts in: most of the screen is panels, a
+/// prompt and the tool output over the first chart, and the input box. The
+/// rows of the second chart's room show `OpenCode`'s page.
+fn panelled() -> Grid {
+    let mut lines: Vec<String> = Vec::new();
+    for n in 0..4 {
+        lines.push("  ┃".to_owned());
+        lines.push(format!("  ┃  output line {n}"));
+        lines.push(format!("  ┃  more output {n}"));
+    }
+    lines.extend(
+        [
+            "  ┃  chart it again",
+            "  ┃",
+            "",
+            "     ⚙ tiles_tiles_chart [v=1]",
+            "",
+            "     ▣  Build · scripted",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "  ┃",
+            "  ┃  Build · scripted loop",
+            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "   ⬝⬝⬝⬝⬝■■■  esc interrupt",
+        ]
+        .map(str::to_owned),
+    );
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut grid = screen(60, &lines, 24);
+    let panel = |y: usize| y < 14 || (24..26).contains(&y);
+    for (i, cell) in grid.cells.iter_mut().enumerate() {
+        cell.style.bg = if panel(i / 60) { PANEL } else { PAGE };
+    }
+    grid
+}
+
+/// The rows made ahead stand on the page the agent will type the block on,
+/// the colour of the blank rows they are made from, not the colour most of
+/// the screen is on: on a screen of panels that is a panel's.
+#[test]
+fn rows_made_ahead_on_a_screen_of_panels_are_on_the_agent_s_page() {
+    let grid = panelled();
+    // Most of the screen is panels: a vote over it gives a panel's colour.
+    assert_eq!(frame::page_of(&grid.cells), PANEL);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    // A card the room holds, and one taller than the room, which moves the
+    // conversation up.
+    for rows in [4, 12] {
+        let made = make(
+            &grid,
+            &look(&grid, grid.cols, rows),
+            grid.cols,
+            &due(rows),
+            Near {
+                lay: Some(lay),
+                ..Near::default()
+            },
+        )
+        .expect("made")
+        .expect("a place");
+        let text = text(&made.grid, made.grid.cols);
+        assert!(text.contains(&token(rows, rows, 5)), "{text:#?}");
+        assert_eq!(made.drawn.page, PAGE, "{rows} rows");
+        for (y, from) in made.order.iter().enumerate() {
+            if from.is_some() {
+                continue;
+            }
+            let bgs: Vec<Colour> = made
+                .grid
+                .row(u16::try_from(y).unwrap())
+                .iter()
+                .map(|c| c.style.bg)
+                .collect();
+            assert!(
+                bgs.iter().all(|bg| *bg == PAGE),
+                "{rows} rows: row {y} made ahead ({:?}) is on {bgs:?}",
+                text[y]
+            );
+        }
+    }
+}
