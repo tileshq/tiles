@@ -1702,7 +1702,7 @@ mod tests {
     fn snapshot_head() -> String {
         format!(
             "tiles {} (chart schema {})
-terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
   answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
   cell size: 16x32 device px, from the window size, read as points
   scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1

@@ -190,25 +190,22 @@ jobs:
   # runs on Linux alone. It restores main's macOS `test` cache, the larger
   # build of the two.
   #
-  # A pull request runs it on an Intel runner, whose free pool GitHub turned
-  # away 5% of the time in a week it turned away 43% of the Apple-silicon
-  # requests; a push to main, the daily run and a run by hand keep Apple
-  # silicon, and run it whatever the main gate says,
-  # since the pull request's leg ran on the other one (ADR-239). Intel finds
-  # no cache, which main saves for Apple silicon alone. A pull request whose
-  # files cannot build or test differently on macOS skips it (plan's
-  # skip-macos), and `checks passed` takes the skip as a pass. A cancel for
-  # want of a runner is re-run by macos-rerun.yml.
+  # Every event runs it on Apple silicon, the machine most users run
+  # (ADR-243). A push to main, the daily run and a run by hand run it
+  # whatever the main gate says, since a pull request's leg may have
+  # skipped (ADR-239). A pull request whose files cannot build or test
+  # differently on macOS skips it (plan's skip-macos), and `checks passed`
+  # takes the skip as a pass. A cancel for want of a runner is re-run by
+  # macos-rerun.yml.
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
     if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' }}
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
     # this one replaces; clippy adds a few, and tiles-term's compose tests
-    # about 9. Intel, cold, takes about twice as long: the release dry run's
-    # Intel build and tests took 38 minutes at the median and 70 at p90.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 75 }}
+    # about 9.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -877,6 +874,16 @@ jobs:
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
   # job of this run attempt, legs one by one, from the API (ADR-180).
+  # On a pull request, a macOS job GitHub refused a runner passes only when the
+  # run is still its open pull request's newest run at that pull request's
+  # head, and a `mac-verdict` commit status on the run's head commit is
+  # `success`: a Mac verdict a maintainer set after judging a batch's logs
+  # from Apple silicon at that exact head (ADR-239, amended 2026-12-30). A
+  # status is per commit, so a new push has none; one set before the run was
+  # created is not read, and an older run's re-run reads none. Once the status
+  # is set, re-run this one job of the newest run, not the failed jobs, which
+  # would queue the macOS job again:
+  #   gh run rerun <run id> --job <this job's id in the newest attempt>
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -886,25 +893,32 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      statuses: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
         env:
           FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || github.event.pull_request.author_association == 'OWNER' || github.event.pull_request.author_association == 'MEMBER' || github.event.pull_request.author_association == 'COLLABORATOR' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          # A cancelled macOS job is left to the next step, which passes it
+          # only when GitHub refused it a runner and a mac-verdict stands in.
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$FULL" != true ]; then
             echo "::error::An outside pull request runs the full suite only after a maintainer adds the full-ci label (CONTRIBUTING.md)."
             exit 1
           fi
-          if [ "$FAILED" = true ]; then
-            echo "::error::A job failed or was cancelled; see the failed jobs in this run."
+          failed="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or (.value.result == "cancelled" and .key != "rust-macos")) | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::A job failed or was cancelled ($(printf '%s' "$failed" | paste -sd ' ')); see the failed jobs in this run."
             exit 1
           fi
           echo "Every job passed or skipped by plan."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-checks-passed.py
+          sparse-checkout: |
+            scripts/ci-checks-passed.py
+            scripts/ci-macos-rerun.py
           sparse-checkout-cone-mode: false
       - name: Require every job of this run attempt, each matrix leg on its own, to pass or skip
         timeout-minutes: 3
