@@ -1,0 +1,1400 @@
+=== run 1
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 2
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 3
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 4
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 5
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 6
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 7
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 8
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 9
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 10
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 11
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 12
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 13
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 14
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 15
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 16
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 17
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 18
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 19
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 20
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 21
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 22
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 23
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 24
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 25
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 26
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 27
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 28
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 29
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 30
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 31
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.45s
+
+=== run 32
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 33
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.38s
+
+=== run 34
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 35
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 36
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 37
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 38
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 39
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 40
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 41
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 42
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 43
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 44
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 45
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 46
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 47
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 48
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 49
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 50
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 51
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 52
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 53
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 54
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 55
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 56
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 57
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 58
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 59
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 60
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 61
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 62
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 63
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 64
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 65
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 66
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 67
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 68
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 69
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 70
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 71
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 72
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 73
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 74
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 75
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 76
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 77
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 78
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 79
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 80
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 81
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 82
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 83
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 84
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 85
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 86
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 87
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 88
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 89
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 90
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 91
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 92
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 93
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 94
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 95
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 96
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 97
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 98
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 99
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 100
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 101
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 102
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 103
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 104
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 105
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 106
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 107
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 108
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 109
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 110
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 111
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 112
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 113
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 114
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 115
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 116
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 117
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 118
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 119
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 120
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 121
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 122
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 123
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 124
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 125
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 126
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 127
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 128
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 129
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 130
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 131
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 132
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 133
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 134
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 135
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 136
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 137
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 138
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 139
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 140
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 141
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 142
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 143
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 144
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 145
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 146
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 147
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 148
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 149
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 150
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 151
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 152
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 153
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 154
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 155
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 156
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 157
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 158
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 159
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 160
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 161
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 162
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 163
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 164
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 165
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 166
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 167
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 168
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 169
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 170
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 171
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 172
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.47s
+
+=== run 173
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 174
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 175
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 176
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 177
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 178
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 179
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 180
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 181
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 182
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 183
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 184
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 185
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 186
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 187
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 188
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 189
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 190
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 191
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 192
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 193
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 194
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 195
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 196
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.33s
+
+=== run 197
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.31s
+
+=== run 198
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.30s
+
+=== run 199
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+
+=== run 200
+
+running 1 test
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 893 filtered out; finished in 0.32s
+

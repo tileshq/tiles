@@ -1,0 +1,12 @@
+job LOOP-HEAD sha 9276a4659b68414b15e10e358ff1ce0273dedab7 host arm64 translated=0 start 2026-12-31T02:43:47Z
+checked out 9276a4659b68414b15e10e358ff1ce0273dedab7
+rustc: host: aarch64-apple-darwin
+build rc=0
+exe tiles_cli-74a7b62d2e4f79ac Mach-O 64-bit executable arm64
+runs 200 pass 200 fail 0
+panic lines: 0
+end 2026-12-31T02:51:25Z
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0
