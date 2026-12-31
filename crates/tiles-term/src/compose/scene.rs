@@ -99,6 +99,8 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
+/// Most rows of the agent's screen over the block kept across a resize.
+const TOP: u16 = 8;
 /// Longest the space an agent opens for an expected card's block is kept
 /// off the screen: `OpenCode` opens it, moving its view, before the block's
 /// first row, which mostly comes within this. Past it the screen shows as
@@ -411,6 +413,14 @@ struct Still {
     resized: bool,
     /// Whether the agent may be drawing its screen for a new size.
     drawing: Drawing,
+    /// After a resize, the rows kept at the top of the screen made again,
+    /// found once the agent has drawn for the new size.
+    pin: Option<u16>,
+    /// The agent's rows over the block, up to [`TOP`], as the last look
+    /// before the resize had them, or since the agent drew for the new size.
+    top: Vec<Vec<char>>,
+    /// The rows the held screen last made again kept at its top.
+    made: u16,
     /// Its card, once its block was in view.
     card: Option<CardId>,
     /// The line right under the block that is the agent's new text, by its
@@ -498,6 +508,25 @@ impl Still {
             rows.saturating_sub(fit.head)
         };
         g.total >= view
+    }
+
+    /// The rows above the block the hold keeps: the agent's pinned top rows
+    /// after a resize stay there, and the page opens under them.
+    fn hold_head(&self, grid: &Grid, fit: &mut Fit) -> u16 {
+        if let Some(pin) = self.pin
+            && grid.alternate
+        {
+            // The rows a resize's screen opened under what is pinned at
+            // its top stay the page: what the agent shows there is not
+            // the conversation they stood for.
+            fit.head = fit.head.min(pin);
+        }
+        // The block's rows open under what a resize's screen kept at its top.
+        if grid.alternate {
+            self.made.max(fit.head)
+        } else {
+            fit.head
+        }
     }
 
     /// Takes in `g` as typed at `now`: any change to its rows in view or to
@@ -1949,7 +1978,7 @@ impl Scene {
                 // is this grid without that one.
                 let up = self.unscrolled(grid, look, &g, edge).then_some(0);
                 self.still = None;
-                self.before = Some(without(grid, &g, edge, up));
+                self.before = Some(without(grid, &g, edge, up, 0).0);
                 self.unmade = None;
                 self.keys = None;
             }
@@ -2264,6 +2293,7 @@ impl Scene {
             .or(self.wide);
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized(self.wide));
+            s.pin = None;
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
@@ -3606,6 +3636,9 @@ impl Scene {
                 } else {
                     Drawing::Done
                 },
+                pin: None,
+                top: Vec::new(),
+                made: 0,
                 card: None,
                 under: None,
                 asked: None,
@@ -3618,10 +3651,31 @@ impl Scene {
             });
         }
         if self.before.is_none() {
-            self.before = Some(without(grid, g, edge, self.scrolled(g)));
+            let (pin, drawn) = self.still.as_ref().map_or((0, false), |s| {
+                pinned_head(grid, &s.top, s.pin, g.from, edge)
+            });
+            let (made, kept) = without(grid, g, edge, self.scrolled(g), pin);
+            self.before = Some(made);
+            if let Some(s) = self.still.as_mut() {
+                s.made = kept;
+                if s.resized && drawn {
+                    s.pin = Some(pin);
+                }
+            }
             self.keys = None;
         }
         self.redrawn(grid, g, edge, now);
+        if let Some(s) = self.still.as_mut()
+            && (!s.resized || s.pin.is_some())
+        {
+            let cols = edge.min(usize::from(grid.cols));
+            s.top = (0..g.from.min(TOP))
+                .map(|y| {
+                    let row = grid.row(y);
+                    chars(&row[..cols.min(row.len())])
+                })
+                .collect();
+        }
         true
     }
 
@@ -3743,13 +3797,16 @@ impl Scene {
         if !alternate {
             return;
         }
-        let made = without(grid, g, edge, None);
+        let (pin, drawn) = pinned_head(grid, &still.top, still.pin, g.from, edge);
+        let (made, kept) = without(grid, g, edge, None, pin);
         let at = boxed(&made, g.from, edge);
         let remake = self.before.as_ref().is_none_or(|kept| {
             boxed(kept, g.from, edge) != at || (wide && rewrapped(kept, &made, at, edge))
         });
         if remake {
             self.before = Some(made);
+            still.pin = still.pin.or(drawn.then_some(pin));
+            still.made = kept;
             self.keys = None;
         }
     }
@@ -3814,7 +3871,8 @@ impl Scene {
         // neither is the room a stopped block kept over the agent's box
         // ([`Room`]) on either screen.
         let taken = grid.alternate && self.room.is_none();
-        let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, taken);
+        let mut fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, taken);
+        let head = still.hold_head(grid, &mut fit);
         let soon = [entrance, w.due.filter(|_| !w.scrolled)];
         let next = Some(soon.into_iter().flatten().fold(due, Duration::min));
         let order = keys.0.order(&keys.1, g, &fit, true);
@@ -3871,7 +3929,7 @@ impl Scene {
         } else {
             grid.rows - fit.head
         };
-        if still.resized && blank_from(&shown, fit.head, edge) * 2 >= view {
+        if still.resized && blank_from(&shown, head, edge) * 2 >= view {
             // What stood went with the old size: the rows over the agent's
             // new screen are not known, and the block's would open blank at
             // the top of the view, half of it or more. It shows as far as it
@@ -4856,7 +4914,7 @@ impl Keys {
 /// block took blank rows and moved nothing, so the blank rows close up
 /// under the conversation and what stands under them, as a box pinned to
 /// the foot over a blank row, stays where the agent has it.
-fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>) -> Grid {
+fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>, pin: u16) -> (Grid, u16) {
     let out = g.to - g.from;
     let blank_at = |y: &u16| blank(&grid.row(*y)[..edge]);
     let bare = (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y));
@@ -4867,7 +4925,7 @@ fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>) -> Grid {
         order.extend((0..g.from).map(From::Live));
         order.extend((g.to..grid.rows).map(From::Live));
         order.extend(std::iter::repeat_n(From::Page, usize::from(out) - up));
-        return build(grid, grid, &order, edge);
+        return (build(grid, grid, &order, edge), 0);
     }
     let free = (g.to..grid.rows).take_while(blank_at).count();
     let (head, foot) = if free > usize::from(out) {
@@ -4875,14 +4933,20 @@ fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>) -> Grid {
     } else {
         (out, 0)
     };
-    let mut order: Vec<From> = vec![From::Page; usize::from(head)];
-    order.extend((0..g.from).map(From::Live));
+    let pin = if grid.alternate && head > 0 {
+        pin.min(g.from)
+    } else {
+        0
+    };
+    let mut order: Vec<From> = (0..pin).map(From::Live).collect();
+    order.extend(std::iter::repeat_n(From::Page, usize::from(head)));
+    order.extend((pin..g.from).map(From::Live));
     order.extend((g.to..g.to + foot).map(From::Live));
     if head == 0 {
         order.extend(std::iter::repeat_n(From::Page, usize::from(out)));
     }
     order.extend((g.to + foot..grid.rows).map(From::Live));
-    build(grid, grid, &order, edge)
+    (build(grid, grid, &order, edge), pin)
 }
 
 /// The colour most rows begin on.
@@ -4940,6 +5004,57 @@ fn carried(grid: &Grid, before: &Grid, order: &[From], edge: usize) -> bool {
         From::Kept(at) => before.row(*at).get(..edge).is_some_and(notice),
         From::Page => false,
     })
+}
+
+/// The rows to keep at the top of a screen made again after a resize, and
+/// whether the agent has drawn for the new size.
+fn pinned_head(
+    grid: &Grid,
+    top: &[Vec<char>],
+    had: Option<u16>,
+    from: u16,
+    edge: usize,
+) -> (u16, bool) {
+    if let Some(n) = had {
+        return (n.min(from), true);
+    }
+    if top.is_empty() {
+        return (0, false);
+    }
+    let cols = usize::from(grid.cols).min(edge);
+    let cut = |row: &[char]| -> Vec<char> { row[..row.len().min(cols)].to_vec() };
+    let text = |row: &[char]| -> String {
+        let at = row
+            .iter()
+            .position(|c| c.is_alphanumeric())
+            .unwrap_or(row.len());
+        row[at..].iter().collect::<String>().trim_end().to_owned()
+    };
+    let rows = from.min(u16::try_from(top.len()).unwrap_or(u16::MAX));
+    let same = (0..rows).all(|y| {
+        let live = cut(&grid.chars(y));
+        let old = cut(&top[usize::from(y)]);
+        text(&live) == text(&old)
+    });
+    if same {
+        return (rows.min(1), false);
+    }
+    let words = |row: &[char]| -> Option<Vec<String>> {
+        let at = row.iter().position(|c| c.is_alphabetic())?;
+        let text: String = row[at..].iter().collect();
+        Some(text.split_whitespace().map(str::to_owned).collect())
+    };
+    let n = (0..rows)
+        .take_while(|y| {
+            let live = cut(&grid.chars(*y));
+            let old = cut(&top[usize::from(*y)]);
+            let (Some(a), Some(b)) = (words(&live), words(&old)) else {
+                return false;
+            };
+            a.starts_with(&b) || b.starts_with(&a)
+        })
+        .count();
+    (u16::try_from(n).unwrap_or(u16::MAX), true)
 }
 
 /// Whether a harness's box stands over `row` at its right, past a gap after
