@@ -907,6 +907,161 @@ fn a_curlrc_that_follows_redirects_does_not_hide_the_latest_tag() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A curl that reads a `.curlrc` of `curlrc`, in a home of its own under
+/// `root`, as the user's curl reads their `~/.curlrc`.
+fn curl_with_curlrc(root: &Path, curlrc: &str) -> PathBuf {
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".curlrc"), curlrc).unwrap();
+    let curl = root.join("curl");
+    script(
+        &curl,
+        &format!(
+            "unset CURL_HOME XDG_CONFIG_HOME\nHOME='{}' exec {CURL} \"$@\"",
+            home.display()
+        ),
+    );
+    curl
+}
+
+#[test]
+fn a_curlrc_that_includes_headers_does_not_write_them_into_a_download() {
+    // `include` in ~/.curlrc is curl's -i: the response's headers would be
+    // written into the file ahead of its body, and SHA256SUMS would then
+    // not be the file its signature is for.
+    use tiles_net::loopback::{Answer, Server};
+    let server = Server::start(|path| match path {
+        "/acme/x/releases/download/v9.9.7/SHA256SUMS" => Answer::new("200 OK", b"sums\n"),
+        _ => Answer::new("404 Not Found", b"Not Found"),
+    });
+    let root = scratch("curlrc-include");
+    let curl = curl_with_curlrc(&root, "include\n");
+    let url = format!("{}/acme/x/releases/download/v9.9.7/SHA256SUMS", server.base);
+    let to = root.join("SHA256SUMS");
+    let got = super::curl(&curl, &server.base, &url, Some(&to)).map_err(|e| e.said(&url));
+    assert_eq!(got, Ok(url.clone()));
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "sums\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Serves `sums\n` over TLS from `root` for any path, with a certificate
+/// for github.com that `root/cert.pem` alone vouches for, logging each path
+/// to `root/requests.log`; it stops by itself after 120 s.
+const TLS_SERVE: &str = r#"
+import http.server, os, socketserver, ssl, sys, threading, time
+root = sys.argv[1]
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *args):
+        pass
+    def do_GET(self):
+        with open(os.path.join(root, "requests.log"), "a") as log:
+            log.write(self.path + "\n")
+        self.send_response(200)
+        self.send_header("Content-Length", "5")
+        self.end_headers()
+        self.wfile.write(b"sums\n")
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+    def handle_error(self, request, address):
+        pass
+server = Server(("127.0.0.1", 0), Handler)
+server.daemon_threads = True
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(os.path.join(root, "cert.pem"), os.path.join(root, "key.pem"))
+server.socket = context.wrap_socket(server.socket, server_side=True)
+with open(os.path.join(root, "port.tmp"), "w") as port:
+    port.write(str(server.server_address[1]))
+os.rename(os.path.join(root, "port.tmp"), os.path.join(root, "port"))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+time.sleep(120)
+"#;
+
+#[test]
+fn a_curlrc_that_turns_off_certificate_checks_does_not_take_effect() {
+    // A local server stands in for github.com, as a user's ~/.curlrc could
+    // point it there, with a certificate only that curlrc's `cacert` names.
+    // The curlrc is still read, so the certificate it names is trusted, as
+    // a company's own authority must be; its `insecure`, curl's -k, is not.
+    let root = scratch("curlrc-insecure");
+    std::fs::write(
+        root.join("cert.cnf"),
+        "[req]\ndistinguished_name = dn\nx509_extensions = ext\nprompt = no\n[dn]\nCN = github.com\n[ext]\nsubjectAltName = DNS:github.com\nbasicConstraints = critical,CA:TRUE\n",
+    )
+    .unwrap();
+    let made = Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+        ])
+        .arg("-config")
+        .arg(root.join("cert.cnf"))
+        .arg("-keyout")
+        .arg(root.join("key.pem"))
+        .arg("-out")
+        .arg(root.join("cert.pem"))
+        .stdin(Stdio::null())
+        .output()
+        .expect("openssl makes the test certificate");
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    std::fs::write(root.join("serve.py"), TLS_SERVE).unwrap();
+    let mut server = Command::new("python3")
+        .arg("-I")
+        .arg(root.join("serve.py"))
+        .arg(&root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("python3 serves TLS locally");
+    let port = root.join("port");
+    for _ in 0..300 {
+        if port.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let port = std::fs::read_to_string(&port).expect("the local TLS server started");
+    let connect = format!("connect-to = \"github.com:443:127.0.0.1:{port}\"\n");
+    let url = "https://github.com/acme/x/releases/download/v9.9.7/SHA256SUMS";
+    let host = "https://github.com";
+
+    let trusted = curl_with_curlrc(
+        &root.join("trusted"),
+        &format!(
+            "{connect}cacert = \"{}\"\n",
+            root.join("cert.pem").display()
+        ),
+    );
+    let to = root.join("trusted.txt");
+    let got = super::curl(&trusted, host, url, Some(&to)).map_err(|e| e.said(url));
+    assert_eq!(got, Ok(url.to_string()), "the curlrc's cacert was not used");
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "sums\n");
+
+    let insecure = curl_with_curlrc(&root.join("insecure"), &format!("{connect}insecure\n"));
+    let to = root.join("insecure.txt");
+    let got = super::curl(&insecure, host, url, Some(&to));
+    let requests = std::fs::read_to_string(root.join("requests.log")).unwrap_or_default();
+    let _ = server.kill();
+    let _ = server.wait();
+    assert!(
+        matches!(got, Err(super::Curl::Failed(_))),
+        "a curlrc's insecure took the certificate check off: {:?}",
+        got.map_err(|e| e.said(url))
+    );
+    assert!(
+        !to.exists(),
+        "a file was written past an untrusted certificate"
+    );
+    assert_eq!(requests, "/acme/x/releases/download/v9.9.7/SHA256SUMS\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// [`elsewhere`]'s line for the macOS package's `tiles`.
 fn package_line() -> String {
     elsewhere(&Args::default(), Installed::Package).unwrap()
@@ -1216,7 +1371,7 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     );
     assert_eq!(
         std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
-        "-fsS --no-location --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{redirect_url} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n",
+        "--no-insecure --no-include -fsS --no-location --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{redirect_url} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n",
         "the latest release is read from its redirect alone, following none"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");

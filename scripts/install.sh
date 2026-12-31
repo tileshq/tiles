@@ -74,6 +74,10 @@ meta_secs=120
 # steady link finishes them.
 slow_bytes=1024
 slow_secs=30
+# Every curl here reads the user's ~/.curlrc, so a proxy or a certificate a
+# network needs is used, but says --no-insecure and --no-include, as tiles
+# update's does: a curlrc cannot take the certificate check off, or write
+# the headers into a downloaded file.
 # Most requests the read of the latest release makes: one, and one more for
 # each renamed repository's redirect to its new releases/latest.
 max_hops=5
@@ -180,7 +184,7 @@ track=
 if [ "$tag" = nightly ]; then
   track=nightly
   command -v curl >/dev/null || { echo "tiles: curl is not installed, so the release list cannot be read" >&2; exit 1; }
-  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
+  list="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --no-insecure --no-include --connect-timeout "$connect_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" < /dev/null)" || {
     echo "tiles: cannot read the release list of $repo; check the network and run this script again, or name a tag" >&2
     exit 1
   }
@@ -206,7 +210,7 @@ latest_tag() {
   latest_url="$releases/latest"
   latest_hops=0
   while [ "$latest_hops" -lt "$max_hops" ]; do
-    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
+    latest_to="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --no-insecure --no-include --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsS --no-location -o /dev/null -w '%{redirect_url}' "$latest_url" < /dev/null)" || return 1
     case "$latest_to" in
       */releases/latest) latest_url="$latest_to"; latest_hops=$((latest_hops + 1)) ;;
       *) checked_tag "${latest_to##*/}"; return 0 ;;
@@ -467,7 +471,7 @@ else
   # HTTPS only, failing on an HTTP error rather than saving its page, or
   # past [seconds] in all when they are given.
   fetch() { # <url> <file> [seconds]
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" ${3:+--max-time "$3"} --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --no-insecure --no-include --connect-timeout "$connect_secs" ${3:+--max-time "$3"} --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$2" "$1" || {
       echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
@@ -484,7 +488,7 @@ else
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS" "$meta_secs"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --no-insecure --no-include --connect-timeout "$connect_secs" --max-time "$meta_secs" --speed-limit "$slow_bytes" --speed-time "$slow_secs" -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
     echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
     exit 1
   }
