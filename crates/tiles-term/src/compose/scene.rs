@@ -1981,7 +1981,10 @@ impl Scene {
         let Some(foot) = boxed(grid, from, edge) else {
             return;
         };
-        if foot != pin {
+        // Only the agent's own input box: any other last text on its screen
+        // shows where the agent has it once the screen is still.
+        let input = region::input(grid).is_some_and(|(top, end)| top <= foot && foot <= end);
+        if foot != pin && input {
             self.stays = Some(Stays {
                 pin,
                 foot,
