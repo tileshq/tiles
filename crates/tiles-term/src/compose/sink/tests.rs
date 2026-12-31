@@ -999,17 +999,21 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     let two = draw_at(&mut sink, 50, &[band(3, 2)], &mut art);
     assert_eq!(keys(&two, "a"), ["p"], "placed, nothing sent");
     assert_eq!(keys(&two, "i"), [images[1].clone()]);
-    // Frame 1 goes a tick after frame 2 is over it.
+    // Frame 1 waits while the entrance still has pictures sent ahead
+    // unplaced: a free now would take them too.
     let next = draw_at(&mut sink, 100, &[band(3, 2)], &mut art);
-    assert_eq!(next, kitty::delete(images[0].parse().unwrap()));
+    assert_eq!(next, [0; 0]);
     // Moved mid-entrance: frame 2 was placed, so it goes up with its rows
     // under a new id in the draw that moves its text, and frame 2 goes in
-    // that update: never at two places, nor placed again.
+    // that update: never at two places, nor placed again. Frame 1 waits no
+    // longer than the copy over it, and the free takes the frames sent
+    // ahead: the reel is lost.
     let moved = draw_at(&mut sink, 120, &[band(5, 2)], &mut art);
-    assert_eq!(keys(&moved, "a"), ["T", "d"]);
+    assert_eq!(keys(&moved, "a")[..2], ["T", "d"]);
     let new = keys(&moved, "i");
     assert!(!images.contains(&new[0]), "a new id: {new:?}");
     assert_eq!(new[1], images[1]);
+    assert_eq!(new[2], images[0], "the covered frame freed with it");
     assert!(
         String::from_utf8(moved)
             .unwrap()
@@ -1017,21 +1021,28 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     );
     // A late tick skips to frame 5: frames 3 and 4 are never placed, and
     // the settled card deletes them with the frames not yet placed. Frame
-    // 2 went with the move: nothing waits to be deleted here.
+    // 2 went with the move: nothing waits to be deleted here. The lost reel
+    // sends frame 5 and the settled card again under new ids with `a=T`.
     let five = draw_at(&mut sink, 260, &[band(5, 5)], &mut art);
-    assert_eq!(keys(&five, "a"), ["p"]);
+    assert_eq!(keys(&five, "a"), ["T"]);
+    assert!(
+        String::from_utf8(five)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f5r0n4"))
+    );
     let end = draw_at(&mut sink, 400, &[settled(5)], &mut art);
     let gone = keys(&end, "i");
     for at in [2, 3, 5, 6, 7] {
         assert!(gone.contains(&images[at]), "frame {} deleted", at + 1);
     }
     let actions = keys(&end, "a");
-    let placed = actions.iter().position(|a| a == "p");
-    let placed = placed.expect("the settled card, sent ahead, placed");
-    assert_eq!(gone[placed], images[8]);
+    assert_eq!(actions[0], "T", "the settled card sent again");
+    assert!(!actions.contains(&"p".to_string()));
     assert!(
-        !keys(&end, "a").contains(&"T".to_string()),
-        "nothing sent in the draw that ends the entrance"
+        String::from_utf8(end)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f255r0n4")),
+        "the settled card sent again"
     );
 }
 
@@ -1182,6 +1193,60 @@ fn a_cut_pictures_entrance_shows_every_step_where_a_free_takes_pictures_not_plac
         }
     }
     assert_eq!(kitty.placed.len(), 1, "the settled card alone");
+}
+
+/// Another card's copy forced off mid-entrance frees every picture sent
+/// ahead and not placed, so each later step and the settled card are sent
+/// again under new ids and still show at the entrance's cell.
+#[test]
+fn a_forced_free_mid_entrance_sends_the_rest_again() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut kitty = Kitty::default();
+    let other = Band {
+        card: 7,
+        ..settled(20)
+    };
+    kitty.read(&draw_at(&mut sink, 0, &[other], &mut art));
+    kitty.read(&prepare(&mut sink, &mut art));
+    let mut ms = 100;
+    for step in 1..=3u8 {
+        for _ in 0..2 {
+            kitty.read(&draw_at(&mut sink, ms, &[other, band(3, step)], &mut art));
+            assert_eq!(
+                kitty.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(format!("f{step}r0n4").as_bytes()))),
+                "step {step} at {ms} ms"
+            );
+            ms += 25;
+        }
+    }
+    // The other card moves after step 3 is placed: its old copy goes now.
+    let moved = Band { row: 21, ..other };
+    kitty.read(&draw_at(&mut sink, ms, &[moved, band(3, 3)], &mut art));
+    ms += 25;
+    assert_eq!(kitty.shows((20, 2)), None, "nothing left at its old cell");
+    for step in 4..=8u8 {
+        for _ in 0..2 {
+            kitty.read(&draw_at(&mut sink, ms, &[moved, band(3, step)], &mut art));
+            assert_eq!(
+                kitty.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(format!("f{step}r0n4").as_bytes()))),
+                "step {step} at {ms} ms"
+            );
+            ms += 25;
+        }
+    }
+    for _ in 0..2 {
+        kitty.read(&draw_at(&mut sink, ms, &[moved, settled(3)], &mut art));
+        assert_eq!(
+            kitty.shows((3, 2)).map(String::from_utf8),
+            Some(Ok(crate::b64::encode(b"f255r0n4"))),
+            "settled card at {ms} ms"
+        );
+        ms += 25;
+    }
+    assert_eq!(kitty.shows((20, 2)), None);
 }
 
 /// A card whose picture is `0` bytes long.
