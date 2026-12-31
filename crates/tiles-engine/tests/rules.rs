@@ -3822,6 +3822,104 @@ fn adr240_a_bar_keeps_its_category_colour_in_any_order() {
 }
 
 #[test]
+fn adr240_a_bar_without_a_value_takes_no_colour_slot() {
+    use std::collections::BTreeMap;
+    let weeks = |null_week: &str| {
+        let mut v = fixture("column");
+        v.as_object_mut().unwrap().remove("highlight");
+        v["data"]["rows"] = serde_json::Value::Array(
+            (1..=7)
+                .map(|i| {
+                    let week = format!("W{i}");
+                    let signups = if week == null_week {
+                        serde_json::Value::Null
+                    } else {
+                        serde_json::json!(400 + i)
+                    };
+                    serde_json::json!({"week": week, "signups": signups})
+                })
+                .collect(),
+        );
+        v
+    };
+    let fills = |v: &serde_json::Value, s: &Scene| {
+        let rows = v["data"]["rows"].as_array().unwrap();
+        s.marks()
+            .map(|m| {
+                let row = m.datum.expect("a column marks its row");
+                let label = rows[row]["week"].as_str().unwrap().to_string();
+                (label, (m.emphasis, m.color))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    // W4 has no value: the six drawn columns take the first six slots in
+    // the call's order, each in its own colour.
+    let v = weeks("W4");
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let fills = fills(&v, &s);
+        assert_eq!(fills.len(), 6, "ADR-240 column {theme}: six drawn columns");
+        let order = ["W1", "W2", "W3", "W5", "W6", "W7"];
+        let mut colours = std::collections::HashSet::new();
+        for (slot, label) in order.iter().enumerate() {
+            assert_eq!(
+                fills[*label],
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-240 column {theme}: {label} takes slot {slot}"
+            );
+            colours.insert(fills[*label].1);
+        }
+        assert_eq!(
+            colours.len(),
+            6,
+            "ADR-240 column {theme}: no two drawn columns share a colour"
+        );
+    }
+    // W1 has no value: W2 takes the accent and the rest follow in order.
+    let v = weeks("W1");
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let fills = fills(&v, &s);
+        assert_eq!(fills.len(), 6, "ADR-240 column {theme}: six drawn columns");
+        let order = ["W2", "W3", "W4", "W5", "W6", "W7"];
+        for (slot, label) in order.iter().enumerate() {
+            assert_eq!(
+                fills[*label],
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-240 column {theme}: {label} takes slot {slot}"
+            );
+        }
+        assert_eq!(
+            fills["W2"],
+            (Emphasis::Series(0), pal.accent),
+            "ADR-240 column {theme}: W2 takes the accent"
+        );
+    }
+    // With W3 named and W4 without a value, W3 keeps the named colour and
+    // the five unnamed drawn columns take slots 1 to 5 in order.
+    let mut v = weeks("W4");
+    v["highlight"] = serde_json::json!(["W3"]);
+    for (s, pal) in in_every_theme(&v) {
+        let theme = s.theme.name();
+        let fills = fills(&v, &s);
+        assert_eq!(fills.len(), 6, "ADR-240 column {theme}: six drawn columns");
+        assert_eq!(
+            fills["W3"],
+            (Emphasis::Bad, pal.bad),
+            "ADR-240 column {theme}: W3 takes the named colour"
+        );
+        for (k, label) in ["W1", "W2", "W5", "W6", "W7"].iter().enumerate() {
+            let slot = 1 + k;
+            assert_eq!(
+                fills[*label],
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-240 column {theme}: unnamed {label} takes slot {slot}"
+            );
+        }
+    }
+}
+
+#[test]
 fn adr240_series_beside_a_named_series_take_the_slots_after_the_accent() {
     // The grouped-bar fixture's title names 2026, the second series.
     for (s, pal) in in_every_theme(&fixture("grouped-bar")) {

@@ -3423,14 +3423,21 @@ impl Ctx<'_> {
 
     /// The call's categories in the order they first appear in its rows,
     /// before the form's sort: the rows of `all` when the pane hands the
-    /// unsorted card there, else the call's own rows.
+    /// unsorted card there, else the call's own rows. A row whose `y` is
+    /// not a number draws no bar and takes no slot.
     fn category_order(&self) -> Vec<String> {
         let source = self.all.unwrap_or(self.intent);
         let Some(x) = source.column("x") else {
             return Vec::new();
         };
+        let Some(y) = source.column("y") else {
+            return Vec::new();
+        };
         let mut out: Vec<String> = Vec::new();
         for row in &source.table.rows {
+            if row[y].number().is_none() {
+                continue;
+            }
             let label = row[x].label();
             if !out.contains(&label) {
                 out.push(label);
