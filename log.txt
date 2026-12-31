@@ -1,0 +1,51 @@
+09:03:26Z PGW start
+09:03:26Z Grok weekly % : 58.3% (not readable live)
+09:03:26Z whole-screen still PGW-start
+09:03:26Z Warp version 0.2026.12.16.08.18.00
+09:03:34Z warp pid 29809
+  PID  PPID TTY      COMM
+29809     1 ??       /Applications/Warp.app/Contents/MacOS/stable
+09:03:34Z whole-screen still PGW-warp-open
+09:03:34Z asked size 1000x690 pt of pid 29809
+09:03:35Z geom 0, 30, 1000, 690
+09:03:35Z screen 1280x800, visible frame 1280x699 at 0,30
+09:03:35Z fits PGW: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:03:37Z after Cmd+T frontpid 29809
+09:03:37Z whole-screen still PGW-warp-tab
+09:03:45Z model pid 31837
+09:03:45Z model answers
+09:03:45Z frontpid 29809 warp 29809
+09:04:00Z doctor:
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
+89
+40
+tiles session 188ad83ccfc26f58 on the kitty-precut route, 40 rows by 89 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+09:04:00Z still PGW-warp-ready (window 395)
+09:04:00Z model answers
+09:04:00Z typing chart weekly as bars at 1798707840.621
+09:04:05Z whole count 1 after 5s
+09:04:08Z model answers
+09:04:08Z typing chart churn as bars at 1798707848.751
+09:04:13Z whole count 2 after 5s
+09:04:16Z still PGW-warp-1-two-cards (window 395)
+09:04:16Z trace hold whole scroll
+  15280.7 8bfaa4 whole: its block is on screen with its card
+  23383.7 e3f1b3 whole: its block is on screen with its card
+09:04:28Z frontpid before page keys 29809 warp 29809
+09:04:29Z still PGW-warp-2-up1 (window 395)
+09:04:30Z still PGW-warp-2-up2 (window 395)
+09:04:31Z still PGW-warp-2-up3 (window 395)
+09:04:33Z still PGW-warp-3-down1 (window 395)
+09:04:34Z still PGW-warp-3-down2 (window 395)
+09:04:35Z still PGW-warp-3-down3 (window 395)
+09:04:36Z still PGW-warp-4-shift-up (window 395)
+09:04:37Z still PGW-warp-5-shift-down (window 395)
+09:04:37Z page keys done
+  15280.7 8bfaa4 whole: its block is on screen with its card
+  23383.7 e3f1b3 whole: its block is on screen with its card
+09:05:04Z closing PGW frontpid 29809
+tiles run exit 0
+09:05:08Z stopped model 31837
+09:05:11Z stopped pid 29809

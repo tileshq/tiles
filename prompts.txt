@@ -1,0 +1,46 @@
+== prompts_now 09:03:26Z (PGW-start)
+dialogs: none
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+prompts_now PGW-start: dialogs none
+== prompts_now 09:03:34Z (PGW-warp-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+395 pid 29809 layer 0 Warp: ~
+prompts_now PGW-warp-open: dialogs none
+== prompts_now 09:03:35Z (PGW-warp-sized)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+404 pid 191 layer 2147483630 Window Server: StatusIndicator
+403 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+395 pid 29809 layer 0 Warp: ~
+prompts_now PGW-warp-sized: dialogs none
+== prompts_now 09:03:37Z (PGW-warp-tab)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+404 pid 191 layer 2147483630 Window Server: StatusIndicator
+403 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+395 pid 29809 layer 0 Warp: ~
+prompts_now PGW-warp-tab: dialogs none
