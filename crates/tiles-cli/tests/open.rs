@@ -395,6 +395,40 @@ fn open_in_a_session_keeps_the_file_on_every_route() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Once the composed screen gave session abc up (ADR-230), `tiles open`
+/// run inside it answers on the text route: no block whose rows would show
+/// raw, the PNG's path to give, and the line that says why, with no claim
+/// that the terminal shows no pictures.
+#[test]
+fn open_after_the_composed_screen_gave_up_writes_no_block() {
+    let dir = std::env::temp_dir().join(format!("tiles-open-gave-up-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(planted_cache(&dir)).unwrap();
+    let card = pi_card(&dir, IMAGE);
+    let id = card["card"].as_str().unwrap();
+    let route = &[
+        ("TILES_DRAW", "block"),
+        ("TILES_SESSION", "0000000000000abc"),
+    ][..];
+    let before = said(&dir, &["open", id], route, "");
+    assert!(
+        before.contains("\n```tiles\n") && before.contains("[tile:"),
+        "{before}"
+    );
+    std::fs::write(planted_cache(&dir).join("gave-up-0000000000000abc"), "").unwrap();
+    let after = said(&dir, &["open", id], route, "");
+    for absent in ["\n```tiles\n", "[tile:", "This terminal shows no pictures"] {
+        assert!(!after.contains(absent), "{absent}\n{after}");
+    }
+    for present in [
+        "Tiles stopped drawing cards in this terminal for the rest of this session",
+        " The card was saved as a PNG; give the user its path.",
+    ] {
+        assert!(after.contains(present), "{present}\n{after}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const KEY: &str = "omni_planted_key_7Yq2xL9vR4";
 const PLANTED: [&str; 4] = [
     "Planted Region 7Yq2xL9vR4",

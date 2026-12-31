@@ -254,8 +254,8 @@ const TIME_STEPS: [i64; 21] = [
 /// The months a tick may keep, at the first stamp of each, past two weeks.
 const MONTH_STEPS: [i64; 5] = [1, 2, 3, 6, 12];
 
-/// The months a time axis's tick may keep past a year: two, five and ten
-/// years, from a year they divide.
+/// The months a tick may keep past a year: two, five and ten years, from a
+/// year they divide.
 const YEAR_STEPS: [i64; 3] = [24, 60, 120];
 
 /// A tick step: whole seconds, or whole months at the first stamp of each.
@@ -310,8 +310,9 @@ fn number_steps() -> impl Iterator<Item = i64> {
 
 /// The periods under a plot as they are best read: ISO dates and times
 /// written short, and, `thin`, a run too long for the plot's width kept at
-/// a round step (a calendar step for times, 1, 2, 2.5 or 5 times a power
-/// of ten for whole numbers) of at most `ticks` labels. `fits` says how
+/// a round step (a calendar step for times, or a clock step from the first
+/// where none suits, as `times` says; 1, 2, 2.5 or 5 times a power of ten
+/// for whole numbers) of at most `ticks` labels. `fits` says how
 /// many labels as wide as the widest given fit across the plot; a run
 /// that fits keeps every label. `None` when the labels are neither dates
 /// nor whole numbers, are already read best as given, or are whole
@@ -403,6 +404,15 @@ fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
     out
 }
 
+/// A run of stamps written short, and, `thin`, a run too long for the
+/// plot kept at the smallest calendar step that lands on at least two of
+/// them and no more than fit, nor than `ticks`: a round clock step, a day,
+/// a week from a Monday, or months or years from January; else a clock
+/// step of whole minutes counted from the first; else every stamp, for the
+/// check under the plot to thin. Where the run's gaps between two stamps
+/// are not all whole multiples of its smallest, a step of seconds shorter
+/// than that gap is not tried: it lands on them unevenly, as a fortnight
+/// from a Monday does on the first of each month.
 fn times(
     labels: &[(String, f32)],
     stamps: &[Stamp],
@@ -443,13 +453,37 @@ fn times(
         return every;
     }
     let room = room.min(ticks);
+    // Clock times that no round step suits, such as each hour at half past
+    // or quarter hours whose round steps jump from more ticks than fit to
+    // one, keep a clock step of whole minutes counted from the first time,
+    // so the times drawn are still evenly apart. Dates, whole days apart,
+    // land on every such step, so it never thins them.
+    let first = stamps[0].seconds();
+    let gaps: Vec<i64> = stamps
+        .windows(2)
+        .map(|w| (w[1].seconds() - w[0].seconds()).abs())
+        .collect();
+    let least = gaps.iter().copied().min().unwrap_or(0);
+    let gap = if least > 0 && gaps.iter().any(|g| g % least != 0) {
+        least
+    } else {
+        0
+    };
+    let from_first = TIME_STEPS
+        .into_iter()
+        .filter(|n| n % 60 == 0 && *n < DAY)
+        .map(|n| (Step::Seconds(n), Some(first)));
     let steps = TIME_STEPS
         .into_iter()
         .map(Step::Seconds)
-        .chain(MONTH_STEPS.into_iter().map(Step::Months));
-    for step in steps {
-        let on = on(stamps.len(), |i| {
-            step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p]))
+        .chain(MONTH_STEPS.into_iter().chain(YEAR_STEPS).map(Step::Months))
+        .map(|step| (step, None))
+        .chain(from_first)
+        .filter(|(step, _)| !matches!(step, Step::Seconds(n) if *n < gap));
+    for (step, from) in steps {
+        let on = on(stamps.len(), |i| match (step, from) {
+            (Step::Seconds(n), Some(first)) => (stamps[i].seconds() - first).rem_euclid(n) == 0,
+            _ => step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p])),
         });
         if (2..=room).contains(&on.len()) {
             let mut kept = keep(labels, &on, room);
@@ -831,6 +865,240 @@ mod tests {
                 "room {room}"
             );
         }
+    }
+
+    /// The first of each month from `year`-01 for `months` months.
+    fn monthly(year: i64, months: i64) -> Vec<String> {
+        (0..months)
+            .map(|m| format!("{:04}-{:02}-01", year + m / 12, m % 12 + 1))
+            .collect()
+    }
+
+    #[test]
+    fn a_decade_of_months_steps_by_years() {
+        // Ten years of months: twelve months is ten labels, more than fit,
+        // so every other year from an even one.
+        let decade = monthly(2016, 120);
+        let refs: Vec<&str> = decade.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 5, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Jan 16", "Jan 18", "Jan 20", "Jan 22", "Jan 24"]
+        );
+        // Forty years from 1986: every ten years, from a year ten divides.
+        let forty = monthly(1986, 480);
+        let refs: Vec<&str> = forty.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["Jan 90", "Jan 00", "Jan 10", "Jan 20"]);
+        // Thirty years from 1996: every five years, from a year five
+        // divides.
+        let thirty = monthly(1996, 360);
+        let refs: Vec<&str> = thirty.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Jan 00", "Jan 05", "Jan 10", "Jan 15", "Jan 20", "Jan 25"]
+        );
+    }
+
+    #[test]
+    fn months_never_keep_a_step_of_days_or_weeks() {
+        // A fortnight from a Monday lands on nine scattered firsts of a
+        // month in ten years, Feb 21 and Mar 21 among them, and a fortnight
+        // or two days on six in three or five: the steps of months and
+        // years are kept instead.
+        let cases: [(i64, i64, usize, &[&str]); 5] = [
+            (
+                2016,
+                120,
+                9,
+                &["Jan 16", "Jan 18", "Jan 20", "Jan 22", "Jan 24", "Dec 25"],
+            ),
+            (
+                2016,
+                120,
+                18,
+                &[
+                    "Jan 16", "Jan 17", "Jan 18", "Jan 19", "Jan 20", "Jan 21", "Jan 22", "Jan 23",
+                    "Jan 24", "Jan 25", "Dec 25",
+                ],
+            ),
+            (
+                2023,
+                36,
+                6,
+                &["Jan 23", "Jul 23", "Jan 24", "Jul 24", "Jan 25", "Jul 25"],
+            ),
+            (
+                2021,
+                60,
+                6,
+                &["Jan 21", "Jan 22", "Jan 23", "Jan 24", "Jan 25", "Dec 25"],
+            ),
+            (
+                2020,
+                72,
+                10,
+                &[
+                    "Jan 20", "Jan 21", "Jan 22", "Jan 23", "Jan 24", "Jan 25", "Dec 25",
+                ],
+            ),
+        ];
+        for (year, months, room, want) in cases {
+            let run = monthly(year, months);
+            let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                want,
+                "{months} months from {year}, room {room}"
+            );
+        }
+        // Newest first, as many exports give them, the same steps hold.
+        let newest: [(i64, i64, usize, &[&str]); 2] = [
+            (
+                2016,
+                120,
+                9,
+                &["Dec 25", "Jan 24", "Jan 22", "Jan 20", "Jan 18", "Jan 16"],
+            ),
+            (
+                2023,
+                36,
+                6,
+                &["Jul 25", "Jan 25", "Jul 24", "Jan 24", "Jul 23", "Jan 23"],
+            ),
+        ];
+        for (year, months, room, want) in newest {
+            let mut run = monthly(year, months);
+            run.reverse();
+            let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                want,
+                "{months} months newest first from {year}, room {room}"
+            );
+        }
+    }
+
+    /// `n` dates `every` days apart from `first`.
+    fn every_days(first: &str, every: i64, n: i64) -> Vec<String> {
+        let start = stamp(first).unwrap().days();
+        (0..n).map(|i| civil(start + every * i)).collect()
+    }
+
+    #[test]
+    fn evenly_spaced_days_and_weeks_keep_every_step_of_days() {
+        // Days keep their Mondays.
+        let days = every_days("2026-11-30", 1, 28);
+        let refs: Vec<&str> = days.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["30 Nov", "7 Dec", "14 Dec", "21 Dec"]);
+        // A week is an odd number of days, so two days land on every other
+        // week, from an even day since 1970: Mondays from 12 October.
+        let weeks = every_days("2026-10-05", 7, 12);
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["12 Oct", "26 Oct", "9 Nov", "23 Nov", "7 Dec", "21 Dec"]
+        );
+        // Sundays, which no week from a Monday lands on, keep a fortnight.
+        let sundays = every_days("2026-10-04", 7, 12);
+        let refs: Vec<&str> = sundays.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["4 Oct", "18 Oct", "1 Nov", "15 Nov", "29 Nov", "13 Dec"]
+        );
+        let out = readable(&at(&refs[..8]), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["4 Oct", "18 Oct", "1 Nov", "15 Nov"]);
+        // Eight Mondays from 3 August, as the weekly orders line runs on;
+        // with room for one more, the last, a week past, is kept too.
+        let weeks = every_days("2026-08-03", 7, 8);
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        for room in 4..=7 {
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            let want: &[&str] = if room == 4 {
+                &["3 Aug", "17 Aug", "31 Aug", "14 Sep"]
+            } else {
+                &["3 Aug", "17 Aug", "31 Aug", "14 Sep", "21 Sep"]
+            };
+            assert_eq!(texts(&out), want, "room {room}");
+        }
+        // A week left out keeps the fortnights of the weeks given.
+        let mut gapped = every_days("2026-10-04", 7, 12);
+        gapped.remove(3);
+        let refs: Vec<&str> = gapped.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["4 Oct", "18 Oct", "1 Nov", "15 Nov", "29 Nov", "13 Dec"]
+        );
+    }
+
+    /// `n` times `every` seconds apart on 21 December 2026, from `first`
+    /// seconds past midnight.
+    fn clock_run(first: i64, every: i64, n: i64) -> Vec<String> {
+        (0..n)
+            .map(|i| {
+                let t = first + i * every;
+                format!("2026-12-21T{:02}:{:02}", t / 3600, t / 60 % 60)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn times_off_every_round_step_keep_a_clock_step_from_the_first() {
+        // Each hour at half past: no step of an hour or more lands on any.
+        let run = clock_run(1800, 3600, 24);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "00:30", "03:30", "06:30", "09:30", "12:30", "15:30", "18:30", "21:30"
+            ]
+        );
+        // Fifteen-minute windows from 00:10: none falls on a quarter hour.
+        let run = clock_run(600, 900, 96);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["00:10", "06:10", "12:10", "18:10"]);
+        // Ten-minute windows from 09:05 to 18:55, with room for one more
+        // than the step's: the last, past half a step, is kept too.
+        let run = clock_run(9 * 3600 + 300, 600, 60);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:05", "15:05", "18:55"]);
+        // Readings ten seconds apart from 09:00:01: a step of whole minutes
+        // from the first, never one of seconds such as every 30 s.
+        let run: Vec<String> = (0..12)
+            .map(|i| {
+                format!(
+                    "2026-12-21T09:{:02}:{:02}",
+                    (1 + 10 * i) / 60,
+                    (1 + 10 * i) % 60
+                )
+            })
+            .collect();
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00:01", "09:01:01", "09:01:51"]);
+    }
+
+    #[test]
+    fn a_run_whose_round_steps_skip_its_room_keeps_a_clock_step_from_the_first() {
+        // Quarter hours from 09:00 to 17:00 with room for two: three hours
+        // land on three, six hours on 12:00 alone.
+        let run = clock_run(9 * 3600, 900, 33);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 2, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "15:00"]);
+        // With room for three, the round step holds as before.
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "12:00", "15:00"]);
     }
 
     /// The ISO date `days` after 1970-01-01.
