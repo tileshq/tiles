@@ -308,8 +308,9 @@ fn past(xs: &[f32], wins: &[Window], target: f64) -> Vec<(Vec<(f32, f64, f64)>, 
 /// beside it, the first spot whose text keeps `clear` from every segment of
 /// `path` and stays between `left` and `right` (playbook M4). The text's
 /// box reaches 0.75 of its size above its baseline and 0.2 below. Returns
-/// the text's x, its baseline and its anchor.
-fn clear_of_line(
+/// the text's x, its baseline and its anchor. A labelled area's named
+/// value takes its spot the same way.
+pub(super) fn clear_of_line(
     path: &[(f32, f32)],
     (px, py): (f32, f32),
     width: f32,
