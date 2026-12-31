@@ -19145,6 +19145,140 @@ fn m29_the_named_label_stays_in_the_plot_at_every_width() {
     }
 }
 
+/// M29 at every width from the narrowest card: the worst case's named
+/// label keeps the 5 px it keeps from its own point from every other point
+/// too, moving to the point's other side where its right side would come
+/// nearer (ADR-177). At 432 px "Priya" ran into the grey point at 1.28M.
+#[test]
+fn m29_the_named_label_stays_clear_of_every_other_point() {
+    let e = engine();
+    let v = worst_case("scatter-worst");
+    // The plain route: mended, the title names no point, so none is labelled.
+    for width in (432..=900).map(|w: u16| f32::from(w)) {
+        let s = scatter_at(&v, width, false, false);
+        let labels: Vec<&Item> = s.part(Part::Value).collect();
+        assert_eq!(labels.len(), 1, "M29: one named label at {width} px");
+        let b = text_box(&e, labels[0]);
+        for m in s.marks().filter(|m| !m.highlighted) {
+            let Shape::Circle { cx, cy, r } = m.shape else {
+                continue;
+            };
+            let room = r + 5.0;
+            let disc = skia_safe::Rect::from_ltrb(cx - room, cy - room, cx + room, cy + room);
+            assert!(
+                !overlaps(&b, &disc),
+                "M29: the label {b:?} comes within 5 px of the point at ({cx}, {cy}) at {width} px"
+            );
+        }
+    }
+}
+
+/// M29: a quarter's name outranks a nearby point. Where a label's right
+/// side would cross a quarter's name and another point stands within 5 px
+/// of its left side, the label still moves to the point's left and the name
+/// stays, for the point the title names and for one only a focus labels
+/// (ADR-177).
+#[test]
+fn m29_a_quarters_name_outranks_a_nearby_point_for_a_label() {
+    const NAME: &str = "slow and failing every hour";
+    let e = engine();
+    let circle = |s: &Scene, row: usize| {
+        let m = s.marks().find(|m| m.datum == Some(row)).unwrap();
+        let Shape::Circle { cx, cy, r } = m.shape else {
+            unreachable!()
+        };
+        (cx, cy, r)
+    };
+    // The labelled row under the long name, the row moved beside its
+    // label's left side, and for a focus the named row moved out of the way
+    // to auth's corner.
+    for (who, near, focus) in [(0, 1, None), (1, 10, Some("emails"))] {
+        let text = if focus.is_some() {
+            "emails"
+        } else {
+            "checkout-api"
+        };
+        let mut checked = 0;
+        for ms in (320..=640).step_by(8) {
+            let mut v = fixture("scatter-bubble");
+            v["fields"].as_object_mut().unwrap().remove("size");
+            v["quadrants"]["top_right"] = NAME.into();
+            v["data"]["rows"][who]["p95 ms"] = ms.into();
+            v["data"]["rows"][who]["error rate"] = 3.75.into();
+            if focus.is_some() {
+                v["data"]["rows"][0]["p95 ms"] = 60.into();
+                v["data"]["rows"][0]["error rate"] = 0.1.into();
+            }
+            let scene = |v: &serde_json::Value| {
+                let call = match focus {
+                    Some(f) => focused(v, f),
+                    None => tiles_intent::parse(&v.to_string()).unwrap(),
+                };
+                e.scene(&call, &Options::default()).unwrap()
+            };
+            let name_box = |s: &Scene| {
+                s.part(Part::AxisLabel)
+                    .find(|i| i.text() == Some(NAME))
+                    .map(|n| text_box(&e, n))
+            };
+            // With no point beside it, the label moves left only for the name.
+            let s = scene(&v);
+            let (Some(label), Some(name)) = (
+                s.part(Part::Value).find(|i| i.text() == Some(text)),
+                name_box(&s),
+            ) else {
+                continue;
+            };
+            let Shape::Text { anchor, .. } = label.shape else {
+                unreachable!()
+            };
+            let lb = text_box(&e, label);
+            let (cx, _, rad) = circle(&s, who);
+            let right = skia_safe::Rect::from_xywh(cx + rad + 5.0, lb.top, lb.width(), lb.height());
+            if anchor != Anchor::End || right.right > s.plot.right || !overlaps(&right, &name) {
+                continue;
+            }
+            // Move the other point within 5 px of the label's left side,
+            // inside the data's range so the scales stay.
+            let (ax, _, _) = circle(&s, 3);
+            let (_, _, nr) = circle(&s, near);
+            let at = lb.left - nr - 2.5;
+            let px = 60.0 + f64::from(at - ax) * f64::from(ms - 60) / f64::from(cx - ax);
+            if px <= 60.0 {
+                continue;
+            }
+            v["data"]["rows"][near]["p95 ms"] = px.into();
+            v["data"]["rows"][near]["error rate"] = 3.75.into();
+            let s = scene(&v);
+            let (qx, qy, qr) = circle(&s, near);
+            let room = qr + 5.0;
+            let disc = skia_safe::Rect::from_ltrb(qx - room, qy - room, qx + room, qy + room);
+            if !overlaps(&lb, &disc) {
+                continue;
+            }
+            checked += 1;
+            let at = format!("{text} at {ms} ms, the other point at {px} ms");
+            let label = s
+                .part(Part::Value)
+                .find(|i| i.text() == Some(text))
+                .unwrap_or_else(|| panic!("M29: {at}: the label is drawn"));
+            let Shape::Text { anchor, .. } = label.shape else {
+                unreachable!()
+            };
+            assert_eq!(anchor, Anchor::End, "M29: {at}: the label moves left");
+            let name = name_box(&s).unwrap_or_else(|| panic!("M29: {at}: the name stays"));
+            assert!(
+                !overlaps(&text_box(&e, label), &name),
+                "M29: {at}: the label crosses the name"
+            );
+        }
+        assert!(
+            checked > 0,
+            "M29: {text}: a label between a name and a point"
+        );
+    }
+}
+
 /// M29: a quadrant outside the data widens the scales to reach it; a named
 /// label whose right side would cross a quarter's name moves to the point's
 /// other side and the name stays; a quarter too short for a line goes

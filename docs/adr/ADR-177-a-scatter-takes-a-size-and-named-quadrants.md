@@ -1,6 +1,6 @@
 # ADR-177: A scatter takes a size and named quadrants
 
-- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `quadrants` key
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `quadrants` key; amended 2026-12-28 (below): a named point's label also moves to keep clear of other points, where a quarter's name does not need it to stay
 - Date: 2026-12-22
 - Decision: A scatter takes an optional `size` role drawn as each point's area and an optional `quadrants` key that draws two dashed rules cutting the plot into four named quarters; unnamed sized points are grey at part strength under the named one, and a key under the plot names what the sizes count
 
@@ -25,3 +25,7 @@ Two things decide whether such a card reads. A size must be read as an area: dra
 - Rule M29 in `docs/card-rules.md` and its tests in `tests/rules.rs` check that area, not radius, follows size across the 1,000 to 1 range, the floor and the top radius; that unnamed points are grey at one part strength, drawn largest first, under the named point in red; that the rules are dashed, stand at the values sent and span the gridlines; that each name sits in its own quarter on the side away from the upright rule; that the worst case's names are cut, not dropped, and clear of the named label and point at every width from the least; that the named label stays inside the plot at every width, moving to the point's other side to clear a name; that a quadrant outside the data widens the scales; that a quarter too short for a line goes unnamed; that the size key names the size column and the largest size, starts where the title starts and stays on the card at every width, alone and on a board; that the level rule stands on a log scale (ADR-164) and a log scale refuses a rule at zero or below; that a size is taken, and a negative one or one never beside an x and a y refused; and that only a scatter takes quadrants.
 - The schema describes `quadrants` and the `size` role; Pi's schema lets `quadrants` be null, which Tiles reads as none, and a quarter's name be null and longer than the limit, since Tiles cuts it ([ADR-102](ADR-102-pi-s-schema-refuses-nothing-the-server-takes.md)).
 - Related: [ADR-003](ADR-003-chart-intent.md), [ADR-047](ADR-047-context-greys-and-no-red-category.md), [ADR-049](ADR-049-worst-case-cards.md), [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md).
+
+## Amendment, 2026-12-28: a named label keeps clear of other points
+
+A named point's label first looks for a side clear of every quarter's name and of every other point by 5 px, the gap it keeps from its own point, preferring the right: it moves to the point's other side where its right side is not clear and the other side holds it whole, inside the plot, and is. Where neither side is clear, the rule before this amendment stands: the label stays on the right unless that crosses a quarter's name and the other side holds it whole, inside the plot, without crossing one, so a quarter's name outranks a nearby point and no name or focus label is lost to one. At 432 px the worst case's "Priya" ran into the grey point beside it.
