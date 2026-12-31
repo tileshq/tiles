@@ -882,16 +882,18 @@ fn returned(mut recs: Vec<(u64, Rec<'_>)>) -> Vec<(u64, Rec<'_>)> {
 /// `bytes` through the pipe, every record after each card's own put off by
 /// `slow`: the model's wait before it types the block.
 fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -> Vec<Arrival> {
-    replay_on(bytes, when, slow, panel, Sink::PlaceholderKitty)
+    let reading = std::env::var("TILES_ARRIVE_READING").as_deref() == Ok("1");
+    replay_on(bytes, when, slow, panel, (Sink::PlaceholderKitty, reading))
 }
 
-/// [`replay`], drawn by `sink`.
+/// [`replay`], drawn by `sink`, its cards placed in reading order or not
+/// (`Scene::reading_order`).
 fn replay_on(
     bytes: &[u8],
     when: When,
     slow: Duration,
     panel: Option<(u16, u16)>,
-    sink: Sink,
+    (sink, reading): (Sink, bool),
 ) -> Vec<Arrival> {
     PANEL.set(panel);
     let mut late = Duration::ZERO;
@@ -924,6 +926,7 @@ fn replay_on(
     pipe.scene.early(when);
     pipe.scene
         .ahead_cards(std::env::var("TILES_ARRIVE_AHEAD").as_deref() != Ok("0"));
+    pipe.scene.reading_order(reading);
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
@@ -1699,7 +1702,6 @@ fn clicked_back() -> (Vec<u8>, u64) {
     (s.log(), back)
 }
 
-/// A recorded session under `fixtures/compose/`.
 /// A turn as `OpenCode`'s models write it: the chart tool returns, the
 /// model takes its time to its first token, then streams its words over
 /// the block a line at a time, then the block, then words under it. The
@@ -1729,6 +1731,7 @@ fn text_lands_above() -> Vec<u8> {
     s.log()
 }
 
+/// A recorded session under `fixtures/compose/`.
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
         "{}/../../fixtures/compose/{path}.txt",
@@ -2269,7 +2272,7 @@ fn a_card_shows_in_reading_order_and_never_moves_under_its_text() {
             h.when(),
             Duration::ZERO,
             h.panel(),
-            sink,
+            (sink, true),
         ) {
             let card = format!("{sink:?}: card {:06x}", a.card);
             if let Some(early) = &a.early {
