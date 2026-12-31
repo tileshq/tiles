@@ -181,7 +181,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     if log {
         c.log_y_axis(&y, left, right);
     } else {
-        c.y_axis(&y, None, left, right);
+        c.y_axis(&y, Some(count), left, right);
     }
     // Half a step pads the plot's left; when plain lines over two periods or
     // more are named at their ends, the last period sits at the plot's right
