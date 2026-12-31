@@ -113,7 +113,9 @@ pub struct Effects {
 
 /// The agent placed its cursor past the screen's last column at `since`, so
 /// it is still drawing for an older, wider size; `rows` are the rows it has
-/// placed its cursor on since.
+/// placed its cursor on since. The hold lasts `SYNC_WAIT` at most from the
+/// first placement past the last column, and after one runs out none begins
+/// until the next resize.
 struct Past {
     since: Duration,
     rows: Vec<bool>,
@@ -121,6 +123,7 @@ struct Past {
 
 /// Everything but the router, which lends its pieces to this while it
 /// feeds.
+#[allow(clippy::struct_excessive_bools)] // Independent facts, none a step of another.
 struct Body {
     memory: Vt100Memory,
     /// The last whole screen.
@@ -137,8 +140,13 @@ struct Body {
     /// so it is still drawing for an older, wider size, with the rows it has
     /// placed its cursor on since. The agent's screen is its own again once
     /// it has placed its cursor on every row, outside a synchronized update,
-    /// or at a resize.
+    /// or at a resize. The hold lasts `SYNC_WAIT` at most from the first
+    /// placement past the last column, and after one runs out none begins
+    /// until the next resize.
     past: Option<Past>,
+    /// A hold of `past` ran its `SYNC_WAIT` out since the last resize, so no
+    /// other begins until the next one.
+    spent: bool,
     /// The agent's panel right of its conversation: the width above which
     /// it shows, and the columns it takes.
     panel: Option<(u16, u16)>,
@@ -262,10 +270,17 @@ impl Host for Feeding<'_> {
 
     fn placed(&mut self, row: u16, col: u16) {
         if col > self.body.size.1 {
-            self.body.past = Some(Past {
-                since: self.body.now,
-                rows: vec![false; usize::from(self.body.size.0)],
-            });
+            if self.body.spent {
+                return;
+            }
+            if let Some(past) = &mut self.body.past {
+                past.rows = vec![false; usize::from(self.body.size.0)];
+            } else {
+                self.body.past = Some(Past {
+                    since: self.body.now,
+                    rows: vec![false; usize::from(self.body.size.0)],
+                });
+            }
             return;
         }
         let Some(past) = &mut self.body.past else {
@@ -370,6 +385,7 @@ impl Pipe {
                 now: Duration::ZERO,
                 size,
                 past: None,
+                spent: false,
                 panel,
                 typing: None,
                 live: Vec::new(),
@@ -477,6 +493,7 @@ impl Pipe {
         self.body.size = (rows, cols);
         self.body.now = now;
         self.body.past = None;
+        self.body.spent = false;
         self.body.after = None;
         self.body.owed = false;
         self.body.memory.resize(rows, cols);
@@ -864,6 +881,7 @@ impl Pipe {
             .is_some_and(|past| now.saturating_sub(past.since) >= SYNC_WAIT)
         {
             self.body.past = None;
+            self.body.spent = true;
         }
         if (held && self.stale()) || self.body.past.is_some() {
             return Vec::new();
