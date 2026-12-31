@@ -5187,8 +5187,8 @@ class CiChecksPassedFrameModel(unittest.TestCase):
         self.assertEqual(self.judge(self.jobs("cancelled")), ["frame model concluded cancelled"])
 
     def test_other_events_keep_their_rules(self):
-        # A push to main skips it only on the plan's docs-text skip or the main
-        # gate's proof that its pull request's run passed it (ADR-055).
+        # A push to main skips it only on the plan's skip-deep, for docs text
+        # or add-ons alone; the main gate's skip does not skip it.
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
                 self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
