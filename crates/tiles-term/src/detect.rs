@@ -1021,37 +1021,33 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     // opened from iTerm2 keeps ITERM_SESSION_ID, and iTerm2 opened from
     // Ghostty keeps GHOSTTY_RESOURCES_DIR. kitty sets no TERM_PROGRAM and
     // keeps the one it was started with, so its own variable comes first.
-    let ghostty = (Terminal::Ghostty, "TERM_PROGRAM=ghostty");
-    let warp = (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*");
-    let iterm2 = (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app");
-    let wezterm = (Terminal::Wezterm, "TERM_PROGRAM=WezTerm");
     let found = if program == "rex" || term == "xterm-rex" {
         (Terminal::Rex, "TERM_PROGRAM=rex or TERM=xterm-rex")
     } else if has("KITTY_WINDOW_ID") || program == "kitty" || term == "xterm-kitty" {
         (Terminal::Kitty, "KITTY_WINDOW_ID or TERM")
     } else if program == "ghostty" || term.contains("ghostty") {
-        ghostty
+        (Terminal::Ghostty, "TERM_PROGRAM=ghostty")
     } else if program == "warpterminal" {
-        warp
+        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*")
     } else if program == "iterm.app" {
-        iterm2
+        (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app")
     } else if program == "wezterm" {
-        wezterm
+        (Terminal::Wezterm, "TERM_PROGRAM=WezTerm")
     } else if program == "vscode" {
         (Terminal::Vscode, "TERM_PROGRAM=vscode")
     } else if program == "apple_terminal" {
         (Terminal::AppleTerminal, "TERM_PROGRAM=Apple_Terminal")
     } else if has("GHOSTTY_RESOURCES_DIR") {
-        ghostty
+        (Terminal::Ghostty, "GHOSTTY_RESOURCES_DIR")
     } else if has("WARP_SESSION_ID")
         || has("WARP_TERMINAL_SESSION_UUID")
         || has("WARP_IS_LOCAL_SHELL_SESSION")
     {
-        warp
+        (Terminal::Warp, "WARP_*")
     } else if has("ITERM_SESSION_ID") {
-        iterm2
+        (Terminal::Iterm2, "ITERM_SESSION_ID")
     } else if has("WEZTERM_PANE") {
-        wezterm
+        (Terminal::Wezterm, "WEZTERM_PANE")
     } else if has("WT_SESSION") {
         (Terminal::WindowsTerminal, "WT_SESSION")
     } else if has("ALACRITTY_WINDOW_ID") || term == "alacritty" {
@@ -2071,7 +2067,14 @@ mod tests {
             Terminal::Wezterm,
         ];
         for (stray, named) in strays.into_iter().zip(theirs) {
-            assert_eq!(terminal(&[("TERM_PROGRAM", "tmux"), stray]), named);
+            let d = detect(&env(&[("TERM_PROGRAM", "tmux"), stray]), None).unwrap();
+            assert_eq!(d.terminal, named);
+            let family = &stray.0[..=stray.0.find('_').unwrap()];
+            assert!(
+                d.reason.starts_with(family) && !d.reason.contains("TERM_PROGRAM="),
+                "{stray:?}: {}",
+                d.reason
+            );
         }
         // kitty sets no TERM_PROGRAM and keeps the one it was started with.
         let kitty_from_iterm2 = [
