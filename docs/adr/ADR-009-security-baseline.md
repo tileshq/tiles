@@ -22,7 +22,7 @@ v0.1 needs a full security review. Tiles runs on a company machine inside an AI 
 | The binary | A compromised or invented dependency, a tampered Skia download, a tampered release | `Cargo.lock` committed; crates.io only, no git dependencies; cargo-deny for licences and RustSec advisories in CI; a new dependency needs a reason in the PR; Actions pinned to commit SHAs; release binaries built only in CI with SHA-256 sums the installer checks (ADR-007) |
 | Local reach | Another process on the machine talking to Tiles | The MCP server speaks stdio only and listens on no port. The wrapper uses a pseudo-terminal, not a socket |
 
-The Skia download at build time comes from rust-skia's GitHub releases over HTTPS for the pinned version. It runs on developer machines and in CI, never on a user's machine.
+The Skia download at build time comes from rust-skia's GitHub releases over HTTPS for the pinned version. It runs on developer machines and in CI, and on a user's machine whenever `tiles` is built there with cargo, as `tiles update` does for a `tiles` cargo installed ([ADR-178](ADR-178-one-command-updates-tiles-however-it-was-installed.md)): skia-bindings fetches the archive with `curl -L` and unpacks it unchecked, as in a CI build, since only release builds check it against a pinned hash ([ADR-014](ADR-014-release-integrity.md)).
 
 ### Review on every surface
 

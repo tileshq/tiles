@@ -99,6 +99,16 @@ esac
 work="$(mktemp -d)"
 new=
 trap 'rm -rf "$work"; if [ -n "$new" ]; then rm -f "$new"; fi' EXIT
+# Stopped by INT, HUP or TERM, it exits as a failed install does, through
+# the EXIT trap above, which dash runs on no signal of its own; a new tiles
+# still beside the old one means the old one was kept.
+stopped() { # <exit status>
+  if [ -n "$new" ] && [ -e "$new" ] && [ -e "$dest/tiles" ]; then echo "tiles: $dest/tiles is kept as it was" >&2; fi
+  exit "$1"
+}
+trap 'stopped 129' HUP
+trap 'stopped 130' INT
+trap 'stopped 143' TERM
 # A green check, yellow ! or dim dot in a terminal with NO_COLOR unset;
 # otherwise the same words with no mark.
 if [ -t 1 ] && [ -z "${NO_COLOR+set}" ]; then

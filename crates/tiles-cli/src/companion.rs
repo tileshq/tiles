@@ -52,7 +52,7 @@ pub fn opens(
 }
 
 /// The terminals that draw cards as pictures, for [`text_route_line`].
-const INLINE: &str = "Warp, Ghostty, kitty, iTerm2, WezTerm and Rex";
+pub(crate) const INLINE: &str = "Warp, Ghostty, kitty, iTerm2, WezTerm and Rex";
 
 /// The line `tiles doctor` and `tiles setup --verbose` print on the text
 /// route: the terminal shows no pictures, so `tiles run` draws each card as
