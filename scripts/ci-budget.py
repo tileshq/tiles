@@ -28,11 +28,13 @@ from typing import Callable
 Api = Callable[[str], object]
 
 # The fuzz job's budget (ADR-064, amended 2026-12-31): its measured time with
-# a margin, about 26 s of setup and 32 s of build, then under 2 s to link and
-# 61 s to fuzz each target it runs.
+# about a tenth more. Whatever it runs, it spends about 26 s on setup, 32 s
+# building tiles-term and tiles-intent and 22 s linking all eleven targets,
+# since `cargo fuzz build` links every one; then about 61 s fuzzing each
+# target it runs.
 FUZZ_JOB = "fuzz"
-FUZZ_BASE_SECONDS = 60
-FUZZ_SECONDS_PER_TARGET = 70
+FUZZ_BASE_SECONDS = 90
+FUZZ_SECONDS_PER_TARGET = 68
 FUZZ_TARGETS_DIR = Path(__file__).resolve().parent.parent / "fuzz" / "fuzz_targets"
 
 

@@ -981,8 +981,9 @@ jobs:
   # minutes, above the slowest job measured before the split but fuzz, so a
   # warning marks a job that has grown and should be split or sped up. The
   # fuzz job, which fuzzes its targets one after another, has its own (amended
-  # 2026-12-31): 60 s and 70 s for each target the plan gave it, every target
-  # in fuzz/fuzz_targets/ when the plan named none.
+  # 2026-12-31): 90 s for setup, the build and linking every target, and 68 s
+  # for each target the plan gave it, every target in fuzz/fuzz_targets/ when
+  # the plan named none.
   budget:
     name: time budget
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]

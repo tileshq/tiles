@@ -4863,25 +4863,26 @@ class CiBudget(unittest.TestCase):
         ]
         lines, over = ci_budget.report(jobs, 180, 4)
         self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
-        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 340 s for 4 targets; 2 over.")
+        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 362 s for 4 targets; 2 over.")
         self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
 
     def test_a_skipped_job_has_no_time(self):
         skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
-        self.assertEqual(ci_budget.report([skipped], 180, 11), (["CI job times, budget 180 s each, fuzz 830 s for 11 targets; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+        self.assertEqual(ci_budget.report([skipped], 180, 11), (["CI job times, budget 180 s each, fuzz 838 s for 11 targets; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
 
     def test_the_fuzz_job_is_held_to_a_budget_for_the_targets_it_ran(self):
-        """ADR-064, amended 2026-12-31: fuzz may take 60 s and 70 s for each
-        target it ran, so 340 s for the four security readers, 690 s for the
-        nine a tiles-term change reaches and 830 s for all eleven; every
-        other job keeps the 180 s budget."""
+        """ADR-064, amended 2026-12-31: fuzz may take 90 s, for setup, the
+        build and linking every target, and 68 s for each target it ran, so
+        362 s for the four security readers, 702 s for the nine a tiles-term
+        change reaches and 838 s for all eleven, each about a tenth over
+        their measured 324, 629 and 751 s; every other job keeps 180 s."""
         cases = (
-            (4, "05:30", None),
-            (4, "06:00", "fuzz took 360 s, over the 340 s budget"),
-            (9, "10:50", None),
-            (9, "12:00", "fuzz took 720 s, over the 690 s budget"),
-            (11, "13:20", None),
-            (11, "14:10", "fuzz took 850 s, over the 830 s budget"),
+            (4, "06:00", None),
+            (4, "06:10", "fuzz took 370 s, over the 362 s budget"),
+            (9, "11:40", None),
+            (9, "12:00", "fuzz took 720 s, over the 702 s budget"),
+            (11, "13:55", None),
+            (11, "14:10", "fuzz took 850 s, over the 838 s budget"),
         )
         for targets, end, warning in cases:
             with self.subTest(targets=targets, end=end):
@@ -4895,7 +4896,7 @@ class CiBudget(unittest.TestCase):
         every = len(list((HERE.parent / "fuzz/fuzz_targets").glob("*.rs")))
         self.assertEqual(every, 11)
         for planned, warned in (
-            ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 340 s budget"),
+            ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 362 s budget"),
             ("", None),
             ("  ", None),
         ):
