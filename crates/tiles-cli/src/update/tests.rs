@@ -939,7 +939,7 @@ fn a_curlrc_that_includes_headers_does_not_write_them_into_a_download() {
     let url = format!("{}/acme/x/releases/download/v9.9.7/SHA256SUMS", server.base);
     let to = root.join("SHA256SUMS");
     let got = super::curl(&curl, &server.base, &url, Some(&to)).map_err(|e| e.said(&url));
-    assert_eq!(got, Ok(url.clone()));
+    assert_eq!(got, Ok(url));
     assert_eq!(std::fs::read_to_string(&to).unwrap(), "sums\n");
     let _ = std::fs::remove_dir_all(&root);
 }
