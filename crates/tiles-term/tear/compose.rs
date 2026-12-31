@@ -67,11 +67,10 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// frame the clock alone brings at the hold's end moves it to where the agent
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over. Still open where
-/// the window was shrunk past the agent's box and grown back part of the
-/// way, the agent on its old screen with the block's fence open, before its
-/// first row: the hold shows the box higher than the agent has it until its
-/// stall.
-/// Token: `tpbt1_VFBCVAEBk4RezGMNpOAGAAAkAAcAAwAAAwAAAgAABAAEIQACBAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAACEAAAIABAAABQMAAQMBAgMEAQAAAgcABQADAAADAACtAgACIQAAAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAMCAwACAwDEE5UjAAMAAAMDAAEDAQIA6JfySQ`
+/// the agent types a row on its old screen [`REDRAW`] or more after the
+/// resize and then draws its screen for the new size: Pi's box at the foot,
+/// a row shorter.
+/// Token: `tpbt1_VFBCVAEBT2n6rFnjCZsFAAAkAAcAAwAAAwABAgAABAABIQAABAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAACEAAAIABAAABQMAAQMBAgMEAQAAAAcABAADAAIGAAEDAMgBsQkAAwAABAMAAgMCAgAABgcAAQDZBAABAAABABiVmh4`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1771,6 +1770,44 @@ mod tests {
         let shot = s.shot.as_ref().expect("a frame");
         assert!(shot.held, "held");
         assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+    }
+
+    /// `OpenCode`'s box at the foot, its block's fence open, the window
+    /// shrunk past the box and grown back part of the way, the agent still
+    /// on its old screen, then the block's first row and its stall: the hold
+    /// stands on the agent's screen as it is when the hold begins, its box
+    /// where the agent has it, so the stall moves no box. The tear model
+    /// masked this as [`HELD_AFTER_RESIZE`]: the hold stood on the last
+    /// look's screen, the box rows the shrink cut blank there, and showed
+    /// the box two rows up until its stall.
+    #[test]
+    fn a_hold_begun_after_a_shrink_and_a_grow_lays_the_box_out_once() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |rows| ScreenAction::Resize {
+            ms: 0,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 40,
+                intro: 0,
+                rows: 20,
+                cols: 58,
+            },
+            typed(0, 3),
+            resize(16),
+            resize(18),
+            typed(0, 1),
+        ]);
+        let shot = s.shot.clone().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+        s.act(&typed(4000, 60)).expect("the stall moves no box");
     }
 
     /// `OpenCode`'s card placed at its tool's return, its block begun, the

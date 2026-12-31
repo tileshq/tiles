@@ -3690,6 +3690,14 @@ impl Scene {
                 g.typed
             };
             let sized = now < self.redraw;
+            if sized {
+                // Begun while the agent may still be drawing for a new size:
+                // the last look's screen may be the old one, cut and grown
+                // back blank where the agent has since written its box. The
+                // hold stands on the agent's screen as it is now.
+                self.before = None;
+                self.keys = None;
+            }
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
