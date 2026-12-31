@@ -1036,6 +1036,19 @@ pub struct Scene {
     ahead_wheeled: bool,
     /// The line the agent's view ended with on the frame before.
     view_end: Option<Anchor>,
+    /// The row of the agent's box and the screen's size on the frame
+    /// before: a view's end that moves with its box, as the person's text
+    /// wraps, is not one the agent wrote at.
+    view_box: Option<(Option<u16>, u16, u16)>,
+    /// The agent marks its view off the conversation's end on its own
+    /// screen (`OpenCode`'s "Jump to latest ↓", [`made_ahead::view_mark`]):
+    /// seen once, the mark alone tells whether the view is off the end.
+    view_marks: bool,
+    /// The agent's mark of its view stood on the last frame that told.
+    view_marked: bool,
+    /// When the view is told again with no frame of the agent's: a mark
+    /// gone within [`FOLLOWS`] of the person's key or wheel.
+    view_wake: Option<Duration>,
     /// Since when rows that are only blank are held back.
     opening: Option<Duration>,
     /// A plan not yet borne out by the block's growth: its id, and the rows
@@ -1150,6 +1163,10 @@ impl Default for Scene {
             at_end: None,
             ahead_wheeled: false,
             view_end: None,
+            view_box: None,
+            view_marks: false,
+            view_marked: false,
+            view_wake: None,
             opening: None,
             trial: None,
             refused: None,
@@ -1810,31 +1827,89 @@ impl Scene {
     }
 
     /// Follows the conversation's end on the agent's `grid`, left of
-    /// `edge`, at `now`: whether the person's wheel has the view off it.
-    /// Until the line the conversation ended with is on the view again, or
-    /// the agent writes at the view's end, the view's last line is not the
-    /// conversation's end.
+    /// `edge`, at `now`: whether the view is off it. An agent that marks
+    /// its view off the end (`OpenCode` from 2.0 on, [`Scene::follow_mark`])
+    /// says so itself. With no such mark seen, after the person's wheel the
+    /// view's last line is not the conversation's end until the line the
+    /// conversation ended with is on the view again, or the agent writes at
+    /// the view's end: its end moves with no wheel, the agent not drawing
+    /// for a new size, and its box on its row.
     fn follow_end(&mut self, grid: &Grid, edge: u16, now: Duration) -> bool {
-        let end = made_ahead::end_of(grid, edge);
+        let top = made_ahead::box_row(grid, edge);
+        let end = top.and_then(|top| made_ahead::end_at(grid, edge, top));
+        let boxed = (top, grid.rows, grid.cols);
+        let mark = made_ahead::view_mark(grid, edge);
+        self.view_marks |= mark == Some(true);
+        let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
         let back = !self.ahead_wheeled
-            || self
-                .at_end
-                .as_ref()
-                .is_none_or(|end| made_ahead::shows(grid, edge, end));
-        let written = end != self.view_end;
-        if (back || written) && !follows(self.wheel, now) {
-            self.ahead_wheeled = false;
-        }
+            || self.at_end.as_ref().is_none_or(|end| {
+                top.is_some_and(|top| made_ahead::shows_at(grid, edge, top, end))
+            });
+        let off = if self.view_marks {
+            self.follow_mark(mark, back, drawing, now)
+        } else {
+            let written = end != self.view_end && self.view_box == Some(boxed) && !drawing;
+            if (back || written) && !follows(self.wheel, now) {
+                self.ahead_wheeled = false;
+            }
+            self.ahead_wheeled && !back
+        };
         self.view_end.clone_from(&end);
+        self.view_box = Some(boxed);
         if !self.ahead_wheeled {
             self.at_end = end;
         }
-        self.ahead_wheeled && !back
+        off
+    }
+
+    /// Follows the agent's own `mark` of its view ([`made_ahead::view_mark`])
+    /// at `now`: whether the view is off the conversation's end. The mark
+    /// shown, it is, whatever the person types or the window's size. Where
+    /// it stood, its row blank is the view back at the end: at once, as the
+    /// person's wheel takes the view back down, or once [`FOLLOWS`] is past
+    /// the person's key or click (`OpenCode` takes its mark off at a click
+    /// on it, or at Enter, and moves its view after); no frame tells it
+    /// while the agent may still be `drawing` for a new size, or its list
+    /// or a dialog stands over that row. A wheel for which no mark came is
+    /// off the end only once the line the conversation ended with at the
+    /// wheel is off the view (not `back`): a notch past the end moves
+    /// nothing. Past [`FOLLOWS`] from it, as the agent has drawn its mark
+    /// by then where its view went up, the row blank is the view at the
+    /// end, whatever the person types; a list over the row tells nothing,
+    /// and the card waits for it to close.
+    fn follow_mark(
+        &mut self,
+        mark: Option<bool>,
+        back: bool,
+        drawing: bool,
+        now: Duration,
+    ) -> bool {
+        self.view_wake = None;
+        let wake = |t: Duration| Some(t + FOLLOWS + Duration::from_millis(1));
+        if mark == Some(true) {
+            (self.ahead_wheeled, self.view_marked) = (true, true);
+        } else if !self.view_marked {
+            match self.wheel.filter(|w| follows(Some(*w), now)) {
+                Some(w) if self.ahead_wheeled => self.view_wake = wake(w),
+                _ if mark == Some(false) => self.ahead_wheeled = false,
+                _ => {}
+            }
+        } else if mark == Some(false) && !drawing {
+            if let Some(k) = self.key().filter(|k| follows(Some(*k), now)) {
+                self.view_wake = wake(k);
+            } else {
+                (self.ahead_wheeled, self.view_marked) = (false, false);
+            }
+        }
+        self.ahead_wheeled && (self.view_marked || !back)
     }
 
     /// How the agent laid out the block typed from its first row on
     /// `grid`: its column, the rows between it and the line over it, and a
-    /// closing fence under it.
+    /// closing fence under it. Nothing is learned where the line over it
+    /// would be the screen's top row, blank or not: that may be no line of
+    /// the conversation but the agent's own title (`OpenCode`'s), or the
+    /// rows over it may have gone off the top.
     fn learn(&mut self, grid: &Grid, look: &Look) {
         let Some(b) = look.blocks.iter().rev().find(|b| b.first == 0 && b.y > 0) else {
             return;
@@ -1851,7 +1926,7 @@ impl Scene {
                 break;
             }
         }
-        if y == 0 && over > 0 {
+        if y == 0 {
             return;
         }
         let under = if b.ends() {
@@ -2477,8 +2552,9 @@ impl Scene {
         }
     }
 
-    /// When the next entrance step is due, or the end of the turn of a
-    /// block the person wheeled ([`IDLE`]).
+    /// When the next entrance step is due, the end of the turn of a block
+    /// the person wheeled ([`IDLE`]), or the agent's view is told again
+    /// ([`Scene::follow_mark`]).
     fn step_due(&self, now: Duration) -> Option<Duration> {
         let idle = self.wheeled.as_ref().and_then(|w| w.idle);
         self.entering
@@ -2486,6 +2562,7 @@ impl Scene {
             .filter_map(|e| step_at(e.clock, now, e.times()))
             .map(|(_, next)| next)
             .chain(idle.map(|t| t + IDLE).filter(|t| *t > now))
+            .chain(self.view_wake.filter(|t| *t > now))
             .min()
     }
 
