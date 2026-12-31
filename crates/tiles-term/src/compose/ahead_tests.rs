@@ -2479,33 +2479,51 @@ fn a_mark_s_words_over_another_agent_s_box_tell_nothing() {
 #[test]
 fn the_end_over_a_box_found_once_is_the_end_found_with_it() {
     let all = talk(&["", "     Here it is.", "", "     ▣  Build · scripted"]);
-    let screens = [
-        opencode2(&all, None, "", &[], 16),
-        opencode2(&all, Some(3), UP, &[], 16),
-        opencode2(&bordered(), None, "", &[], 16),
-        opencode2_queued(&more(0), None, "", 1),
-        codex_with_mark(),
-        claude_with_mark(),
-        opencode1(&all, None, &[], 16),
+    let anchor = |over: &str, line: &str| (over.to_owned(), line.to_owned());
+    let end = opencode2(&all, None, "", &[], 16);
+    let up = opencode2(&all, Some(3), UP, &[], 16);
+    let block = opencode2(&bordered(), None, "", &[], 16);
+    let queued = opencode2_queued(&more(0), None, "", 1);
+    let moved = opencode2_queued(&more(0), Some(6), "", 1);
+    let said = anchor("❯ chart first please", "● Here is the chart.");
+    let cases = [
+        (&end, 12, anchor("line 20", "Here it is.")),
+        (&up, 12, anchor("line 13", "line 14")),
+        (&block, 12, anchor("line 19\n6", "line 20")),
+        (&queued, 12, anchor("line 20\n8", "Here it is.")),
+        (&codex_with_mark(), 5, said.clone()),
+        (&claude_with_mark(), 4, said.clone()),
+        (
+            &opencode1(&all, None, &[], 16),
+            12,
+            anchor("line 20", "Here it is."),
+        ),
     ];
-    for grid in &screens {
-        assert_eq!(
-            end_of(grid, 50),
-            box_row(grid, 50).and_then(|top| end_at(grid, 50, top))
-        );
+    for (grid, top, at_end) in &cases {
+        assert_eq!(box_row(grid, 50), Some(*top), "{at_end:?}");
+        assert_eq!(end_at(grid, 50, *top).as_ref(), Some(at_end));
+        assert_eq!(end_of(grid, 50).as_ref(), Some(at_end));
+        assert!(shows_at(grid, 50, *top, at_end), "{at_end:?}");
+        assert!(shows(grid, 50, at_end), "{at_end:?}");
     }
-    for a in &screens {
-        let Some(anchor) = end_of(a, 50) else {
-            continue;
-        };
-        for b in &screens {
-            assert_eq!(
-                shows(b, 50, &anchor),
-                box_row(b, 50).is_some_and(|top| shows_at(b, 50, top, &anchor)),
-                "{anchor:?}"
-            );
-        }
-    }
+    let here = anchor("line 20", "Here it is.");
+    // The view up, the end not on it.
+    assert!(!shows_at(&up, 50, 12, &here));
+    assert!(!shows_at(
+        &moved,
+        50,
+        12,
+        &anchor("line 20\n8", "Here it is.")
+    ));
+    assert!(!shows_at(&end, 50, 12, &said));
+    // Only the rows over the box's first row are looked at: with the box's
+    // first row over the end's line, the end is not on view.
+    assert!(!shows_at(&end, 50, 8, &here));
+    // The line over a bordered block matches at its distance from the box
+    // or farther, not nearer.
+    let over_block = anchor("line 19\n6", "line 20");
+    assert!(shows_at(&block, 50, 13, &over_block));
+    assert!(!shows_at(&block, 50, 11, &over_block));
     let plain = screen(
         50,
         &["a line", "", "another line", "", "and one more", ""],
