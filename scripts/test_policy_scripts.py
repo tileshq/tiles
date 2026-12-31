@@ -4975,6 +4975,21 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         found, _ = self.judge(self.with_status(self.status(login="github-actions[bot]")))
         self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set by a workflow, which may not pass a run"))
 
+    def test_a_status_another_app_set_does_not_stand_in(self):
+        # An installed app with statuses: write sets a status whose creator is a Bot.
+        status = self.status()
+        status["creator"] = {"login": "some-ci-app[bot]", "type": "Bot"}
+        found, notes = self.judge(self.with_status(status))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was not set by a person ('some-ci-app[bot]', 'Bot')"))
+        self.assertEqual(notes, [])
+
+    def test_a_status_with_no_creator_does_not_stand_in(self):
+        status = self.status()
+        status["creator"] = None
+        found, notes = self.judge(self.with_status(status))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was not set by a person (None, None)"))
+        self.assertEqual(notes, [])
+
     def test_the_description_must_name_an_arm64_machine_and_a_batch(self):
         rejected = (
             "",

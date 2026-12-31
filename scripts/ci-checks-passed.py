@@ -15,7 +15,8 @@ macOS job that GitHub refused a runner, as scripts/ci-macos-rerun.py tells a
 refusal, when the run is still its open pull request's newest run at that
 pull request's head (as scripts/ci-macos-rerun.py tells a run at its head),
 and the newest commit status with the context `mac-verdict` on the run's own
-head commit is `success`, was not set by a workflow, was set no earlier than
+head commit is `success`, was set by a person's account (not a workflow's
+token or any other app), was set no earlier than
 the run was created, and its description reads `<machine> arm64 batch <id>`.
 A macOS job that ran and failed, or was cancelled any other way, never
 passes this way, and a run of any other event never reads the status.
@@ -163,8 +164,12 @@ class MacVerdict:
         state, text = status.get("state"), status.get("description") or ""
         if state != "success":
             return False, f"the {VERDICT} status on {sha} is {state} ({text})"
-        if (status.get("creator") or {}).get("login") == WORKFLOW_BOT:
+        creator = status.get("creator") or {}
+        if creator.get("login") == WORKFLOW_BOT:
             return False, f"the {VERDICT} status on {sha} was set by a workflow, which may not pass a run"
+        # A person sets the verdict: no GitHub App that can write statuses may.
+        if creator.get("type") != "User":
+            return False, f"the {VERDICT} status on {sha} was not set by a person ({creator.get('login')!r}, {creator.get('type')!r})"
         set_at = rules.when(status.get("created_at"))
         if set_at is None:
             return False, f"the {VERDICT} status on {sha} names no time it was set ({status.get('created_at')!r})"
