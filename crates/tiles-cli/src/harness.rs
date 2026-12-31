@@ -1116,6 +1116,66 @@ mod tests {
         }
     }
 
+    /// `tiles run` reads `TILES_WINDOW` once and hands the server its answer,
+    /// as it does the companion window's: Codex starts its server with a short
+    /// list of its own variables, so a server that read `TILES_WINDOW` from its
+    /// own environment would count a window that `tiles open` never opens.
+    #[test]
+    fn with_windows_off_every_harness_tells_its_server() {
+        let off = |k: &str| (k == "TILES_WINDOW").then(|| "off".to_string());
+        let none = |_: &str| None;
+        let plain = detected(Terminal::AppleTerminal, None, Route::Text);
+        for (env, told) in [
+            (&off as &dyn Fn(&str) -> Option<String>, Some("off")),
+            (&none, None),
+        ] {
+            let mut s = setup(plain.clone());
+            s.window = crate::window::on(env);
+            for h in Harness::ALL {
+                let p = plan(h, &s, &[]);
+                let arg = |flag: &str| {
+                    let at = p.launch.args.iter().position(|a| a == flag);
+                    p.launch.args[at.unwrap() + 1].clone()
+                };
+                let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+                let given = match h {
+                    Harness::Pi => p
+                        .launch
+                        .env
+                        .iter()
+                        .find(|(k, _)| k == "TILES_WINDOW")
+                        .map(|(_, v)| v.clone()),
+                    Harness::Claude => {
+                        json(&arg("--mcp-config"))["mcpServers"]["tiles"]["env"]["TILES_WINDOW"]
+                            .as_str()
+                            .map(str::to_string)
+                    }
+                    Harness::Codex => {
+                        let env = p
+                            .launch
+                            .args
+                            .iter()
+                            .find(|a| a.starts_with("mcp_servers.tiles.env={"))
+                            .unwrap();
+                        env.contains("TILES_WINDOW=\"off\"")
+                            .then(|| "off".to_string())
+                    }
+                    Harness::OpenCode => {
+                        let config = p
+                            .launch
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT");
+                        json(&config.unwrap().1)["mcp"]["tiles"]["environment"]["TILES_WINDOW"]
+                            .as_str()
+                            .map(str::to_string)
+                    }
+                };
+                assert_eq!(given.as_deref(), told, "{h:?}");
+            }
+        }
+    }
+
     /// ADR-084: the server knows its harness from its own environment, which
     /// nothing the harness starts inherits.
     #[test]
