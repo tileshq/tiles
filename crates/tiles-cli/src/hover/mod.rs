@@ -190,6 +190,12 @@ impl Worker {
     /// A drawing thread reading the cache at `cache_dir`, answering
     /// through `done`. `None` when the cache cannot be opened or no thread
     /// had.
+    ///
+    /// The painter is built at the first ask, not when the thread starts:
+    /// the thread is never joined, so a session that ends while it is
+    /// still inside Skia runs Skia's exit-time destructors under it, which
+    /// can end the process with a signal. A session that never shows a
+    /// card then never touches Skia here.
     fn start(
         cache_dir: &std::path::Path,
         done: impl Fn(Done) + Send + 'static,
@@ -199,6 +205,9 @@ impl Worker {
         std::thread::Builder::new()
             .name("tiles-hover".into())
             .spawn(move || {
+                let Ok(first) = rx.recv() else {
+                    return;
+                };
                 let Ok(painter) = tiles_mcp::card::EnginePainter::new() else {
                     return;
                 };
@@ -208,7 +217,7 @@ impl Worker {
                     cards: HashMap::new(),
                     last: None,
                 };
-                while let Ok(first) = rx.recv() {
+                for first in std::iter::once(first).chain(rx.iter()) {
                     // Of the bubbles asked meanwhile only the last is drawn.
                     let mut asks = vec![first];
                     asks.extend(rx.try_iter());
