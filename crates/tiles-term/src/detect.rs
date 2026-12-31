@@ -1028,7 +1028,7 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     } else if program == "ghostty" || term.contains("ghostty") {
         (Terminal::Ghostty, "TERM_PROGRAM=ghostty")
     } else if program == "warpterminal" {
-        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*")
+        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal")
     } else if program == "iterm.app" {
         (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app")
     } else if program == "wezterm" {
