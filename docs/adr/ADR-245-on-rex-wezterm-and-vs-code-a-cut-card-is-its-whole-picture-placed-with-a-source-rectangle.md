@@ -2,15 +2,15 @@
 
 - Status: Accepted; amends [ADR-199](ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md) and [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md) for terminals that honour a source rectangle
 - Date: 2026-12-31
-- Decision: On Rex, WezTerm and VS Code, also behind herdr, a band's picture is its card's whole picture at its step, read as it is and placed over the band's cells with a source rectangle showing its card rows and columns, nothing made and nothing owed, while Warp keeps ADR-199 and ADR-237's cut bands, makes and owed bands
+- Decision: On Rex, WezTerm and VS Code, also behind a multiplexer that passes cut pictures on, a band's picture is its card's whole picture at its step, read as it is and placed over the band's cells with a source rectangle showing its card rows and columns, nothing made and nothing owed, while Warp keeps ADR-199 and ADR-237's cut bands, makes and owed bands
 
 ## Context
 
 Rex, Warp, WezTerm and VS Code take the cut-picture route (`crates/tiles-term/src/compose/sink/precut.rs`). A band that is not the whole card, as one cut by the view's top or bottom edge or a card standing in its block from the block's second row (ADR-137), was a cut of the card: its rows decoded, cut and encoded again as a new PNG, off the loop (ADR-199). When a card moved and its cut changed, every wheel step at the view's edge and every line a reply streams under a chart, `Precut::each` had the old copy deleted in that update and placed the new cut only in a later frame, once the maker had made it. Between the two the card's rows showed no picture at all.
 
-The owner reported on Rex a blank of 33 ms per wheel step and up to 350 ms while the wheel kept going, and the same while a reply streamed under a chart. The chart blinked on every step and while the reply streamed.
+Sessions of OpenCode in Rex, plain and behind a multiplexer, showed the chart blink at every wheel step at the view's edge, a blank of about 33 ms each and runs of up to 350 ms while the wheel kept going, and while a reply streamed under a chart. A replay of the same route in kitty measured 26 blanks of 11 to 66 ms over 6 wheel bursts, and 76 to 134 ms at each line streamed under a cut card.
 
-Rex, WezTerm and VS Code honour a kitty placement's source rectangle, the `x`, `y`, `w` and `h` keys of `a=T` and `a=p`, in image pixels; herdr keeps a placement's source rectangle too. Warp ignores it and keeps its rule.
+Rex, WezTerm and VS Code honour a kitty placement's source rectangle, the `x`, `y`, `w` and `h` keys of `a=T` and `a=p`, in image pixels. The multiplexer that passes cut pictures on (ADR-236) keeps a placement's source rectangle in its own screen, so the terminal behind it is treated as the terminal itself; no live run behind it has checked that yet. Warp ignores the source rectangle and keeps its rule.
 
 ## Decision
 

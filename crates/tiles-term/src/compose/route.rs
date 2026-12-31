@@ -101,8 +101,8 @@ fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: b
 
 /// Whether the terminal cuts a placed picture to its source rectangle:
 /// Rex, `WezTerm` and VS Code do, whatever multiplexer is between, while
-/// Warp ignores crop rectangles (ADR-004, ADR-011). herdr keeps a
-/// placement's source rectangle.
+/// Warp ignores crop rectangles (ADR-004, ADR-011). herdr's screen,
+/// built on libghostty-vt, keeps a placement's source rectangle (ADR-245).
 #[must_use]
 pub fn source_rect(detected: &Detected) -> bool {
     matches!(
