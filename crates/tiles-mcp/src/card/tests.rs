@@ -1216,6 +1216,73 @@ fn a_label_the_text_card_cannot_write_is_not_drawn_so_the_card_keeps_its_block()
     }
 }
 
+/// The line the result's reply note is on.
+fn reply_line(told: &str) -> &str {
+    told.lines()
+        .find(|l| l.starts_with("Reply"))
+        .unwrap_or_else(|| panic!("no reply note in {told}"))
+}
+
+/// Where no window can show the card, a card drawn as text in its block's
+/// place is its title and where it is, so the person sees none of its
+/// numbers: the reply carries them, as on the plain text route (ADR-155).
+/// That holds for a card whose labels the text card cannot write, which
+/// keeps its block, and for a dashboard. With the window beside the
+/// terminal, or `tiles open`'s own window, the reply still names none.
+#[test]
+fn where_no_window_shows_a_card_drawn_as_text_the_reply_gives_its_key_numbers() {
+    let mut dashboard = dashboard();
+    dashboard.as_object_mut().unwrap().remove("rows");
+    let cards = [
+        column_named("Signups by week", "W1"),
+        column_named("Signups by city", ARABIC),
+        column_named("Signups by week", EMOJI),
+        column_named("Signups by city", VIETNAMESE),
+        dashboard.to_string(),
+    ];
+    for json in &cards {
+        let (card, _) = in_a_text_session(json);
+        assert!(!card.text_route, "{json}");
+        let plain = super::result::result(&card, Draw::Text, false, &[], Reader::ById, None, false);
+        let block =
+            super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+        assert!(block.contains("```tiles\n[tile:"), "{block}");
+        assert!(reply_line(&plain).contains("key number"), "{plain}");
+        assert_eq!(reply_line(&block), reply_line(&plain), "{json}");
+        for (companion, window) in [(true, false), (false, true), (true, true)] {
+            let told = super::result::result(
+                &card,
+                Draw::Block,
+                companion,
+                &[],
+                Reader::ById,
+                None,
+                window,
+            );
+            assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+        }
+    }
+    // Drawn as a picture, the person sees the numbers on the card.
+    let painter = EnginePainter::new().unwrap();
+    let picture = make(&cards[0], &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    let told = super::result::result(&picture, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+}
+
+/// A card drawn as text whose values stay on this machine has no numbers
+/// to give where no window shows it: its reply names none and guesses
+/// none, as on the plain text route (ADR-195), and is not told to reply
+/// after a chart the person cannot see.
+#[test]
+fn where_no_window_shows_a_card_drawn_as_text_kept_values_are_not_guessed() {
+    let (mut card, _) = in_a_text_session(&column_named("Signups by week", "W1"));
+    card.faces[0].fetched = Some("Omni".into());
+    let plain = super::result::result(&card, Draw::Text, false, &[], Reader::ById, None, false);
+    let block = super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+    assert_eq!(reply_line(&block), reply_line(&plain), "{block}");
+    assert!(!reply_line(&block).contains("after the chart"), "{block}");
+}
+
 /// A card whose text is Latin, Greek and Cyrillic is shown whole by the
 /// text card, so it is drawn as one through its block, as any other; in a
 /// session that draws pictures no card takes the text route.
