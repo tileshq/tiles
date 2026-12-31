@@ -570,13 +570,15 @@ impl Places {
     /// Whether a Tiles file here puts `dir` on `PATH` in a new terminal
     /// tab of `shell`: its [`fish_path_file`] for fish, else its
     /// [`path_file`] read by a [`path_block`] in a startup file; or a
-    /// harness script that puts it there itself.
+    /// harness script that puts it there itself. Never for `None`, a login
+    /// shell Tiles does not wire, such as tcsh, or `$SHELL` unset, whose
+    /// new tab may read none of those files.
     #[must_use]
     pub fn keeps(&self, dir: &Path, shell: Option<Kind>) -> bool {
-        let script = if shell == Some(Kind::Fish) {
-            &self.fish
-        } else {
-            &self.script
+        let script = match shell {
+            None => return false,
+            Some(Kind::Fish) => &self.fish,
+            Some(_) => &self.script,
         };
         self.keeps_after_off(dir, shell)
             || fs::read_to_string(script)
@@ -591,7 +593,10 @@ impl Places {
     /// [`path_file`] and [`fish_path_file`], not a harness script.
     fn keeps_after_off(&self, dir: &Path, shell: Option<Kind>) -> bool {
         let read = |p: &Path| fs::read_to_string(p).ok();
-        if shell == Some(Kind::Fish) {
+        let Some(shell) = shell else {
+            return false;
+        };
+        if shell == Kind::Fish {
             read(&self.path_fish).as_deref() == Some(fish_path_file(dir).as_str())
         } else {
             read(&self.path_sh).as_deref() == Some(path_file(dir).as_str())

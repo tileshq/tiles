@@ -1,15 +1,18 @@
 //! What a release says of itself before `tiles update` trusts it: the
-//! latest-release metadata the daily check reads, a version as typed or
-//! tagged, the file name of an archive downloaded by hand, and the lines of
-//! `SHA256SUMS`. The parsers are compiled from
+//! latest-release metadata the daily check reads, the release list the
+//! nightly track reads, a version as typed or tagged, a release's or a
+//! nightly's, the file name of an archive downloaded by hand, and the lines
+//! of `SHA256SUMS`. The parsers are compiled from
 //! `crates/tiles-cli/src/update/release.rs` itself, so this fuzzes the
 //! shipped code. The archive's bytes reach no parser of Tiles': they are
 //! hashed, and only an archive whose sum matches the signed `SHA256SUMS`
 //! goes to `tar`.
 //!
 //! Input: the first byte picks the target triple; the rest is the text.
-//! No panic; a version read from any of them prints back as itself; an
-//! archive name read as a version is the name that version gives; a sum
+//! No panic; a version read from any of them prints back as itself; a
+//! release version reads the same either way, and a nightly's only as a
+//! nightly, below the release of its `X.Y.Z`; an archive name read as a
+//! version is the name that version gives; a sum
 //! found is on a line naming the archive, and a second, different sum for
 //! that archive is never let through; a refusal's text carries no
 //! character that can drive a terminal or hide text.
@@ -23,7 +26,9 @@ use tiles_intent::text::is_unsafe_char;
 #[path = "../../crates/tiles-cli/src/update/release.rs"]
 mod release;
 
-use release::{Version, archive_name, archive_version, expected_sum, latest_from_metadata};
+use release::{
+    Version, archive_name, archive_version, expected_sum, latest_from_metadata, newest_from_list,
+};
 
 const TARGETS: [&str; 4] = [
     "aarch64-apple-darwin",
@@ -34,12 +39,23 @@ const TARGETS: [&str; 4] = [
 
 fn round_trip(version: Version) {
     let text = version.to_string();
+    let core = text
+        .split_once("-nightly.")
+        .map_or(text.as_str(), |(c, _)| c);
     assert!(
-        text.bytes().all(|b| b.is_ascii_digit() || b == b'.'),
+        core.bytes().all(|b| b.is_ascii_digit() || b == b'.'),
         "{text:?}"
     );
-    assert_eq!(Version::parse(&text), Some(version));
-    assert_eq!(Version::parse(&format!("v{text}")), Some(version));
+    assert_eq!(Version::parse_release(&text), Some(version));
+    assert_eq!(Version::parse_release(&format!("v{text}")), Some(version));
+    if version.is_nightly() {
+        assert_eq!(Version::parse(&text), None, "{text:?}");
+        let release = Version::parse(core).unwrap();
+        assert!(version < release, "{text:?}");
+    } else {
+        assert_eq!(Version::parse(&text), Some(version));
+        assert_eq!(Version::parse(&format!("v{text}")), Some(version));
+    }
 }
 
 fn hex(sum: &[u8; 32]) -> String {
@@ -54,6 +70,13 @@ fuzz_target!(|data: &[u8]| {
     let text = String::from_utf8_lossy(rest);
 
     if let Some(v) = Version::parse(&text) {
+        round_trip(v);
+        assert_eq!(Version::parse_release(&text), Some(v));
+    }
+    if let Some(v) = Version::parse_release(&text) {
+        round_trip(v);
+    }
+    if let Some(v) = newest_from_list(rest) {
         round_trip(v);
     }
     if let Some(v) = latest_from_metadata(rest) {

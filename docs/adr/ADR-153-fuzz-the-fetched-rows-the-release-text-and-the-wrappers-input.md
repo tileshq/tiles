@@ -1,6 +1,6 @@
 # ADR-153: Fuzz targets cover the rows a source sends back, what a release says of itself, and the person's input to the wrapper
 
-- Status: Accepted; amends [ADR-024](ADR-024-security-baseline-in-ci.md), whose fuzz targets it extends and whose rule for files a target compiles through `#[path]` it applies to two more files
+- Status: Accepted; amends [ADR-024](ADR-024-security-baseline-in-ci.md), whose fuzz targets it extends and whose rule for files a target compiles through `#[path]` it applies to two more files; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter, `wrap/paint.rs`, `wrap/escape.rs` and the `terminal_stream` target were removed with the older path in pull request 271, and `compose_stream` fuzzes the harness's output through the composed screen
 - Date: 2026-12-14
 - Decision: Three fuzz targets join CI's `fuzz` job: `warehouse_rows` (fetched rows and the topic, field, column and dbt model names), `update_release` (latest-release metadata, version text, an archive's file name and `SHA256SUMS`, from `crates/tiles-cli/src/update/release.rs`) and `wrap_input` (the person's keys and the terminal's answers through `crates/tiles-cli/src/wrap/compose/input.rs`), each compiled from the shipped source
 
