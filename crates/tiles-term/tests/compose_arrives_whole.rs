@@ -460,6 +460,16 @@ impl Arrival {
         });
     }
 
+    /// It shows none of its rows at `now`, a row of its block on the
+    /// agent's screen or not (`on_agent`): gone, if it showed before; and
+    /// left before its block, if no row of the block has been on the screen.
+    fn off(&mut self, on_agent: bool, now: Duration) {
+        self.gone.extend(self.first.map(|_| now));
+        if !on_agent && !self.typed_seen {
+            self.left.extend(self.first.map(|_| now));
+        }
+    }
+
     /// When it first stood whole, and the frames before or after with it
     /// in part.
     fn judge(&mut self) {
@@ -648,10 +658,7 @@ impl Lab {
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
-                a.gone.extend(a.first.map(|_| now));
-                if !on_agent && !a.typed_seen {
-                    a.left.extend(a.first.map(|_| now));
-                }
+                a.off(on_agent, now);
                 continue;
             }
             a.away(on_agent, &bands, now);
@@ -982,9 +989,9 @@ struct Script {
     queued: bool,
     /// The person's text in the box, a line a row.
     typed: Vec<String>,
-    /// Whether `OpenCode` asks the person to allow a tool: its ask stands
-    /// on the rows of its input box until it is answered.
-    asking: bool,
+    /// The command `OpenCode` asks the person to allow, while it asks: its
+    /// ask stands on the rows of its input box until it is answered.
+    asking: Option<&'static str>,
     /// The window's rows and columns.
     tall: usize,
     wide: usize,
@@ -1026,7 +1033,7 @@ impl Script {
             list: None,
             queued: false,
             typed: Vec::new(),
-            asking: false,
+            asking: None,
             tall: TALL,
             wide: WIDE,
             back: None,
@@ -1139,20 +1146,8 @@ impl Script {
         if self.queued {
             rows.extend(["  ┃", "  ┃  1 queued · and one of costs", "  ┃", ""].map(String::from));
         }
-        if self.asking {
-            // `OpenCode`'s ask, as recorded (2.6.6): its side down to the
-            // screen's last rows, no foot under it, over the box's rows.
-            rows.extend(
-                [
-                    "  ┃",
-                    "  ┃  △ Permission required",
-                    "  ┃  $ echo hello",
-                    "  ┃",
-                    "  ┃   Allow once   Always allow   Reject",
-                    "  ┃",
-                ]
-                .map(String::from),
-            );
+        if let Some(command) = self.asking {
+            rows.extend(ask(command));
             rows.truncate(tall - 1);
             rows.push(String::new());
             self.frame(&rows, tall);
@@ -1280,11 +1275,12 @@ impl Script {
     fn ask_to_run(&mut self, ms: u64) {
         self.wait(200);
         self.lines.push(String::new());
-        self.lines.extend(["  ┃", "  ┃  ⠼ echo hello", "  ┃"].map(String::from));
-        self.asking = true;
+        self.lines
+            .extend(["  ┃", "  ┃  ⠼ echo hello", "  ┃"].map(String::from));
+        self.asking = Some("echo hello");
         self.draw();
         self.wait(ms);
-        self.asking = false;
+        self.asking = None;
         let at = self.lines.len() - 2;
         self.lines[at] = "  ┃  $ echo hello".into();
         self.lines.insert(at + 1, "  ┃  hello".into());
@@ -1482,6 +1478,19 @@ fn two_in_one_turn() -> Vec<u8> {
     s.say("Both are above.");
     s.end();
     s.log()
+}
+
+/// `OpenCode`'s ask to allow `command`, as recorded (2.6.6): its side down
+/// to the screen's last rows, no foot under it, over the box's rows.
+fn ask(command: &str) -> [String; 6] {
+    [
+        "  ┃".into(),
+        "  ┃  △ Permission required".into(),
+        format!("  ┃  $ {command}"),
+        "  ┃".into(),
+        "  ┃   Allow once   Always allow   Reject".into(),
+        "  ┃".into(),
+    ]
 }
 
 /// After the chart tool returned, the model asks three times to run a shell
@@ -2239,7 +2248,6 @@ fn the_first_frame_after_a_wheel_over_queued_prompts_shows_no_card() {
         .collect();
     assert!(wrong.is_empty(), "{wrong:?} {:?}", a.unders);
 }
-
 
 /// A card made ahead stays on every frame until its block is typed while
 /// `OpenCode` asks the person to allow a tool, as it does when the model
