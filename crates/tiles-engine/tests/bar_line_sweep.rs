@@ -7,9 +7,10 @@
 //! knockout patch, is nearer its own point than any other unless named, never
 //! touches another word, dot or the line, and stays 8 px clear of both value
 //! axes; no column value overlaps another column, another column value or the
-//! line; a left axis appears if and only if any column value is left out (M1);
-//! paired columns keep a pair gap of at most 2 px and group padding of at most
-//! 0.1 of the band step; no gridline strikes any written value; and a named
+//! line, or stands within 4 px of another on one line of type; a left axis
+//! appears if and only if any column value is left out (M1); paired columns
+//! keep a pair gap of at most 2 px and group padding of at most 0.1 of the
+//! band step; no gridline strikes any written value; and a named
 //! value is left out only beside another named or the last point. ADR-159's
 //! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
 //! its fallback, so it may write fewer line values, column values or
@@ -195,7 +196,8 @@ struct Tally {
     /// A horizontal gridline striking a written value, or gridline count not
     /// matching right-axis ticks.
     grid_strikes: usize,
-    /// Two column values overlap, or a column value touches another column.
+    /// Two column values overlap or stand within 4 px of each other on one
+    /// line of type, or a column value touches another column.
     column_faults: usize,
     /// Left axis missing when column values were dropped, or drawn needlessly
     /// when every column carries its value (M1).
@@ -354,6 +356,11 @@ fn judge(
             if hit(*a, *b, 0.25) {
                 t.column_faults += 1;
                 println!("COLUMN VALUES OVERLAP {tag}: {a:?} vs {b:?}");
+            } else if hit(*a, *b, -4.0 + 0.01) && a.1 < b.3 && b.1 < a.3 {
+                // Side by side on one line, nearer than the 4 px kept
+                // between two line values: "2" beside "2" reads as "22".
+                t.column_faults += 1;
+                println!("COLUMN VALUES SIDE BY SIDE {tag}: {a:?} vs {b:?}");
             }
         }
         let cx = f32::midpoint(a.0, a.2);
@@ -735,15 +742,15 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 // held to them (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 20_273;
-const SAMPLE_COLUMN_WRITTEN: usize = 11_854;
+const SAMPLE_WRITTEN: usize = 20_276;
+const SAMPLE_COLUMN_WRITTEN: usize = 11_708;
 const SAMPLE_NAMED_FLOAT: usize = 132;
-const SAMPLE_NAMED_MISSING: usize = 17;
+const SAMPLE_NAMED_MISSING: usize = 16;
 const SAMPLE_LAST_MISSING: usize = 80;
 const SAMPLE_FEWER: (usize, usize, usize) = (69, 64, 407);
-const ALL_WRITTEN: usize = 141_898;
-const ALL_COLUMN_WRITTEN: usize = 82_875;
+const ALL_WRITTEN: usize = 141_918;
+const ALL_COLUMN_WRITTEN: usize = 81_825;
 const ALL_NAMED_FLOAT: usize = 943;
-const ALL_NAMED_MISSING: usize = 95;
+const ALL_NAMED_MISSING: usize = 94;
 const ALL_LAST_MISSING: usize = 563;
 const ALL_FEWER: (usize, usize, usize) = (486, 454, 2_885);

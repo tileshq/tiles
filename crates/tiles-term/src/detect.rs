@@ -1021,6 +1021,11 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     // opened from iTerm2 keeps ITERM_SESSION_ID, and iTerm2 opened from
     // Ghostty keeps GHOSTTY_RESOURCES_DIR. kitty sets no TERM_PROGRAM and
     // keeps the one it was started with, so its own variable comes first.
+    // Those leftovers name a terminal only when TERM_PROGRAM names none, or
+    // names a multiplexer that set it in place of the terminal's: Zed opened
+    // from Ghostty keeps GHOSTTY_RESOURCES_DIR beside TERM_PROGRAM=zed, and
+    // is left unknown, to be drawn by what it answers.
+    let leftovers = matches!(program.as_str(), "" | "tmux" | "herdr");
     let found = if program == "rex" || term == "xterm-rex" {
         (Terminal::Rex, "TERM_PROGRAM=rex or TERM=xterm-rex")
     } else if has("KITTY_WINDOW_ID") || program == "kitty" || term == "xterm-kitty" {
@@ -1037,16 +1042,17 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
         (Terminal::Vscode, "TERM_PROGRAM=vscode")
     } else if program == "apple_terminal" {
         (Terminal::AppleTerminal, "TERM_PROGRAM=Apple_Terminal")
-    } else if has("GHOSTTY_RESOURCES_DIR") {
+    } else if leftovers && has("GHOSTTY_RESOURCES_DIR") {
         (Terminal::Ghostty, "GHOSTTY_RESOURCES_DIR")
-    } else if has("WARP_SESSION_ID")
-        || has("WARP_TERMINAL_SESSION_UUID")
-        || has("WARP_IS_LOCAL_SHELL_SESSION")
+    } else if leftovers
+        && (has("WARP_SESSION_ID")
+            || has("WARP_TERMINAL_SESSION_UUID")
+            || has("WARP_IS_LOCAL_SHELL_SESSION"))
     {
         (Terminal::Warp, "WARP_*")
-    } else if has("ITERM_SESSION_ID") {
+    } else if leftovers && has("ITERM_SESSION_ID") {
         (Terminal::Iterm2, "ITERM_SESSION_ID")
-    } else if has("WEZTERM_PANE") {
+    } else if leftovers && has("WEZTERM_PANE") {
         (Terminal::Wezterm, "WEZTERM_PANE")
     } else if has("WT_SESSION") {
         (Terminal::WindowsTerminal, "WT_SESSION")
@@ -2083,6 +2089,63 @@ mod tests {
             ("KITTY_WINDOW_ID", "1"),
         ];
         assert_eq!(terminal(&kitty_from_iterm2), Terminal::Kitty);
+    }
+
+    #[test]
+    fn a_leftover_variable_names_no_terminal_whose_term_program_tiles_does_not_know() {
+        // Zed opened from Ghostty, Hyper and Tabby from iTerm2: each sets a
+        // TERM_PROGRAM of its own and keeps the shell's leftover. It is left
+        // unknown, to be drawn by what it answers, not named by the leftover.
+        let ghostty = ("GHOSTTY_RESOURCES_DIR", "/g");
+        let iterm2 = ("ITERM_SESSION_ID", "w0t0p0:ABC");
+        let wezterm = ("WEZTERM_PANE", "0");
+        let warp = ("WARP_SESSION_ID", "w");
+        for (program, stray) in [
+            ("zed", ghostty),
+            ("Hyper", iterm2),
+            ("Tabby", iterm2),
+            ("zed", wezterm),
+            ("zed", warp),
+        ] {
+            let d = detect(
+                &env(&[("TERM_PROGRAM", program), ("TERM", "xterm-256color"), stray]),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer),
+                (Terminal::Unknown, None),
+                "TERM_PROGRAM={program}, {}: {}",
+                stray.0,
+                d.reason
+            );
+        }
+        // With no TERM_PROGRAM, or the one a multiplexer set in its panes,
+        // the leftover still names the terminal it came from.
+        let named = [
+            (ghostty, Terminal::Ghostty),
+            (iterm2, Terminal::Iterm2),
+            (wezterm, Terminal::Wezterm),
+            (warp, Terminal::Warp),
+        ];
+        for (stray, terminal) in named {
+            let alone = detect(&env(&[("TERM", "xterm-256color"), stray]), None).unwrap();
+            assert_eq!(alone.terminal, terminal, "{}: {}", stray.0, alone.reason);
+            let tmux = detect(&env(&[("TERM_PROGRAM", "tmux"), stray]), None).unwrap();
+            assert_eq!(
+                (tmux.terminal, tmux.multiplexer),
+                (terminal, Some(Multiplexer::Tmux)),
+                "tmux, {}: {}",
+                stray.0,
+                tmux.reason
+            );
+        }
+        let in_tmux = detect(&env(&[("TERM_PROGRAM", "tmux"), ghostty]), None).unwrap();
+        assert!(
+            in_tmux.reason.starts_with("GHOSTTY_RESOURCES_DIR"),
+            "{}",
+            in_tmux.reason
+        );
     }
 
     #[test]

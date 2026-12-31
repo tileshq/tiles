@@ -17,7 +17,8 @@ const PANEL_HEIGHT: f32 = 80.0;
 /// Narrowest panel worth drawing, which sets how many sit in a row.
 const MIN_PANEL_WIDTH: f32 = 150.0;
 
-/// Space between two panels across and down.
+/// Least space between two panels across, widened to the widest end value,
+/// and the space down.
 const GUTTER: (f32, f32) = (20.0, 14.0);
 
 /// Space under a panel's name.
@@ -85,9 +86,12 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
         .iter()
         .map(|v| c.width_of(&nf.format(*v), vs))
         .fold(0.0, f32::max);
+    // A blank at least as wide as the end values parts a panel's end value
+    // from the next panel's ticks, so the two never read as one row.
+    let gutter = GUTTER.0.max(value_w);
     let n = series.len().max(1);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A few panels.
-    let fit = ((c.width + GUTTER.0) / (MIN_PANEL_WIDTH + GUTTER.0))
+    let fit = ((c.width + gutter) / (MIN_PANEL_WIDTH + gutter))
         .floor()
         .max(1.0) as usize;
     // As many to a row as fit, then fewer while that adds no row, so four
@@ -97,7 +101,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
         cols -= 1;
     }
     let rows = n.div_ceil(cols);
-    let panel_w = (c.width - GUTTER.0 * f(cols - 1)) / f(cols);
+    let panel_w = (c.width - gutter * f(cols - 1)) / f(cols);
     // The name, then room for the top tick label's upper half.
     let name_h = (name_style.size + NAME_GAP + ls.size * 0.5).ceil();
     let below_h = c.t.marks.label_padding + ls.size + 4.0;
@@ -114,7 +118,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
     let mut plot = Rect::from_ltrb(f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for (si, name) in series.iter().enumerate() {
         let (col_i, row_i) = (si % cols, si / cols);
-        let px = c.left + (panel_w + GUTTER.0) * f(col_i);
+        let px = c.left + (panel_w + gutter) * f(col_i);
         let py = c.top + PAD + (panel_h + GUTTER.1) * f(row_i);
         let left = px + tick_w + c.t.marks.label_padding;
         let right = (px + panel_w - value_w - c.t.marks.row_value_offset).max(left + 1.0);
@@ -263,7 +267,10 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
                 .grow(Grow::Wipe),
             );
             let at = c.items.len();
-            let vc = if hl[si] || !any {
+            // The named panel's value takes its line's colour (K4).
+            let vc = if hl[si] {
+                (e, col)
+            } else if !any {
                 (Emphasis::Ink, c.pal.ink)
             } else {
                 muted

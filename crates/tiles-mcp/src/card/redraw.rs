@@ -158,6 +158,7 @@ fn draw_saved(
             split: 1,
             // The picture is drawn again, whatever block its text has.
             text: false,
+            companion: false,
         })
     };
     let look = match look {

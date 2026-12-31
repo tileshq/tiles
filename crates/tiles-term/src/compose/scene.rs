@@ -430,6 +430,8 @@ struct Still {
     rows: u16,
     /// When the hold ends, as the last held grid had it.
     until: Option<Duration>,
+    /// The screen row the last held grid showed the agent's box on.
+    shown: Option<u16>,
 }
 
 /// Whether the agent may be drawing its screen for the window's new size
@@ -890,6 +892,19 @@ struct Room {
     under: Option<(u16, u16, u64)>,
 }
 
+/// The agent's box a hold the clock ended showed higher than the agent has
+/// it: its rows stay where the hold showed it.
+#[derive(Debug)]
+struct Stays {
+    /// The screen row the hold showed the box's first row on, over `foot`.
+    pin: u16,
+    /// The box's first row on the agent's grid at the hold's end.
+    foot: u16,
+    /// The grid's rows then, and what the box's rows read.
+    rows: u16,
+    read: u64,
+}
+
 /// A card's entrance.
 #[derive(Debug)]
 struct Entering {
@@ -980,6 +995,8 @@ pub struct Scene {
     stood: Stand,
     tail: Option<Tail>,
     room: Option<Room>,
+    /// The agent's box a hold the clock ended showed higher.
+    stays: Option<Stays>,
     /// Cards whose block has not been seen.
     expected: VecDeque<CardId>,
     /// Whether a card's place is made when its tool returns (ADR-238).
@@ -1118,6 +1135,7 @@ impl Default for Scene {
             stood: Stand::default(),
             tail: None,
             room: None,
+            stays: None,
             expected: VecDeque::new(),
             ahead_on: false,
             dues: VecDeque::new(),
@@ -1860,6 +1878,7 @@ impl Scene {
         }
         let edge = usize::from(edge.min(grid.cols));
         let order = std::mem::take(&mut self.order);
+        let stays = self.stays.take();
         self.hidden = None;
         self.settles = false;
         self.standing = false;
@@ -1929,6 +1948,7 @@ impl Scene {
                 self.keys = None;
             }
             if let Some(shown) = self.hold((grid, look, edge), &g, now) {
+                self.held_box(grid, &g, edge, shown.grid.is_some());
                 return shown;
             }
             self.show_typed(look);
@@ -1954,7 +1974,81 @@ impl Scene {
             }
         }
         self.keep_room((grid, look, edge), now)
+            .or_else(|| self.keep_stays(stays, grid, edge, now))
             .unwrap_or_else(|| self.live(now))
+    }
+
+    /// Sets the screen row the held grid shows the agent's box on, where it
+    /// is laid out (`laid`), for the hold's end.
+    fn held_box(&mut self, grid: &Grid, g: &Growing, edge: usize, laid: bool) {
+        let shown = laid
+            .then(|| boxed(grid, g.to, edge))
+            .flatten()
+            .and_then(|foot| {
+                let at = self.order.iter().position(|r| *r == Some(foot))?;
+                u16::try_from(at).ok()
+            });
+        if let Some(still) = self.still.as_mut() {
+            still.shown = shown;
+        }
+    }
+
+    /// Keeps the agent's box on the row a hold the clock ended showed it on,
+    /// where the agent has it lower and the rows between them are blank.
+    fn stay(&mut self, shown: Option<u16>, grid: &Grid, from: u16, edge: usize) {
+        let Some(pin) = shown else {
+            return;
+        };
+        let Some(foot) = boxed(grid, from, edge) else {
+            return;
+        };
+        // Only the agent's own input box: any other last text on its screen
+        // shows where the agent has it once the screen is still.
+        let input = region::input(grid).is_some_and(|(top, end)| top <= foot && foot <= end);
+        if pin < foot && input {
+            self.stays = Some(Stays {
+                pin,
+                foot,
+                rows: grid.rows,
+                read: read_from(grid, foot, edge),
+            });
+        }
+    }
+
+    /// The agent's grid with the box a hold the clock ended showed higher
+    /// kept on that row ([`Stays`]): the blank rows over it taken out, and
+    /// the page at the screen's foot. `None` once the agent has moved its
+    /// box, changed the text in it, or written on those blank rows.
+    fn keep_stays(
+        &mut self,
+        kept: Option<Stays>,
+        grid: &Grid,
+        edge: usize,
+        now: Duration,
+    ) -> Option<Arranged> {
+        let stays = self.stays.take().or(kept)?;
+        if stays.rows != grid.rows
+            || boxed(grid, stays.foot, edge) != Some(stays.foot)
+            || read_from(grid, stays.foot, edge) != stays.read
+        {
+            return None;
+        }
+        if !(stays.pin..stays.foot).all(|y| blank(&grid.row(y)[..edge])) {
+            return None;
+        }
+        let mut order: Vec<From> = (0..stays.pin).map(From::Live).collect();
+        order.extend((stays.foot..grid.rows).map(From::Live));
+        order.extend((0..stays.foot - stays.pin).map(|_| From::Page));
+        let shown = build(grid, grid, &order, edge);
+        self.order = rows_of(&order);
+        self.before = Some(shown.clone());
+        self.keys = None;
+        self.stays = Some(stays);
+        Some(Arranged {
+            grid: Some(shown),
+            held: false,
+            next: self.step_due(now),
+        })
     }
 
     /// The pieces of `look` that are rows of the old screen left in its last
@@ -3507,6 +3601,7 @@ impl Scene {
                 fit: Fit::default(),
                 rows: 0,
                 until: None,
+                shown: None,
             });
         }
         if self.before.is_none() {
@@ -3533,15 +3628,27 @@ impl Scene {
         }
     }
 
-    /// The hold of `g` on a grid of `rows` is over: `over` its length, or the
-    /// person's key answered text under it ([`Scene::keyed`]). The
-    /// person's wheel in the agent's own view changes nothing of it: a block
-    /// scrolled in its hold is held, blank or revealed as one never scrolled,
-    /// its card whole and entering with its last row.
-    fn hold_over(&mut self, g: &Growing, rows: u16, over: bool, note: &'static str) {
+    /// The hold of `g` on `grid` is over: `over` its length, or the person's
+    /// key answered text under it ([`Scene::keyed`]), and `clock` when the
+    /// clock alone ended it. The person's wheel in the agent's own view
+    /// changes nothing of it: a block scrolled in its hold is held, blank or
+    /// revealed as one never scrolled, its card whole and entering with its
+    /// last row.
+    fn hold_over(
+        &mut self,
+        (grid, edge): (&Grid, usize),
+        g: &Growing,
+        (over, clock): (bool, bool),
+        note: &'static str,
+    ) {
         let Some(still) = self.still.take() else {
             return;
         };
+        // The box stays on the row the hold showed it on.
+        if clock {
+            self.stay(still.shown, grid, g.to, edge);
+        }
+        let rows = grid.rows;
         // Its place would be the conversation's whole view.
         let fills = still.fills(g, rows);
         if !over || g.id.is_empty() {
@@ -3679,7 +3786,7 @@ impl Scene {
                 (false, true) => "hold: stalled",
                 (false, false) => "hold: 4 s",
             };
-            self.hold_over(g, grid.rows, over, note);
+            self.hold_over((grid, edge), g, (over, over && !shrunk), note);
             return None;
         }
         // A space taken back is a full-screen agent's, as `OpenCode`'s view:
