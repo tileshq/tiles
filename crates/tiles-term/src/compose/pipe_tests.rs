@@ -177,6 +177,52 @@ fn a_resize_inside_an_open_update_waits_for_its_end() {
 }
 
 #[test]
+fn a_screen_written_past_its_last_column_is_not_drawn_until_every_row_is_written_again() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(120)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "old");
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    p.feed(
+        b"\x1b[1;1Hnew\x1b[K\x1b[2;1H\x1b[K\x1b[3;1H\x1b[K\
+          \x1b[4;1H\x1b[K\x1b[5;1H\x1b[K\x1b[6;1H\x1b[K",
+        ms(130),
+    );
+    assert!(p.due().is_some_and(|d| d <= ms(130)));
+    assert_ne!(p.frame(&mut None_, ms(130)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "new");
+}
+
+#[test]
+fn a_screen_written_past_its_last_column_is_drawn_after_a_second() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    assert_ne!(p.frame(&mut None_, ms(110) + SYNC_WAIT), b"");
+}
+
+#[test]
+fn a_resize_ends_a_screen_written_past_its_last_column() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(140)), b"");
+    p.resize(6, 20, ms(150));
+    assert_ne!(p.frame(&mut None_, ms(150)), b"");
+}
+
+#[test]
 fn a_resize_inside_an_update_left_open_is_drawn_after_a_second() {
     let mut p = pipe();
     p.feed(b"old", ms(0));
