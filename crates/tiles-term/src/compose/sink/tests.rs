@@ -1035,8 +1035,11 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     for at in [2, 3, 5, 6, 7] {
         assert!(gone.contains(&images[at]), "frame {} deleted", at + 1);
     }
+    // The lost reel holds nothing unplaced, so the copy frame 5 covers goes
+    // before the frame, as any covered copy does.
     let actions = keys(&end, "a");
-    assert_eq!(actions[0], "T", "the settled card sent again");
+    assert_eq!(actions[..2], ["d", "T"], "the settled card sent again");
+    assert_eq!(gone[0], new[0], "the moved frame 2 under frame 5");
     assert!(!actions.contains(&"p".to_string()));
     assert!(
         String::from_utf8(end)

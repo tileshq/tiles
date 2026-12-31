@@ -382,9 +382,10 @@ impl Precut {
         );
     }
 
-    /// Whether any reel still holds a picture sent ahead and not placed.
+    /// Whether any reel still holds a picture sent ahead and not placed: a
+    /// lost reel holds none, since it sends each again as it is placed.
     fn reel_waiting(&self) -> bool {
-        self.reels.values().any(Reel::waiting)
+        self.reels.values().any(|r| !r.lost && r.waiting())
     }
 
     /// Frees card `card`'s entrance frames not placed: those placed go
