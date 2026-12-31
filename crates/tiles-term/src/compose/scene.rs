@@ -1963,7 +1963,13 @@ impl Scene {
             .retain(|e| step_at(e.clock, now, e.times()).is_some());
         if grid.up > 0 {
             // The person reads above: nothing is typed in view, and the
-            // snapshot stays the live screen's.
+            // snapshot stays the live screen's. A hold a resize came in lets
+            // its snapshot go, to make it again from the agent's screen when
+            // the person is back.
+            if self.still.as_ref().is_some_and(|s| s.resized) {
+                self.before = None;
+                self.keys = None;
+            }
             self.locate(look);
             return self.live(now);
         }
