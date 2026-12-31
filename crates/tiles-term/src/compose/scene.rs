@@ -2725,13 +2725,7 @@ impl Scene {
         };
         let due = due.min(still.grew + MOST);
         self.settles = now < due;
-        if now >= due {
-            // The box stays on the row the hold showed it on.
-            let shown = still.shown;
-            self.stay(shown, grid, to, edge);
-            return None;
-        }
-        Some(Growing {
+        (now < due).then(|| Growing {
             id: b.id.clone(),
             typed: b.total,
             end: mark,
