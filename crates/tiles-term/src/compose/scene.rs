@@ -1602,12 +1602,6 @@ impl Scene {
                 Some(false) => continue,
                 None => {}
             }
-            // In reading order no place is made before a row of the block
-            // has been on the agent's screen.
-            if self.read_first && matches!(self.dues[i].2, Typed::Not) {
-                i += 1;
-                continue;
-            }
             // A row made ahead says nothing; the agent's say what they did.
             let made_said: Vec<Says>;
             let (on, on_read, on_look, on_said) = match (chain.last(), &made_look) {
@@ -1827,7 +1821,8 @@ impl Scene {
     /// `Some(true)`; gone for [`TURN_IDLE`] with nothing that holds the
     /// view off the conversation's end and could bring them back (`held`:
     /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
-    /// it is due no more, taken out, `Some(false)`.
+    /// it is due no more, taken out, `Some(false)`. In reading order a card
+    /// none of whose rows has been on the screen yet waits, `Some(true)`.
     fn off_with_its_rows(&mut self, i: usize, on: bool, held: bool, now: Duration) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
             (true, _) => Typed::On,
@@ -1835,6 +1830,11 @@ impl Scene {
             (false, typed) => typed,
         };
         self.dues[i].2 = typed;
+        // In reading order no place is made before a row of the block has
+        // been on the agent's screen (ADR-245).
+        if self.read_first && matches!(typed, Typed::Not) {
+            return Some(true);
+        }
         let Typed::Off(since) = typed else {
             return None;
         };
