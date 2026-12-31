@@ -151,33 +151,24 @@ mod tests {
     /// and where the card is, with no value and no file path.
     #[test]
     fn a_chart_on_the_text_route_is_one_line_with_no_values_and_no_path() {
-        let rows = block(
-            &[line(
-                "Signups dipped in W3",
-                "in the Tiles window beside this terminal",
-            )],
-            100,
+        let text = [line(
+            "Signups dipped in W3",
+            "in the Tiles window beside this terminal",
+        )];
+        assert_eq!(
+            block(&text, 100),
+            ["▍ Signups dipped in W3 · in the Tiles window beside this terminal"]
         );
-        assert_eq!(rows.len(), 1, "{rows:?}");
-        assert!(rows[0].starts_with("▍ Signups dipped in W3"), "{rows:?}");
-        for row in &rows {
-            for drawn in ["signups: ", "more", "PNG", "/", ".png"] {
-                assert!(!row.contains(drawn), "{drawn:?} in {rows:?}");
-            }
-        }
-        let narrow = block(
-            &[line(
-                "Signups dipped in W3",
-                "in the Tiles window beside this terminal",
-            )],
-            20,
+        assert_eq!(
+            block(&text, 20),
+            [
+                "▍ Signups dipped in",
+                "    W3 · in the",
+                "    Tiles window",
+                "    beside this",
+                "    terminal"
+            ]
         );
-        assert!(narrow.iter().all(|r| r.chars().count() <= 20), "{narrow:?}");
-        for row in &narrow {
-            for drawn in ["/", "PNG"] {
-                assert!(!row.contains(drawn), "{drawn:?} in {narrow:?}");
-            }
-        }
     }
 
     #[test]

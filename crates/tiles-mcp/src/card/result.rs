@@ -433,18 +433,10 @@ fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> Str
     if draw == Draw::Block {
         let rows = card.block.1;
         let lines = block_lines(card, &|k| std::env::var(k).ok());
-        // A card drawn as text is one line wide enough for most terminals
-        // (ADR-244), so its block is often a single line.
-        let put = if rows == 1 {
-            "Put the 1 line of this block in your reply exactly as written".to_string()
-        } else {
-            format!(
-                "Put all {rows} lines of this block in your reply exactly as written and in order"
-            )
-        };
         format!(
-            " {put}, inside the ```tiles code fence shown, fence lines included; the terminal \
-             draws the chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
+            " Put all {rows} lines of this block in your reply exactly as written and in order, \
+             inside the ```tiles code fence shown, fence lines included; the terminal draws the \
+             chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
             lines.join("\n")
         )
     } else if draw == Draw::Text && companion {

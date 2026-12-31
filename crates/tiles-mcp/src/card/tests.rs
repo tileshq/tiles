@@ -994,16 +994,6 @@ fn a_text_card_beside_the_window_names_the_window() {
         card.block,
         (u16::try_from(line.chars().count()).unwrap(), 1)
     );
-    // The model copies its one line, told so in the singular.
-    let told = text_result(&card, Draw::Block, &[]);
-    assert!(
-        told.contains(
-            "Put the 1 line of this block in your reply exactly as written, inside the ```tiles \
-             code fence shown, fence lines included;"
-        ),
-        "{told}"
-    );
-    assert!(!told.contains("Put all 1 lines"), "{told}");
 }
 
 /// Outside a text session a card's text is the same one line, with no
