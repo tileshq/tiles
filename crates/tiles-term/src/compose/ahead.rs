@@ -374,7 +374,7 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
 /// after a newline, and `y`'s plain anchor where there is none.
 fn end_anchor(grid: &Grid, y: u16, edge: u16, top: u16) -> Anchor {
     let base = anchor_of(grid, y, edge);
-    if row_text(grid, y, edge).trim() != "┃" {
+    if base.1 != "┃" {
         return base;
     }
     let Some(side) = grid
