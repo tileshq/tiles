@@ -61,12 +61,14 @@ VOID tries: none
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 46.419 s
 rec.log present, 381057 bytes, starts 'TILESLOG 1'
+15:03:20Z block starts at 1798729400.788807 (waited 0 s)
 15:03:21Z still R419-h1-3-held-100 (window 56)
+15:03:21Z held-100 still at +1.036193 rows 3
+15:03:22Z narrow to 80 at +1.347193 rows 3
+15:03:22Z narrow to 80 placed at +1.675193 (+.328 after the ask)
 15:03:23Z burst R419-h1-4: 15 stills, window 56
 15:03:24Z still R419-h1-5-held-80b (window 56)
-15:10:27Z still R419-h10-3-held-100 (window 182)
-15:10:29Z burst R419-h10-4: 15 stills, window 182
-15:10:29Z still R419-h10-5-held-80b (window 182)
+15:03:24Z held-80b still at +3.254193 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -115,9 +117,14 @@ R419-h1: hits 15 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.863 s
 rec.log present, 379424 bytes, starts 'TILESLOG 1'
+15:04:19Z block starts at 1798729459.0318148 (waited 0 s)
 15:04:20Z still R419-h2-3-held-100 (window 70)
+15:04:20Z held-100 still at +1.0041852 rows 2
+15:04:20Z narrow to 80 at +1.3191852 rows 3
+15:04:20Z narrow to 80 placed at +1.6001852 (+.281 after the ask)
 15:04:22Z burst R419-h2-4: 15 stills, window 70
 15:04:22Z still R419-h2-5-held-80b (window 70)
+15:04:22Z held-80b still at +3.2081852 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -166,9 +173,14 @@ R419-h2: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 46.344 s
 rec.log present, 380283 bytes, starts 'TILESLOG 1'
+15:05:05Z block starts at 1798729505.402581 (waited 0 s)
 15:05:06Z still R419-h3-3-held-100 (window 84)
+15:05:06Z held-100 still at +1.028419 rows 3
+15:05:06Z narrow to 80 at +1.349419 rows 3
+15:05:07Z narrow to 80 placed at +1.674419 (+.325 after the ask)
 15:05:08Z burst R419-h3-4: 15 stills, window 84
 15:05:08Z still R419-h3-5-held-80b (window 84)
+15:05:08Z held-80b still at +3.227419 rows 7
 3-held-100: HIT (b) Title header row shows twice
   top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
 4-b01: HIT (b) Title header row shows twice
@@ -217,9 +229,14 @@ R419-h3: hits 17 (3-held-100…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.934 s
 rec.log present, 378887 bytes, starts 'TILESLOG 1'
+15:05:51Z block starts at 1798729551.2663 (waited 0 s)
 15:05:52Z still R419-h4-3-held-100 (window 98)
+15:05:52Z held-100 still at +1.0627 rows 3
+15:05:52Z narrow to 80 at +1.3787 rows 3
+15:05:52Z narrow to 80 placed at +1.6637 (+.285 after the ask)
 15:05:54Z burst R419-h4-4: 15 stills, window 98
 15:05:54Z still R419-h4-5-held-80b (window 98)
+15:05:54Z held-80b still at +3.2187 rows 7
 3-held-100: HIT (b) Title header row shows twice
   top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
 4-b01: HIT (b) Title header row shows twice
@@ -268,9 +285,14 @@ R419-h4: hits 17 (3-held-100…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.888 s
 rec.log present, 379242 bytes, starts 'TILESLOG 1'
+15:06:37Z block starts at 1798729597.166083 (waited 0 s)
 15:06:38Z still R419-h5-3-held-100 (window 112)
+15:06:38Z held-100 still at +1.073917 rows 3
+15:06:38Z narrow to 80 at +1.387917 rows 3
+15:06:38Z narrow to 80 placed at +1.675917 (+.288 after the ask)
 15:06:40Z burst R419-h5-4: 15 stills, window 112
 15:06:40Z still R419-h5-5-held-80b (window 112)
+15:06:40Z held-80b still at +3.233917 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -319,9 +341,14 @@ R419-h5: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.999 s
 rec.log present, 381482 bytes, starts 'TILESLOG 1'
+15:07:23Z block starts at 1798729643.1648839 (waited 0 s)
 15:07:24Z still R419-h6-3-held-100 (window 126)
+15:07:24Z held-100 still at +1.0761161 rows 3
+15:07:24Z narrow to 80 at +1.3911161 rows 3
+15:07:24Z narrow to 80 placed at +1.6731161 (+.282 after the ask)
 15:07:26Z burst R419-h6-4: 15 stills, window 126
 15:07:26Z still R419-h6-5-held-80b (window 126)
+15:07:26Z held-80b still at +3.2851161 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -370,9 +397,14 @@ R419-h6: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.878 s
 rec.log present, 376032 bytes, starts 'TILESLOG 1'
+15:08:09Z block starts at 1798729689.079475 (waited 0 s)
 15:08:10Z still R419-h7-3-held-100 (window 140)
+15:08:10Z held-100 still at +1.017525 rows 3
+15:08:10Z narrow to 80 at +1.337525 rows 3
+15:08:10Z narrow to 80 placed at +1.634525 (+.297 after the ask)
 15:08:12Z burst R419-h7-4: 15 stills, window 140
 15:08:12Z still R419-h7-5-held-80b (window 140)
+15:08:12Z held-80b still at +3.205525 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -421,9 +453,14 @@ R419-h7: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.888 s
 rec.log present, 378249 bytes, starts 'TILESLOG 1'
+15:08:54Z block starts at 1798729734.966878 (waited 0 s)
 15:08:55Z still R419-h8-3-held-100 (window 154)
+15:08:55Z held-100 still at +.985122 rows 2
+15:08:56Z narrow to 80 at +1.302122 rows 3
+15:08:56Z narrow to 80 placed at +1.583122 (+.281 after the ask)
 15:08:58Z burst R419-h8-4: 15 stills, window 154
 15:08:58Z still R419-h8-5-held-80b (window 154)
+15:08:58Z held-80b still at +3.152122 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -472,9 +509,14 @@ R419-h8: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.899 s
 rec.log present, 379909 bytes, starts 'TILESLOG 1'
+15:09:40Z block starts at 1798729780.90851 (waited 0 s)
 15:09:41Z still R419-h9-3-held-100 (window 168)
+15:09:41Z held-100 still at +1.02249 rows 3
+15:09:42Z narrow to 80 at +1.33649 rows 3
+15:09:42Z narrow to 80 placed at +1.65249 (+.316 after the ask)
 15:09:44Z burst R419-h9-4: 15 stills, window 168
 15:09:44Z still R419-h9-5-held-80b (window 168)
+15:09:44Z held-80b still at +3.26349 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: HIT (b) Title header row shows twice
@@ -523,9 +565,14 @@ R419-h9: hits 16 (4-b01…5-held-80b)
 counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.775 s
 rec.log present, 379509 bytes, starts 'TILESLOG 1'
+15:10:26Z block starts at 1798729826.767325 (waited 0 s)
 15:10:27Z still R419-h10-3-held-100 (window 182)
+15:10:27Z held-100 still at +.987675 rows 2
+15:10:28Z narrow to 80 at +1.306675 rows 3
+15:10:28Z narrow to 80 placed at +1.604675 (+.298 after the ask)
 15:10:29Z burst R419-h10-4: 15 stills, window 182
 15:10:29Z still R419-h10-5-held-80b (window 182)
+15:10:29Z held-80b still at +3.163675 rows 7
 3-held-100: HIT (b) Title header row shows twice
   top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
 4-b01: HIT (b) Title header row shows twice
@@ -574,9 +621,14 @@ R419-h10: hits 17 (3-held-100…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.888 s
 rec.log present, 377831 bytes, starts 'TILESLOG 1'
+15:11:22Z block starts at 1798729882.85535 (waited 0 s)
 15:11:23Z still R419-m1-3-held-100 (window 196)
+15:11:23Z held-100 still at +1.02765 rows 3
+15:11:24Z narrow to 80 at +1.34465 rows 3
+15:11:24Z narrow to 80 placed at +1.66265 (+.318 after the ask)
 15:11:26Z burst R419-m1-4: 15 stills, window 196
 15:11:26Z still R419-m1-5-held-80b (window 196)
+15:11:26Z held-80b still at +3.26665 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: clean
@@ -625,9 +677,14 @@ R419-m1: hits 14 (4-b03…5-held-80b)
 counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
 wall 45.853 s
 rec.log present, 385934 bytes, starts 'TILESLOG 1'
+15:12:08Z block starts at 1798729928.685813 (waited 0 s)
 15:12:09Z still R419-m2-3-held-100 (window 210)
+15:12:09Z held-100 still at +1.037187 rows 3
+15:12:10Z narrow to 80 at +1.352187 rows 3
+15:12:10Z narrow to 80 placed at +1.674187 (+.322 after the ask)
 15:12:11Z burst R419-m2-4: 15 stills, window 210
 15:12:11Z still R419-m2-5-held-80b (window 210)
+15:12:11Z held-80b still at +3.243187 rows 7
 3-held-100: clean
   top three: Title | Dips are worth a look as well... | fading, but a drop...
 4-b01: clean
@@ -671,44 +728,6 @@ trace:
     27351.5 hold: resized
     36555.1 70b685 whole: its block is on screen with its card
 R419-m2: hits 14 (4-b03…5-held-80b)
-
-narrow/placed/burst log lines (from log.txt):
-15:03:22Z narrow to 80 at +1.347193 rows 3
-15:03:22Z narrow to 80 placed at +1.675193 (+.328 after the ask)
-15:03:23Z burst R419-h1-4: 15 stills, window 56
-15:04:20Z narrow to 80 at +1.3191852 rows 3
-15:04:20Z narrow to 80 placed at +1.6001852 (+.281 after the ask)
-15:04:22Z burst R419-h2-4: 15 stills, window 70
-15:05:06Z narrow to 80 at +1.349419 rows 3
-15:05:07Z narrow to 80 placed at +1.674419 (+.325 after the ask)
-15:05:08Z burst R419-h3-4: 15 stills, window 84
-15:05:52Z narrow to 80 at +1.3787 rows 3
-15:05:52Z narrow to 80 placed at +1.6637 (+.285 after the ask)
-15:05:54Z burst R419-h4-4: 15 stills, window 98
-15:06:38Z narrow to 80 at +1.387917 rows 3
-15:06:38Z narrow to 80 placed at +1.675917 (+.288 after the ask)
-15:06:40Z burst R419-h5-4: 15 stills, window 112
-15:07:24Z narrow to 80 at +1.3911161 rows 3
-15:07:24Z narrow to 80 placed at +1.6731161 (+.282 after the ask)
-15:07:26Z burst R419-h6-4: 15 stills, window 126
-15:08:10Z narrow to 80 at +1.337525 rows 3
-15:08:10Z narrow to 80 placed at +1.634525 (+.297 after the ask)
-15:08:12Z burst R419-h7-4: 15 stills, window 140
-15:08:56Z narrow to 80 at +1.302122 rows 3
-15:08:56Z narrow to 80 placed at +1.583122 (+.281 after the ask)
-15:08:58Z burst R419-h8-4: 15 stills, window 154
-15:09:42Z narrow to 80 at +1.33649 rows 3
-15:09:42Z narrow to 80 placed at +1.65249 (+.316 after the ask)
-15:09:44Z burst R419-h9-4: 15 stills, window 168
-15:10:28Z narrow to 80 at +1.306675 rows 3
-15:10:28Z narrow to 80 placed at +1.604675 (+.298 after the ask)
-15:10:29Z burst R419-h10-4: 15 stills, window 182
-15:11:24Z narrow to 80 at +1.34465 rows 3
-15:11:24Z narrow to 80 placed at +1.66265 (+.318 after the ask)
-15:11:26Z burst R419-m1-4: 15 stills, window 196
-15:12:10Z narrow to 80 at +1.352187 rows 3
-15:12:10Z narrow to 80 placed at +1.674187 (+.322 after the ask)
-15:12:11Z burst R419-m2-4: 15 stills, window 210
 
 head hits: 10 of 10
 main hits: 2 of 2
