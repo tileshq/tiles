@@ -16,8 +16,9 @@ refusal, when the run is still its open pull request's newest run at that
 pull request's head (as scripts/ci-macos-rerun.py tells a run at its head),
 and the newest commit status with the context `mac-verdict` on the run's own
 head commit is `success`, was not set by a workflow, was set no earlier than
-the run was created, and its description reads `<machine> arm64 batch <id>`. A macOS job that ran and failed, or was cancelled any other way,
-never passes this way, and a run of any other event never reads the status.
+the run was created, and its description reads `<machine> arm64 batch <id>`.
+A macOS job that ran and failed, or was cancelled any other way, never
+passes this way, and a run of any other event never reads the status.
 
 Anything it cannot read, an API error or a list that lacks this job, fails
 the check: a required check that cannot see the jobs does not pass them.
