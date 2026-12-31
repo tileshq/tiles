@@ -92,6 +92,18 @@ fn an_update_left_open_is_composed_after_a_second() {
     assert_eq!(p.due(), Some(ms(12).min(FLOOR)));
 }
 
+/// Whether any row of the agent's last whole screen shows `text`: a screen
+/// fed with it on its last row shows it, and one without it does not.
+#[test]
+fn shows_finds_text_on_a_row_of_the_last_screen() {
+    for (line, shows) in [("esc again to interrupt", true), ("esc interrupt", false)] {
+        let mut p = Pipe::new((6, 60), Facts::default(), Box::new(Precut::new(0)), None);
+        p.feed(format!("\x1b[6;1H{line}").as_bytes(), ms(0));
+        p.frame(&mut None_, ms(0));
+        assert_eq!(p.shows("esc again to interrupt"), shows, "{line:?}");
+    }
+}
+
 /// The frame's text, a line a row.
 fn text_of(f: &Frame) -> Vec<String> {
     (0..f.rows)

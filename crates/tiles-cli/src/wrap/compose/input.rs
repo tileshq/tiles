@@ -22,8 +22,9 @@ const BUFFER: usize = 4096;
 const PASTE_END: &[u8] = b"\x1b[201~";
 /// The modes that report the mouse.
 const TRACKING: [u16; 4] = [9, 1000, 1002, 1003];
-/// How long `OpenCode` waits for the second Escape that stops it.
-const AGAIN: Duration = Duration::from_secs(5);
+/// What `OpenCode`'s footer reads while one Escape is counted toward its
+/// interrupt.
+const INTERRUPT_HINT: &str = "esc again to interrupt";
 
 /// Who hears the mouse, and how its reports are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -161,17 +162,16 @@ pub struct Input {
     /// What the person sent for the agent that waits for a frame kept back,
     /// one that shows the lines a settle held ([`Pipe::withholds`]).
     waiting: Vec<u8>,
-    /// The agent stops at a second Escape only, within [`AGAIN`] of the
-    /// first (`OpenCode`'s "esc again to interrupt"), and its scroll keys
-    /// move its own view, as its wheel does; and when the last Escape that
-    /// did not stop it came.
+    /// The agent stops at an Escape only when its screen asks for another,
+    /// as `OpenCode`'s "esc again to interrupt" does, and its scroll keys
+    /// move its own view, as its wheel does.
     twice: bool,
-    armed: Option<Duration>,
 }
 
 impl Input {
-    /// The input for an agent that a first Escape does not stop: it waits
-    /// for a second, as `OpenCode`, whose scroll keys are told as its wheel.
+    /// The input for an agent that stops at an Escape only when its screen
+    /// asks for another, as `OpenCode`, whose scroll keys are told as its
+    /// wheel.
     #[must_use]
     pub fn twice() -> Self {
         Self {
@@ -180,24 +180,19 @@ impl Input {
         }
     }
 
-    /// Whether `stop`, pressed at `now`, is told as a stop: Ctrl-C is, and
-    /// Escape, but for an agent that waits for a second ([`Input::twice`]),
-    /// where only one within [`AGAIN`] of the last that was not told is. A
-    /// stop the agent never takes would cut a card while its rows still
-    /// come. Every Escape counts, though the agent counts none that closes
-    /// its autocomplete or a dialog, or comes at an idle prompt: after one,
-    /// the person's first Escape to stop it is told, and the card is cut.
-    fn stops(&mut self, stop: Stop, now: Duration) -> bool {
-        if !self.twice || stop == Stop::CtrlC {
+    /// Whether `stop` is told as a stop: every stop of another agent; of
+    /// one that stops at an Escape only when its screen shows the hint
+    /// ([`Input::twice`]), an Escape only when `again` says its screen shows
+    /// "esc again to interrupt", and never Ctrl-C. A stop the agent never
+    /// takes would cut a card while its rows still come. The screen shows
+    /// that hint only for an Escape the agent counts, so one that closes a
+    /// list or a dialog, or comes at an idle prompt, is not told, nor is
+    /// Ctrl-C, which clears its prompt or quits it.
+    fn stops(&self, stop: Stop, again: bool) -> bool {
+        if !self.twice {
             return true;
         }
-        match self.armed.take() {
-            Some(first) if now < first + AGAIN => true,
-            _ => {
-                self.armed = Some(now);
-                false
-            }
-        }
+        stop == Stop::Esc && again
     }
 
     /// When the loop must come back though nothing is typed, with
@@ -252,7 +247,8 @@ impl Input {
                 Act::Scroll(lines) => pipe.scroll(lines),
                 Act::Live => pipe.typed(),
                 Act::Interrupt(stop) => {
-                    if self.stops(stop, now) {
+                    let again = self.twice && stop == Stop::Esc && pipe.shows(INTERRUPT_HINT);
+                    if self.stops(stop, again) {
                         pipe.scene.interrupt(now);
                     }
                 }
@@ -932,29 +928,22 @@ mod tests {
         }
     }
 
-    /// `OpenCode`'s first Escape shows "esc again to interrupt" and goes on:
-    /// only a second within 5 s stops it, so only that one is told, and a
-    /// card whose rows still come is not cut. Tiles tells Ctrl-C as a stop
-    /// at once for every agent, `OpenCode` included; a known gap, as
-    /// `OpenCode`'s Ctrl-C that only clears its prompt is told as a stop too.
+    /// Every stop is told for another agent, whatever its screen; for
+    /// `OpenCode`, an Escape only when its screen shows "esc again to
+    /// interrupt", and never Ctrl-C.
     #[test]
-    fn opencodes_first_escape_is_no_stop_and_a_second_within_5_s_is() {
-        let s = Duration::from_secs;
-        let mut once = Input::default();
-        assert!(once.stops(Stop::Esc, s(10)));
-        assert!(once.stops(Stop::Esc, s(11)));
-        assert!(once.stops(Stop::CtrlC, s(12)));
-        let mut twice = Input::twice();
-        assert!(!twice.stops(Stop::Esc, s(10)), "the first");
-        assert!(twice.stops(Stop::Esc, s(14)), "a second within 5 s");
-        assert!(!twice.stops(Stop::Esc, s(20)), "a first again");
-        assert!(
-            !twice.stops(Stop::Esc, s(25)),
-            "5 s after it, a first again"
-        );
-        assert!(twice.stops(Stop::Esc, s(25) + Duration::from_millis(300)));
-        assert!(twice.stops(Stop::CtrlC, s(40)), "Ctrl-C");
-        assert!(!twice.stops(Stop::Esc, s(41)), "Ctrl-C is no first Escape");
+    fn opencodes_escape_is_a_stop_only_when_its_screen_asks_for_again_and_its_ctrl_c_never() {
+        for again in [true, false] {
+            let once = Input::default();
+            assert!(once.stops(Stop::Esc, again), "another agent's Escape");
+            assert!(once.stops(Stop::CtrlC, again), "another agent's Ctrl-C");
+            let twice = Input::twice();
+            assert_eq!(twice.stops(Stop::Esc, again), again, "OpenCode's Escape");
+            assert!(
+                !twice.stops(Stop::CtrlC, again),
+                "OpenCode's Ctrl-C, hint {again}"
+            );
+        }
     }
 
     /// `OpenCode` moves its own view at Page Up, Page Down, Home, End,
@@ -1117,6 +1106,89 @@ mod tests {
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
             assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+        }
+    }
+
+    /// An Escape that `OpenCode` does not count (one that closed its list)
+    /// and one at a press with no "esc again to interrupt" on screen leave
+    /// the card whole; only an Escape with that hint on screen cuts it at
+    /// its typed rows.
+    #[test]
+    fn an_escape_opencode_does_not_count_does_not_make_the_next_one_cut_its_early_card() {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        const AGAIN_LINE: &str = "  esc again to interrupt";
+        const THINKING: &str = "  thinking";
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+        pipe.scene.early(When::Always);
+        let mut input = Input::twice();
+        let mut now = Duration::ZERO;
+        for k in 1..=10 {
+            now += Duration::from_millis(45);
+            rows(&mut pipe, k, "", now);
+        }
+        assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        for k in 11..=13 {
+            now += Duration::from_millis(45);
+            assert_eq!(rows(&mut pipe, k, "", now), Some(22), "row {k}");
+        }
+        now += Duration::from_secs(1);
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(
+            rows(&mut pipe, 13, THINKING, now),
+            Some(22),
+            "the Escape OpenCode does not count leaves the card whole"
+        );
+        now += Duration::from_millis(45);
+        assert_eq!(rows(&mut pipe, 14, AGAIN_LINE, now), Some(22), "row 14");
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(
+            rows(&mut pipe, 14, AGAIN_LINE, now),
+            Some(14),
+            "the Escape OpenCode stops at cuts it"
+        );
+    }
+
+    /// `OpenCode`'s Ctrl-C clears its prompt or quits it and stops no turn,
+    /// so it reaches the agent and cuts no card; another agent's cuts at
+    /// once.
+    #[test]
+    fn opencodes_ctrl_c_does_not_cut_its_early_card() {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        const THINKING: &str = "  thinking";
+        for twice in [true, false] {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.early(When::Always);
+            let mut input = if twice {
+                Input::twice()
+            } else {
+                Input::default()
+            };
+            let mut now = Duration::ZERO;
+            for k in 1..=10 {
+                now += Duration::from_millis(45);
+                rows(&mut pipe, k, "", now);
+            }
+            assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
+            assert_eq!(input.take(b"\x03", &mut pipe, now), b"\x03");
+            now += Duration::from_millis(45);
+            let cut = rows(&mut pipe, 10, THINKING, now);
+            if !twice {
+                assert_eq!(cut, Some(10), "another agent's Ctrl-C cuts at once");
+                continue;
+            }
+            assert_eq!(cut, Some(22), "OpenCode's Ctrl-C cuts no card");
+            for k in 11..=12 {
+                now += Duration::from_millis(45);
+                assert_eq!(rows(&mut pipe, k, THINKING, now), Some(22), "row {k}");
+            }
         }
     }
 

@@ -545,6 +545,15 @@ impl Pipe {
         self.router.ledger.owns_mouse()
     }
 
+    /// Whether any row of the agent's last whole screen shows `text`.
+    #[must_use]
+    pub fn shows(&self, text: &str) -> bool {
+        (0..self.body.grid.rows).any(|y| {
+            let row: String = self.body.grid.chars(y).into_iter().collect();
+            row.contains(text)
+        })
+    }
+
     /// The bytes that take the mouse for Tiles' own scroll, or give it
     /// back, when that has changed.
     pub fn mouse(&mut self) -> Vec<u8> {
