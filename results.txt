@@ -1,0 +1,72 @@
+GROK-B66R T500 results
+VM: VM-A
+Job: T500R, #500 Arabic-label chart in Apple Terminal
+Binary: 500 at 9bb03a27c2fafa9a8c8b488e3897abc086a318e8, sha256 62d3a124b6c49d643380d4f2670b56e3a35f86f1c3cd76d16e89e1bc7c1b9e26
+PR head now 9bb03a27c2fafa9a8c8b488e3897abc086a318e8
+Every result line is at 9bb03a27, PR head now 9bb03a27.
+Terminal: 2.15
+OpenCode: opencode v2.6.7
+Model: scripted, slowmodel pace 0.05
+Intent: arlabels.json sha256 d359411fb34b32bc39c2e8bbc8955c9f778755d82f61a8e97bb96899e2cd1a8a
+Grok weekly % : 58.3% (not readable live)
+
+Pre-job
+prompts_now T500R-start: dialogs none
+T500R-start shows Tips and the Dock Tile notification. No dialog.
+Terminal was not running. open started pid 28151.
+
+Step 1 doctor, once
+T500R-1-doctor title 140×40
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+check exit 0
+Doctor window closed with exit and Cmd+W. Terminal process left running.
+
+Step 3, prompt chart arlabels please
+size.txt: 140 40
+doctor: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+model pid 28399, model answers before open and before the prompt
+session 18996b1364da6138 on the text route, 40 rows by 140 columns
+trace:
+  16140.0 d3439e whole: its block is on screen with its card
+  window: opened with d3439e
+card d3439e text: ▍ Sales by city · in the Tiles window beside this terminal
+card cols 53 rows 23 block [58,1]
+
+T500R-4-arabic
+Card row, exactly one:
+▍ Sales by city · in the Tiles window beside this terminal
+No ? in that row. No value row under it.
+The next line under the card is the scripted reply:
+Signups more than doubled from 120 in W1 to 260 in W6. The dips in W3 and W5 did not break
+the climb.
+The Tiles window beside Terminal shows three bars with Arabic city names:
+الرياض 150
+دبي 180
+القاهرة 120
+The prose above the card is the scripted chart text about weekly signups. That text is not a value row of the card.
+
+Screen copy
+First copy was 6106 bytes and held leftover clipboard text from an earlier B66 Terminal session, not this run. Clipboard was then cleared.
+Copy after clear: 0 bytes. After 2 s, copy once more: 0 bytes.
+The still is the evidence for the card row.
+
+Close
+The first /exit did not land after the copy chords. One click on the Terminal title bar, then /exit. status: tiles run exit 0
+Tiles window closed with the session. Terminal window closed with exit and Cmd+W.
+Model pid 28399 stopped. Terminal pid 28151 left running until the batch end.
+
+Verdict: T500R PASS
+The card is exactly one row, ▍ Sales by city · in the Tiles window beside this terminal, with no ? and no value row under it. The trace has whole: and window: opened with d3439e. The Tiles window shows the three bars with Arabic city names. The scripted reply follows under the card row.
+Exit 0 is not a pass.
+
+Timings
+T500R start 2026-12-31T09:00:13Z
+prompt typed 2026-12-31T09:01:03Z
+whole seen after 2 s
+still T500R-4-arabic 2026-12-31T09:01:10Z
+T500R end 2026-12-31T09:02:47Z
+T500R job wall 154 s
+P7 files 6 lines 30
+P7 remain files 0 lines 0
+guard: nothing dropped

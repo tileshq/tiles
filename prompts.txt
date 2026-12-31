@@ -1,0 +1,33 @@
+== prompts_now 09:00:13Z (T500R-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+prompts_now T500R-start: dialogs none
+== prompts_now 09:00:46Z (T500R-ar-start)
+dialogs: none
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+prompts_now T500R-ar-start: dialogs none
+== prompts_now 09:02:28Z (T500R-after-exit)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+389 pid 191 layer 2147483630 Window Server: StatusIndicator
+388 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+385 pid 28526 layer 0 osascript: Sales by city
+383 pid 28151 layer 0 Terminal: lume — OC | Title — tiles ◂ T500R-ar.command — 140×40
+prompts_now T500R-after-exit: dialogs none

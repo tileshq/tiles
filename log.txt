@@ -1,0 +1,88 @@
+09:00:13Z T500R start
+09:00:13Z Grok weekly % : 58.3% (not readable live)
+09:00:13Z whole-screen still T500R-start
+09:00:13Z Terminal version 2.15
+09:00:18Z terminal newpid '28151'
+09:00:18Z Terminal was not running; new pid 28151
+09:00:21Z whole-screen still T500R-1-doctor
+09:00:21Z doctor lines:
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+  pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+09:00:21Z size window check later
+09:00:21Z frontpid 28151
+09:00:24Z doctor window closed
+09:00:46Z T500R arlabels start
+09:00:46Z model pid 28399
+09:00:46Z model answers
+09:00:51Z terminal newpid after ar open ''
+09:01:03Z frontpid 28151 terminal 28151
+140
+40
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+09:01:03Z model answers
+09:01:03Z typing chart arlabels please at 1798707663.591
+09:01:05Z whole seen after 2s
+  16140.0 d3439e whole: its block is on screen with its card
+window: opened with d3439e
+09:01:10Z whole-screen still T500R-4-arabic
+09:01:12Z screen copy bytes 6106
+09:01:12Z grep card lines
+51:     ▍ Weekly signups · in the Tiles window beside this terminal                                    • tiles                     Connected   
+52-                                                                                                                                            
+53-     The bar chart is drawn as a column card. W2 has the tallest bar.                                                                       
+54-                                                                                                                                            
+09:01:12Z question mark count 0
+2:/Users/lume/b66/T500-oc.command ; exit;
+3:lume@Grok-Build ~ % /Users/lume/b66/T500-oc.command ; exit;
+51:     ▍ Weekly signups · in the Tiles window beside this terminal                                    • tiles                     Connected   
+79:  /Users/lume/b66/ws/T500-oc                            32.2K (12%) · 98% cache  ctrl+p commands    /Users/lume/b66/ws/T500-oc              
+09:01:12Z trace window lines
+window: opened with d3439e
+09:01:41Z window list before recopy
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+385 pid 28526 layer 0 osascript: Sales by city
+383 pid 28151 layer 0 Terminal: lume — OC | Title — tiles ◂ T500R-ar.command — 140×40
+09:01:41Z frontpid 28151
+09:01:41Z terminal front geom 69, 79, 1017, 649
+09:01:46Z frontpid before recopy 28151
+09:01:47Z recopy bytes 0
+09:01:47Z question mark count 0
+09:01:55Z frontpid before second recopy 28151
+09:01:56Z second recopy bytes 0
+09:02:01Z closing T500R ar window
+09:02:01Z frontpid 28151
+09:02:22Z after close frontpid 28151
+383 pid 28151 layer 0 Terminal: lume — OC | Title — tiles ◂ T500R-ar.command — 140×40
+09:02:23Z stopped model 28399
+09:02:28Z whole-screen still T500R-4-after-exit-try
+09:02:28Z frontpid 28151
+3 pid 191 layer 2147483630 Window Server: Cursor
+389 pid 191 layer 2147483630 Window Server: StatusIndicator
+388 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+385 pid 28526 layer 0 osascript: Sales by city
+383 pid 28151 layer 0 Terminal: lume — OC | Title — tiles ◂ T500R-ar.command — 140×40
+09:02:39Z frontpid after title click 28151
+09:02:42Z whole-screen still T500R-4-after-exit2
+tiles run exit 0
+09:02:42Z status wait done
+09:02:44Z frontpid 28151
+383 pid 28151 layer 0 Terminal: lume — T500R-ar.command — bash --noprofile --norc -i — 140×40
+09:02:47Z after window close
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock

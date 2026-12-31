@@ -1,0 +1,1 @@
+{"call":{"data":{"rows":[{"city":"القاهرة","sales":120},{"city":"دبي","sales":180},{"city":"الرياض","sales":150}]},"fields":{"x":"city","y":"sales"},"form":"bar","subtitle":"Weekly sales, made-up example data","title":"Sales by city","v":1},"fetched":[null],"labels":[null],"look":{"beside":true,"cell_px":[7.0,15.0],"scale":1.0,"term_cols":98,"term_rows":null},"omni":[false]}
