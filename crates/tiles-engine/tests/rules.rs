@@ -7389,7 +7389,7 @@ fn m13_a_one_row_lollipop_draws_the_average_the_intent_sends() {
 /// The numbers under the plot, left to right, with `k` and `M` read out.
 fn value_ticks(s: &Scene) -> Vec<f64> {
     s.part(Part::AxisLabel)
-        .filter(|t| t.bounds().bottom > s.plot.bottom)
+        .filter(|t| t.bounds().bottom > s.plot.bottom && t.bounds().left >= s.plot.left - 0.5)
         .filter_map(|t| {
             let text = t.text()?.replace(',', "");
             let (digits, times) = match text.chars().last()? {
@@ -18119,6 +18119,140 @@ fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
     }
 }
 
+/// The top and bottom horizontal gridlines of a scene's y axis.
+fn gridline_ends(s: &Scene) -> (f32, f32) {
+    let ys: Vec<f32> = s
+        .part(Part::Grid)
+        .filter_map(|i| match &i.shape {
+            Shape::Line { points, .. }
+                if points.len() == 2 && (points[0].1 - points[1].1).abs() < 0.01 =>
+            {
+                Some(points[0].1)
+            }
+            _ => None,
+        })
+        .collect();
+    let top = ys.iter().copied().fold(f32::INFINITY, f32::min);
+    let bottom = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        top.is_finite() && bottom.is_finite() && bottom > top,
+        "a value axis draws a top and a bottom gridline: {ys:?}"
+    );
+    (top, bottom)
+}
+
+/// The points a mark item draws at.
+fn mark_points(item: &Item) -> Vec<(f32, f32)> {
+    match &item.shape {
+        Shape::Line { points, .. } | Shape::Area { points, .. } => points.clone(),
+        Shape::Path { ops } => ops
+            .iter()
+            .filter_map(|op| match op {
+                PathOp::Move(x, y) | PathOp::Line(x, y) | PathOp::Cubic(_, _, (x, y)) => {
+                    Some((*x, *y))
+                }
+                _ => None,
+            })
+            .collect(),
+        Shape::Circle { cx, cy, .. } => vec![(*cx, *cy)],
+        _ => Vec::new(),
+    }
+}
+
+/// Every point of every mark lies between the top and bottom gridlines,
+/// inclusive, with half a pixel of slack.
+fn assert_marks_between_gridlines(label: &str, s: &Scene) {
+    let (top, bottom) = gridline_ends(s);
+    for item in s.part(Part::Mark) {
+        for (x, y) in mark_points(item) {
+            assert!(
+                y >= top - 0.5 && y <= bottom + 0.5,
+                "{label}: mark point ({x}, {y}) lies outside the gridlines {top} to {bottom}"
+            );
+        }
+    }
+}
+
+/// The band-line cases whose value axis must hold every mark: the fixture,
+/// its worst cases, and the fixture without a target with values from 0 to
+/// 87.
+#[allow(clippy::cast_precision_loss)] // A few dozen rows.
+fn band_line_value_cases() -> Vec<(&'static str, serde_json::Value)> {
+    let mut rising = fixture("band-line");
+    rising.as_object_mut().unwrap().remove("target");
+    let rows = rising["data"]["rows"].as_array_mut().unwrap();
+    let last = (rows.len() - 1) as f64;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let t = i as f64 / last;
+        row["p5"] = 0.0.into();
+        row["p25"] = (87.0 * 0.25 * t).into();
+        row["p50"] = (87.0 * 0.5 * t).into();
+        row["p75"] = (87.0 * 0.75 * t).into();
+        row["p95"] = (87.0 * t).into();
+    }
+    vec![
+        ("band-line", fixture("band-line")),
+        ("band-line-worst", worst_case("band-line-worst")),
+        ("band-line-one-row", worst_case("band-line-one-row")),
+        ("band-line-0-to-87", rising),
+    ]
+}
+
+/// M16: a band line's value axis is rounded to the ticks it draws, so its
+/// lowest and highest tick stand at or beyond its bands, and every mark at
+/// every width from the narrowest card sits between its top and bottom
+/// gridlines.
+#[test]
+fn m16_a_band_lines_marks_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    for (name, v) in band_line_value_cases() {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in (280..=1280).step_by(8).map(|w: u16| f32::from(w)) {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(s) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &s);
+        }
+    }
+}
+
+/// M16: the same holds at every asked height from 120 px under the natural
+/// height to 120 px over it, in 4 px steps.
+#[test]
+fn m16_a_band_lines_marks_stay_between_gridlines_at_asked_heights() {
+    let e = engine();
+    for (name, v) in band_line_value_cases() {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(natural) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &natural);
+            for delta in (-120_i16..=120).step_by(4) {
+                let h = natural.height + f32::from(delta);
+                let align = tiles_engine::Align {
+                    height: Some(h),
+                    ..tiles_engine::Align::default()
+                };
+                if let Ok(s) = e.scene_aligned(&intent, &opts, align) {
+                    assert_marks_between_gridlines(
+                        &format!("{name} at {width} px, height {h} px"),
+                        &s,
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The target rule (ADR-165): a muted dashed rule at the target's value
 /// across the plot, its label and value written in the measure's unit
 /// right of the plot, broken around any value written over it, and the
@@ -20056,6 +20190,50 @@ fn m29_a_quarter_name_gives_way_to_any_point_drawn_over_it() {
                 .any(|i| i.text().is_some_and(|t| quarter_text(t, name))),
             "M29: the unchanged fixture keeps its quarter name {name:?} at 640 px"
         );
+    }
+}
+
+/// M29: a scatter's value axis is rounded to the ticks it draws, so no
+/// point stands above the top gridline or below the bottom one, at its
+/// natural height and at every asked height from 120 px under that to 120 px
+/// over it in 4 px steps.
+#[test]
+fn m29_a_scatters_points_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    for (name, v) in [
+        ("scatter", fixture("scatter")),
+        ("scatter-bubble", fixture("scatter-bubble")),
+        ("scatter-worst", worst_case("scatter-worst")),
+        ("scatter-one-row", worst_case("scatter-one-row")),
+        ("scatter-bubble-worst", worst_case("scatter-bubble-worst")),
+    ] {
+        if v.get("scale").and_then(serde_json::Value::as_str) == Some("log") {
+            continue;
+        }
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let natural = e
+                .scene(&intent, &opts)
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &natural);
+            for delta in (-120_i16..=120).step_by(4) {
+                let h = natural.height + f32::from(delta);
+                let align = tiles_engine::Align {
+                    height: Some(h),
+                    ..tiles_engine::Align::default()
+                };
+                if let Ok(s) = e.scene_aligned(&intent, &opts, align) {
+                    assert_marks_between_gridlines(
+                        &format!("{name} at {width} px, height {h} px"),
+                        &s,
+                    );
+                }
+            }
+        }
     }
 }
 

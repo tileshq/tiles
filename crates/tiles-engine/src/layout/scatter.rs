@@ -125,24 +125,24 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         )
     };
     let ((x0, x1), (y0, y1)) = (fold(&xv), fold(&yv));
+    let h = c.plot_height(c.t.marks.plot_height);
+    let count = (h / c.t.marks.tick_spacing).ceil();
     // Pad each domain so no point sits on the plot's edge, beside the axis
     // labels, without inventing a negative range for non-negative data.
-    let padded = |lo: f64, hi: f64| {
+    let padded = |lo: f64, hi: f64, count: f64| {
         let span = if hi > lo { hi - lo } else { lo.abs().max(1.0) };
         let (plo, phi) = (lo - span * 0.06, hi + span * 0.06);
-        nice(if lo >= 0.0 { plo.max(0.0) } else { plo }, phi, 10.0)
+        nice(if lo >= 0.0 { plo.max(0.0) } else { plo }, phi, count)
     };
-    let (xlo, xhi) = padded(x0, x1);
+    let (xlo, xhi) = padded(x0, x1, 10.0);
     // A log scale holds each value between powers of ten, so it needs no
     // padding: the rules keep every value above zero (ADR-164).
     let log = c.intent.scale == Some(Scale::Log);
     let (ylo, yhi) = if log {
         log_domain(y0, y1)
     } else {
-        padded(y0, y1)
+        padded(y0, y1, f64::from(count))
     };
-    let h = c.plot_height(c.t.marks.plot_height);
-    let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = if log {
         c.log_tick_label_width(ylo, yhi, h)
     } else {
@@ -172,7 +172,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     if log {
         c.log_y_axis(&y, left, right);
     } else {
-        c.y_axis(&y, None, left, right);
+        c.y_axis(&y, Some(count), left, right);
     }
     let xcount = ((right - left) / 80.0).ceil();
     let xt = ticks(xlo, xhi, f64::from(xcount));
