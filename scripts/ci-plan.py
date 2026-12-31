@@ -87,23 +87,15 @@ MACOS_WORDS = (b"macos", b"darwin", b"apple", b"target_os", b"target_vendor", b"
 # verify/formal/pipe/check.sh, which runs TLC on Pipe.tla with the folder's
 # configs and fetches the pinned tla2tools.jar through scripts/fetch-tla2tools.sh.
 # ci.yml defines the job and pins its runner, and this script decides whether
-# it runs, so a change to either runs it too. The Rust the model mirrors, the
-# files its README and Pipe.tla name, is an input as well: TLC does not read
-# it, but a change there can leave the model behind the code, and the run on
-# that pull request is where its author is asked to look.
+# it runs, so a change to either runs it too. TLC compiles and reads no Rust,
+# so the code the model describes is not an input: a change there cannot
+# change the verdict.
 FRAME_MODEL_DIRS = ("verify/formal/pipe/",)
 FRAME_MODEL_FILES = frozenset(
     {
         "scripts/fetch-tla2tools.sh",
         ".github/workflows/ci.yml",
         "scripts/ci-plan.py",
-        # The wrapper's loop, the pipe and the scene, and the test of the
-        # code against the model's CardStays.
-        "crates/tiles-cli/src/wrap/compose/mod.rs",
-        "crates/tiles-cli/src/wrap/compose/input.rs",
-        "crates/tiles-term/src/compose/pipe.rs",
-        "crates/tiles-term/src/compose/scene.rs",
-        "crates/tiles-term/tests/compose_card_stays.rs",
     }
 )
 

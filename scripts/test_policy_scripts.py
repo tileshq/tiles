@@ -4716,8 +4716,7 @@ class CiPlan(unittest.TestCase):
 
     # Every input of the frame model, one path in each place: the model, its
     # configs, its runner script and its notes, the pinned TLC fetcher, the
-    # workflow that defines the job, the plan that skips it, and the Rust the
-    # model mirrors.
+    # workflow that defines the job and the plan that skips it.
     FRAME_MODEL_INPUTS = (
         "verify/formal/pipe/Pipe.tla",
         "verify/formal/pipe/CI_two.cfg",
@@ -4728,15 +4727,15 @@ class CiPlan(unittest.TestCase):
         "scripts/fetch-tla2tools.sh",
         ".github/workflows/ci.yml",
         "scripts/ci-plan.py",
+    )
+    # Files TLC never reads: the Rust the model describes among them, the
+    # compose code beside it and its unit tests, and everything else.
+    NOT_FRAME_MODEL_INPUTS = (
         "crates/tiles-cli/src/wrap/compose/mod.rs",
         "crates/tiles-cli/src/wrap/compose/input.rs",
         "crates/tiles-term/src/compose/pipe.rs",
         "crates/tiles-term/src/compose/scene.rs",
         "crates/tiles-term/tests/compose_card_stays.rs",
-    )
-    # Files the model neither reads nor mirrors: compose code beside the
-    # files it names, their unit tests among them, and everything else.
-    NOT_FRAME_MODEL_INPUTS = (
         "crates/tiles-term/src/compose/ahead.rs",
         "crates/tiles-term/src/compose/scene_tests.rs",
         "crates/tiles-term/src/compose/pipe_tests.rs",
@@ -4808,24 +4807,6 @@ class CiPlan(unittest.TestCase):
                 self.assertTrue(ci_plan.reaches_frame_model(path))
                 self.assertTrue((HERE.parent / path).is_file(), path)
 
-    def test_the_frame_models_inputs_cover_the_rust_it_mirrors(self):
-        # Every Rust file the model's README or Pipe.tla names by its path, and
-        # every file named bare in Pipe.tla's comments, resolves to an input.
-        folder = HERE.parent / "verify/formal/pipe"
-        named = set()
-        for doc in ("README.md", "Pipe.tla"):
-            named |= set(re.findall(r"crates/[\w/-]+\.rs", (folder / doc).read_text()))
-        self.assertIn("crates/tiles-term/src/compose/scene.rs", named)
-        for path in sorted(named):
-            with self.subTest(path):
-                self.assertTrue(ci_plan.reaches_frame_model(path))
-                self.assertTrue((HERE.parent / path).is_file(), path)
-        mirrored = {path for path in ci_plan.FRAME_MODEL_FILES if path.endswith(".rs")}
-        self.assertEqual(mirrored, named)
-        for bare in set(re.findall(r"(?<![\w/])(\w+\.rs)\b", (folder / "Pipe.tla").read_text())):
-            with self.subTest(bare=bare):
-                self.assertTrue(any(path.endswith("/" + bare) for path in mirrored), bare)
-
     def test_writes_the_frame_models_skip(self):
         line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n"})
         self.assertIn("skip-deep=false\n", outputs)
@@ -4834,8 +4815,7 @@ class CiPlan(unittest.TestCase):
         self.assertIn("skip-frame-model=false\n", outputs)
         self.assertIn("The frame model runs: verify/formal/pipe/Pipe.tla is one of its inputs.", line)
         line, outputs = self.run_plan({"crates/tiles-term/src/compose/scene.rs": "fn f() {}\n"})
-        self.assertIn("skip-frame-model=false\n", outputs)
-        self.assertIn("The frame model runs: crates/tiles-term/src/compose/scene.rs is one of its inputs.", line)
+        self.assertIn("skip-frame-model=true\n", outputs)
         # Deleting a config is a change to the model's inputs too.
         line, outputs = self.run_plan({"verify/formal/pipe/CI_two.cfg": None}, main={"verify/formal/pipe/CI_two.cfg": "CONSTANTS\n"})
         self.assertIn("skip-frame-model=false\n", outputs)
