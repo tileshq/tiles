@@ -963,9 +963,11 @@ fn place_column_values(
             if !clear_cols {
                 return false;
             }
+            // Side by side, two values keep the gap two line values keep:
+            // nearer, "2" beside "2" reads as "22".
             placed_boxes.iter().all(|o| {
-                bx.right + LINE_LABEL_CLEAR <= o.left
-                    || bx.left >= o.right + LINE_LABEL_CLEAR
+                bx.right + LINE_LABEL_GAP <= o.left
+                    || bx.left >= o.right + LINE_LABEL_GAP
                     || bx.bottom + LINE_LABEL_CLEAR <= o.top
                     || bx.top >= o.bottom + LINE_LABEL_CLEAR
             })

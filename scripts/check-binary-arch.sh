@@ -2,9 +2,11 @@
 # Fails unless a release `tiles` binary is built for the one architecture its
 # target names (ADR-183): `lipo -info` must call it a thin binary of that
 # architecture and `file` a 64-bit Mach-O executable of it. The release
-# cross-builds aarch64-apple-darwin on an Intel runner, where a build that
-# quietly took the runner's own target would otherwise ship an x86_64 binary
-# as the Apple Silicon one.
+# builds each target natively (ADR-243), so a build that quietly took the
+# runner's own target is caught here rather than shipped; a cross-build, such
+# as aarch64-apple-darwin on an Intel runner, needs this check most, and only
+# a nightly dispatched with arm64_on_intel takes one (ADR-243, amended
+# 2026-12-31).
 #
 #   sh scripts/check-binary-arch.sh <binary> <target>
 set -eu

@@ -102,7 +102,9 @@ impl Splitter {
                 if run > 0 {
                     self.keep_run(&bytes[i..i + run], MAX_CSI);
                     i += run;
-                    continue;
+                    if i == bytes.len() {
+                        break;
+                    }
                 }
             }
             self.step(bytes[i], sink);

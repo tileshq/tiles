@@ -3662,28 +3662,39 @@ impl Ctx<'_> {
     /// with the decimals it was sent with (ADR-165). Like the end names, it
     /// keeps within half the label share of the width, its value whole
     /// where it fits: the label is cut first, then left out, when the value
-    /// alone may take the whole share as one name on a bar chart does, and
-    /// the whole text is cut only when the value does not fit even that.
+    /// alone may take the whole share as one name on a bar chart does. A
+    /// value too long even for that takes the headline's compact figures,
+    /// three and then two, as a named heatmap value too long for its cell
+    /// does, so the number stays and the label gives way first; only a
+    /// value that does not fit even then is cut.
     fn target_text(&self, nf: &NumberFormat) -> Option<String> {
         let t = self.intent.target.as_ref()?;
-        let label = t.label.as_deref().unwrap_or(TARGET_LABEL);
-        let value = nf.exact_for(t.value).format(t.value);
+        let label: Vec<char> = t.label.as_deref().unwrap_or(TARGET_LABEL).chars().collect();
         let style = self.label_style();
         let max = self.width * LABEL_SHARE / 2.0;
-        let room = max - self.width_of(&format!(" {value}"), style);
-        let cut = self.fit_end(&label.chars().collect::<Vec<_>>(), style, room);
-        let shown = format!("{cut} {value}");
-        Some(if cut != "…" && self.width_of(&shown, style) <= max {
-            shown
-        } else if self.width_of(&value, style) <= self.width * LABEL_SHARE {
-            value
-        } else {
-            self.fit_end(
-                &format!("{label} {value}").chars().collect::<Vec<_>>(),
-                style,
-                max,
-            )
-        })
+        let compact = NumberFormat::for_headline(&[t.value]).with_unit(self.intent.unit);
+        let values = [
+            nf.exact_for(t.value).format(t.value),
+            compact.format(t.value),
+            compact.shorter().format(t.value),
+        ];
+        for value in &values {
+            let room = max - self.width_of(&format!(" {value}"), style);
+            let cut = self.fit_end(&label, style, room);
+            let shown = format!("{cut} {value}");
+            if cut != "…" && self.width_of(&shown, style) <= max {
+                return Some(shown);
+            }
+            if self.width_of(value, style) <= self.width * LABEL_SHARE {
+                return Some(value.clone());
+            }
+        }
+        let [.., shortest] = &values;
+        Some(self.fit_end(
+            &shortest.chars().collect::<Vec<_>>(),
+            style,
+            self.width * LABEL_SHARE,
+        ))
     }
 
     /// The room a target's text takes right of the plot, its gap included.

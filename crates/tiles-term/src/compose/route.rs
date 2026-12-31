@@ -20,8 +20,8 @@ pub enum Sink {
     Precut,
     /// Sixel.
     Sixel,
-    /// No picture: each card's title, values and saved picture's path,
-    /// a line a row, drawn in the cells its picture would take.
+    /// No picture: each card as text in its block's place, one line of its
+    /// title and where it is (ADR-244).
     Text,
 }
 

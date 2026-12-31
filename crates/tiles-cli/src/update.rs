@@ -122,6 +122,9 @@ pub const CURL: &str = "/usr/bin/curl";
 pub const RELEASES_HOST: &str = "https://github.com";
 /// The longest `curl` may take to connect, as [`tiles_net::CONNECT_TIMEOUT`].
 const CONNECT_SECS: &str = "10";
+/// Most requests [`latest_by_page`] makes: one, and one more for each
+/// renamed repository's redirect to its new `<releases>/latest`.
+const MAX_HOPS: u32 = 5;
 
 /// A download slower than [`SLOW_BYTES`] a second for [`SLOW_SECS`] stops,
 /// so a stalled transfer never holds `tiles update` for good.
@@ -243,6 +246,12 @@ pub fn nightly_refused(installed: Installed, repo: &str, tag: Option<Version>) -
 /// Why `TILES_ARCHIVE` is refused where Tiles ships no release build: only
 /// cargo's `tiles` gets that far there ([`target_for`]).
 const NO_ARCHIVE: &str = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+
+/// What, set for `tiles update` run from cargo's `tiles`, installs the
+/// release build where `install.sh` puts it, in place of a cargo build: the
+/// first step from cargo's `tiles` to the release build, before the `cargo
+/// uninstall` that takes cargo's away ([`with_cargo`], [`archive_by_cargo`]).
+const TO_RELEASE: &str = "TILES_BIN_DIR=~/.local/bin";
 
 /// The release build for this Mac.
 ///
@@ -935,14 +944,26 @@ impl Curl {
     }
 }
 
-/// Fetches `url` with `curl`, [`Context::curl`]: into `to`, or, with `to`
-/// `None`, only to learn where its redirects end. Returns where they end.
-/// HTTPS only, redirects included, unless `host`, [`Context::host`], is a
-/// test's `http://`; failing on an HTTP error rather than saving its page,
-/// as `scripts/install.sh` does; no file larger than a release file.
+/// Fetches `url` with `curl`, [`Context::curl`], following its redirects,
+/// into `to`; or, with `to` `None`, asks it once, following no redirect,
+/// even with a `~/.curlrc` that says to (`location`), and downloading no
+/// page, only to learn where it redirects, and returns
+/// that, empty when it does not. HTTPS only, redirects included, unless
+/// `host`, [`Context::host`], is a test's `http://`; failing on an HTTP
+/// error rather than saving its page, as `scripts/install.sh` does; no
+/// file larger than a release file. A `~/.curlrc` is read, so a proxy or a
+/// certificate a network needs is used, but its `insecure` and `include`
+/// are not: the certificate is always checked, and no header is written
+/// into the file.
 fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
     let mut cmd = Command::new(curl);
-    cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS])
+    cmd.args(["--no-insecure", "--no-include"]);
+    if to.is_some() {
+        cmd.arg("-fsSL");
+    } else {
+        cmd.args(["-fsS", "--no-location"]);
+    }
+    cmd.args(["--connect-timeout", CONNECT_SECS])
         .args([
             "--speed-limit",
             SLOW_BYTES,
@@ -954,7 +975,12 @@ fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String,
     if host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
     }
-    cmd.args(["-w", "%{http_code} %{url_effective}", "-o"])
+    let landed = if to.is_some() {
+        "%{http_code} %{url_effective}"
+    } else {
+        "%{http_code} %{redirect_url}"
+    };
+    cmd.args(["-w", landed, "-o"])
         .arg(to.unwrap_or(Path::new("/dev/null")));
     let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
         Curl::Failed(format!(
@@ -997,11 +1023,32 @@ fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String,
 
 /// The latest release of `repo` by its public page on `host`, read with
 /// `curl`, as `scripts/install.sh` reads it: `<releases>/latest` redirects
-/// to `<releases>/tag/<tag>`.
+/// to `<releases>/tag/<tag>`, and the tag is read from that redirect, with
+/// no request for the tag's page. A renamed repository's
+/// `<releases>/latest` first redirects to its new one, which is asked in
+/// turn, [`MAX_HOPS`] times at most.
 fn latest_by_page(curl_at: &Path, host: &str, repo: &str) -> Result<Version, String> {
-    let url = format!("{host}/{repo}/releases/latest");
-    let landed = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
-    let tag = landed.trim().rsplit('/').next().unwrap_or_default();
+    let mut url = format!("{host}/{repo}/releases/latest");
+    let mut hops = 0;
+    let landed = loop {
+        let to = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
+        let to = to.trim();
+        if to.is_empty() {
+            break url;
+        }
+        if !to.ends_with("/releases/latest") {
+            break to.to_string();
+        }
+        hops += 1;
+        if hops == MAX_HOPS {
+            return Err(format!(
+                "{} did not redirect to a release tag in {MAX_HOPS} requests",
+                sanitize::line(&format!("{host}/{repo}/releases/latest"), 300)
+            ));
+        }
+        url = to.to_string();
+    };
+    let tag = landed.rsplit('/').next().unwrap_or_default();
     Version::parse(tag)
         .filter(|_| tag.starts_with('v'))
         .ok_or_else(|| {
@@ -1202,6 +1249,7 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         Path::new(PACKAGE_BIN),
         cargo_home(cx.env).as_deref(),
     );
+    let cargos = cargo_route(cx, installed, &source, args, current, &repo)?;
     if args.check {
         return Ok(vec![check_line(
             current,
@@ -1222,13 +1270,17 @@ fn update_stable(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             args.tag.is_none() && !matches!(source, Source::ByHand(_)),
         )]);
     }
-    let cargos = cx
-        .running
-        .as_deref()
-        .filter(|_| installed == Installed::Cargo)
-        .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
     if let Some((running, root)) = cargos {
-        return with_cargo(cx.cargo.as_deref(), running, &root, new, cx.target);
+        let install_sh = in_release_bin(&root, cx.env).then_some(repo.as_str());
+        return with_cargo(
+            cx.cargo.as_deref(),
+            running,
+            &root,
+            new,
+            current,
+            cx.target,
+            install_sh,
+        );
     }
     install(cx, &source, &repo, current, new)
 }
@@ -1317,23 +1369,51 @@ fn install(
 /// `fish_add_path` for fish; else a line
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
-/// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
+/// exists, else `~/.bash_profile`, and for zsh the `.zshrc` in `zdotdir`,
+/// the `ZDOTDIR` tiles setup writes to, else `~/.zshrc`; `None` for any
 /// other shell, whose startup file is not known.
-pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
+pub(crate) fn path_hint(
+    login: &str,
+    home: Option<&Path>,
+    zdotdir: Option<&Path>,
+    dir: &str,
+) -> Option<String> {
     if login.ends_with("/fish") {
         return Some(format!("fish_add_path '{dir}'"));
     }
     let rc = if login.ends_with("/bash") {
-        [".bash_profile", ".bash_login", ".profile"]
+        let rc = [".bash_profile", ".bash_login", ".profile"]
             .into_iter()
             .find(|f| home.is_some_and(|h| h.join(f).exists()))
-            .unwrap_or(".bash_profile")
+            .unwrap_or(".bash_profile");
+        format!("~/{rc}")
     } else if login.ends_with("/zsh") {
-        ".zshrc"
+        zdotdir.map_or_else(
+            || "~/.zshrc".into(),
+            |z| shell_file(&z.join(".zshrc"), home),
+        )
     } else {
         return None;
     };
-    Some(format!("echo 'export PATH=\"{dir}:$PATH\"' >> ~/{rc}"))
+    Some(format!("echo 'export PATH=\"{dir}:$PATH\"' >> {rc}"))
+}
+
+/// `file` as a shell word: `~/` and the rest when it is in `home`, single
+/// quoted when it holds a character the shell would read otherwise.
+fn shell_file(file: &Path, home: Option<&Path>) -> String {
+    let word = |s: &str| {
+        if s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+,:@%".contains(c))
+        {
+            s.to_string()
+        } else {
+            format!("'{}'", s.replace('\'', "'\\''"))
+        }
+    };
+    match home.and_then(|h| file.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", word(&rest.display().to_string())),
+        None => word(&file.display().to_string()),
+    }
 }
 
 /// The lines after an update: the old and new versions, where the
@@ -1352,10 +1432,14 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool)
         let home = (cx.env)("HOME")
             .filter(|h| !h.is_empty())
             .map(PathBuf::from);
+        let zdotdir = (cx.env)("ZDOTDIR")
+            .filter(|z| !z.is_empty())
+            .map(|z| PathBuf::from(sanitize::line(&z, 200)));
         out.push(
             match path_hint(
                 &(cx.env)("SHELL").unwrap_or_default(),
                 home.as_deref(),
+                zdotdir.as_deref().or(home.as_deref()),
                 &shown(dir),
             ) {
                 Some(how) => format!("add {} to PATH, for example: {how}", shown(dir)),
@@ -1648,6 +1732,32 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     }
 }
 
+/// Whether `tiles update` reads the latest release before it runs anything
+/// on the package and Homebrew paths: not when a tag or a download by hand,
+/// `TILES_ARCHIVE` or `TILES_SUMS`, names a release, as the update in place
+/// reads none then (ADR-186).
+fn reads_latest(args: &Args, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    args.tag.is_none() && matches!(by_hand(env), Ok(None))
+}
+
+/// `tiles update` for the macOS package's `tiles`, at `current`, which the
+/// next package replaces: `why`, [`elsewhere`]'s line, unless `latest()`,
+/// the latest release, is `current`, when there is nothing to do.
+///
+/// # Errors
+///
+/// `why`, unless this `tiles` already is the latest release.
+fn by_package(
+    why: String,
+    latest: &dyn Fn() -> Option<Version>,
+    current: &str,
+) -> Result<Vec<String>, String> {
+    match latest() {
+        Some(v) if Version::parse(current) == Some(v) => Ok(vec![already(v, true)]),
+        _ => Err(why),
+    }
+}
+
 /// `tiles update` for `running`, a `tiles` cargo installed in `root`:
 /// `cargo`, the one on `PATH`, builds release `new` over it in this
 /// terminal ([`cargo_install`]), and nothing else is written.
@@ -1657,21 +1767,44 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
 /// When there is no `cargo`, it cannot start or it fails, so nothing else
 /// was changed, or `running` does not then report `new`; the line names
 /// cargo's command and, where there is a release build for this machine
-/// (`target` is not empty), how to switch to it.
+/// (`target` is not empty), how to switch to it: release `new` installed
+/// in place, with `--allow-older` when it is older than `current`, then
+/// cargo's copy uninstalled; or, with `install_sh`, the releases
+/// repository, for a `root` whose `bin` is the folder the release build
+/// goes to ([`in_release_bin`]), cargo's copy uninstalled first, then
+/// release `new` installed by that release's `install.sh`.
 fn with_cargo(
     cargo: Option<&Path>,
     running: &Path,
     root: &Path,
     new: Version,
+    current: Option<Version>,
     target: &str,
+    install_sh: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
+    // The release build goes in first, from this tiles, so a tiles is left
+    // once cargo uninstall has taken cargo's away.
     let next = if target.is_empty() {
         format!("Run {install} to update it")
-    } else {
+    } else if let Some(repo) = install_sh {
+        // Cargo's tiles is the file the release build goes to, so the
+        // release build put there first would go with cargo's: cargo's
+        // goes first, and install.sh, which needs no tiles, puts it back.
         format!(
-            "Run {install} to update it, or {}, then tiles update, to switch to the release build",
+            "Run {install} to update it, or {}, then {}, to switch to the release build",
+            cargo_uninstall(root),
+            release_install_sh(repo, new, &format!("sh -s v{new}"))
+        )
+    } else {
+        let older = if current.is_some_and(|c| new < c) {
+            " --allow-older"
+        } else {
+            ""
+        };
+        format!(
+            "Run {install} to update it, or {TO_RELEASE} tiles update v{new}{older}, then {}, to switch to the release build",
             cargo_uninstall(root)
         )
     };
@@ -1713,6 +1846,100 @@ fn with_cargo(
         "tiles at {} is version {new}",
         shown(running)
     )])
+}
+
+/// The running `tiles` and cargo's root for it when cargo installed it:
+/// `tiles update` then rebuilds it with cargo ([`with_cargo`]).
+///
+/// # Errors
+///
+/// With a release archive downloaded by hand that `args` would install
+/// over `current`, newer for `--check`, which a cargo build would pass
+/// over ([`archive_by_cargo`]). Any other archive goes on to the usual
+/// line; where there is no release build, [`NO_ARCHIVE`] refuses it.
+fn cargo_route<'a>(
+    cx: &'a Context<'_>,
+    installed: Installed,
+    source: &Source<'_>,
+    args: &Args,
+    current: Option<Version>,
+    repo: &str,
+) -> Result<Option<(&'a Path, PathBuf)>, String> {
+    let cargos = cx
+        .running
+        .as_deref()
+        .filter(|_| installed == Installed::Cargo)
+        .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
+    if let (Some((running, root)), Source::ByHand(hand)) = (&cargos, source)
+        && let Ok(v) = version_of_archive(&hand.archive, cx.target)
+        && args.tag.is_none_or(|t| t == v)
+        && if args.check {
+            current.is_none_or(|c| v > c)
+        } else {
+            worth_installing(current, v, args.allow_older) == Ok(true)
+        }
+    {
+        let install_sh = in_release_bin(root, cx.env).then_some((repo, hand, v));
+        return Err(archive_by_cargo(running, root, install_sh));
+    }
+    Ok(cargos)
+}
+
+/// Why `tiles update` from `running`, a `tiles` cargo installed in `root`
+/// on a machine with a release build, refuses `TILES_ARCHIVE`: it rebuilds
+/// with cargo. The line names both ways on: without the archive, cargo;
+/// with [`TO_RELEASE`] too, the archive installed in place, then cargo's
+/// copy uninstalled; or, with `install_sh`, the releases repository, the
+/// archive and its release, for a `root` whose `bin` is the folder the
+/// release build goes to ([`in_release_bin`]), cargo's copy uninstalled
+/// first, then the archive installed by that release's `install.sh`.
+fn archive_by_cargo(
+    running: &Path,
+    root: &Path,
+    install_sh: Option<(&str, &ByHand, Version)>,
+) -> String {
+    let switch = match install_sh {
+        None => format!(
+            "also set {TO_RELEASE} to install the archive there, then run {}",
+            cargo_uninstall(root)
+        ),
+        Some((repo, hand, v)) => format!(
+            "run {}, then {}",
+            cargo_uninstall(root),
+            release_install_sh(
+                repo,
+                v,
+                &format!(
+                    "TILES_ARCHIVE={} TILES_SUMS={} sh",
+                    sanitize::line(&crate::copies::word(&hand.archive), 400),
+                    sanitize::line(&crate::copies::word(&hand.sums), 400)
+                )
+            )
+        ),
+    };
+    format!(
+        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or {switch}, to switch to the release build",
+        sanitize::line(&running.display().to_string(), 200),
+    )
+}
+
+/// Whether `root`'s `bin` is `~/.local/bin`, the folder [`TO_RELEASE`]
+/// names, as `cargo install --root ~/.local` leaves it. The release build
+/// installed there from cargo's `tiles` goes over that same file, and the
+/// `cargo uninstall` after it deletes every `bin` cargo's record lists,
+/// whatever the file holds, so that switch would leave no `tiles`.
+fn in_release_bin(root: &Path, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let Some(home) = env("HOME").filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    fs::canonicalize(Path::new(&home).join(".local/bin"))
+        .is_ok_and(|bin| fs::canonicalize(root.join("bin")).is_ok_and(|b| b == bin))
+}
+
+/// The `install.sh` on release `v`'s own page, piped to `sh`, which
+/// installs a `tiles` with no `tiles` to run it.
+fn release_install_sh(repo: &str, v: Version, sh: &str) -> String {
+    format!("curl -fsSL https://github.com/{repo}/releases/download/v{v}/install.sh | {sh}")
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
@@ -1860,27 +2087,25 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
     let test_host = env("TILES_RELEASES_HOST").filter(|_| cfg!(debug_assertions));
     let host = test_host.as_deref().unwrap_or(RELEASES_HOST);
     // The latest release by one read of its public page, when a path below
-    // needs it before it runs anything; `None` when the read fails.
-    let latest = || latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok();
+    // needs it before it runs anything; `None` when the read fails, and
+    // never read with a release named (ADR-186).
+    let reads = reads_latest(&args, &env);
+    let latest = || {
+        reads
+            .then(|| latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok())
+            .flatten()
+    };
     if let Some(why) = elsewhere(&args, installed) {
-        // The package's tiles that already is the latest release needs no
-        // next package.
-        if args.tag.is_none()
-            && let Some(v) = latest()
-            && Version::parse(tiles_intent::TILES_VERSION) == Some(v)
-        {
-            return print(Ok(vec![already(v, true)]));
-        }
-        eprintln!("tiles: {why}");
-        return ExitCode::FAILURE;
+        return print(by_package(why, &latest, tiles_intent::TILES_VERSION));
     }
     // The running tiles as PATH names it, such as Homebrew's link.
     let running = crate::shell::this_tiles();
     if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
+            let path = std::env::var_os("PATH").unwrap_or_default();
             return print(one::by_brew(
-                &args, &brewed, &running, &env, &latest, sources,
+                &args, &brewed, &running, &env, &path, &latest, sources,
             ));
         }
     }
@@ -1926,7 +2151,7 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
             let path = std::env::var_os("PATH").unwrap_or_default();
             let cargo = installed == Installed::Cargo;
             if let Some((kept, updated)) = kept_after(cargo, &cx.dest, &running, before, &path) {
-                let rest = one::after(kept, &running, updated, &env, sources);
+                let rest = one::after(kept, &running, updated, &env, &path, sources);
                 if !rest.is_empty() {
                     lines = lines.into_iter().map(not_needed).collect();
                 }
