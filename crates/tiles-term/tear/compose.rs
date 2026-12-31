@@ -69,12 +69,10 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
 /// The mask ends at the first frame that is not held, which Tiles' own
-/// scroll makes, so the same fault where a row is typed on the agent's old
-/// screen before Tiles' view scrolls up, and the agent types and draws for
-/// the new size while scrolled, then back, still fails `shell-line-stays`
-/// whether or not the window reported the resize, as on main
-/// (composed-screen seed 11; its token is in the test
-/// `a_hold_back_from_tiles_scroll_after_a_row_typed_on_the_old_screen_still_moves_the_box`).
+/// scroll makes, so composed-screen seed 11 (a resize in a hold, Tiles' view
+/// scrolled up and back, `OpenCode`'s box 22 to 23 at 130 ms) still fails
+/// `shell-line-stays`, as on main; its token is in the test
+/// `composed_screen_seed_11_still_moves_the_box`.
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1692,18 +1690,17 @@ mod tests {
         assert!(s.card_shown(), "the card shows");
     }
 
-    /// Known bug [`HELD_AFTER_RESIZE`], still open where a row is typed on
-    /// the agent's old screen before Tiles' view scrolls up: `OpenCode`'s
-    /// card shown ahead of a 22-row block, the window grown a row, a row
-    /// typed, Tiles' own view scrolled up while the agent types and draws
-    /// its screen for the new size, then back, whether or not the window
-    /// reported the resize. The hold goes on over the old size's layout, and
-    /// a frame the clock alone brings moves the box a row (22 to 23 at 130
-    /// ms), off the frames the mask covers, as on main. Composed-screen seed
-    /// 11, shrunk (the resize seen by a look alone): `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
+    /// Known bug [`HELD_AFTER_RESIZE`], still open at composed-screen seed
+    /// 11: `OpenCode`'s card shown ahead of a 22-row block, the window grown
+    /// a row, a row typed, Tiles' own view scrolled up while the agent types
+    /// and draws its screen for the new size, then back. A frame the clock
+    /// alone brings moves the box a row (22 to 23 at 130 ms), off the frames
+    /// the mask covers, as on main. The shrunk token's resize is seen by a
+    /// look alone; the same steps with it reported in words fail the same
+    /// way. Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
     /// A fix makes the last look pass: then this test asks it to.
     #[test]
-    fn a_hold_back_from_tiles_scroll_after_a_row_typed_on_the_old_screen_still_moves_the_box() {
+    fn composed_screen_seed_11_still_moves_the_box() {
         let typed = |chars| ScreenAction::Type { ms: 0, chars };
         let scroll = |up| ScreenAction::Scroll { ms: 0, up };
         for word in [false, true] {
