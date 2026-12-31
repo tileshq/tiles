@@ -478,6 +478,65 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_moved_band_goes_up_with_its_new_so
     assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
 }
 
+/// Cards of 40 columns by 9 rows whose whole picture is 400 by 185 pixels,
+/// not a whole number of pixels a card row.
+struct UnevenCards;
+
+impl Art for UnevenCards {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend_from_slice(&400u32.to_be_bytes());
+        png.extend_from_slice(&185u32.to_be_bytes());
+        Some(png)
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((40, 9))
+    }
+}
+
+/// On a terminal that cuts to a source rectangle, a band shows the same
+/// pixel rows of its card's whole picture as the cut route slices for it:
+/// card row `k` starts at `round(k * 185 / 9)`, so rows 1 to 9 are pixels
+/// 21 to 185, no sliver of row 0 and no last pixel row dropped.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_band_shows_the_rows_the_cut_route_slices() {
+    let mut art = UnevenCards;
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.contains(",x=0,y=21,w=400,h=164,"),
+        "pixel rows 21 to 185: {text:?}"
+    );
+}
+
+/// On a terminal that cuts to a source rectangle, a band whose card's whole
+/// picture has no size to read is not placed at all, never squashed.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_picture_of_no_size_is_not_placed() {
+    let mut art = Cards { size: 64 };
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(!text.contains("a=T"), "nothing placed: {text:?}");
+}
+
 /// Without source rectangles, a band whose cut changed is owed: its old copy
 /// goes at once and nothing is placed until its picture is made.
 #[test]
