@@ -369,7 +369,7 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
 
 /// The first row of the agent's input box, as its region or its shape
 /// tells.
-fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
+pub(crate) fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
     region::input(grid)
         .map(|(top, _)| top)
         .or_else(|| box_top(grid, edge))

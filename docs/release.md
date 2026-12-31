@@ -17,7 +17,7 @@ Each merge to `main` dispatches a nightly: once the push's CI run passed its Lin
 
 Otherwise every other job is skipped, and the gate's log says why. The tag is `v<X.Y.Z>-nightly.<YYYYMMDD>.<run>`, X.Y.Z being the patch after the latest release.
 
-A nightly builds both macOS binaries with the cargo feature `nightly`. It always cross-builds arm64 on Intel and runs the `sign` job on Intel, so it never waits for an Apple silicon runner. The prerelease notes identify the arm64 build as cross-built ([ADR-183](adr/ADR-183-release-builds-arm64-on-free-intel-runners.md), amended 2026-12-30). A stable release takes this route only when the repository variable `RELEASE_ARM64_CROSS` is `true`.
+A nightly builds both macOS binaries with the cargo feature `nightly`, as a release does: each on a runner of its own architecture, arm64 on Apple silicon and x86_64 on Intel, and the `sign` job runs on Apple silicon. No job moves to Intel when GitHub refuses an Apple silicon runner; the run fails until its failed jobs are re-run ([ADR-243](adr/ADR-243-every-macos-job-but-the-intel-build-runs-on-apple-silicon-and-a-refused-one-is-re-run.md)).
 
 The `sign` job checks both tarball hashes. With all six Apple credentials it signs and notarises both binaries. With none it passes the tarballs through unsigned. A partial set stops the job.
 
