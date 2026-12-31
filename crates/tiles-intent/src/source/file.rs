@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
-use super::{DataError, MAX_COLUMNS, MAX_ROWS, Table};
+use super::{DataError, MAX_COLUMNS, MAX_ROWS, Spot, Table};
 use crate::text::first_unsafe;
 
 /// Most bytes a file source takes: the 2 MB a chart call's own rows may
@@ -124,8 +124,9 @@ impl FileSource {
 ///
 /// # Errors
 ///
-/// The first problem found, naming the line, row or column but never a
-/// value.
+/// The first problem found, never a value: a CSV refusal names the file line
+/// (from 1, the header being line 1) and the column (from 1), and a JSON or
+/// JSON lines refusal names the line (from 1) or the row object (from 0).
 pub fn read_rows(bytes: &[u8], format: FileFormat) -> Result<Table, DataError> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err(too_big(bytes.len()));
@@ -177,7 +178,7 @@ fn too_many_rows() -> DataError {
 /// A CSV file: a header line naming the columns, then one line a row.
 fn csv(text: &str) -> Result<Table, DataError> {
     let mut records = Records::new(text);
-    let Some((_, header)) = records.next().transpose()? else {
+    let Some((header_line, header)) = records.next().transpose()? else {
         return Table::from_json_rows(Vec::new(), None, FILE_KEY);
     };
     if header.len() > MAX_COLUMNS {
@@ -190,20 +191,21 @@ fn csv(text: &str) -> Result<Table, DataError> {
     for (i, name) in header.iter().enumerate() {
         if name.trim().is_empty() {
             return Err(DataError::new(
-                &format!("{FILE_KEY} column {}", i + 1),
+                &format!("{FILE_KEY} line {header_line} column {}", i + 1),
                 "has no name in the header line",
                 "name every column in the first line",
             ));
         }
         if header[..i].contains(name) {
             return Err(DataError::new(
-                &format!("{FILE_KEY} column {}", i + 1),
+                &format!("{FILE_KEY} line {header_line} column {}", i + 1),
                 "repeats an earlier column's name",
                 "name each column once in the first line",
             ));
         }
     }
     let mut rows = Vec::new();
+    let mut lines = Vec::new();
     for record in records {
         let (line, cells) = record?;
         if rows.len() == MAX_ROWS {
@@ -221,8 +223,13 @@ fn csv(text: &str) -> Result<Table, DataError> {
             row.insert(name.clone(), csv_value(cell, line, c)?);
         }
         rows.push(row);
+        lines.push(line);
     }
-    Table::from_json_rows(rows, Some(&header), FILE_KEY)
+    Table::from_json_rows_keyed(rows, Some(&header), FILE_KEY, |spot| match spot {
+        Spot::Name(c) => format!("{FILE_KEY} line {header_line} column {}", c + 1),
+        Spot::Row(r) => format!("{FILE_KEY} line {}", lines[r]),
+        Spot::Cell(r, c, _) => format!("{FILE_KEY} line {} column {}", lines[r], c + 1),
+    })
 }
 
 /// One CSV cell's value: null when empty, a number when it is a plain

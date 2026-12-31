@@ -1,6 +1,6 @@
 # ADR-209: Frame bounds are model-tested in bytes, pictures, cards and memory held
 
-- Status: Accepted
+- Status: Accepted; its composed screen's masked fault `a-cut-card-is-cut-for-its-place-at-the-next-row` is gone since [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md): a cut card moves with its text in the frame that moves it, and the fault's token in `replays.txt` passes as a plain check
 - Date: 2026-12-26
 - Decision: two tear models hold every frame of a long generated session to bounds counted in bytes written, picture rows or cards drawn, cards laid out and memory held, never in time: `screen-frames` for the composed screen through the whole pipe, and `pane-frames` for a dashboard in the pane while its window is resized, its page scrolled and a tile dragged or made wider, to the byte budgets a drag is to be built to, with a placeholder where a frame has none yet, and with the model's own redraw until the pane has a drag
 

@@ -509,11 +509,12 @@ impl Screen {
 /// A settled card cut by the screen's top edge, the view scrolled back a
 /// line with Tiles' own wheel: it stays at the screen's top row, its cut a
 /// row taller from a row higher in the card. The copy there shows the card
-/// from another row, so it never stands for the new cut: the frame that
-/// shows the new cut places it at once, made in that frame, though the
-/// maker has not made it yet.
+/// from another row, over text that moved, so it never stands for the new
+/// cut: it goes in the frame that moves the text, the new cut is owed to
+/// the maker rather than made on the loop (ADR-237), and the first frame
+/// after the maker has made it places it, once.
 #[test]
-fn a_cut_that_gains_a_row_at_its_spot_is_placed_in_its_frame() {
+fn a_cut_that_gains_a_row_at_its_spot_goes_up_once_made() {
     /// The frames from `from` ms to `to`, the maker making all between
     /// them when `make`, read onto `screen`.
     fn frames(lab: &mut Lab, screen: &mut Screen, from: u64, to: u64, make: bool) {
@@ -541,16 +542,29 @@ fn a_cut_that_gains_a_row_at_its_spot_is_placed_in_its_frame() {
     assert!(first > 1 && rows < CARD_ROWS - 1, "cut by the top edge");
     let before = screen.placed.len();
     lab.pipe.scroll(1);
+    let mut moved = None;
     for ms in 1700..1800u64 {
         let now = Duration::from_millis(ms);
         if lab.pipe.due().is_some_and(|d| d <= now) {
-            screen.read(&lab.frame(now));
+            let frame = lab.frame(now);
+            screen.read(&frame);
+            moved = Some((ms, frame));
             break;
         }
     }
+    let (at, frame) = moved.expect("a frame for the scroll");
+    assert!(
+        screen.placed[before..].is_empty(),
+        "nothing made on the loop in the frame that moves the text"
+    );
+    assert!(
+        frame.contains("a=d,d=I"),
+        "the copy over the moved text goes in that frame"
+    );
+    frames(&mut lab, &mut screen, at + 1, at + 300, true);
     assert_eq!(
         screen.placed[before..],
         [(0, (SETTLED, first - 1, rows + 1))],
-        "the new cut placed in the frame that shows it, and no other"
+        "the new cut placed once it is made, and no other"
     );
 }
