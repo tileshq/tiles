@@ -190,25 +190,22 @@ jobs:
   # runs on Linux alone. It restores main's macOS `test` cache, the larger
   # build of the two.
   #
-  # A pull request runs it on an Intel runner, whose free pool GitHub turned
-  # away 5% of the time in a week it turned away 43% of the Apple-silicon
-  # requests; a push to main, the daily run and a run by hand keep Apple
-  # silicon, and run it whatever the main gate says,
-  # since the pull request's leg ran on the other one (ADR-239). Intel finds
-  # no cache, which main saves for Apple silicon alone. A pull request whose
-  # files cannot build or test differently on macOS skips it (plan's
-  # skip-macos), and `checks passed` takes the skip as a pass. A cancel for
-  # want of a runner is re-run by macos-rerun.yml.
+  # Every event runs it on Apple silicon, the machine most users run
+  # (ADR-243). A push to main, the daily run and a run by hand run it
+  # whatever the main gate says, since a pull request's leg may have
+  # skipped (ADR-239). A pull request whose files cannot build or test
+  # differently on macOS skips it (plan's skip-macos), and `checks passed`
+  # takes the skip as a pass. A cancel for want of a runner is re-run by
+  # macos-rerun.yml.
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
     if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' }}
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
     # this one replaces; clippy adds a few, and tiles-term's compose tests
-    # about 9. Intel, cold, takes about twice as long: the release dry run's
-    # Intel build and tests took 38 minutes at the median and 70 at p90.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 75 }}
+    # about 9.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
