@@ -48,6 +48,7 @@ use save::save;
 
 /// The terminal geometry a card is fitted to.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts of the session.
 pub struct Look {
     /// The theme.
     pub theme: Theme,
@@ -91,6 +92,9 @@ pub struct Look {
     /// (`TILES_COMPANION`, ADR-046), so a card drawn as text says it is
     /// there (ADR-244).
     pub companion: bool,
+    /// `tiles open` shows a card in a window of its own: on macOS, unless
+    /// `TILES_WINDOW` turns windows off ([`crate::window_on`], ADR-023).
+    pub window: bool,
 }
 
 impl Look {
@@ -122,9 +126,13 @@ impl Default for Look {
             split: 1,
             text: false,
             companion: false,
+            window: WINDOW,
         }
     }
 }
+
+/// Whether this system can show a card in a window of its own (ADR-023).
+pub(crate) const WINDOW: bool = cfg!(target_os = "macos");
 
 /// Rows a card leaves under it for the harness's input box and the
 /// reply's first lines ([`Look::card_rows`]).
@@ -648,6 +656,13 @@ pub struct Card {
     /// route instead, with no block, so the model writes its title and
     /// values in the person's own script.
     pub text_route: bool,
+    /// In a session that draws each card as text ([`Look::text`]), the card
+    /// keeps its block and the terminal draws its one line, its title and
+    /// where it is, in the block's place (ADR-244); false where it takes the
+    /// text route or the session draws pictures.
+    pub drawn_as_text: bool,
+    /// `tiles open` shows the card in a window of its own ([`Look::window`]).
+    pub window: bool,
     /// Pixel size.
     pub size_px: (u32, u32),
     /// Each card on the picture.
