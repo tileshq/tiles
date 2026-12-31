@@ -4972,7 +4972,9 @@ class CiChecksPassedMacVerdict(unittest.TestCase):
         self.assertEqual(found, ["lint (Linux) concluded cancelled"])
 
     def test_a_status_a_workflow_set_does_not_stand_in(self):
-        found, _ = self.judge(self.with_status(self.status(login="github-actions[bot]")))
+        status = self.status()
+        status["creator"] = {"login": "github-actions[bot]", "type": "Bot"}
+        found, _ = self.judge(self.with_status(status))
         self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set by a workflow, which may not pass a run"))
 
     def test_a_status_another_app_set_does_not_stand_in(self):
