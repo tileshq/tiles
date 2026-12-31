@@ -1,0 +1,3 @@
+{"v": 1, "form": "bar", "title": "Sales by city", "subtitle": "Weekly sales, made-up example data",
+ "fields": {"x": "city", "y": "sales"},
+ "data": {"rows": [{"city": "القاهرة", "sales": 120}, {"city": "دبي", "sales": 180}, {"city": "الرياض", "sales": 150}]}}
