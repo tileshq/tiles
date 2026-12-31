@@ -712,6 +712,7 @@ pub fn plan(
             crate::update::path_hint(
                 &env("SHELL").unwrap_or_default(),
                 places.bash_login[0].parent(),
+                places.zshrc.parent(),
                 &d.display().to_string(),
             )
         }),

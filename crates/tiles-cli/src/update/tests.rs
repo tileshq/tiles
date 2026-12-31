@@ -1811,6 +1811,22 @@ fn the_path_hint_names_the_startup_file_of_the_login_shell() {
         let lines = m.run(&Args::default()).unwrap();
         assert_eq!(lines[1], said, "{shell} {made:?}");
     }
+    // zsh reads the .zshrc in ZDOTDIR, the one tiles setup writes.
+    m.vars.insert("SHELL".into(), "/bin/zsh".into());
+    let away = m.root.join("my zsh");
+    for (zdotdir, said) in [
+        (home.join(".config/zsh"), echo("~/.config/zsh/.zshrc")),
+        (
+            away.clone(),
+            echo(&format!("'{}'", away.join(".zshrc").display())),
+        ),
+        (home.clone(), echo("~/.zshrc")),
+    ] {
+        m.vars
+            .insert("ZDOTDIR".into(), zdotdir.display().to_string());
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(lines[1], said, "{zdotdir:?}");
+    }
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
