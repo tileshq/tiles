@@ -429,19 +429,6 @@ impl Precut {
         } else {
             (band.first, band.rows)
         };
-        self.png_at(band, art, cut, first, rows)
-    }
-
-    /// `band`'s card picture of cut `cut`'s step, rows `first` and `rows`,
-    /// kept under `cut`.
-    fn png_at(
-        &mut self,
-        band: &Band,
-        art: &mut dyn Art,
-        cut: Cut,
-        first: u16,
-        rows: u16,
-    ) -> Option<Vec<u8>> {
         if let Some(png) = self.kept(band.card, cut) {
             return Some(png.to_vec());
         }
@@ -477,22 +464,11 @@ impl Precut {
             out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
             return Some(image);
         }
-        let (png, cut) = if self.crops {
-            let whole = self.png(band, art)?;
-            if let Some(cut) = whole_crop(band, &whole) {
-                (whole, Some(cut))
-            } else {
-                // The whole picture's size cannot be read: its own cut, as
-                // without crops, so nothing is placed squashed.
-                let own = cut_of(band);
-                let png = self.png_at(band, art, own, band.first, band.rows)?;
-                let cut = crop(band, &png);
-                (png, cut)
-            }
+        let png = self.png(band, art)?;
+        let cut = if self.crops {
+            Some(whole_crop(band, &png)?)
         } else {
-            let png = self.png(band, art)?;
-            let cut = crop(band, &png);
-            (png, cut)
+            crop(band, &png)
         };
         let image = self.ids.take();
         let z = self.z;
@@ -807,6 +783,7 @@ fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
         return None;
     }
     let h = u64::from(h);
+    let edge = |k: u16| (2 * u64::from(k).min(card_rows) * h + card_rows) / (2 * card_rows);
     let w = if band.cols < band.card_cols {
         let card_cols = u64::from(band.card_cols.max(1));
         (u64::from(w) * u64::from(band.cols))
@@ -815,8 +792,8 @@ fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
     } else {
         u64::from(w)
     };
-    let y = u64::from(band.first) * h / card_rows;
-    let height = u64::from(band.rows) * h / card_rows;
+    let y = edge(band.first);
+    let height = edge(band.first.saturating_add(band.rows)) - y;
     Some(kitty::Crop {
         x: 0,
         y: u32::try_from(y).unwrap_or(u32::MAX),
