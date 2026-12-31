@@ -463,7 +463,8 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
     // An asked height spreads the rows, never closer than they stand and
     // at most twice as far apart: a table has rows to read, not a plot to
     // fill.
-    let own = c.t.marks.row_step + ROW_EXTRA;
+    // A dense table's rows stand at its row step (ADR-221).
+    let own = c.t.marks.row_step + if c.dense { 0.0 } else { ROW_EXTRA };
     let row = c.flex(Flex {
         natural: own,
         per: f(shown.len()).max(1.0),

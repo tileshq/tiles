@@ -3,7 +3,10 @@
 use skia_safe::Rect;
 use tiles_intent::{Tone, Unit};
 
-use super::{COMPACT_SPARK, COMPACT_SPARK_GAP, Ctx, MIDDLE, PAD, f, symbol_radius, year_month};
+use super::{
+    COMPACT_SPARK, COMPACT_SPARK_GAP, Ctx, DENSE_CHANGE_GAP, DENSE_SPARK, DENSE_SPARK_GAP, MIDDLE,
+    PAD, f, symbol_radius, year_month,
+};
 use crate::format::NumberFormat;
 use crate::scale::{Linear, points};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
@@ -274,8 +277,14 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
     let nf = NumberFormat::for_big_number(&values, last).with_unit(c.intent.unit);
     let tip = c.tip(&[last_row], &nf);
     let big = Style::new(c.t.text.big_size, c.t.text.big_weight).tabular();
-    let line_h = c.t.text.big_size * 1.15;
-    let mut y = c.top + PAD;
+    // A dense tile sets its number solid and keeps no padding of the
+    // chart's over or under it (ADR-221).
+    let (line_h, pad) = if c.dense {
+        (c.t.text.big_size, 0.0)
+    } else {
+        (c.t.text.big_size * 1.15, PAD)
+    };
+    let mut y = c.top + pad;
     let baseline = y + c.fonts.baseline_in_line(big.size, line_h);
     let ink = (Emphasis::Ink, c.pal.ink);
     c.text(
@@ -320,7 +329,8 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
             None => " vs the previous row".to_string(),
         };
         let ds = Style::new(c.t.text.delta_size, c.t.text.delta_weight).tabular();
-        let base = y + 4.0 + c.fonts.baseline_in_line(ds.size, ds.size * 1.3);
+        let gap = if c.dense { DENSE_CHANGE_GAP } else { 4.0 };
+        let base = y + gap + c.fonts.baseline_in_line(ds.size, ds.size * 1.3);
         c.text(
             Part::Value,
             text.clone(),
@@ -333,8 +343,15 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         let w = c.width_of(&text, ds);
         let muted = (Emphasis::Muted, c.pal.muted);
         // A tile narrower than a card stands alone sets what the change is
-        // against on a line of its own, in every tile of its row alike.
-        let under = c.under || c.width + 2.0 * c.left < crate::MIN_WIDTH;
+        // against on a line of its own, in every tile of its row alike. A
+        // dense tile does where the two have no room on one line.
+        let under = c.under
+            || if c.dense {
+                let vs = c.width_of(&vs, Style::new(ds.size, 400).tabular());
+                w + vs > c.width - 2.0 * PAD + 0.5
+            } else {
+                c.width + 2.0 * c.left < crate::MIN_WIDTH
+            };
         let (vs, x, base) = if under {
             y += ds.size * 1.3;
             (
@@ -354,7 +371,7 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
             Anchor::Start,
             muted,
         );
-        y += 4.0 + ds.size * 1.3;
+        y += gap + ds.size * 1.3;
     }
     if let Some(tc) = c.col("target")
         && let Some(target) = c.intent.table.rows[last_row][tc]
@@ -411,8 +428,13 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         y += 6.0;
     }
     if rows.len() >= 3 {
-        y += COMPACT_SPARK_GAP;
-        let h = c.plot_height(COMPACT_SPARK);
+        let (gap, spark) = if c.dense {
+            (DENSE_SPARK_GAP, DENSE_SPARK)
+        } else {
+            (COMPACT_SPARK_GAP, COMPACT_SPARK)
+        };
+        y += gap;
+        let h = c.plot_height(spark);
         let min = values.iter().copied().fold(f64::INFINITY, f64::min);
         let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let r = c.t.marks.point_radius;
@@ -470,5 +492,5 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         c.plot = Rect::from_ltrb(c.left + PAD, y, c.left + c.width - PAD, y + h);
         y += h;
     }
-    y + PAD - c.top
+    y + pad - c.top
 }

@@ -909,8 +909,9 @@ fn deep_shadow_engine() -> Engine {
     e
 }
 
-/// Each card, of every form's fixture and of a dashboard heading at full
-/// and at short height, in `themes` at scales 1, 1.5 and 2, whose PNG has a
+/// Each card, of every form's fixture as it stands alone and as it stands
+/// dense on a pane's page, and of a dashboard heading at full and at short
+/// height, in `themes` at scales 1, 1.5 and 2, whose PNG has a
 /// pixel not fully clear in its first or last row or column, with the most
 /// alpha found there.
 fn outer_ring_cuts(e: &Engine, themes: &[Theme]) -> Vec<String> {
@@ -929,6 +930,18 @@ fn outer_ring_cuts(e: &Engine, themes: &[Theme]) -> Vec<String> {
                 (f.name.clone(), e.scene(&intent, &opts).unwrap())
             })
             .collect();
+        // Each form's card on a pane's page of several, whose margins are
+        // closer than the tokens' (ADR-221).
+        let dense = tiles_engine::Align {
+            among: true,
+            dense: true,
+            ..tiles_engine::Align::default()
+        };
+        for f in e.forms() {
+            let intent = tiles_intent::parse(&fixture(&f.name).to_string()).unwrap();
+            let scene = e.scene_aligned(&intent, &opts, dense).unwrap();
+            scenes.push((format!("{} dense", f.name), scene));
+        }
         // A heading at full height, and one given two rows back, whose bar
         // keeps a fifth of its margins (ADR-138).
         for (name, give) in [("heading", 0.0), ("heading-short", 32.0)] {
