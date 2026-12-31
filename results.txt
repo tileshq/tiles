@@ -1,0 +1,115 @@
+GROK-B66 R419 results
+VM: VM-A
+uname -m: arm64
+sw_vers: macOS 26.6.2, BuildVersion 25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+bash: GNU bash, version 3.2.57(1)-release
+python3: Python 3.9.6
+OpenCode: opencode v2.6.7
+cargo: cargo 1.98.1
+Ghostty: 1.4.0
+Screen: screen 1280x800, visible frame 1280x699 at 0,30
+Grok weekly % at start: 54.8% (not readable live). Hard stop 80%.
+
+Heads
+main pinned 59ce6387026d16e66f37c6cce3dfc913e65c4db7, PR head now cc3c6d923dd58d952a143e27b6f99d6b3886a126
+pull/419/head 21de0a530699a81192943e101697914929ab8f60 (matches pin)
+pull/500/head 9bb03a27c2fafa9a8c8b488e3897abc086a318e8 (matches pin)
+Every result line for main is at 59ce6387, PR head now cc3c6d92. R419 head is at 21de0a53.
+
+Auth: Logged in to github.com account cursor
+auth-check branch was pushed empty through the guard and deleted.
+
+Leftovers not opened by this batch, not stopped, not clicked:
+  503 1 ?? CoreServicesUIAgent
+  684 1 ?? DeviceHub
+  708 1 ?? Warp
+  971 708 ?? Warp
+  Windows: Device Hub iPhone 27.2, Warp ~
+  Whole-screen stills show a Tips banner and a Dock Tile Extension Added notification. Neither was clicked.
+  No leftover dialog was on screen at step 0. The B61 Documents prompt was already gone.
+
+Rig sha256
+b66/brief.md 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+b66/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+b66/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b66/rig/intents/arabic.json a8d1cc623131e9e3de4101ef235e8f427889acd43d8dbb03d50842d25a92701b
+b66/rig/intents/churn.json d61acc87f4ed71f6f02ef41720d782c8d3b9bf7a8d7a7ce32e52609ca631cd73
+b66/rig/intents/weekly.json 0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9
+b66/rig/jobs.txt 0bd95d6ba0e3327be6039ca19b0c0c187170ed52d4d839c6fdf8eed003da1b03
+b66/rig/macleg.sh ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+b66/rig/mcplife-loop.sh b25b52349614273da42014414c092bff62757630d935d0b079438b07d3e34c1f
+b66/rig/model.py 4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3
+b66/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b66/rig/slowmodel.py b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2
+b66/rig/slowstart.sh 449e38074d405430bd00401eaf91502e43c8de99ade51271db79292c16da63fb
+Brief commit a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9, fetch full, repo not shallow.
+
+Builds
+419 rev-parse 21de0a530699a81192943e101697914929ab8f60, wall 41.43 s, exit 0, tiles 0.0.0, sha256 d8829c36c987369ce1d7be1af15b606645c01f965977280e5d6e80f72e65d645, Mach-O 64-bit executable arm64
+500 rev-parse 9bb03a27c2fafa9a8c8b488e3897abc086a318e8, wall 27.43 s, exit 0, tiles 0.0.0, sha256 031808aa62511fc9180012392cad5967d1f4b11079cfe8701fe837a15da35494, Mach-O 64-bit executable arm64
+main rev-parse 59ce6387026d16e66f37c6cce3dfc913e65c4db7, wall 29.24 s, exit 0, tiles 0.0.0, sha256 83fcd3e24d6b56fc10880d826c8bfde63a0c711e6a7a5d9f76eed6ec6d52abd2, Mach-O 64-bit executable arm64
+at 59ce6387, PR head now cc3c6d92
+
+Ghostty Sparkle defaults read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Model: scripted, slowmodel pace 0.5
+
+Pre-job
+prompts_now R419-start: dialogs none
+R419-start shows Device Hub, Warp, Tips, Dock Tile notification. No dialog.
+
+Tries
+A try counts only with a hold: resized line and held-100 taken with fewer than 15 rows typed.
+Every try reached block-start at once, narrowed at about +0.65 s with 2 rows typed, and took held-100 with 2 or 3 rows typed. No trace contained hold: resized. Only whole: lines.
+
+Head, bin 419, at 21de0a53
+R419-h1 NOCOUNT. size 140 39. doctor terminal: ghostty, route kitty-placeholders. trace: tiles session 18ed70f044add248 on the kitty-placeholders route, 39 rows by 140 columns. whole: 2d98a6. card cols 47 rows 21. status tiles run exit 0. Ghostty pid 6944, model pid 6924, both stopped.
+  R419-h1-3-held-100 top three lines above the input box:
+  Here is the chart of weekly signups from W1 to W6. The count starts at 120 in the first week
+  and climbs to 180 in the second, then falls back to 150 in the third week before the biggest
+  jump of the six, to 240 in the fourth. The fifth week dips again to 210, and the sixth sets
+  No line cut at the right edge. Overlay 100 x 39. The card is already fully drawn.
+  R419-h1-4-held-80 top three lines:
+  Here is the chart of weekly signups from W1 to W6. The count starts at 120 in the first week
+  and climbs to 180 in the second, then falls back to 150 in the third week before the biggest
+  jump of the six, to 240 in the fourth. The fifth week dips again to 210, an
+  The third line is cut at the right edge. Overlay 80 x 39.
+  R419-h1-5-held-80b top three lines wrap inside the window and are not cut.
+  R419-h1-6-final shows the card whole and the reply under it, wrapped at 80 columns.
+R419-h2 NOCOUNT. session 18e855023764d890. card 5efab9 cols 47 rows 21. held-100 rows 3. Ghostty 7687, model 7671, stopped.
+  R419-h2-4-held-80 top three lines wrap inside the window and are not cut. Overlay 80 x 39.
+R419-h3 NOCOUNT. session 18d67e0dcbbe32b0. card d9a7d1 cols 47 rows 21. held-100 rows 3. Ghostty 8226, model 8210, stopped.
+R419-h4 NOCOUNT. session 18d41a1870df02b0. card 0d6605 cols 47 rows 21. held-100 rows 3. Ghostty 8766, model 8749, stopped.
+R419-h5 NOCOUNT. session 18d22d231d708058. card ce2670 cols 47 rows 21. held-100 rows 3. Ghostty 9295, model 9279, stopped.
+  R419-h5-3-held-100 top three lines match h1 held-100 and are not cut. Overlay 100 x 39.
+  R419-h5-4-held-80 top three lines wrap inside the window and are not cut. Overlay 80 x 39.
+
+Head counted tries: 0 of 5. VOID (timing).
+
+Main contrast, bin main, at 59ce6387, PR head now cc3c6d92. No verdict of its own.
+R419-m1 NOCOUNT. session 18d0992f370d60b0. card a230c0 cols 47 rows 21. Ghostty 9913, model 9897, stopped.
+  R419-m1-3-held-100 shows the new wrap, not a 140-column wrap. Top three lines match the head held-100 lines and are not cut.
+  R419-m1-4-held-80 shows the new wrap. Top three lines wrap inside the window and are not cut.
+  R419-m1-6-final shows the card whole and the reply under it.
+R419-m2 NOCOUNT. session 18debf39d0f65178. card a67325 cols 47 rows 21.
+R419-m3 NOCOUNT. session 18dcbf447180c8a8. card c91fcd cols 47 rows 21.
+R419-m4 NOCOUNT. session 18db634f10abbf78. card ab25d3 cols 47 rows 21. held-100 rows 2.
+Main counted tries: 0 of 4. The held stills show the new wrap, not the 140-column wrap the brief expected on main.
+
+ps rows used are in log.txt: each Ghostty row was pid 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty.
+
+Verdict: R419 VOID (timing)
+Fewer than 3 head tries counted. Exit 0 is not a pass.
+
+Timings
+R419 start 2026-12-31T08:21:25Z
+Each try wall about 46 s
+R419 end 2026-12-31T08:29:50Z
+R419 job wall 505.06 s
+
+gh auth status before R419 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7 files 18 lines 90
+pushed file count: 175
+Grok weekly % at end: 54.8% (not readable live)

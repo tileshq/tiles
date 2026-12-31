@@ -1,0 +1,330 @@
+08:21:25Z R419 start
+08:21:25Z Grok weekly % at start: 54.8% (not readable live)
+08:21:25Z main pinned 59ce6387, PR head now cc3c6d92
+08:21:25Z whole-screen still R419-start
+08:21:25Z R419 pre-job done
+08:21:25Z wrote R419-h1.sh
+08:21:36Z model pid 6924
+08:21:40Z ghostty pid 6944
+  PID  PPID TTY      COMM
+ 6944     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:21:40Z screen 1280x800, visible frame 1280x699 at 0,30
+08:21:40Z fits R419-h1: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:21:40Z geom 0, 30, 1124, 699
+08:21:55Z still R419-h1-1-ready (window 56)
+08:21:55Z trace first 3:
+08:21:55Z trace: tiles session 18ed70f044add248 on the kitty-placeholders route, 39 rows by 140 columns
+08:21:55Z trace: compose: drawn by the placeholder-steps sink
+08:21:55Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:21:55Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:21:55Z size: 140 39 
+08:22:05Z still R419-h1-2-prose (window 56)
+08:22:06Z block starts at 1798705326.796907 (waited 0 s)
+08:22:07Z narrow to 100 at +.661093 rows typed 2
+08:22:07Z asked size 804x699 pt of pid 6944
+08:22:07Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:22:07Z still R419-h1-3-held-100 (window 56)
+08:22:07Z held-100 still at +1.172093 rows 3
+08:22:08Z narrow to 80 at +1.489093 rows 3
+08:22:08Z asked size 644x699 pt of pid 6944
+08:22:08Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:22:08Z still R419-h1-4-held-80 (window 56)
+08:22:08Z held-80 still at +1.837093 rows 4
+08:22:09Z still R419-h1-5-held-80b (window 56)
+08:22:09Z held-80b still rows 6
+08:22:19Z still R419-h1-6-final (window 56)
+08:22:19Z final rows 21
+08:22:19Z tracehit: 4:  28503.3 2d98a6 whole: its block is on screen with its card
+08:22:21Z status: tiles run exit 0
+08:22:22Z stopped pid 6944
+08:22:22Z stopped ghostty 6944 and model 6924
+08:22:22Z cards:
+08:22:22Z card 2d98a6.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:22:53Z model pid 7671
+08:22:57Z ghostty pid 7687
+  PID  PPID TTY      COMM
+ 7687     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:22:57Z screen 1280x800, visible frame 1280x699 at 0,30
+08:22:57Z fits R419-h2: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:22:57Z geom 0, 30, 1124, 699
+08:23:12Z still R419-h2-1-ready (window 69)
+08:23:12Z trace first 3:
+08:23:12Z trace: tiles session 18e855023764d890 on the kitty-placeholders route, 39 rows by 140 columns
+08:23:12Z trace: compose: drawn by the placeholder-steps sink
+08:23:12Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:23:12Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:23:12Z size: 140 39 
+08:23:22Z still R419-h2-2-prose (window 69)
+08:23:23Z block starts at 1798705403.490638 (waited 0 s)
+08:23:24Z narrow to 100 at +.672362 rows typed 2
+08:23:24Z asked size 804x699 pt of pid 7687
+08:23:24Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:23:24Z still R419-h2-3-held-100 (window 69)
+08:23:24Z held-100 still at +1.068362 rows 3
+08:23:24Z narrow to 80 at +1.391362 rows 3
+08:23:25Z asked size 644x699 pt of pid 7687
+08:23:25Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:23:25Z still R419-h2-4-held-80 (window 69)
+08:23:25Z held-80 still at +1.742362 rows 4
+08:23:26Z still R419-h2-5-held-80b (window 69)
+08:23:26Z held-80b still rows 6
+08:23:36Z still R419-h2-6-final (window 69)
+08:23:36Z final rows 21
+08:23:36Z tracehit: 4:  28135.7 5efab9 whole: its block is on screen with its card
+08:23:38Z status: tiles run exit 0
+08:23:39Z stopped pid 7687
+08:23:39Z stopped ghostty 7687 and model 7671
+08:23:39Z card 5efab9.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:23:39Z count file: NOCOUNT hold=0 heldrows=3
+08:23:44Z model pid 8210
+08:23:47Z ghostty pid 8226
+  PID  PPID TTY      COMM
+ 8226     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:23:47Z screen 1280x800, visible frame 1280x699 at 0,30
+08:23:47Z fits R419-h3: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:23:47Z geom 0, 30, 1124, 699
+08:24:02Z still R419-h3-1-ready (window 82)
+08:24:02Z trace first 3:
+08:24:02Z trace: tiles session 18d67e0dcbbe32b0 on the kitty-placeholders route, 39 rows by 140 columns
+08:24:02Z trace: compose: drawn by the placeholder-steps sink
+08:24:02Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:24:02Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:24:02Z size: 140 39 
+08:24:12Z still R419-h3-2-prose (window 82)
+08:24:13Z block starts at 1798705453.805971 (waited 0 s)
+08:24:14Z narrow to 100 at +.653029 rows typed 2
+08:24:14Z asked size 804x699 pt of pid 8226
+08:24:14Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:24:14Z still R419-h3-3-held-100 (window 82)
+08:24:14Z held-100 still at +1.049029 rows 3
+08:24:15Z narrow to 80 at +1.368029 rows 3
+08:24:15Z asked size 644x699 pt of pid 8226
+08:24:15Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:24:15Z still R419-h3-4-held-80 (window 82)
+08:24:15Z held-80 still at +1.754029 rows 4
+08:24:16Z still R419-h3-5-held-80b (window 82)
+08:24:16Z held-80b still rows 6
+08:24:26Z still R419-h3-6-final (window 82)
+08:24:26Z final rows 21
+08:24:26Z tracehit: 4:  28719.3 d9a7d1 whole: its block is on screen with its card
+08:24:28Z status: tiles run exit 0
+08:24:29Z stopped pid 8226
+08:24:29Z stopped ghostty 8226 and model 8210
+08:24:29Z card d9a7d1.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:24:29Z count file: NOCOUNT hold=0 heldrows=3
+08:24:29Z model pid 8749
+08:24:33Z ghostty pid 8766
+  PID  PPID TTY      COMM
+ 8766     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:24:33Z screen 1280x800, visible frame 1280x699 at 0,30
+08:24:33Z fits R419-h4: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:24:33Z geom 0, 30, 1124, 699
+08:24:48Z still R419-h4-1-ready (window 95)
+08:24:48Z trace first 3:
+08:24:48Z trace: tiles session 18d41a1870df02b0 on the kitty-placeholders route, 39 rows by 140 columns
+08:24:48Z trace: compose: drawn by the placeholder-steps sink
+08:24:48Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:24:48Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:24:48Z size: 140 39 
+08:24:58Z still R419-h4-2-prose (window 95)
+08:24:59Z block starts at 1798705499.631613 (waited 0 s)
+08:25:00Z narrow to 100 at +.658387 rows typed 2
+08:25:00Z asked size 804x699 pt of pid 8766
+08:25:00Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:25:00Z still R419-h4-3-held-100 (window 95)
+08:25:00Z held-100 still at +1.066387 rows 3
+08:25:01Z narrow to 80 at +1.380387 rows 3
+08:25:01Z asked size 644x699 pt of pid 8766
+08:25:01Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:25:01Z still R419-h4-4-held-80 (window 95)
+08:25:01Z held-80 still at +1.775387 rows 4
+08:25:02Z still R419-h4-5-held-80b (window 95)
+08:25:02Z held-80b still rows 6
+08:25:12Z still R419-h4-6-final (window 95)
+08:25:12Z final rows 21
+08:25:12Z tracehit: 4:  28620.4 0d6605 whole: its block is on screen with its card
+08:25:14Z status: tiles run exit 0
+08:25:15Z stopped pid 8766
+08:25:15Z stopped ghostty 8766 and model 8749
+08:25:15Z card 0d6605.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:25:15Z count file: NOCOUNT hold=0 heldrows=3
+08:25:15Z model pid 9279
+08:25:18Z ghostty pid 9295
+  PID  PPID TTY      COMM
+ 9295     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:25:18Z screen 1280x800, visible frame 1280x699 at 0,30
+08:25:19Z fits R419-h5: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:25:19Z geom 0, 30, 1124, 699
+08:25:34Z still R419-h5-1-ready (window 108)
+08:25:34Z trace first 3:
+08:25:34Z trace: tiles session 18d22d231d708058 on the kitty-placeholders route, 39 rows by 140 columns
+08:25:34Z trace: compose: drawn by the placeholder-steps sink
+08:25:34Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:25:34Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:25:34Z size: 140 39 
+08:25:44Z still R419-h5-2-prose (window 108)
+08:25:45Z block starts at 1798705545.327272 (waited 0 s)
+08:25:45Z narrow to 100 at +.665728 rows typed 2
+08:25:46Z asked size 804x699 pt of pid 9295
+08:25:46Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:25:46Z still R419-h5-3-held-100 (window 108)
+08:25:46Z held-100 still at +1.066728 rows 3
+08:25:46Z narrow to 80 at +1.381728 rows 3
+08:25:46Z asked size 644x699 pt of pid 9295
+08:25:47Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:25:47Z still R419-h5-4-held-80 (window 108)
+08:25:47Z held-80 still at +1.770728 rows 4
+08:25:48Z still R419-h5-5-held-80b (window 108)
+08:25:48Z held-80b still rows 6
+08:25:57Z still R419-h5-6-final (window 108)
+08:25:57Z final rows 21
+08:25:57Z tracehit: 4:  28651.9 ce2670 whole: its block is on screen with its card
+08:26:00Z status: tiles run exit 0
+08:26:01Z stopped pid 9295
+08:26:01Z stopped ghostty 9295 and model 9279
+08:26:01Z card ce2670.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:26:01Z count file: NOCOUNT hold=0 heldrows=3
+08:26:07Z model pid 9897
+08:26:10Z ghostty pid 9913
+  PID  PPID TTY      COMM
+ 9913     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:26:10Z screen 1280x800, visible frame 1280x699 at 0,30
+08:26:11Z fits R419-m1: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:26:11Z geom 0, 30, 1124, 699
+08:26:26Z still R419-m1-1-ready (window 121)
+08:26:26Z trace first 3:
+08:26:26Z trace: tiles session 18d0992f370d60b0 on the kitty-placeholders route, 39 rows by 140 columns
+08:26:26Z trace: compose: drawn by the placeholder-steps sink
+08:26:26Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:26:26Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:26:26Z size: 140 39 
+08:26:36Z still R419-m1-2-prose (window 121)
+08:26:37Z block starts at 1798705597.232915 (waited 0 s)
+08:26:37Z narrow to 100 at +.663085 rows typed 2
+08:26:38Z asked size 804x699 pt of pid 9913
+08:26:38Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:26:38Z still R419-m1-3-held-100 (window 121)
+08:26:38Z held-100 still at +1.026085 rows 3
+08:26:38Z narrow to 80 at +1.346085 rows 3
+08:26:38Z asked size 644x699 pt of pid 9913
+08:26:38Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:26:38Z still R419-m1-4-held-80 (window 121)
+08:26:38Z held-80 still at +1.704085 rows 4
+08:26:40Z still R419-m1-5-held-80b (window 121)
+08:26:40Z held-80b still rows 6
+08:26:49Z still R419-m1-6-final (window 121)
+08:26:49Z final rows 21
+08:26:49Z tracehit: 4:  28591.3 a230c0 whole: its block is on screen with its card
+08:26:51Z status: tiles run exit 0
+08:26:52Z stopped pid 9913
+08:26:52Z stopped ghostty 9913 and model 9897
+08:26:52Z card a230c0.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:26:52Z count file: NOCOUNT hold=0 heldrows=3
+08:26:53Z model pid 10449
+08:26:56Z ghostty pid 10465
+  PID  PPID TTY      COMM
+10465     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:26:56Z screen 1280x800, visible frame 1280x699 at 0,30
+08:26:56Z fits R419-m2: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:26:56Z geom 0, 30, 1124, 699
+08:27:11Z still R419-m2-1-ready (window 134)
+08:27:11Z trace first 3:
+08:27:11Z trace: tiles session 18debf39d0f65178 on the kitty-placeholders route, 39 rows by 140 columns
+08:27:11Z trace: compose: drawn by the placeholder-steps sink
+08:27:11Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:27:11Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:27:11Z size: 140 39 
+08:27:22Z still R419-m2-2-prose (window 134)
+08:27:22Z block starts at 1798705642.80378 (waited 0 s)
+08:27:23Z narrow to 100 at +.64422 rows typed 2
+08:27:23Z asked size 804x699 pt of pid 10465
+08:27:23Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:27:23Z still R419-m2-3-held-100 (window 134)
+08:27:23Z held-100 still at +1.03722 rows 3
+08:27:24Z narrow to 80 at +1.35922 rows 3
+08:27:24Z asked size 644x699 pt of pid 10465
+08:27:24Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:27:24Z still R419-m2-4-held-80 (window 134)
+08:27:24Z held-80 still at +1.73322 rows 4
+08:27:25Z still R419-m2-5-held-80b (window 134)
+08:27:25Z held-80b still rows 6
+08:27:35Z still R419-m2-6-final (window 134)
+08:27:35Z final rows 21
+08:27:35Z tracehit: 4:  28651.9 a67325 whole: its block is on screen with its card
+08:27:37Z status: tiles run exit 0
+08:27:38Z stopped pid 10465
+08:27:38Z stopped ghostty 10465 and model 10449
+08:27:38Z card a67325.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:27:38Z count file: NOCOUNT hold=0 heldrows=3
+08:27:38Z model pid 10960
+08:27:42Z ghostty pid 10977
+  PID  PPID TTY      COMM
+10977     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:27:42Z screen 1280x800, visible frame 1280x699 at 0,30
+08:27:42Z fits R419-m3: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:27:42Z geom 0, 30, 1124, 699
+08:27:57Z still R419-m3-1-ready (window 147)
+08:27:57Z trace first 3:
+08:27:57Z trace: tiles session 18dcbf447180c8a8 on the kitty-placeholders route, 39 rows by 140 columns
+08:27:57Z trace: compose: drawn by the placeholder-steps sink
+08:27:57Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:27:57Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:27:57Z size: 140 39 
+08:28:07Z still R419-m3-2-prose (window 147)
+08:28:08Z block starts at 1798705688.4643788 (waited 0 s)
+08:28:09Z narrow to 100 at +.6576212 rows typed 2
+08:28:09Z asked size 804x699 pt of pid 10977
+08:28:09Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:28:09Z still R419-m3-3-held-100 (window 147)
+08:28:09Z held-100 still at +1.0516212 rows 3
+08:28:09Z narrow to 80 at +1.3666212 rows 3
+08:28:10Z asked size 644x699 pt of pid 10977
+08:28:10Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:28:10Z still R419-m3-4-held-80 (window 147)
+08:28:10Z held-80 still at +1.7566212 rows 4
+08:28:11Z still R419-m3-5-held-80b (window 147)
+08:28:11Z held-80b still rows 6
+08:28:20Z still R419-m3-6-final (window 147)
+08:28:20Z final rows 21
+08:28:20Z tracehit: 4:  28673.1 c91fcd whole: its block is on screen with its card
+08:28:23Z status: tiles run exit 0
+08:28:24Z stopped pid 10977
+08:28:24Z stopped ghostty 10977 and model 10960
+08:28:24Z card c91fcd.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:28:24Z count file: NOCOUNT hold=0 heldrows=3
+08:28:24Z model pid 11525
+08:28:27Z ghostty pid 11541
+  PID  PPID TTY      COMM
+11541     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+08:28:27Z screen 1280x800, visible frame 1280x699 at 0,30
+08:28:27Z fits R419-m4: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:28:27Z geom 0, 30, 1124, 699
+08:28:43Z still R419-m4-1-ready (window 160)
+08:28:43Z trace first 3:
+08:28:43Z trace: tiles session 18db634f10abbf78 on the kitty-placeholders route, 39 rows by 140 columns
+08:28:43Z trace: compose: drawn by the placeholder-steps sink
+08:28:43Z trace: compose: entrance 28 frames, 16.7 ms apart (60 fps)
+08:28:43Z doctor terminal: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+08:28:43Z size: 140 39 
+08:28:53Z still R419-m4-2-prose (window 160)
+08:28:54Z block starts at 1798705734.0835588 (waited 0 s)
+08:28:54Z narrow to 100 at +.6424412 rows typed 2
+08:28:54Z asked size 804x699 pt of pid 11541
+08:28:55Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:28:55Z still R419-m4-3-held-100 (window 160)
+08:28:55Z held-100 still at +1.0124412 rows 2
+08:28:55Z narrow to 80 at +1.3324412 rows 3
+08:28:55Z asked size 644x699 pt of pid 11541
+08:28:55Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+08:28:55Z still R419-m4-4-held-80 (window 160)
+08:28:55Z held-80 still at +1.6874412 rows 4
+08:28:56Z still R419-m4-5-held-80b (window 160)
+08:28:56Z held-80b still rows 6
+08:29:06Z still R419-m4-6-final (window 160)
+08:29:06Z final rows 21
+08:29:06Z tracehit: 4:  28670.8 ab25d3 whole: its block is on screen with its card
+08:29:08Z status: tiles run exit 0
+08:29:09Z stopped pid 11541
+08:29:09Z stopped ghostty 11541 and model 11525
+08:29:09Z card ab25d3.json: cols 47 rows 21 title Signups peaked at 260 in W6
+08:29:09Z count file: NOCOUNT hold=0 heldrows=2
