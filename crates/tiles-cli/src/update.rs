@@ -122,6 +122,9 @@ pub const CURL: &str = "/usr/bin/curl";
 pub const RELEASES_HOST: &str = "https://github.com";
 /// The longest `curl` may take to connect, as [`tiles_net::CONNECT_TIMEOUT`].
 const CONNECT_SECS: &str = "10";
+/// Most requests [`latest_by_page`] makes: one, and one more for each
+/// renamed repository's redirect to its new `<releases>/latest`.
+const MAX_HOPS: u32 = 5;
 
 /// A download slower than [`SLOW_BYTES`] a second for [`SLOW_SECS`] stops,
 /// so a stalled transfer never holds `tiles update` for good.
@@ -935,14 +938,22 @@ impl Curl {
     }
 }
 
-/// Fetches `url` with `curl`, [`Context::curl`]: into `to`, or, with `to`
-/// `None`, only to learn where its redirects end. Returns where they end.
-/// HTTPS only, redirects included, unless `host`, [`Context::host`], is a
-/// test's `http://`; failing on an HTTP error rather than saving its page,
-/// as `scripts/install.sh` does; no file larger than a release file.
+/// Fetches `url` with `curl`, [`Context::curl`], following its redirects,
+/// into `to`; or, with `to` `None`, asks it once, following no redirect,
+/// even with a `~/.curlrc` that says to (`location`), and downloading no
+/// page, only to learn where it redirects, and returns
+/// that, empty when it does not. HTTPS only, redirects included, unless
+/// `host`, [`Context::host`], is a test's `http://`; failing on an HTTP
+/// error rather than saving its page, as `scripts/install.sh` does; no
+/// file larger than a release file.
 fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
     let mut cmd = Command::new(curl);
-    cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS])
+    if to.is_some() {
+        cmd.arg("-fsSL");
+    } else {
+        cmd.args(["-fsS", "--no-location"]);
+    }
+    cmd.args(["--connect-timeout", CONNECT_SECS])
         .args([
             "--speed-limit",
             SLOW_BYTES,
@@ -954,7 +965,12 @@ fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String,
     if host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
     }
-    cmd.args(["-w", "%{http_code} %{url_effective}", "-o"])
+    let landed = if to.is_some() {
+        "%{http_code} %{url_effective}"
+    } else {
+        "%{http_code} %{redirect_url}"
+    };
+    cmd.args(["-w", landed, "-o"])
         .arg(to.unwrap_or(Path::new("/dev/null")));
     let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
         Curl::Failed(format!(
@@ -997,11 +1013,32 @@ fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String,
 
 /// The latest release of `repo` by its public page on `host`, read with
 /// `curl`, as `scripts/install.sh` reads it: `<releases>/latest` redirects
-/// to `<releases>/tag/<tag>`.
+/// to `<releases>/tag/<tag>`, and the tag is read from that redirect, with
+/// no request for the tag's page. A renamed repository's
+/// `<releases>/latest` first redirects to its new one, which is asked in
+/// turn, [`MAX_HOPS`] times at most.
 fn latest_by_page(curl_at: &Path, host: &str, repo: &str) -> Result<Version, String> {
-    let url = format!("{host}/{repo}/releases/latest");
-    let landed = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
-    let tag = landed.trim().rsplit('/').next().unwrap_or_default();
+    let mut url = format!("{host}/{repo}/releases/latest");
+    let mut hops = 0;
+    let landed = loop {
+        let to = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
+        let to = to.trim();
+        if to.is_empty() {
+            break url;
+        }
+        if !to.ends_with("/releases/latest") {
+            break to.to_string();
+        }
+        hops += 1;
+        if hops == MAX_HOPS {
+            return Err(format!(
+                "{} did not redirect to a release tag in {MAX_HOPS} requests",
+                sanitize::line(&format!("{host}/{repo}/releases/latest"), 300)
+            ));
+        }
+        url = to.to_string();
+    };
+    let tag = landed.rsplit('/').next().unwrap_or_default();
     Version::parse(tag)
         .filter(|_| tag.starts_with('v'))
         .ok_or_else(|| {
@@ -1648,6 +1685,32 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     }
 }
 
+/// Whether `tiles update` reads the latest release before it runs anything
+/// on the package and Homebrew paths: not when a tag or a download by hand,
+/// `TILES_ARCHIVE` or `TILES_SUMS`, names a release, as the update in place
+/// reads none then (ADR-186).
+fn reads_latest(args: &Args, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    args.tag.is_none() && matches!(by_hand(env), Ok(None))
+}
+
+/// `tiles update` for the macOS package's `tiles`, at `current`, which the
+/// next package replaces: `why`, [`elsewhere`]'s line, unless `latest()`,
+/// the latest release, is `current`, when there is nothing to do.
+///
+/// # Errors
+///
+/// `why`, unless this `tiles` already is the latest release.
+fn by_package(
+    why: String,
+    latest: &dyn Fn() -> Option<Version>,
+    current: &str,
+) -> Result<Vec<String>, String> {
+    match latest() {
+        Some(v) if Version::parse(current) == Some(v) => Ok(vec![already(v, true)]),
+        _ => Err(why),
+    }
+}
+
 /// `tiles update` for `running`, a `tiles` cargo installed in `root`:
 /// `cargo`, the one on `PATH`, builds release `new` over it in this
 /// terminal ([`cargo_install`]), and nothing else is written.
@@ -1860,27 +1923,25 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
     let test_host = env("TILES_RELEASES_HOST").filter(|_| cfg!(debug_assertions));
     let host = test_host.as_deref().unwrap_or(RELEASES_HOST);
     // The latest release by one read of its public page, when a path below
-    // needs it before it runs anything; `None` when the read fails.
-    let latest = || latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok();
+    // needs it before it runs anything; `None` when the read fails, and
+    // never read with a release named (ADR-186).
+    let reads = reads_latest(&args, &env);
+    let latest = || {
+        reads
+            .then(|| latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok())
+            .flatten()
+    };
     if let Some(why) = elsewhere(&args, installed) {
-        // The package's tiles that already is the latest release needs no
-        // next package.
-        if args.tag.is_none()
-            && let Some(v) = latest()
-            && Version::parse(tiles_intent::TILES_VERSION) == Some(v)
-        {
-            return print(Ok(vec![already(v, true)]));
-        }
-        eprintln!("tiles: {why}");
-        return ExitCode::FAILURE;
+        return print(by_package(why, &latest, tiles_intent::TILES_VERSION));
     }
     // The running tiles as PATH names it, such as Homebrew's link.
     let running = crate::shell::this_tiles();
     if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
+            let path = std::env::var_os("PATH").unwrap_or_default();
             return print(one::by_brew(
-                &args, &brewed, &running, &env, &latest, sources,
+                &args, &brewed, &running, &env, &path, &latest, sources,
             ));
         }
     }
@@ -1926,7 +1987,7 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
             let path = std::env::var_os("PATH").unwrap_or_default();
             let cargo = installed == Installed::Cargo;
             if let Some((kept, updated)) = kept_after(cargo, &cx.dest, &running, before, &path) {
-                let rest = one::after(kept, &running, updated, &env, sources);
+                let rest = one::after(kept, &running, updated, &env, &path, sources);
                 if !rest.is_empty() {
                     lines = lines.into_iter().map(not_needed).collect();
                 }

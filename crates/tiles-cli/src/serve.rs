@@ -204,7 +204,9 @@ fn omni_login(cli: bool) -> Login<OmniConfig> {
     )
 }
 
-/// The login of a command a person runs, the Omni CLI's included.
+/// The login of a command a person runs, the Omni CLI's included. Only
+/// the pane, which no optimised build has, asks for it.
+#[cfg(debug_assertions)]
 pub(crate) fn own_login() -> Result<OmniConfig, String> {
     omni_login(true).into_result().map_err(|e| e.to_string())
 }
@@ -708,8 +710,10 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
         // call that sends it is drawn as if it had not, and its result says
         // so (ADR-203).
         let (json, for_pane) = without_pane_key(json)?;
-        card::make(&json, &painter, &fetch, &cache, &look())
+        let look = look();
+        card::make(&json, &painter, &fetch, &cache, &look)
             .map(|mut c| {
+                let draw = card::after_give_up(&mut c, draw, &cache, look.session);
                 if for_pane {
                     c.notes.insert(0, card::no_pane_note(&c));
                 }
@@ -820,10 +824,11 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
             Err(e) => Err(format!("{said}; {e}")),
         };
     }
-    let card = card::reopen(id, &painter, &cache, &look)?;
+    let mut card = card::reopen(id, &painter, &cache, &look)?;
+    let draw = card::after_give_up(&mut card, draw(), &cache, look.session);
     Ok(card::text_result(
         &card,
-        draw(),
+        draw,
         tiles_mcp::companion_from_env(&env),
         &shared(&offered(sources)),
         Reader::ByPath,

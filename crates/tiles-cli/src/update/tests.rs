@@ -831,15 +831,121 @@ fn a_tiles_already_at_the_latest_public_release_stops_before_gh_or_a_download() 
         ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(gh_log(&m.root), "", "gh was asked");
-    assert_eq!(
-        releases.requests(),
-        [
-            "/tileshq/tiles/releases/latest",
-            "/tileshq/tiles/releases/tag/v9.9.9"
-        ]
-    );
+    // One request: the tag is read from the redirect, and the release's
+    // page, a whole HTML page on GitHub, is never downloaded.
+    assert_eq!(releases.requests(), ["/tileshq/tiles/releases/latest"]);
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
+}
+
+#[test]
+fn a_renamed_releases_repository_is_followed_to_its_latest_tag() {
+    // GitHub sends a renamed repository's pages to the new name: its
+    // releases/latest redirects to the new releases/latest, which
+    // redirects to the tag. Each is asked once, and no page is downloaded.
+    use tiles_net::loopback::{Answer, Server};
+    let server = Server::start(|path| match path {
+        "/acme/old/releases/latest" => Answer::redirect("/acme/new/releases/latest"),
+        "/acme/new/releases/latest" => Answer::redirect("/acme/new/releases/tag/v9.9.8"),
+        "/acme/loop/releases/latest" => Answer::redirect("/acme/loop/releases/latest"),
+        "/acme/page/releases/latest" => Answer::new("200 OK", b"a page"),
+        _ => Answer::new("404 Not Found", b"Not Found"),
+    });
+    let host = server.base.clone();
+    let curl = Path::new(CURL);
+    assert_eq!(
+        super::latest_by_page(curl, &host, "acme/old"),
+        Ok(Version::release(9, 9, 8))
+    );
+    assert_eq!(
+        server.requests(),
+        ["/acme/old/releases/latest", "/acme/new/releases/latest"]
+    );
+    assert_eq!(
+        super::latest_by_page(curl, &host, "acme/loop"),
+        Err(format!(
+            "{host}/acme/loop/releases/latest did not redirect to a release tag in {} requests",
+            super::MAX_HOPS
+        ))
+    );
+    assert_eq!(
+        super::latest_by_page(curl, &host, "acme/page"),
+        Err("the latest release of acme/page has the tag \"latest\", not vX.Y.Z".into())
+    );
+    let e = super::latest_by_page(curl, &host, "acme/none").unwrap_err();
+    assert_eq!(e, format!("{host}/acme/none/releases/latest is not there"));
+}
+
+#[test]
+fn a_curlrc_that_follows_redirects_does_not_hide_the_latest_tag() {
+    // `location` in ~/.curlrc is curl's -L: the read of releases/latest
+    // must still stop at its redirect and read the tag from it, not land on
+    // the tag's page.
+    use tiles_net::loopback::{Answer, Server};
+    let server = Server::start(|path| match path {
+        "/acme/x/releases/latest" => Answer::redirect("/acme/x/releases/tag/v9.9.7"),
+        "/acme/x/releases/tag/v9.9.7" => Answer::new("200 OK", b"a release page"),
+        _ => Answer::new("404 Not Found", b"Not Found"),
+    });
+    let root = scratch("curlrc-location");
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".curlrc"), "location\n").unwrap();
+    let curl = root.join("curl");
+    script(
+        &curl,
+        &format!(
+            "unset CURL_HOME XDG_CONFIG_HOME\nHOME='{}' exec {CURL} \"$@\"",
+            home.display()
+        ),
+    );
+    assert_eq!(
+        super::latest_by_page(&curl, &server.base, "acme/x"),
+        Ok(Version::release(9, 9, 7))
+    );
+    assert_eq!(server.requests(), ["/acme/x/releases/latest"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// [`elsewhere`]'s line for the macOS package's `tiles`.
+fn package_line() -> String {
+    elsewhere(&Args::default(), Installed::Package).unwrap()
+}
+
+#[test]
+fn the_packages_tiles_at_the_latest_release_has_nothing_to_do() {
+    // The next package replaces the package's tiles, so tiles update names
+    // it, unless this tiles already is the latest release.
+    let at = |v: Option<Version>| super::by_package(package_line(), &move || v, "9.9.9");
+    assert_eq!(
+        at(Some(Version::release(9, 9, 9))),
+        Ok(vec![
+            "tiles is already 9.9.9, the latest release; nothing to do".to_string()
+        ])
+    );
+    assert_eq!(at(Some(Version::release(9, 9, 10))), Err(package_line()));
+    assert_eq!(at(None), Err(package_line()));
+}
+
+#[test]
+fn a_release_named_by_tag_or_by_hand_reads_no_latest_release_first() {
+    // ADR-186: with a tag or TILES_ARCHIVE named, the package and Homebrew
+    // paths read the latest release no more than the update in place.
+    let none = |_: &str| None;
+    assert!(super::reads_latest(&Args::default(), &none));
+    let tagged = Args {
+        tag: Some(Version::release(9, 9, 9)),
+        ..Args::default()
+    };
+    assert!(!super::reads_latest(&tagged, &none));
+    for set in [
+        &["TILES_ARCHIVE", "TILES_SUMS"][..],
+        &["TILES_ARCHIVE"],
+        &["TILES_SUMS"],
+    ] {
+        let env = |k: &str| set.contains(&k).then(|| "/tmp/x".to_string());
+        assert!(!super::reads_latest(&Args::default(), &env), "{set:?}");
+    }
 }
 
 #[test]
@@ -919,7 +1025,6 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
             releases.requests(),
             [
                 "/tileshq/tiles/releases/latest".to_string(),
-                "/tileshq/tiles/releases/tag/v9.9.9".into(),
                 format!("/tileshq/tiles/releases/download/v9.9.9/{name}"),
                 format!("/assets/{name}"),
                 "/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS".into(),
@@ -1111,7 +1216,8 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     );
     assert_eq!(
         std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
-        "-fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{url_effective} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n"
+        "-fsS --no-location --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{redirect_url} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n",
+        "the latest release is read from its redirect alone, following none"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
@@ -1549,6 +1655,45 @@ fn the_path_hint_names_the_startup_file_of_the_login_shell() {
         m.vars.insert("SHELL".into(), shell.into());
         let lines = m.run(&Args::default()).unwrap();
         assert_eq!(lines[1], said, "{shell} {made:?}");
+    }
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn the_path_hint_stays_for_a_login_shell_the_zsh_and_bash_files_miss() {
+    // Tiles' own files put the folder on PATH for zsh and bash, which a new
+    // tab of tcsh, or of a shell $SHELL does not name, never reads.
+    let mut m = Machine::new("hint-unwired");
+    let home = m.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    m.vars.insert("HOME".into(), home.display().to_string());
+    m.vars.insert("PATH".into(), "/usr/bin".into());
+    let vars = m.vars.clone();
+    let env = |k: &str| vars.get(k).cloned();
+    let places = crate::shell::Places::new(&crate::install::Dirs::from_env(&env).unwrap(), &env);
+    let dir = m.root.join("bin");
+    std::fs::create_dir_all(places.path_sh.parent().unwrap()).unwrap();
+    std::fs::write(&places.path_sh, crate::shell::path_file(&dir)).unwrap();
+    std::fs::write(
+        &places.zshrc,
+        crate::shell::path_block(&places.path_sh, false),
+    )
+    .unwrap();
+    let shown = dir.display().to_string();
+    for (shell, hint) in [
+        ("/bin/zsh", None),
+        (
+            "/bin/tcsh",
+            Some(format!("add {shown} to PATH in your shell's startup file")),
+        ),
+        (
+            "",
+            Some(format!("add {shown} to PATH in your shell's startup file")),
+        ),
+    ] {
+        m.vars.insert("SHELL".into(), shell.into());
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(lines.get(1), hint.as_ref(), "{shell}: {lines:?}");
     }
     let _ = std::fs::remove_dir_all(&m.root);
 }

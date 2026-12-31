@@ -816,6 +816,9 @@ enum Rise {
 struct Kept {
     grid: Grid,
     order: Vec<Option<u16>>,
+    /// Columns still copied from the original layout. After another resize,
+    /// `grid` may include padding from [`fitted`] that [`kept_pin`] must skip.
+    cols: u16,
     /// Since when it is shown at the new size.
     since: Option<Duration>,
     /// The agent's box was told at the foot of its screen before: until it
@@ -992,6 +995,9 @@ pub struct Scene {
     shown_made: Option<(Vec<made_ahead::From>, made_ahead::Drawn)>,
     /// The agent's grid as the last place made ahead read it.
     seen: Option<Seen>,
+    /// The agent's own grid of the frame before, where that frame showed a
+    /// grid made ahead and this one shows the agent's.
+    unmade: Option<Grid>,
     /// How this agent lays a block out, from its last block seen.
     lay: Option<Lay>,
     /// Cards whose place could not be made ahead, already in the trace.
@@ -1112,6 +1118,7 @@ impl Default for Scene {
             last_made: Vec::new(),
             shown_made: None,
             seen: None,
+            unmade: None,
             lay: None,
             ahead_refused: VecDeque::new(),
             at_end: None,
@@ -1473,6 +1480,7 @@ impl Scene {
         now: Duration,
     ) -> MadeAhead {
         self.made.clear();
+        self.unmade = None;
         let none = MadeAhead {
             grid: None,
             read: None,
@@ -1492,7 +1500,7 @@ impl Scene {
         if self.dues.is_empty() {
             return none;
         }
-        let (read, said) = self.read_agent(grid, edge, card);
+        let (read, said, same) = self.read_agent(grid, edge, card);
         let look = read.look();
         self.learn(grid, &look);
         let held = wheeled || grid.up > 0 || said.iter().any(|s| s.scrolled);
@@ -1565,6 +1573,17 @@ impl Scene {
                 }
             }
         }
+        // A hold that begins as a card is dropped stands on the agent's own
+        // screen of the frame before, not on the grid made for the card.
+        if chain.is_empty()
+            && !self.last_made.is_empty()
+            && let Some(seen) = &self.seen
+            && (seen.grid.rows, seen.grid.cols, seen.grid.alternate)
+                == (grid.rows, grid.cols, grid.alternate)
+        {
+            self.unmade = Some(seen.grid.clone());
+        }
+        self.saw(grid, same);
         self.made_ahead(chain, read)
     }
 
@@ -1605,13 +1624,15 @@ impl Scene {
 
     /// The agent's `grid` read left of `edge`, and what each of its rows
     /// says: a row the same as in the grid of the frame before is not read
-    /// again.
+    /// again. The third value is which rows are the same, where only the
+    /// changed rows are to be copied into the kept grid ([`Scene::saw`]),
+    /// `None` where the whole grid is.
     fn read_agent(
         &mut self,
         grid: &Grid,
         edge: u16,
         card: &mut dyn FnMut(&str) -> Option<Card>,
-    ) -> (Read, Vec<Says>) {
+    ) -> (Read, Vec<Says>, Option<Vec<bool>>) {
         let mut seen = self.seen.take().unwrap_or_default();
         let before = seen.read.take().filter(|_| {
             (seen.edge, seen.grid.rows, seen.grid.cols) == (edge, grid.rows, grid.cols)
@@ -1631,21 +1652,31 @@ impl Scene {
             .map(|(same, y)| before.as_ref().filter(|_| *same).map(|r| (r, y)))
             .collect();
         let read = Read::of_same(grid, edge, card, &rows);
-        if before.is_some() && seen.grid.cells.len() == grid.cells.len() {
-            // Only the rows that changed are kept again.
-            let cols = usize::from(grid.cols);
-            for y in (0..grid.rows).filter(|y| !same[usize::from(*y)]) {
-                let at = usize::from(y) * cols;
-                seen.grid.cells[at..at + cols].copy_from_slice(grid.row(y));
-            }
-            made_ahead::fields(grid, &mut seen.grid);
-        } else {
-            made_ahead::copy(grid, &mut seen.grid);
-        }
+        let same = (before.is_some() && seen.grid.cells.len() == grid.cells.len()).then_some(same);
         seen.edge = edge;
         seen.said.clone_from(&said);
         self.seen = Some(seen);
-        (read, said)
+        (read, said, same)
+    }
+
+    /// Copies `grid` into the kept agent's grid: the rows whose `same` is
+    /// false where `same` tells which are the same, or the whole grid; with
+    /// no kept grid, nothing.
+    fn saw(&mut self, grid: &Grid, same: Option<Vec<bool>>) {
+        let Some(seen) = &mut self.seen else {
+            return;
+        };
+        match same {
+            Some(same) => {
+                let cols = usize::from(grid.cols);
+                for y in (0..grid.rows).filter(|y| !same[usize::from(*y)]) {
+                    let at = usize::from(y) * cols;
+                    seen.grid.cells[at..at + cols].copy_from_slice(grid.row(y));
+                }
+                made_ahead::fields(grid, &mut seen.grid);
+            }
+            None => made_ahead::copy(grid, &mut seen.grid),
+        }
     }
 
     /// The grid [`Scene::ahead`] made that a frame showed, or none, and the
@@ -1872,6 +1903,7 @@ impl Scene {
                 let up = self.unscrolled(grid, look, &g, edge).then_some(0);
                 self.still = None;
                 self.before = Some(without(grid, &g, edge, up));
+                self.unmade = None;
                 self.keys = None;
             }
             if let Some(shown) = self.hold(grid, &g, edge, now) {
@@ -2113,6 +2145,7 @@ impl Scene {
             // A second resize before the agent drew for the first: its
             // screen is the old one still.
             let kept = a.kept.as_ref().is_some_and(|k| k.boxed);
+            let cols = a.kept.as_ref().map(|k| k.cols);
             let view = std::mem::take(&mut a.view);
             let boxed = view.is_some() || kept;
             a.sized = view.map(|v| v.region.foot).or(a.sized.filter(|_| kept));
@@ -2122,6 +2155,7 @@ impl Scene {
             // the new size.
             let laid = self.before.take().filter(|_| a.laid);
             a.kept = laid.map(|grid| Kept {
+                cols: cols.map_or(grid.cols, |c| c.min(grid.cols)),
                 grid,
                 order: std::mem::take(&mut self.order),
                 since: None,
@@ -2785,7 +2819,7 @@ impl Scene {
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             // Where the kept layout shows the agent's box as the agent has
             // it, lower: the room over it stays at the stall.
-            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.grid.cols);
+            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.cols);
             ahead.pin = kept_pin((&shown, cols), grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
@@ -3372,6 +3406,11 @@ impl Scene {
             .as_ref()
             .is_some_and(|s| s.id == g.id || s.id.is_empty());
         if !same {
+            // A card dropped this frame: stand on the agent's own screen.
+            if let Some(own) = self.unmade.take() {
+                self.before = Some(own);
+                self.keys = None;
+            }
             // Nothing to stand still on: what a session starts with.
             if self.before.is_none() {
                 self.give_up(&g.id);
