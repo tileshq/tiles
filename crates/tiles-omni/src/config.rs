@@ -725,11 +725,11 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Missing("URL") => write!(
                 f,
-                "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)"
+                "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (tiles omni --help)"
             ),
             Self::Missing(_) => write!(
                 f,
-                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
+                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key <your Omni URL> (tiles omni --help)"
             ),
             Self::MixedSources(var) => {
                 let (other, fallback) = match *var {
@@ -741,16 +741,16 @@ impl fmt::Display for ConfigError {
                 };
                 write!(
                     f,
-                    "{var} is set but not {other}; set both, or {fallback} (docs/omni.md)"
+                    "{var} is set but not {other}; set both, or {fallback} (tiles omni --help)"
                 )
             }
             Self::NoKeyFor(host) => write!(
                 f,
-                "the Keychain holds no Omni API key for {host}; run tiles omni set-key https://{host} (docs/omni.md)"
+                "the Keychain holds no Omni API key for {host}; run tiles omni set-key https://{host} (tiles omni --help)"
             ),
             Self::NoUrlForKey => write!(
                 f,
-                "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL> (docs/omni.md)"
+                "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL> (tiles omni --help)"
             ),
             Self::KeychainWrite {
                 account,
@@ -1038,7 +1038,7 @@ mod tests {
         let missing = OmniConfig::resolve(env(&[]), &empty).expect_err("missing");
         assert_eq!(
             missing.to_string(),
-            "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)"
+            "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (tiles omni --help)"
         );
         let no_key = OmniConfig::resolve(
             env(&[]),

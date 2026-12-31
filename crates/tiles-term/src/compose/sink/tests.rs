@@ -454,37 +454,69 @@ fn a_cut_picture_goes_up_at_its_cell_under_an_id_of_the_sessions() {
     assert_eq!(sink.cells(&settled(3), 0), None);
 }
 
-/// A card is never at two places: a moved card's picture goes ahead, the
-/// old copy stays where it was, and once the new one has been in the
-/// terminal a tick it is placed in the draw that deletes the old one.
+/// A card is never left over text that moved: a moved card whose picture
+/// shows just what it showed goes up at its new cell under a new id in the
+/// draw that moves its text, the picture it had sent again and never cut
+/// again, and its old id goes in that update. Warp keeps the old copy of
+/// a picture placed again (ADR-004).
 #[test]
-fn a_moved_cut_picture_goes_ahead_and_replaces_the_old_one_in_one_draw() {
+fn a_moved_cut_picture_goes_up_under_a_new_id_in_its_own_draw() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
     let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
     assert!(!sink.pending());
     let out = draw_at(&mut sink, 1100, &[settled(2)], &mut art);
-    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, not placed");
-    let ahead = keys(&out, "i")[0].clone();
-    assert!(sink.pending(), "the loop owes one more draw");
-    // Warp shows nothing until it has decoded the new one: a tick from when
-    // the terminal took in the frame that sent it, here at once.
-    for ms in [1108, 1149] {
-        assert_eq!(draw_at(&mut sink, ms, &[settled(2)], &mut art), [0; 0]);
-    }
-    let next = draw_at(&mut sink, 1150, &[settled(2)], &mut art);
-    assert_eq!(keys(&next, "a"), ["p", "d"], "placed, the old one deleted");
-    assert_eq!(keys(&next, "i"), [ahead, first]);
-    assert_eq!(keys(&next, "z"), ["2"]);
-    assert!(!sink.pending());
+    assert_eq!(keys(&out, "a"), ["T", "d"], "sent anew, the old one freed");
+    let ids = keys(&out, "i");
+    assert_ne!(ids[0], first, "a new id");
+    assert_eq!(ids[1], first);
+    assert_eq!(keys(&out, "z"), ["2"]);
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains("\x1b[3;3H\x1b_Ga=T"),
+        "at its new cell: {text:?}"
+    );
+    assert!(text.contains(&crate::b64::encode(b"f255r0n4")));
+    assert!(!sink.pending(), "nothing waits");
     assert_eq!(art.asked, 1, "a moved card's picture is not cut again");
+    // A slow terminal that takes the move in long after changes nothing.
+    sink.at(Duration::from_millis(1200));
+    let mut slow = Vec::new();
+    sink.expired(&mut slow);
+    sink.draw(&[], &[settled(1)], &mut art, &mut slow);
+    sink.landed(Duration::from_millis(1450));
+    assert_eq!(keys(&slow, "a"), ["T", "d"]);
+    assert_eq!(keys(&slow, "i")[1], ids[0]);
+}
+
+/// A card redrawn where it stands with the same rows, as when the colour
+/// behind it changes, goes up again under a new id over its copy, which
+/// stays until the new one has been in the terminal a tick (ADR-122):
+/// deleted in the same update, the card would show nowhere on Warp while
+/// it decodes the new one, though nothing moved.
+#[test]
+fn a_card_redrawn_in_place_keeps_its_copy_under_it_a_tick() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
+    let recoloured = Band {
+        surround: Colour::Rgb(1, 2, 3),
+        ..settled(3)
+    };
+    let out = draw_at(&mut sink, 1100, &[recoloured], &mut art);
+    assert_eq!(keys(&out, "a"), ["T"], "the copy stays under it");
+    assert_ne!(keys(&out, "i")[0], first, "a new id");
+    assert!(sink.pending());
+    assert_eq!(draw_at(&mut sink, 1149, &[recoloured], &mut art), [0; 0]);
+    let next = draw_at(&mut sink, 1150, &[recoloured], &mut art);
+    assert_eq!(next, kitty::delete(first.parse().unwrap()));
+    assert!(!sink.pending());
 }
 
 /// A card cut shorter where it stands, as it leaves past the top edge, is
-/// never in two pieces: its taller copy stays as it was while the shorter
-/// picture goes ahead, and once that has been in the terminal a tick it is
-/// placed in the draw that deletes the taller one. Placed over it at once,
-/// the taller copy's lower rows would show below it.
+/// never in two pieces nor over text that moved: its shorter picture goes
+/// up in the draw that cuts it, and the taller copy goes in that update.
+/// Kept under the shorter one, its lower rows would show below it.
 #[test]
 fn a_card_cut_shorter_where_it_stands_replaces_its_copy_in_one_draw() {
     let mut sink = Precut::new(STEPS);
@@ -496,23 +528,40 @@ fn a_card_cut_shorter_where_it_stands_replaces_its_copy_in_one_draw() {
         ..settled(0)
     };
     let out = draw_at(&mut sink, 1100, &[short], &mut art);
-    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, the taller copy kept");
-    let ahead = keys(&out, "i")[0].clone();
-    assert_eq!(draw_at(&mut sink, 1149, &[short], &mut art), [0; 0]);
-    let next = draw_at(&mut sink, 1150, &[short], &mut art);
     assert_eq!(
-        keys(&next, "a"),
-        ["p", "d"],
+        keys(&out, "a"),
+        ["T", "d"],
         "placed, the taller one deleted"
     );
-    assert_eq!(keys(&next, "i"), [ahead, first]);
+    assert_eq!(keys(&out, "i")[1], first);
     assert!(!sink.pending());
 }
 
-/// A card drawn in two bands changes both in one draw: its copy stays as
-/// it was while a picture of each band goes ahead, and once both have been
-/// in the terminal a tick they are placed in the draw that deletes it. A
-/// band at a time would show some of the card's rows twice.
+/// A card scrolled under its own spot shows other card rows there: its
+/// copy goes in the update that places the new rows, never kept under them
+/// for a tick, where it would show rows that are no longer the card's
+/// there until the terminal shows the new picture.
+#[test]
+fn a_card_scrolled_at_its_spot_keeps_no_rows_of_its_old_place_under_it() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let top = Band {
+        rows: 3,
+        ..settled(0)
+    };
+    let first = keys(&draw_at(&mut sink, 1000, &[top], &mut art), "i")[0].clone();
+    let scrolled = Band { first: 1, ..top };
+    let out = draw_at(&mut sink, 1100, &[scrolled], &mut art);
+    assert_eq!(keys(&out, "a"), ["T", "d"]);
+    assert_eq!(keys(&out, "i")[1], first);
+    assert!(!sink.pending());
+}
+
+/// A card drawn in two bands changes both in one draw, the draw that moves
+/// its text: each band goes up and its copy goes in that update. A band at
+/// a time, or a copy kept, would show some of the card's rows twice, or
+/// over text that moved. As `OpenCode` draws a card with its own lines
+/// between, each band keeps the picture of its own cut while it moves.
 #[test]
 fn a_card_in_two_bands_changes_them_in_one_draw() {
     let mut sink = Precut::new(STEPS);
@@ -531,111 +580,102 @@ fn a_card_in_two_bands_changes_them_in_one_draw() {
     let out = draw_at(&mut sink, 1100, &[top, rest], &mut art);
     assert_eq!(
         keys(&out, "a"),
-        ["t", "t"],
-        "both sent ahead, the copy kept"
-    );
-    let ahead = keys(&out, "i");
-    assert!(sink.pending());
-    assert_eq!(draw_at(&mut sink, 1149, &[top, rest], &mut art), [0; 0]);
-    let next = draw_at(&mut sink, 1150, &[top, rest], &mut art);
-    assert_eq!(
-        keys(&next, "a"),
-        ["p", "p", "d"],
+        ["T", "T", "d"],
         "both placed, the copy deleted"
     );
-    assert_eq!(
-        keys(&next, "i"),
-        [ahead[0].clone(), ahead[1].clone(), first]
-    );
+    assert_eq!(keys(&out, "i")[2], first);
     assert!(!sink.pending());
+    // Both bands moved down a row with their text, twice, a thread making
+    // pictures: each goes up under a new id with the picture of its own
+    // cut it had, never cut again nor owed, and both copies go in that
+    // update.
+    let asked = art.asked;
+    sink.owing(true);
+    let mut was: BTreeSet<String> = keys(&out, "i")[..2].iter().cloned().collect();
+    for (ms, down) in [(1120, 1), (1140, 2)] {
+        let moved = [
+            Band {
+                row: top.row + down,
+                ..top
+            },
+            Band {
+                row: rest.row + down,
+                ..rest
+            },
+        ];
+        let next = draw_at(&mut sink, ms, &moved, &mut art);
+        let sent: Vec<(String, String)> =
+            keys(&next, "a").into_iter().zip(keys(&next, "i")).collect();
+        let of = |a: &str| -> BTreeSet<String> {
+            sent.iter()
+                .filter(|s| s.0 == a)
+                .map(|s| s.1.clone())
+                .collect()
+        };
+        assert_eq!(sent.len(), 4, "at {ms} ms: {sent:?}");
+        assert_eq!(of("d"), was, "both copies freed at {ms} ms");
+        let new = of("T");
+        assert_eq!(new.len(), 2, "at {ms} ms: {sent:?}");
+        assert!(new.is_disjoint(&was), "new ids at {ms} ms: {sent:?}");
+        assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed at {ms} ms");
+        assert!(!sink.pending());
+        was = new;
+    }
+    assert_eq!(art.asked, asked, "each band's cut was cut once");
 }
 
-/// On a slow terminal a moved card's picture lands long after the move
-/// began, past [`LATE`]: once it is in the terminal it is still placed
-/// only after its tick, never given up for a picture sent now, which Warp
-/// shows only once it has decoded it.
+/// A card whose cut changes at every frame, as it moves past the screen's
+/// edge, goes up with the cut each frame shows, in that frame, and its
+/// copy goes in the same update: never a frame behind, where it stood.
 #[test]
-fn a_moved_cut_picture_that_lands_late_still_goes_ahead() {
+fn a_cut_that_changes_at_every_frame_goes_up_in_that_frame() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
     let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
-    // The terminal takes the move's frame in 250 ms after it was made.
-    sink.at(Duration::from_millis(1100));
-    let mut out = Vec::new();
-    sink.expired(&mut out);
-    sink.draw(&[], &[settled(2)], &mut art, &mut out);
-    sink.landed(Duration::from_millis(1350));
-    assert_eq!(keys(&out, "a"), ["t"]);
-    let ahead = keys(&out, "i")[0].clone();
-    assert_eq!(draw_at(&mut sink, 1350, &[settled(2)], &mut art), [0; 0]);
-    let next = draw_at(&mut sink, 1400, &[settled(2)], &mut art);
-    assert_eq!(keys(&next, "a"), ["p", "d"]);
-    assert_eq!(keys(&next, "i"), [ahead, first]);
+    for (ms, rows) in [(1016, 3), (1032, 2), (1048, 1)] {
+        let clipped = Band {
+            first: 4 - rows,
+            rows,
+            ..settled(0)
+        };
+        let out = draw_at(&mut sink, ms, &[clipped], &mut art);
+        assert_eq!(keys(&out, "a"), ["T", "d"], "at {ms} ms");
+        assert_eq!(keys(&out, "r"), [rows.to_string()], "the rows it shows");
+        assert!(String::from_utf8(out).unwrap().starts_with("\x1b[1;3H"));
+    }
+    let gone = keys(&draw_at(&mut sink, 1064, &[], &mut art), "i");
+    assert_eq!(gone.len(), 1);
+    assert_ne!(gone[0], first);
 }
 
-/// A card whose cut changes while its picture is on its way, as it moves
-/// past the screen's edge, goes up with that picture where it stood with
-/// that cut, a frame behind, never with a picture sent now.
+/// A card that moves and comes back keeps one picture in the terminal: at
+/// each cell it goes up under a new id and the one before goes, and none
+/// is cut again for the move.
 #[test]
-fn a_cut_that_changed_on_the_way_goes_up_as_it_was_sent() {
+fn a_card_that_moves_and_comes_back_keeps_one_picture() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
-    let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
-    let out = draw_at(&mut sink, 1100, &[settled(2)], &mut art);
-    let ahead = keys(&out, "i")[0].clone();
-    let clipped = Band {
-        rows: 3,
-        ..settled(1)
-    };
-    let next = draw_at(&mut sink, 1150, &[clipped], &mut art);
-    assert_eq!(keys(&next, "a"), ["p", "d"], "nothing sent now");
-    assert_eq!(keys(&next, "i"), [ahead, first]);
-    assert_eq!(keys(&next, "r"), ["4"], "the rows it was cut for");
-    assert!(String::from_utf8(next).unwrap().starts_with("\x1b[3;3H"));
-}
-
-/// A card that comes back to its copy before the picture sent ahead for
-/// its move is placed has no move left: that picture goes, and a later
-/// move never places it where the card stood long before.
-#[test]
-fn a_card_that_comes_back_drops_the_picture_sent_for_its_move() {
-    let mut sink = Precut::new(STEPS);
-    let mut art = Fake::default();
-    let first = keys(&draw_at(&mut sink, 1000, &[settled(10)], &mut art), "i")[0].clone();
-    let out = draw_at(&mut sink, 1100, &[settled(12)], &mut art);
-    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, the copy kept");
-    let ahead = keys(&out, "i")[0].clone();
-    let back = draw_at(&mut sink, 1120, &[settled(10)], &mut art);
-    assert_eq!(keys(&back, "a"), ["d"], "the move's picture goes");
-    assert_eq!(keys(&back, "i"), [ahead]);
+    let mut alive = Alive::default();
+    let out = draw_at(&mut sink, 1000, &[settled(10)], &mut art);
+    alive.read(&out);
+    let mut was = keys(&out, "i")[0].clone();
+    for (ms, row) in [(1100, 12), (1120, 10), (1140, 11)] {
+        let out = draw_at(&mut sink, ms, &[settled(row)], &mut art);
+        alive.read(&out);
+        assert_eq!(keys(&out, "a"), ["T", "d"], "at {ms} ms");
+        let ids = keys(&out, "i");
+        assert_ne!(ids[0], was);
+        assert_eq!(ids[1], was);
+        was.clone_from(&ids[0]);
+        assert!(
+            String::from_utf8(out)
+                .unwrap()
+                .contains(&format!("\x1b[{};3H", row + 1))
+        );
+    }
+    assert_eq!(alive.0.len(), 1);
+    assert_eq!(art.asked, 1);
     assert!(!sink.pending());
-    let clipped = Band {
-        first: 1,
-        rows: 3,
-        ..settled(9)
-    };
-    let out = draw_at(&mut sink, 2000, &[clipped], &mut art);
-    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, the copy kept");
-    let ahead = keys(&out, "i")[0].clone();
-    let next = draw_at(&mut sink, 2050, &[clipped], &mut art);
-    assert_eq!(keys(&next, "a"), ["p", "d"]);
-    assert_eq!(keys(&next, "i"), [ahead, first]);
-    assert!(
-        String::from_utf8(next).unwrap().starts_with("\x1b[10;3H"),
-        "where the card stands, never at row 12"
-    );
-}
-
-/// A picture sent ahead was cut for the screen before a reset: it goes.
-#[test]
-fn a_reset_deletes_the_pictures_sent_ahead() {
-    let mut sink = Precut::new(STEPS);
-    let mut art = Fake::default();
-    draw_at(&mut sink, 1000, &[settled(3)], &mut art);
-    let ahead = keys(&draw_at(&mut sink, 1100, &[settled(2)], &mut art), "i")[0].clone();
-    let mut out = Vec::new();
-    sink.reset(&mut out);
-    assert_eq!(out, kitty::delete(ahead.parse().unwrap()));
 }
 
 #[test]
@@ -826,9 +866,19 @@ fn a_precut_session_that_starts_at_the_top_wraps_to_the_first_id() {
     ] {
         let mut sink = Precut::of_session(STEPS, session);
         let mut ids: Vec<u32> = Vec::new();
-        for row in [3, 9] {
-            let out = draw(&mut sink, &[settled(row)], &mut Fake::default());
-            ids.extend(keys(&out, "i").iter().map(|i| i.parse::<u32>().unwrap()));
+        // Two cuts of the card, each a picture of its own.
+        let clipped = Band {
+            first: 1,
+            rows: 3,
+            ..settled(3)
+        };
+        for band in [settled(3), clipped] {
+            let out = draw(&mut sink, &[band], &mut Fake::default());
+            let sent = keys(&out, "a").into_iter().zip(keys(&out, "i"));
+            ids.extend(
+                sent.filter(|(a, _)| a == "T")
+                    .map(|(_, i)| i.parse::<u32>().unwrap()),
+            );
         }
         assert_eq!(ids, want, "{session:#x}: {ids:x?}");
     }
@@ -952,19 +1002,22 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     // Frame 1 goes a tick after frame 2 is over it.
     let next = draw_at(&mut sink, 100, &[band(3, 2)], &mut art);
     assert_eq!(next, kitty::delete(images[0].parse().unwrap()));
-    // Moved mid-entrance: frame 2 was placed, so its rows are cut fresh,
-    // and frame 2 goes in the same draw: never at two places.
+    // Moved mid-entrance: frame 2 was placed, so it goes up with its rows
+    // under a new id in the draw that moves its text, and frame 2 goes in
+    // that update: never at two places, nor placed again.
     let moved = draw_at(&mut sink, 120, &[band(5, 2)], &mut art);
     assert_eq!(keys(&moved, "a"), ["T", "d"]);
-    assert_eq!(keys(&moved, "i")[1], images[1]);
+    let new = keys(&moved, "i");
+    assert!(!images.contains(&new[0]), "a new id: {new:?}");
+    assert_eq!(new[1], images[1]);
     assert!(
         String::from_utf8(moved)
             .unwrap()
             .contains(&crate::b64::encode(b"f2r0n4"))
     );
     // A late tick skips to frame 5: frames 3 and 4 are never placed, and
-    // the settled card deletes them with the frames not yet placed.
-    // Frame 2 went with the move: nothing waits to be deleted here.
+    // the settled card deletes them with the frames not yet placed. Frame
+    // 2 went with the move: nothing waits to be deleted here.
     let five = draw_at(&mut sink, 260, &[band(5, 5)], &mut art);
     assert_eq!(keys(&five, "a"), ["p"]);
     let end = draw_at(&mut sink, 400, &[settled(5)], &mut art);

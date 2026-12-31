@@ -1,6 +1,6 @@
 # ADR-129: `tiles update` checks `SHA256SUMS.sig` against the key `install.sh` pins before it trusts `SHA256SUMS`
 
-- Status: Accepted; amends [ADR-032](ADR-032-update-command-and-harness-versions.md)'s download, check and quarantine bullets and [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s consequence that left this check for later
+- Status: Accepted; amends [ADR-032](ADR-032-update-command-and-harness-versions.md)'s download, check and quarantine bullets and [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s consequence that left this check for later; amended by [ADR-229](ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md), under which a nightly's signature is checked against a second key, `nightly_signing_key`, under the namespace `tiles-nightly`
 - Date: 2026-12-07
 - Decision: `tiles update` downloads `SHA256SUMS.sig` with `SHA256SUMS` (by hand, it reads `$TILES_SUMS.sig`) and checks it with `/usr/bin/ssh-keygen -Y verify` against the release key read from `scripts/install.sh`'s `signing_key` line, before it reads `SHA256SUMS`; a missing or wrong signature refuses the update with nothing run, unquarantined or replaced
 
