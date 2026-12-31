@@ -126,15 +126,15 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let (min, max) = c
         .reach
         .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));
+    let h = c.plot_height(c.t.marks.plot_height);
+    let count = (h / c.t.marks.tick_spacing).ceil();
     let (lo, hi) = if log {
         log_domain(min, max)
     } else if area {
-        nice(min.min(0.0), max.max(0.0), 10.0)
+        nice(min.min(0.0), max.max(0.0), f64::from(count))
     } else {
-        nice(min, max, 10.0)
+        nice(min, max, f64::from(count))
     };
-    let h = c.plot_height(c.t.marks.plot_height);
-    let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = if log {
         c.log_tick_label_width(lo, hi, h)
     } else {

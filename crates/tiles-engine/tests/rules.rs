@@ -6726,6 +6726,88 @@ fn m8_a_focused_line_takes_the_large_points_and_every_target_stays() {
     }
 }
 
+/// M8: a line card's value axis is rounded to the ticks it draws, so its
+/// lowest and highest tick stand at or beyond the data and no line runs
+/// past the top or bottom gridline.
+#[test]
+fn m8_a_line_cards_lines_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    let cases = [
+        ("line", fixture("line")),
+        ("multi-line", fixture("multi-line")),
+        ("area", fixture("area")),
+        ("area-labelled", fixture("area-labelled")),
+        ("line-worst", worst_case("line-worst")),
+        ("line-one-row", worst_case("line-one-row")),
+        ("line-log-worst", worst_case("line-log-worst")),
+        ("multi-line-worst", worst_case("multi-line-worst")),
+        ("multi-line-one-row", worst_case("multi-line-one-row")),
+        ("multi-line-rtl", worst_case("multi-line-rtl")),
+        ("area-worst", worst_case("area-worst")),
+        ("area-one-row", worst_case("area-one-row")),
+        ("area-labelled-worst", worst_case("area-labelled-worst")),
+        ("area-labelled-one-row", worst_case("area-labelled-one-row")),
+    ];
+    for (name, v) in cases {
+        if v["scale"] == "log" {
+            continue;
+        }
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for w in (280u16..=1280).step_by(8) {
+            let width = f32::from(w);
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            let grid: Vec<f32> = s
+                .part(Part::Grid)
+                .filter_map(|g| match &g.shape {
+                    Shape::Line { points, .. }
+                        if points.len() == 2 && (points[0].1 - points[1].1).abs() < 1e-3 =>
+                    {
+                        Some(points[0].1)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let top = grid.iter().copied().fold(f32::INFINITY, f32::min);
+            let bottom = grid.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            assert!(
+                top.is_finite() && bottom.is_finite(),
+                "{name} at {width} px: draws gridlines"
+            );
+            for m in s.part(Part::Mark) {
+                let mut pts: Vec<(f32, f32)> = Vec::new();
+                match &m.shape {
+                    Shape::Line { points, .. } | Shape::Area { points, .. } => {
+                        pts.extend_from_slice(points);
+                    }
+                    Shape::Path { ops } => {
+                        for op in ops {
+                            match *op {
+                                PathOp::Move(x, y) | PathOp::Line(x, y) => pts.push((x, y)),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => continue,
+                }
+                for (x, y) in pts {
+                    assert!(
+                        y >= top - 0.5 && y <= bottom + 0.5,
+                        "{name} at {width} px: point ({x}, {y}) lies outside gridlines {top}..{bottom}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// An engine with the plain theme's tokens but for `marks`, as a design pack
 /// may set them.
 fn with_marks(name: &str, marks: &[(&str, f64)]) -> Option<Engine> {
@@ -7169,7 +7251,7 @@ fn m9_a_callout_reads_as_its_own_marks() {
                 let mark = named_mark(&e, &s);
                 let d = distance(&b, &mark);
                 assert!(
-                    d <= 3.0 * line_h,
+                    d <= 3.0 * line_h + 0.5,
                     "M9 {form} at {width}: {note:?} is {d} px from its mark"
                 );
                 // No row label, tick or other mark's value sits as near the

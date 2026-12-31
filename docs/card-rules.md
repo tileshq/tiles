@@ -48,7 +48,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M1 | Bars carry their values, so a bar chart has no y axis | test `crates/tiles-engine/tests/rules.rs` |
 | M2 | Bars start at zero and have softened ends | test `crates/tiles-engine/tests/rules.rs` |
 | M3 | No axis title repeats a field name, and x labels stay flat | test `crates/tiles-engine/tests/golden.rs` |
-| M4 | Lines are firm with points; areas are light and start at zero; a step line holds each value level until the next and marks only the periods the title names (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |
+| M4 | Lines are firm with points; areas are light and start at zero; a step line holds each value level until the next and marks only the periods the title names (ADR-165); a line card's value axis is rounded to the ticks it draws, so its lowest and highest tick stand at or beyond the data (no line runs past the top or bottom gridline) | test `crates/tiles-engine/tests/rules.rs` |
 | M5 | The plot has no frame | test `crates/tiles-engine/tests/golden.rs` |
 | M6 | Hairlines and edges are crisp at every scale | test `crates/tiles-engine/tests/crisp.rs` |
 | M7 | A long run of columns gets a light axis, and only the named values are written | test `crates/tiles-engine/tests/rules.rs` |
