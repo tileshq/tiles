@@ -213,6 +213,14 @@ impl Arrival {
         Some(self.whole?.saturating_sub(self.made))
     }
 
+    /// It shows as `bands` at `now`: its first frame, and the step shown.
+    fn shown(&mut self, bands: &[&Band], now: Duration) {
+        self.first.get_or_insert(now);
+        let step = bands.iter().map(|b| b.step).min().unwrap_or(0);
+        let settled = bands.iter().map(|b| b.steps).max().unwrap_or(0);
+        self.steps.push((now, step, settled));
+    }
+
     /// Its entrance as shown from its first frame with any of it: the
     /// card's states on the way, the settled one included, and how long
     /// after that first frame it settled; `None` for never.
@@ -228,7 +236,7 @@ impl Arrival {
                 last = Some(step);
             }
             if step >= settled {
-                return (states, Some(at - since));
+                return (states, Some(at.saturating_sub(since)));
             }
         }
         (states, None)
@@ -673,10 +681,7 @@ impl Lab {
                 continue;
             }
             a.away(on_agent, &bands, now);
-            a.first.get_or_insert(now);
-            let step = bands.iter().map(|b| b.step).min().unwrap_or(0);
-            let settled = bands.iter().map(|b| b.steps).max().unwrap_or(0);
-            a.steps.push((now, step, settled));
+            a.shown(&bands, now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
             // foot as a shrink or the agent's own scrolled view leaves it: as
