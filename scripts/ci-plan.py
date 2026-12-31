@@ -316,7 +316,8 @@ def main() -> int:
         outputs["skip-macos"], macos_line = macos_plan(event, changed, file_text)
         line = f"{line} {macos_line}"
     targets, fuzz_line = fuzz_plan(event, changed)
-    line = f"{line} {fuzz_line}"
+    if not outputs["outside"]:
+        line = f"{line} {fuzz_line}"
     print(line)
     if "GITHUB_OUTPUT" in env:
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

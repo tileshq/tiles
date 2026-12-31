@@ -4618,8 +4618,12 @@ class CiPlan(unittest.TestCase):
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
         self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
+        # The fuzz job skips for it, so the log names no targets to fuzz.
+        self.assertIn("only policy and secrets run", line)
+        self.assertNotIn("Fuzz", line)
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
         self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request", line)
 
     # The macOS leg's path filter (ADR-239).
 
@@ -4857,14 +4861,47 @@ class CiBudget(unittest.TestCase):
             self.job("rust (macos-15)", "00:00", "03:00"),
             self.job("time budget", "05:00", None),
         ]
-        lines, over = ci_budget.report(jobs, 180)
+        lines, over = ci_budget.report(jobs, 180, "pull_request")
         self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
-        self.assertEqual(lines[0], "CI job times, budget 180 s each; 2 over.")
+        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 420 s; 2 over.")
         self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
 
     def test_a_skipped_job_has_no_time(self):
         skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
-        self.assertEqual(ci_budget.report([skipped], 180), (["CI job times, budget 180 s each; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+        self.assertEqual(ci_budget.report([skipped], 180, "push"), (["CI job times, budget 180 s each, fuzz 900 s; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+
+    def test_the_fuzz_job_is_held_to_its_own_budget_for_the_event(self):
+        """ADR-064, amended 2026-12-31: fuzz may take 420 s on a pull request
+        and 900 s on a push, the daily run, a run by hand or an unread event;
+        every other job keeps the 180 s budget."""
+        cases = (
+            ("pull_request", "06:40", None),
+            ("pull_request", "07:30", "fuzz took 450 s, over the 420 s budget"),
+            ("push", "14:10", None),
+            ("push", "15:50", "fuzz took 950 s, over the 900 s budget"),
+            ("schedule", "15:50", "fuzz took 950 s, over the 900 s budget"),
+            ("workflow_dispatch", "14:10", None),
+            ("", "14:10", None),
+            ("", "15:50", "fuzz took 950 s, over the 900 s budget"),
+        )
+        for event, end, warning in cases:
+            with self.subTest(event=event, end=end):
+                jobs = [self.job("fuzz", "00:00", end), self.job("formal", "00:00", "03:01")]
+                lines, over = ci_budget.report(jobs, 180, event)
+                self.assertEqual(over, [w for w in (warning, "formal took 181 s, over the 180 s budget") if w])
+                self.assertEqual(lines[4].startswith("| fuzz (over) |"), warning is not None)
+
+    def test_reads_the_event_from_the_runner(self):
+        jobs = [self.job("fuzz", "00:00", "07:30"), self.job("policy", "00:00", "00:22")]
+        for event, warned in (("pull_request", True), ("push", False)):
+            with self.subTest(event):
+                env = {"GITHUB_EVENT_NAME": event, "BUDGET_SECONDS": "180", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+                with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                        unittest.mock.patch.object(ci_budget, "jobs_of", return_value=jobs), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ci_budget.main(), 0)
+                self.assertEqual("::warning title=CI budget::fuzz took 450 s, over the 420 s budget" in out.getvalue(), warned)
+                self.assertNotIn("policy took", out.getvalue())
 
     def test_reads_every_page_of_jobs(self):
         pages = {
@@ -6242,17 +6279,66 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(job["name"], "fuzz")
         self.assertNotIn("strategy", job)
         self.assertEqual(job["needs"], ["plan"])
-        self.assertEqual(job["if"], "${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.outside != 'true' }}")
+        for case, context, runs in (
+            ("an outside pull request", {"needs.plan.result": "success", "needs.plan.outputs.outside": "true"}, False),
+            ("a skipped plan", {"needs.plan.result": "skipped", "needs.plan.outputs.outside": ""}, False),
+            ("a cancelled run", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false", "run": "cancelled"}, False),
+            ("a failed plan, which writes no output", {"needs.plan.result": "failure", "needs.plan.outputs.outside": ""}, True),
+            ("a pull request or a push", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false"}, True),
+        ):
+            with self.subTest(case):
+                self.assertEqual(github_job_runs(job["if"], {}, context), runs)
         self.assertEqual(ci["plan"]["outputs"]["fuzz-targets"], "${{ steps.decide.outputs.fuzz-targets }}")
         self.assertEqual(job["env"]["TARGETS"], "${{ needs.plan.outputs.fuzz-targets }}")
-        runs = [step.get("run", "") for step in job["steps"]]
-        self.assertIn('cargo "+$NIGHTLY" fuzz build', runs)
-        loop = next(run for run in runs if "fuzz run" in run)
-        self.assertIn('for target in $TARGETS; do', loop)
-        self.assertIn('cargo "+$NIGHTLY" fuzz run "$target" "fuzz/corpus/$target" -- -max_total_time=60', loop)
-        # An empty output, as a crashed plan leaves, runs every target.
-        self.assertIn('if [ -z "$TARGETS" ]; then', loop)
-        self.assertLess(runs.index('cargo "+$NIGHTLY" fuzz build'), runs.index(loop))
+        nightly = job["env"]["NIGHTLY"]
+
+        def fuzz(targets: str, crashes: str = "") -> tuple[int, str, list[list[str]]]:
+            """Runs the job's steps in order, as the runner does, until one
+            fails, against a stand-in cargo that records each call, lists the
+            targets alpha and beta, and fails to fuzz the target `crashes`."""
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            stubs = root / "stub-bin"
+            stubs.mkdir()
+            (stubs / "cargo").write_text(
+                '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$LOG"\n'
+                'if [ "$2 $3" = "fuzz list" ]; then printf \'alpha\\nbeta\\n\'; fi\n'
+                'if [ "$2 $3" = "fuzz run" ] && [ "$4" = "$CRASHES" ]; then exit 1; fi\n'
+            )
+            (stubs / "rustup").write_text("#!/bin/sh\n")
+            for tool in ("cargo", "rustup"):
+                (stubs / tool).chmod(0o755)
+            log = root / "cargo.log"
+            log.touch()
+            env = {"PATH": f"{stubs}:/usr/bin:/bin", "NIGHTLY": nightly, "TARGETS": targets, "CRASHES": crashes, "LOG": str(log)}
+            code, out = 0, ""
+            for step in job["steps"]:
+                if "run" in step:
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True)
+                    code, out = result.returncode, out + result.stdout
+                    if code:
+                        break
+            calls = [line.split() for line in log.read_text().splitlines()]
+            return code, out, [call[1:] for call in calls if call[:1] == [f"+{nightly}"]]
+
+        def fuzzed(*targets: str) -> list[list[str]]:
+            # cargo-fuzz's command line: the target, its seed corpus, then libFuzzer's 60 s limit.
+            return [["fuzz", "run", t, f"fuzz/corpus/{t}", "--", "-max_total_time=60"] for t in targets]
+
+        # Every target is built before any is fuzzed, and only the plan's targets run, in its order.
+        code, _, calls = fuzz("warehouse_rows block terminal_replies")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        # A crash fails the job only after the targets after it ran, and names the target.
+        code, out, calls = fuzz("warehouse_rows block terminal_replies", crashes="block")
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        self.assertRegex(out, r"::error::.*\bblock\b")
+        # An empty output, as a crashed plan leaves, fuzzes every target cargo-fuzz lists.
+        code, _, calls = fuzz("")
+        self.assertEqual(code, 0)
+        self.assertEqual([c for c in calls if c[:2] == ["fuzz", "run"]], fuzzed("alpha", "beta"))
+        self.assertEqual(calls[0], ["fuzz", "build"])
         # Eleven targets one after another, 61 s each, fit with room to spare.
         self.assertGreaterEqual(int(job["timeout-minutes"]), 11 + 15)
         # Each run of the job tests its own targets, so every check the job

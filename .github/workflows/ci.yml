@@ -977,9 +977,12 @@ jobs:
           MACOS: lint and test (macOS)
         run: python3 scripts/ci-checks-passed.py
 
-  # Warns, never fails, when a job ran longer than the budget (ADR-064): three
+  # Warns, never fails, when a job ran longer than its budget (ADR-064): three
   # minutes, above the slowest job measured before the split but fuzz, so a
-  # warning marks a job that has grown and should be split or sped up.
+  # warning marks a job that has grown and should be split or sped up. The
+  # fuzz job, which fuzzes its targets one after another, has its own (amended
+  # 2026-12-31): 420 s on a pull request, 900 s on a push, the daily run or a
+  # run by hand, read from the runner's GITHUB_EVENT_NAME.
   budget:
     name: time budget
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -995,7 +998,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/ci-budget.py
           sparse-checkout-cone-mode: false
-      - name: Warn about any job over three minutes
+      - name: Warn about any job over its budget
         continue-on-error: true
         timeout-minutes: 3
         env:
