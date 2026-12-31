@@ -2460,6 +2460,11 @@ fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
                 (Duration::ZERO, true),
                 (SLOW, true),
             ] {
+                // In reading order a turn with no block shows no card
+                // (ADR-246), so it has no entrance to judge.
+                if reading && name == "scripted/turn-without-block" {
+                    continue;
+                }
                 for a in replay_on(&bytes, h.when(), slow, h.panel(), (which, reading)) {
                     judged += 1;
                     let (states, settled) = a.entrance();
