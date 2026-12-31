@@ -296,6 +296,7 @@ pub(super) fn result(
     window: bool,
 ) -> String {
     let draw = if card.text_route { Draw::Text } else { draw };
+    let no_window = draw == Draw::Block && card.drawn_as_text && !companion && !window;
     let names_file = if draw == Draw::Text && companion {
         reader == Reader::ByPath
     } else {
@@ -330,7 +331,7 @@ pub(super) fn result(
         said.push(' ');
         said.push_str(&clean(note));
     }
-    said.push_str(&drawn_note(card, draw, companion, names_file));
+    said.push_str(&drawn_note(card, draw, companion, names_file, no_window));
     out.push('\n');
     out.push_str(said.trim_start());
     if window && aside.is_none() && !companion {
@@ -360,7 +361,6 @@ pub(super) fn result(
     }
     let all = card.faces.iter().all(shared);
     out.push('\n');
-    let no_window = draw == Draw::Block && card.drawn_as_text && !companion && !window;
     out.push_str(&reply_note(card, draw, companion, all, no_window, aside));
     out.push_str("\n\n");
     out.push_str(&closing(card, draw, companion, window));
@@ -436,15 +436,28 @@ fn reply_note(
 
 /// The note to the model on how the card reaches the person: the block to
 /// copy, the window beside the terminal that shows a card on the text
-/// route, the PNG's path to give, or the chart below the result.
-fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> String {
+/// route, the PNG's path to give, or the chart below the result. Where no
+/// window shows a card drawn as text, the block's note says the terminal
+/// draws its one line, not the chart (ADR-244).
+fn drawn_note(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    names_file: bool,
+    no_window: bool,
+) -> String {
     if draw == Draw::Block {
         let rows = card.block.1;
         let lines = block_lines(card, &|k| std::env::var(k).ok());
+        let draws = if no_window {
+            "the terminal draws the card's one line in their place"
+        } else {
+            "the terminal draws the chart in their place"
+        };
         format!(
             " Put all {rows} lines of this block in your reply exactly as written and in order, \
-             inside the ```tiles code fence shown, fence lines included; the terminal draws the \
-             chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
+             inside the ```tiles code fence shown, fence lines included; {draws}, so no link, \
+             file or artifact is needed.\n\n```tiles\n{}\n```\n",
             lines.join("\n")
         )
     } else if draw == Draw::Text && companion {

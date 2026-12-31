@@ -221,6 +221,9 @@ pub struct Setup {
     /// Whether `tiles run` keeps the companion window
     /// ([`crate::companion::wanted`]).
     pub companion: bool,
+    /// Whether `TILES_WINDOW` leaves windows on ([`crate::window::on`]), read
+    /// once by `tiles run` and handed to the server ([`plan_env`]).
+    pub window: bool,
 }
 
 /// How one harness is launched.
@@ -279,8 +282,9 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
 /// draws, which covers the companion window (it shows only the session's
 /// own cards, ADR-046), and for a session with no terminal;
 /// `TILES_COMPANION` where that window is open, so a result sends the person
-/// to no `tiles open` window (ADR-201); and where the wrapper plays the
-/// entrance with motion not off, one card's frame count (`TILES_FRAMES`,
+/// to no `tiles open` window (ADR-201); `TILES_WINDOW=off` where windows are
+/// off, which Codex would not pass on by itself; and where the wrapper plays
+/// the entrance with motion not off, one card's frame count (`TILES_FRAMES`,
 /// which makes the server draw them), `TILES_FPS` where the composed screen
 /// plays it at 60 fps (ADR-104) and `TILES_MOTION` under reduce motion.
 fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
@@ -293,6 +297,9 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
     }
     if setup.companion {
         env.push((tiles_mcp::COMPANION_ENV.to_string(), "1".to_string()));
+    }
+    if !setup.window {
+        env.push((tiles_mcp::WINDOW_ENV.to_string(), "off".to_string()));
     }
     if wrap
         && enters(setup)
@@ -816,6 +823,7 @@ mod tests {
             opencode: None,
             motion: Motion::On,
             companion: false,
+            window: true,
         }
     }
 
