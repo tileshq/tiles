@@ -203,11 +203,43 @@ struct Arrival {
     first_away: Option<String>,
     /// Frames, after its first, with none of it.
     gone: Vec<Duration>,
+    /// Each frame with any of it: when, the entrance step it shows (the
+    /// least of its bands') and the settled card's step.
+    steps: Vec<(Duration, u8, u8)>,
 }
 
 impl Arrival {
     fn to_whole(&self) -> Option<Duration> {
         Some(self.whole?.saturating_sub(self.made))
+    }
+
+    /// It shows as `bands` at `now`: its first frame, and the step shown.
+    fn shown(&mut self, bands: &[&Band], now: Duration) {
+        self.first.get_or_insert(now);
+        let step = bands.iter().map(|b| b.step).min().unwrap_or(0);
+        let settled = bands.iter().map(|b| b.steps).max().unwrap_or(0);
+        self.steps.push((now, step, settled));
+    }
+
+    /// Its entrance as shown from its first frame with any of it: the
+    /// card's states on the way, the settled one included, and how long
+    /// after that first frame it settled; `None` for never.
+    fn entrance(&self) -> (usize, Option<Duration>) {
+        let Some(&(since, ..)) = self.steps.first() else {
+            return (0, None);
+        };
+        let mut states = 0;
+        let mut last = None;
+        for &(at, step, settled) in &self.steps {
+            if last != Some(step) {
+                states += 1;
+                last = Some(step);
+            }
+            if step >= settled {
+                return (states, Some(at.saturating_sub(since)));
+            }
+        }
+        (states, None)
     }
 }
 
@@ -361,6 +393,7 @@ impl Arrival {
             away: 0,
             first_away: None,
             gone: Vec::new(),
+            steps: Vec::new(),
             astray: 0,
             first_astray: None,
         }
@@ -648,7 +681,7 @@ impl Lab {
                 continue;
             }
             a.away(on_agent, &bands, now);
-            a.first.get_or_insert(now);
+            a.shown(&bands, now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
             // foot as a shrink or the agent's own scrolled view leaves it: as
@@ -829,6 +862,17 @@ fn returned(mut recs: Vec<(u64, Rec<'_>)>) -> Vec<(u64, Rec<'_>)> {
 /// `bytes` through the pipe, every record after each card's own put off by
 /// `slow`: the model's wait before it types the block.
 fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -> Vec<Arrival> {
+    replay_on(bytes, when, slow, panel, Sink::PlaceholderKitty)
+}
+
+/// [`replay`] through the picture sink `which`, as its route sets it up.
+fn replay_on(
+    bytes: &[u8],
+    when: When,
+    slow: Duration,
+    panel: Option<(u16, u16)>,
+    which: Sink,
+) -> Vec<Arrival> {
     PANEL.set(panel);
     let mut late = Duration::ZERO;
     let mut recs: Vec<(Duration, Rec<'_>)> = Vec::new();
@@ -853,10 +897,10 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
             _ => None,
         })
         .expect("a size");
-    let made = sink::make(Sink::PlaceholderKitty, 10, &facts);
-    let steps = made.steps();
+    let made = sink::make(which, 10, &facts);
+    let (entrance, steps) = sink::entrance(made.as_ref(), Some((10, 50)));
     let mut pipe = Pipe::new(size, facts, made, panel);
-    pipe.scene.entrance(Some((10, 50)), steps);
+    pipe.scene.entrance(entrance, steps);
     pipe.scene.early(when);
     pipe.scene
         .ahead_cards(std::env::var("TILES_ARRIVE_AHEAD").as_deref() != Ok("0"));
@@ -2156,4 +2200,66 @@ fn the_first_frame_after_a_wheel_over_queued_prompts_shows_no_card() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:?} {:?}", a.unders);
+}
+
+/// The sessions whose cards come while the view is at the conversation's
+/// end: each card is a reply's, seen first as it arrives.
+const ENTERS: [&str; 5] = [
+    "opencode",
+    "scripted/two-in-one-turn",
+    "scripted/turn-without-block",
+    "scripted/stopped-then-long-talk",
+    "scripted/claude-with-a-tip",
+];
+
+/// The fewest states of a card an entrance shows, the settled one included.
+const STATES: usize = 5;
+
+/// How long after its first pixel a card settles: main's entrance of ten
+/// frames 50 ms apart (ADR-030), with a frame's slack either side.
+const ENTRANCE: std::ops::RangeInclusive<Duration> =
+    Duration::from_millis(300)..=Duration::from_millis(500);
+
+/// Every card a reply brings plays its entrance where it is first shown,
+/// placed when its tool returns as much as revealed at its block, on every
+/// picture sink: from its first pixel, at least [`STATES`] states of the
+/// card, settled within [`ENTRANCE`].
+#[test]
+fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
+    let mut faults = Vec::new();
+    let mut judged = 0;
+    for which in [
+        Sink::PlaceholderKitty,
+        Sink::PlaceholderSteps,
+        Sink::Precut,
+        Sink::Sixel,
+    ] {
+        for (h, name, bytes) in sessions() {
+            if !ENTERS.contains(&name.as_str()) {
+                continue;
+            }
+            for slow in [Duration::ZERO, SLOW] {
+                for a in replay_on(&bytes, h.when(), slow, h.panel(), which) {
+                    judged += 1;
+                    let (states, settled) = a.entrance();
+                    if states < STATES || settled.is_none_or(|s| !ENTRANCE.contains(&s)) {
+                        faults.push(format!(
+                            "{which:?} {name} (model wait {} s): card {:06x} first shown at {:?} ms, {states} states, settled after {:?}",
+                            slow.as_secs(),
+                            a.card,
+                            a.first.map(|f| f.as_millis()),
+                            settled.map(|s| s.as_millis()),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(judged > 0, "no card judged");
+    assert!(
+        faults.is_empty(),
+        "{} of {judged} cards with no entrance:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
