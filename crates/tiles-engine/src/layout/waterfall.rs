@@ -310,8 +310,9 @@ pub(super) fn read_note(intent: &Intent) -> Option<&'static str> {
 /// Notes a closing total read from the values ([`READ_NOTE`]), and a
 /// closing total named in `total` that the steps miss by more than the
 /// figures' rounding: half a unit in the last decimal place of the most
-/// precise step figure, for each step, plus half a unit in the total's own
-/// last decimal place, and 1e-9 of the largest figure. Either way the card
+/// precise step figure, for each step row, plus half a unit in the last
+/// decimal place of the most precise figure of the closing label, for
+/// each of its rows, and 1e-9 of the largest figure. Either way the card
 /// draws the total as written.
 pub(super) fn mend(intent: &mut Intent) {
     let cats = categories(intent);
@@ -322,15 +323,27 @@ pub(super) fn mend(intent: &mut Intent) {
         Last::Step => {}
         Last::Read => intent.notes.push(READ_NOTE.into()),
         Last::Named => {
-            let figures = figures(intent);
             let end: f64 = steps.iter().map(|(_, v)| v).sum();
-            let Some((total, step_figures)) = figures.split_last() else {
+            let (Some(x), Some(y)) = (intent.column("x"), intent.column("y")) else {
                 return;
             };
-            let scale = figures.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+            let mut step_figures = Vec::new();
+            let mut closing_figures = Vec::new();
+            for row in &intent.table.rows {
+                let Some(v) = row[y].number() else { continue };
+                if row[x].label() == *label {
+                    closing_figures.push(v);
+                } else {
+                    step_figures.push(v);
+                }
+            }
+            let scale = step_figures
+                .iter()
+                .chain(&closing_figures)
+                .fold(0.0_f64, |m, v| m.max(v.abs()));
             #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 rows.
-            let slack = half_unit(step_figures) * step_figures.len() as f64
-                + 0.5 * 10_f64.powi(-decimals(*total))
+            let slack = half_unit(&step_figures) * step_figures.len() as f64
+                + half_unit(&closing_figures) * closing_figures.len() as f64
                 + scale * 1e-9;
             if (value - end).abs() > slack {
                 intent.notes.push(format!(

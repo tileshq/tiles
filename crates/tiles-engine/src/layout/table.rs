@@ -770,19 +770,27 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
                 fade(c);
             }
         }
-        // A row that draws no mark, such as the total, still answers hover
-        // and lists its values for the result, from an undrawn target over
-        // the row.
-        if !c.items[marks_from..].iter().any(|m| m.part == Part::Mark) {
-            let shape = Shape::Rect {
-                rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
-                radius: 0.0,
-                corners: Corners::All,
-            };
-            c.items.push(
-                Item::new(Part::Hit, shape, Emphasis::Grid, c.pal.grid).datum(r, tip.clone()),
-            );
-        }
+        // Every row answers hover across its whole width, from an undrawn
+        // target over the row: a table names each value by its row's name,
+        // so the name answers as the value does, and a row that draws no
+        // mark, such as the total, still answers and lists its values for
+        // the result. The smallest target under a pointer wins
+        // (`hit::hit_at`), so a bar and a trend line still answer where
+        // they are drawn. The target is in its row's mark colour, which the
+        // tooltip's swatch takes; a row with no mark has none to give.
+        let marked = c.items[marks_from..].iter().any(|m| m.part == Part::Mark);
+        let (e, col) = if marked {
+            c.mark_color(hl)
+        } else {
+            (Emphasis::Grid, c.pal.grid)
+        };
+        let shape = Shape::Rect {
+            rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
+            radius: 0.0,
+            corners: Corners::All,
+        };
+        c.items
+            .push(Item::new(Part::Hit, shape, e, col).datum(r, tip.clone()));
     }
     let height = head_h + row * f(shown.len());
     c.plot = Rect::from_xywh(c.left, top, c.width, height);

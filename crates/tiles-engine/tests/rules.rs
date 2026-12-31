@@ -8915,6 +8915,96 @@ fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
     );
 }
 
+/// A closing total row followed by a repeated label is judged at its own
+/// row's decimals, and the card still draws the total as written.
+#[test]
+fn a_closing_total_before_a_repeated_row_is_judged_at_its_own_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    let shown = |rows: &[serde_json::Value]| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = "Closing".into();
+        texts(&scene_of(&v).unwrap(), Part::Value)
+            .pop()
+            .expect("the card shows its total")
+    };
+    // The steps end at 3.25, short of the closing total 4 by 0.75, past the
+    // rounding of the steps and of the total's own row.
+    let first = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 4.0), ("A", 0.25)]);
+    let notes = mended(&first, "Closing");
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    assert_eq!(shown(&first), "4.00");
+    // The steps end at 3.25, short of the closing total 3 by 0.25, within the
+    // rounding of the steps and of the total's own row.
+    let second = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 3.0), ("A", 0.25)]);
+    let notes = mended(&second, "Closing");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(shown(&second), "3.00");
+}
+
+/// A closing label written on several rows is judged at the rounding of each
+/// of its rows, and none of them counts as a step.
+#[test]
+fn a_closing_total_written_on_several_rows_is_judged_at_their_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // The steps end at 3.3 and the closing total is 3.45, a miss of 0.15:
+    // slack is 2 x 0.05 + 2 x 0.005 = 0.11, so the miss is noted.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.5), ("Closing", 0.95)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The same closing rows in the other order give the same note.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 0.95), ("Closing", 2.5)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The steps end at 3.3 and the closing total is 4, a miss of 0.7:
+    // slack is 2 x 0.05 + 2 x 0.5 = 1.1, so no note comes.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.0), ("Closing", 2.0)]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
@@ -13094,12 +13184,15 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
         let pal = engine.tokens().palette(theme);
         let width = usize::try_from(w).unwrap();
         // The bar's inside, clear of its rounded edge: whole pixels of a
-        // bar on the image.
+        // bar on the image, a corner's radius in from each side, so no
+        // pixel outside a rounded corner (transparent, which reads as ink
+        // on a light card) is measured, whatever radius the tokens give.
+        let corner = engine.tokens().card.radius.ceil();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let area = (
-            scene.card.left.ceil() as usize + 4,
+            (scene.card.left + corner).ceil() as usize,
             scene.card.top.ceil() as usize + 2,
-            scene.card.right.floor() as usize - 4,
+            (scene.card.right - corner).floor() as usize,
             scene.card.bottom.floor() as usize - 2,
         );
         let (drawn, drawn_mass) = ink(&coverage(&rgba, pal.ink, pal.card), width, area);
@@ -15723,8 +15816,13 @@ fn m24_a_table_draws_its_total_last_under_a_rule_with_no_bar() {
         Emphasis::Ink,
         "M24: the total's value in ink"
     );
-    // With no mark of its own, the total still answers hover.
-    let hits: Vec<&str> = s.part(Part::Hit).filter_map(|h| h.tip.as_deref()).collect();
+    // With no mark of its own, the total still answers hover, from the one
+    // undrawn target over its row.
+    let hits: Vec<&str> = s
+        .part(Part::Hit)
+        .filter(|h| h.bounds().top <= total_box.top && total_box.bottom <= h.bounds().bottom)
+        .filter_map(|h| h.tip.as_deref())
+        .collect();
     assert_eq!(
         hits,
         ["test: All 6 flaky tests\nfails: 38\nfail rate %: 3.2"],
@@ -15983,6 +16081,79 @@ fn m24_a_tables_hover_names_every_column_of_its_row() {
         ),
         "the hover says what the cell draws"
     );
+}
+
+/// A table names each value by its row's name, so a row answers hover across
+/// its whole width, its name included, as the total row does: one undrawn
+/// target a row, the table wide, with the row's own hover text and, for the
+/// tooltip's swatch, the colour of the row's bar. The smallest target under
+/// a pointer wins, so a bar still answers for itself where it is drawn.
+#[test]
+fn m24_a_tables_row_answers_hover_across_its_whole_width_its_name_included() {
+    let e = engine();
+    let s = scene("table");
+    let rows = fixture("table")["data"]["rows"].as_array().unwrap().clone();
+    let targets: Vec<&Item> = s.part(Part::Hit).collect();
+    assert_eq!(targets.len(), rows.len(), "M24: one row target a row");
+    for pair in targets.windows(2) {
+        assert!(
+            rect(pair[0]).bottom <= rect(pair[1]).top,
+            "M24: no two row targets overlap"
+        );
+    }
+    for scale in [1.0, 2.0] {
+        let hits = hit_map(&s, scale);
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        let px = |v: f32| (v * scale).round() as i32;
+        for target in &targets {
+            let b = rect(target);
+            assert!(
+                (b.left - s.plot.left).abs() < 1e-3 && (b.right - s.plot.right).abs() < 1e-3,
+                "M24: a row target is as wide as the table"
+            );
+            let tip = target.tip.as_deref().expect("a row target's hover text");
+            let name = s
+                .part(Part::AxisLabel)
+                .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                .find(|i| {
+                    let t = text_box(&e, i);
+                    b.top <= t.top
+                        && t.bottom <= b.bottom
+                        && i.text()
+                            .is_some_and(|name| tip.starts_with(&format!("test: {name}")))
+                })
+                .expect("M24: the row writes its name");
+            let name_box = text_box(&e, name);
+            let under = hit_at(&hits, px(name_box.center_x()), px(name_box.center_y()))
+                .expect("M24: a row's name answers hover");
+            assert_eq!(under.row, target.datum, "M24: the name answers for its row");
+            assert_eq!(under.tip, tip, "M24: the name says what its row's bar says");
+            // The row's bar, where it draws one, answers for itself, with
+            // the same words, and gives the row target its colour.
+            let bar = s
+                .marks()
+                .filter(|m| m.datum == target.datum)
+                .find(|m| matches!(m.shape, Shape::Rect { .. }));
+            let Some(bar) = bar else {
+                assert_eq!(target.color, e.tokens().palette(s.theme).grid);
+                continue;
+            };
+            assert_eq!(bar.tip.as_deref(), Some(tip));
+            assert_eq!(
+                (target.color, target.emphasis),
+                (bar.color, bar.emphasis),
+                "M24: the row target takes its bar's colour"
+            );
+            let on_bar = hit_at(&hits, px(rect(bar).center_x()), px(rect(bar).center_y()))
+                .expect("M24: a bar answers hover");
+            let area = |h: &tiles_engine::hit::Hit| (h.right - h.left) * (h.bottom - h.top);
+            assert!(
+                area(on_bar) < area(under),
+                "M24: the bar's own target wins where the bar is drawn"
+            );
+            assert_eq!(on_bar.row, target.datum);
+        }
+    }
 }
 
 /// A missing period breaks a table's trend line rather than bridging it, as
@@ -16447,6 +16618,48 @@ fn m28_a_sixth_part_is_refused_with_the_fix_to_group_the_rest_as_other() {
             .to_string()
             .contains("add up to zero")
     );
+}
+
+#[test]
+fn m28_a_part_with_a_negative_row_is_refused_whatever_its_rows_add_up_to_and_in_any_order() {
+    let mut negative = fixture("donut");
+    negative["data"]["rows"][2]["spend"] = (-800).into();
+    let refused = scene_of(&negative).unwrap_err().to_string();
+    let cases = [
+        (
+            "negative after a positive row",
+            serde_json::json!([
+                {"service": "EC2", "spend": 10},
+                {"service": "EC2", "spend": -5},
+                {"service": "S3", "spend": 20}
+            ]),
+        ),
+        (
+            "negative row first",
+            serde_json::json!([
+                {"service": "EC2", "spend": -5},
+                {"service": "EC2", "spend": 10},
+                {"service": "S3", "spend": 20}
+            ]),
+        ),
+        (
+            "whole of zero",
+            serde_json::json!([
+                {"service": "EC2", "spend": 10},
+                {"service": "EC2", "spend": -10},
+                {"service": "S3", "spend": 0}
+            ]),
+        ),
+    ];
+    for (case, rows) in cases {
+        let mut v = fixture("donut");
+        v["data"]["rows"] = rows;
+        assert_eq!(
+            scene_of(&v).unwrap_err().to_string(),
+            refused,
+            "M28: a part with a negative row is refused ({case})"
+        );
+    }
 }
 
 #[test]
