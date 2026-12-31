@@ -296,7 +296,7 @@ pub struct Session {
     raw: RawGuard,
     /// Keys typed while Tiles waited for the terminal's answers, for the
     /// harness before any typed later.
-    typed: Vec<u8>,
+    kept: tiles_term::detect::Kept,
 }
 
 /// Keys kept that no harness took, the session gone (`tiles run` stopped
@@ -305,7 +305,7 @@ pub struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.raw, RawGuard(None)));
-        if !self.typed.is_empty() {
+        if self.kept.held() {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
     }
@@ -328,7 +328,7 @@ impl Session {
         }
         Some(Self {
             raw: RawGuard::enter(),
-            typed: Vec::new(),
+            kept: tiles_term::detect::Kept::default(),
         })
     }
 
@@ -336,18 +336,19 @@ impl Session {
     /// that gives the keys to the harness.
     fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
         let raw = std::mem::replace(&mut self.raw, RawGuard(None));
-        let typed = std::mem::take(&mut self.typed);
-        (raw, typed)
+        let kept = std::mem::take(&mut self.kept).into_bytes();
+        (raw, kept)
     }
 
     /// Gives the terminal back with no harness to take the kept keys:
-    /// whether keys were kept, now lost. The caller says so ([`Drop`]
-    /// would, at once).
+    /// whether keys the person typed were kept, now lost. The caller says
+    /// so ([`Drop`] would, at once).
     #[must_use]
     pub fn let_go(self) -> bool {
-        let (raw, typed) = self.into_parts();
+        let held = self.kept.held();
+        let (raw, _) = self.into_parts();
         drop(raw);
-        !typed.is_empty()
+        held
     }
 
     /// Asks the terminal what it is with `questions`
@@ -358,7 +359,7 @@ impl Session {
     /// kept for it.
     pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         let (keys, cut) = typed_ahead(rustix::stdio::stdin());
-        self.typed.extend(keys);
+        self.kept.push(&keys);
         let mut out = io::stdout();
         if out
             .write_all(questions.as_bytes())
@@ -367,8 +368,8 @@ impl Session {
         {
             return Replies::default();
         }
-        let (replies, typed) = collect_replies(rustix::stdio::stdin(), named, cut);
-        self.typed.extend(typed);
+        let (replies, kept) = collect_replies(rustix::stdio::stdin(), named, cut);
+        self.kept.append(kept);
         replies
     }
 }
@@ -379,7 +380,7 @@ pub struct Tty {
     file: std::fs::File,
     saved: Option<rustix::termios::Termios>,
     /// Keys typed while Tiles waited for the terminal's answers.
-    typed: Vec<u8>,
+    kept: tiles_term::detect::Kept,
 }
 
 impl Tty {
@@ -410,14 +411,14 @@ impl Tty {
         Ok(Self {
             file,
             saved,
-            typed: Vec::new(),
+            kept: tiles_term::detect::Kept::default(),
         })
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
     pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         let (keys, cut) = typed_ahead(self.file.as_fd());
-        self.typed.extend(keys);
+        self.kept.push(&keys);
         if self
             .file
             .write_all(questions.as_bytes())
@@ -426,8 +427,8 @@ impl Tty {
         {
             return Replies::default();
         }
-        let (replies, typed) = collect_replies(self.file.as_fd(), named, cut);
-        self.typed.extend(typed);
+        let (replies, kept) = collect_replies(self.file.as_fd(), named, cut);
+        self.kept.append(kept);
         replies
     }
 
@@ -512,10 +513,10 @@ impl Probe {
 
     /// The keys typed while Tiles waited for the terminal's answers: meant
     /// for the shell, which cannot have them back (ADR-109).
-    pub fn take_typed(&mut self) -> Vec<u8> {
+    pub fn take_typed(&mut self) -> tiles_term::detect::Kept {
         match self {
-            Self::Stdio(s) => std::mem::take(&mut s.typed),
-            Self::Tty(t) => std::mem::take(&mut t.typed),
+            Self::Stdio(s) => std::mem::take(&mut s.kept),
+            Self::Tty(t) => std::mem::take(&mut t.kept),
         }
     }
 
@@ -569,7 +570,8 @@ fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
 /// keys that arrive in the same write as it are left for the next reader,
 /// or with none after [`NAMED_WAIT`] where the terminal is `named` or its
 /// XTVERSION names it, else after [`ANSWER_WAIT`]. Returns the answers, and
-/// the keys typed among them, in order.
+/// the keys typed among them, in order, with an answer the wait's end cut
+/// ([`tiles_term::detect::Kept`]).
 ///
 /// A device attributes reply that comes before any other answer is held
 /// for [`LEADING_GRACE`]: an answer to this round within it shows the
@@ -579,7 +581,11 @@ fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
 ///
 /// The read starts with `cut`: what an answer cut by the end of what came
 /// before the questions had sent ([`typed_ahead`]).
-fn collect_replies(input: BorrowedFd<'_>, named: bool, cut: Vec<u8>) -> (Replies, Vec<u8>) {
+fn collect_replies(
+    input: BorrowedFd<'_>,
+    named: bool,
+    cut: Vec<u8>,
+) -> (Replies, tiles_term::detect::Kept) {
     collect_replies_by(input, named, cut, ready)
 }
 
@@ -681,7 +687,7 @@ fn collect_replies_by(
     named: bool,
     mut seen: Vec<u8>,
     ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
-) -> (Replies, Vec<u8>) {
+) -> (Replies, tiles_term::detect::Kept) {
     use rustix::event::Timespec;
     use tiles_term::detect::{answered_from, leading_device_attributes};
     let start = Instant::now();
@@ -738,10 +744,9 @@ fn collect_replies_by(
         }
     }
     drop(timed);
-    (
-        Replies::parse(&seen),
-        tiles_term::detect::typed(&seen, tiles_term::detect::Wait::First),
-    )
+    let mut kept = tiles_term::detect::Kept::default();
+    kept.read(&seen, tiles_term::detect::Wait::First);
+    (Replies::parse(&seen), kept)
 }
 
 /// The line that starts a session in the `TILES_TRACE` file, which `tiles
@@ -1000,7 +1005,7 @@ mod tests {
         sent(&mut pty, &pts, &rest);
         let (replies, typed) = super::collect_replies(pts.as_fd(), true, cut);
         assert!(replies.complete && replies.kitty_graphics && !replies.sixel);
-        assert_eq!(typed, b"");
+        assert_eq!(typed.bytes(), b"");
         let after = rustix::termios::tcgetattr(&pts).unwrap();
         for i in [
             rustix::termios::SpecialCodeIndex::VMIN,
@@ -1030,7 +1035,7 @@ mod tests {
         assert_eq!(replies.cell_px, Some((18, 36)));
         // The key typed before it is kept; the keys after the answers are
         // left for the next reader.
-        assert_eq!(typed, b"k");
+        assert_eq!(typed.bytes(), b"k");
         let mut later = Vec::new();
         let mut reader = reader;
         reader.read_to_end(&mut later).unwrap();
@@ -1052,7 +1057,7 @@ mod tests {
             let took = start.elapsed();
             assert!(replies.complete, "{answers:?}");
             assert_eq!(replies.sixel, sixel, "{answers:?}");
-            assert_eq!(typed, b"");
+            assert_eq!(typed.bytes(), b"");
             assert!(
                 took >= super::LEADING_GRACE
                     && took < super::LEADING_GRACE + std::time::Duration::from_millis(500),
@@ -1107,7 +1112,10 @@ mod tests {
                 "{took:?}"
             );
             assert_eq!(replies.complete, answers.is_some(), "named {named}");
-            assert_eq!(typed, if answers.is_some() { &b"k"[..] } else { b"" });
+            assert_eq!(
+                typed.bytes(),
+                if answers.is_some() { &b"k"[..] } else { b"" }
+            );
             // The terminal's line settings are as they were.
             for i in [
                 rustix::termios::SpecialCodeIndex::VMIN,
@@ -1152,7 +1160,7 @@ mod tests {
                 replies.complete,
                 "named {named}: the answers 3.7 s late were not read"
             );
-            assert_eq!(typed, b"");
+            assert_eq!(typed.bytes(), b"");
         }
     }
 
@@ -1168,7 +1176,7 @@ mod tests {
         let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
         terminal.join().unwrap();
         assert!(replies.complete);
-        assert_eq!(typed, b"a\x1b[A");
+        assert_eq!(typed.bytes(), b"a\x1b[A");
     }
 
     /// kitty 0.32.2's answers to the first round, byte for byte, as it sent

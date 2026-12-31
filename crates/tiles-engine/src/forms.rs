@@ -729,6 +729,52 @@ mod tests {
         }
     }
 
+    /// A scorecard among other cards writes its change against the row
+    /// before the last and names that row: months name the month before,
+    /// quarters the quarter before. Asked for the change over a quarter, a
+    /// model sent twelve months and wrote a dashboard note of September
+    /// against December over scorecards that each said "vs Nov".
+    #[test]
+    fn a_scorecard_among_other_cards_names_the_row_before_the_last() {
+        let engine = crate::Engine::new().unwrap();
+        let against = |periods: &[&str]| {
+            let rows: Vec<String> = periods
+                .iter()
+                .zip(0_u32..)
+                .map(|(period, i)| {
+                    format!(
+                        r#"{{"period":"{period}","revenue":{}}}"#,
+                        368_000 + 4_000 * i
+                    )
+                })
+                .collect();
+            let json = format!(
+                r#"{{"v":1,"form":"big-number","title":"Revenue","unit":"usd",
+                "claim":{{"kind":"trend","tone":"good"}},
+                "fields":{{"x":"period","y":"revenue"}},
+                "data":{{"rows":[{}]}}}}"#,
+                rows.join(",")
+            );
+            let intent = tiles_intent::parse(&json).unwrap();
+            let among = crate::Align {
+                compact: true,
+                among: true,
+                ..crate::Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &crate::Options::default(), among)
+                .unwrap();
+            scene
+                .items
+                .iter()
+                .filter_map(|i| i.text().map(|t| t.trim().to_string()))
+                .filter(|t| t.starts_with("vs "))
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(against(&["Sep", "Oct", "Nov", "Dec"]), ["vs Nov"]);
+        assert_eq!(against(&["Mar", "Jun", "Sep", "Dec"]), ["vs Sep"]);
+    }
+
     /// Each nearest form is a form the build embeds and no listed kind is
     /// itself a form, so a mistyped or stale entry fails here (ADR-176).
     #[test]

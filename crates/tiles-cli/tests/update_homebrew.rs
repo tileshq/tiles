@@ -13,7 +13,11 @@
 //! serves the public release page, whose latest release is v9.9.9 unless a
 //! test names another; a signed-in fake `gh` first on `PATH` logs any call.
 //! Never the real Homebrew or the network. Nothing here needs a release
-//! build for this machine, so this runs on every platform.
+//! build for this machine, so this runs on every platform, but only in a
+//! build with debug assertions, whose `tiles` reads `TILES_RELEASES_HOST`:
+//! an optimised one would read github.com instead.
+
+#![cfg(debug_assertions)]
 
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
