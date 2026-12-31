@@ -7022,10 +7022,11 @@ fn a_focus_leaves_the_quarter_names_the_call_drew() {
             .collect()
     };
     // The named point covers "failing" in the top left; another point moves
-    // along under the level rule, across a long name at the bottom right,
-    // and lower down, clear of it.
+    // along the bottom right just under the long name, its circle clear of
+    // the name's box while its label at the point's height crosses it, and
+    // lower down, clear of the name so the label is written.
     let (mut left_out, mut written) = (0, 0);
-    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.85), (x, 0.3)]) {
+    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.557), (x, 0.3)]) {
         let mut v = fixture("scatter-bubble");
         v["quadrants"]["bottom_right"] = "slow but healthy every hour".into();
         v["data"]["rows"][0]["p95 ms"] = 0.into();
