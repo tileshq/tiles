@@ -113,9 +113,9 @@ pub struct Effects {
 
 /// The agent placed its cursor past the screen's last column at `since`, so
 /// it is still drawing for an older, wider size; `rows` are the rows it has
-/// placed its cursor on since. The hold lasts `SYNC_WAIT` at most from the
-/// first placement past the last column, and after one runs out none begins
-/// until the next resize.
+/// placed its cursor on since. Every hold after a resize counts its
+/// `SYNC_WAIT` from the first one's start, so the agent's frames are held
+/// 1 s at most after a resize however its holds end.
 struct Past {
     since: Duration,
     rows: Vec<bool>,
@@ -140,13 +140,16 @@ struct Body {
     /// so it is still drawing for an older, wider size, with the rows it has
     /// placed its cursor on since. The agent's screen is its own again once
     /// it has placed its cursor on every row, outside a synchronized update,
-    /// or at a resize. The hold lasts `SYNC_WAIT` at most from the first
-    /// placement past the last column, and after one runs out none begins
-    /// until the next resize.
+    /// or at a resize. Every hold after a resize counts its `SYNC_WAIT` from
+    /// the first one's start, so the agent's frames are held 1 s at most
+    /// after a resize however its holds end.
     past: Option<Past>,
-    /// A hold of `past` ran its `SYNC_WAIT` out since the last resize, so no
-    /// other begins until the next one.
+    /// A hold of `past` ran out the `SYNC_WAIT` counted from the first hold's
+    /// start since the last resize, so no other begins until the next one.
     spent: bool,
+    /// When the first hold of `past` began since the last resize; every later
+    /// one counts its `SYNC_WAIT` from there.
+    began: Option<Duration>,
     /// The agent's panel right of its conversation: the width above which
     /// it shows, and the columns it takes.
     panel: Option<(u16, u16)>,
@@ -276,8 +279,9 @@ impl Host for Feeding<'_> {
             if let Some(past) = &mut self.body.past {
                 past.rows = vec![false; usize::from(self.body.size.0)];
             } else {
+                let since = *self.body.began.get_or_insert(self.body.now);
                 self.body.past = Some(Past {
-                    since: self.body.now,
+                    since,
                     rows: vec![false; usize::from(self.body.size.0)],
                 });
             }
@@ -386,6 +390,7 @@ impl Pipe {
                 size,
                 past: None,
                 spent: false,
+                began: None,
                 panel,
                 typing: None,
                 live: Vec::new(),
@@ -494,6 +499,7 @@ impl Pipe {
         self.body.now = now;
         self.body.past = None;
         self.body.spent = false;
+        self.body.began = None;
         self.body.after = None;
         self.body.owed = false;
         self.body.memory.resize(rows, cols);
