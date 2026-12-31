@@ -133,7 +133,7 @@ pub enum From {
 /// same there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawn {
-    /// The page's colour.
+    /// The colour of the agent's blank rows the rows made ahead come from.
     pub page: Colour,
     /// The block's id, its rows and the column its tokens start at.
     pub block: (String, u16, u16),
@@ -752,7 +752,15 @@ pub fn make_in(
         .and_then(|y| u16::try_from(y).ok());
     let total = pieces.last().map_or(due.rows, |b| b.total);
     let ended = place.ended;
-    let page = build(grid, &order, (&place.id, total, place.col), edge, &mut into);
+    let ground = ground(grid, &order, place.at, edge);
+    build(
+        grid,
+        &order,
+        (&place.id, total, place.col),
+        edge,
+        ground,
+        &mut into,
+    );
     Ok(Some(Made {
         ended,
         order: order
@@ -764,7 +772,7 @@ pub fn make_in(
             .collect(),
         rows: order,
         drawn: Drawn {
-            page,
+            page: ground,
             block: (place.id, total, place.col),
             edge,
         },
@@ -960,17 +968,33 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     order
 }
 
+/// The colour the rows made ahead stand on: the colour of the agent's
+/// blank rows they are made from, or, with none taken, the colour beside
+/// the line the place goes under.
+fn ground(grid: &Grid, order: &[From], at: u16, edge: u16) -> Colour {
+    let edge = edge.min(grid.cols);
+    let blank_row =
+        (at..grid.rows).find(|y| !order.contains(&From::Live(*y)) && blank(grid, *y, edge));
+    if let Some(y) = blank_row {
+        return page_of(&grid.row(y)[..usize::from(edge)]);
+    }
+    grid.row(at.saturating_sub(1))
+        .get(..usize::from(edge))
+        .and_then(|row| row.last())
+        .map_or(Colour::Default, |cell| cell.style.bg)
+}
+
 /// `grid` with its conversation's rows in `order`, the cursor with them,
 /// made in `out`: what stands right of `edge`, a side panel, stays on its
-/// rows. Gives the page's colour the rows made ahead are drawn on.
+/// rows. Its rows made ahead are drawn on `ground`.
 fn build(
     grid: &Grid,
     order: &[From],
     (id, total, col): (&str, u16, u16),
     edge: u16,
+    ground: Colour,
     out: &mut Grid,
-) -> Colour {
-    let page = page_of(&grid.cells);
+) {
     let edge = usize::from(edge.min(grid.cols));
     let cols = usize::from(grid.cols);
     let froms = (0..grid.rows).zip(order.iter().map(Some).chain(std::iter::repeat(None)));
@@ -983,10 +1007,10 @@ fn build(
             match from {
                 Some(From::Live(from)) => out.cells.extend_from_slice(grid.row(*from)),
                 Some(From::Token(n)) => {
-                    out.cells.resize(at + cols, Cell::blank(page));
-                    token_row(&mut out.cells[at..], page, id, *n, total, col);
+                    out.cells.resize(at + cols, Cell::blank(ground));
+                    token_row(&mut out.cells[at..], ground, id, *n, total, col);
                 }
-                Some(From::Blank) | None => out.cells.resize(at + cols, Cell::blank(page)),
+                Some(From::Blank) | None => out.cells.resize(at + cols, Cell::blank(ground)),
             }
         }
     } else {
@@ -996,8 +1020,8 @@ fn build(
             let row = &mut out.cells[at..at + edge];
             match from {
                 Some(From::Live(from)) => row.copy_from_slice(&grid.row(*from)[..edge]),
-                Some(From::Token(n)) => token_row(row, page, id, *n, total, col),
-                Some(From::Blank) | None => row.fill(Cell::blank(page)),
+                Some(From::Token(n)) => token_row(row, ground, id, *n, total, col),
+                Some(From::Blank) | None => row.fill(Cell::blank(ground)),
             }
         }
     }
@@ -1009,7 +1033,6 @@ fn build(
         Some(y) => out.cursor.row = y,
         None => out.cursor.shown = false,
     }
-    page
 }
 
 /// `grid` into `out`, in the cells `out` has.
@@ -1045,9 +1068,9 @@ pub(super) fn fields(grid: &Grid, out: &mut Grid) {
 }
 
 /// `row`, the cells left of the edge, as row `n` of a block of `total`
-/// rows of card `id`: a token at `col` on the `page` colour.
-fn token_row(row: &mut [Cell], page: Colour, id: &str, n: u16, total: u16, col: u16) {
-    row.fill(Cell::blank(page));
+/// rows of card `id`: a token at `col` on the `ground` colour.
+fn token_row(row: &mut [Cell], ground: Colour, id: &str, n: u16, total: u16, col: u16) {
+    row.fill(Cell::blank(ground));
     let token = format!("[tile:{id} {n:02}/{total:02}]");
     debug_assert_eq!(token.chars().count(), block::TOKEN_LEN);
     for (cell, c) in row.iter_mut().skip(usize::from(col)).zip(token.chars()) {

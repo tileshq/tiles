@@ -2627,3 +2627,73 @@ fn rows_made_ahead_on_a_screen_of_panels_are_on_the_agent_s_page() {
         }
     }
 }
+
+/// With no blank rows between the `▣` line and the input box, all the room
+/// for the card comes from moving the conversation up: the rows made ahead
+/// stand on the colour beside the line the card stands under, the `⚙`
+/// line's page, not the panels' colour most of the screen is on.
+#[test]
+fn rows_made_ahead_with_no_blank_row_taken_are_on_the_colour_beside_their_line() {
+    let mut lines: Vec<String> = Vec::new();
+    for n in 0..4 {
+        lines.push("  ┃".to_owned());
+        lines.push(format!("  ┃  output line {n}"));
+        lines.push(format!("  ┃  more output {n}"));
+    }
+    lines.extend(
+        [
+            "  ┃  chart it again",
+            "  ┃",
+            "",
+            "     ⚙ tiles_tiles_chart [v=1]",
+            "",
+            "     ▣  Build · scripted",
+            "  ┃",
+            "  ┃  Build · scripted loop",
+            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            "   ⬝⬝⬝■■■  esc interrupt",
+        ]
+        .map(str::to_owned),
+    );
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut grid = screen(60, &lines, 18);
+    let panel = |y: usize| y < 14 || (18..20).contains(&y);
+    for (i, cell) in grid.cells.iter_mut().enumerate() {
+        cell.style.bg = if panel(i / 60) { PANEL } else { PAGE };
+    }
+    assert_eq!(frame::page_of(&grid.cells), PANEL);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    let made = make(
+        &grid,
+        &look(&grid, grid.cols, 4),
+        grid.cols,
+        &due(4),
+        Near {
+            lay: Some(lay),
+            ..Near::default()
+        },
+    )
+    .expect("made")
+    .expect("a place");
+    assert_eq!(made.drawn.page, PAGE);
+    assert_eq!(made.order.iter().filter(|from| from.is_none()).count(), 5);
+    for (y, from) in made.order.iter().enumerate() {
+        if from.is_some() {
+            continue;
+        }
+        let bgs: Vec<Colour> = made
+            .grid
+            .row(u16::try_from(y).unwrap())
+            .iter()
+            .map(|c| c.style.bg)
+            .collect();
+        assert!(
+            bgs.iter().all(|bg| *bg == PAGE),
+            "row {y} made ahead is on {bgs:?}"
+        );
+    }
+}
