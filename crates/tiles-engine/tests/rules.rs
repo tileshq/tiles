@@ -12779,6 +12779,79 @@ fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
     );
 }
 
+/// K4 on small multiples: the named panel's end value takes its line's
+/// colour, red for a bad finding, and the other panels' end values stay
+/// muted.
+#[test]
+fn k4_small_multiples_named_end_value_takes_its_line_colour() {
+    let s = scene("small-multiples");
+    let lines: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Line { .. }))
+        .collect();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), lines.len(), "K4: one end value per panel");
+    for (line, value) in lines.iter().zip(&values) {
+        let text = value.text().unwrap_or_default();
+        if line.highlighted {
+            assert_eq!(
+                (value.emphasis, value.color),
+                (line.emphasis, line.color),
+                "K4: the named panel's {text} takes its line's colour"
+            );
+        } else {
+            assert_eq!(
+                value.emphasis,
+                Emphasis::Muted,
+                "K4: an unnamed panel's {text} is muted"
+            );
+        }
+    }
+}
+
+/// Each small-multiples panel's end value stands apart from the next
+/// panel's value axis, with a blank at least as wide as the value itself
+/// between them, so "23%" and the next panel's "20%" never read as one row.
+#[test]
+fn small_multiples_end_values_stand_apart_from_the_next_panels_ticks() {
+    let e = engine();
+    for name in ["small-multiples", "worst-case/small-multiples-worst"] {
+        let intent = tiles_intent::parse(&fixture(name).to_string()).unwrap();
+        for step in 0..=115 {
+            let width = 280.0 + 8.0 * f32::from(u8::try_from(step).unwrap());
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            // A panel row starts at its names' baseline.
+            let mut starts: Vec<f32> = s.part(Part::Legend).map(|n| text_box(&e, n).top).collect();
+            starts.sort_by(f32::total_cmp);
+            let row = |b: &skia_safe::Rect| starts.iter().filter(|t| **t <= b.top).count();
+            let ticks: Vec<skia_safe::Rect> =
+                s.part(Part::AxisLabel).map(|t| text_box(&e, t)).collect();
+            for value in s.part(Part::Value) {
+                let v = text_box(&e, value);
+                let next = ticks
+                    .iter()
+                    .filter(|t| row(t) == row(&v) && t.left > v.left)
+                    .map(|t| t.left)
+                    .fold(f32::INFINITY, f32::min);
+                if next.is_finite() {
+                    let text = value.text().unwrap_or_default();
+                    assert!(
+                        next - v.right >= v.width(),
+                        "{name} at {width}: {text} ends {:.1} px before the next panel's ticks, \
+                         under its own width {:.1}",
+                        next - v.right,
+                        v.width()
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn small_multiples_panel_names_sharing_a_long_start_print_apart() {
     let names = [
