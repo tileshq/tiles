@@ -2777,13 +2777,13 @@ impl Scene {
         now: Duration,
     ) -> Option<Growing> {
         let (quiet, most) = self.settle;
-        let still = self.still.as_mut().filter(|_| !most.is_zero())?;
+        let still = self.still.as_ref().filter(|_| !most.is_zero())?;
         let done = &self.done;
         let (i, b) = look.blocks.iter().enumerate().rev().find(|(_, b)| {
             let open = b.card.is_some() && b.ends() && !b.folded;
             open && (still.id == b.id || (still.id.is_empty() && !done.contains(&b.id)))
         })?;
-        let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
+        let resized = still.resized;
         let beside = |y: u16| {
             let row = look.rows.get(usize::from(y));
             matches!(row, Some(Row::Block(n) | Row::Fence(n)) if *n == i)
@@ -2796,6 +2796,13 @@ impl Scene {
         while beside(to) {
             to += 1;
         }
+        if resized && self.before.is_none() {
+            let space = Growing::space(from, to);
+            self.before = Some(without(grid, &space, edge, self.scrolled(&space)));
+            self.keys = None;
+        }
+        let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
+        let still = self.still.as_mut()?;
         // Down to the first line under it that was there before.
         let (own, then) = (Keys::of(grid, edge), Keys::of(before, edge));
         // That is below the conversation's last line in the snapshot.

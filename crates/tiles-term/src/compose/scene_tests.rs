@@ -2387,6 +2387,49 @@ fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     assert_eq!(s.text[..36], held.text[..36]);
 }
 
+/// The window grown in a hold, the person reading above in Tiles' own view
+/// while the agent draws its screen for the new size and types the block
+/// whole, then back: a line the agent writes under the block just after
+/// waits for the settle before the card enters, as it does with no resize.
+#[test]
+fn a_block_typed_whole_while_tiles_view_reads_above_after_a_resize_settles() {
+    const ROWS: u16 = 6;
+    for rows in [40, 41] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.settle = SETTLE;
+        lab.card_rows = ROWS;
+        let mut s = None;
+        for state in &typed(FULL, ROWS)[..5 + 3 * 3] {
+            s = Some(lab.step(state));
+        }
+        assert!(s.is_some_and(|s| s.held), "{rows}");
+        let l = Layout { rows, ..FULL };
+        if rows != lab.rows {
+            lab.scene.resized();
+            lab.rows = rows;
+        }
+        lab.up = 5;
+        let all = typed(l, ROWS);
+        let whole = all.last().expect("states");
+        assert!(!lab.step(whole).held, "{rows}");
+        lab.up = 0;
+        let s = lab.step(whole);
+        assert!(s.held && s.bands.is_empty(), "{rows}: {s:#?}");
+        let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+        talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+        talk.extend((1..=ROWS).map(|r| format!("  [tile:a1b2c3 {r:02}/{ROWS:02}]")));
+        talk.push("  more".into());
+        let more = screen(l, &talk, 2);
+        let t0 = lab.now + 40 * MS;
+        let s = lab.at(t0, &more);
+        assert!(s.held && s.bands.is_empty(), "{rows}: {s:#?}");
+        assert!(!s.text.contains(&"  more".to_owned()), "{rows}: {s:#?}");
+        let s = lab.at(t0 + SETTLE.0, &more);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{rows}: {s:#?}");
+        assert!(s.text.contains(&"  more".to_owned()), "{rows}: {s:#?}");
+    }
+}
+
 #[test]
 fn a_dialog_over_the_conversation_shows_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
