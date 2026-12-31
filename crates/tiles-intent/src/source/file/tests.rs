@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::{FileFormat, FileSource, MAX_FILE_BYTES, MAX_PATH_CHARS, read_rows};
-use crate::source::{Cell, ColumnKind, MAX_COLUMNS, MAX_ROWS, MAX_TEXT_CHARS};
+use crate::source::{Cell, ColumnKind, MAX_COLUMNS, MAX_NAME_CHARS, MAX_ROWS, MAX_TEXT_CHARS};
 use crate::text::is_unsafe_char;
 
 fn csv(text: &str) -> Result<crate::source::Table, super::DataError> {
@@ -130,8 +130,8 @@ fn a_broken_csv_names_its_line_and_the_fix() {
             "data.file line 2",
             "does not start with one",
         ),
-        ("a,,c\n1,2,3\n", "data.file column 2", "no name"),
-        ("a,b,a\n1,2,3\n", "data.file column 3", "repeats"),
+        ("a,,c\n1,2,3\n", "data.file line 1 column 2", "no name"),
+        ("a,b,a\n1,2,3\n", "data.file line 1 column 3", "repeats"),
         ("a,b\n", "data.file", "holds no rows"),
         ("", "data.file", "holds no rows"),
         ("\n\n", "data.file", "holds no rows"),
@@ -156,10 +156,63 @@ fn blank_lines_are_skipped_and_crlf_cr_and_lf_all_end_a_line() {
 }
 
 #[test]
-fn a_mixed_column_is_refused_naming_the_row_not_the_value() {
-    let e = refusal(csv("a,b\nx,1\ny,secret-token\n"));
-    assert!(e.contains("data.file[1].b"), "{e}");
-    assert!(!e.contains("secret-token"), "{e}");
+fn a_mixed_column_is_refused_naming_the_line_and_column_not_the_value() {
+    let text = "a,b\nx,1\ny,secret-token\n";
+    let e = csv(text).expect_err(text);
+    assert_eq!(e.key(), "data.file line 3 column 2", "{text:?}");
+    assert!(!e.to_string().contains("secret-token"), "{text:?}: {e}");
+}
+
+/// A CSV refusal names the line as an editor shows it, from 1 with the
+/// header as line 1 and blank lines counted, and the column from 1.
+#[test]
+fn a_csv_refusal_names_the_line_an_editor_shows_and_the_column() {
+    for (text, key, said) in [
+        (
+            "a,b\nx,1\ny,z\n",
+            "data.file line 3 column 2",
+            "is text in a number column",
+        ),
+        (
+            "a,b\n\nx,1\n\ny,z\n",
+            "data.file line 5 column 2",
+            "is text in a number column",
+        ),
+        (
+            "a,b\r\nx,1\r\ny,z\r\n",
+            "data.file line 3 column 2",
+            "is text in a number column",
+        ),
+        (
+            "\u{feff}a,b\nx,1\ny,z\n",
+            "data.file line 3 column 2",
+            "is text in a number column",
+        ),
+        (
+            "\n\na,b\nx,1\ny,z\n",
+            "data.file line 5 column 2",
+            "is text in a number column",
+        ),
+        (
+            "a,b\nx,1\ny\u{7},2\n",
+            "data.file line 3 column 1",
+            "control character",
+        ),
+        (
+            "a,b\u{7}\nx,1\n",
+            "data.file line 1 column 2",
+            "has a name that",
+        ),
+        ("\n\na,,c\n1,2,3\n", "data.file line 3 column 2", "no name"),
+    ] {
+        let e = csv(text).expect_err(text);
+        assert_eq!(e.key(), key, "{text:?}");
+        assert!(e.problem().contains(said), "{text:?}: {e}");
+    }
+    let text = format!("a,b\nx,1\n{},2\n", "y".repeat(MAX_TEXT_CHARS + 1));
+    let e = csv(&text).expect_err("too long");
+    assert_eq!(e.key(), "data.file line 3 column 1", "key {:?}", e.key());
+    assert!(e.problem().contains("over 1000"), "{:?}", e.key());
 }
 
 #[test]
@@ -180,6 +233,20 @@ fn limits_are_those_of_inline_rows() {
         let e = refusal(read_rows(&big, format));
         assert!(e.contains("byte limit"), "{e}");
     }
+}
+
+/// An over-long CSV header name is refused with the name limit as its fix.
+#[test]
+fn an_over_long_header_column_name_is_told_the_limit() {
+    let at = "n".repeat(MAX_NAME_CHARS);
+    assert!(csv(&format!("a,{at}\n1,2\n")).is_ok());
+    let over = "n".repeat(MAX_NAME_CHARS + 1);
+    let e = refusal(csv(&format!("a,{over}\n1,2\n")));
+    assert!(
+        e.contains("shorten column names to at most 200 characters"),
+        "{e}"
+    );
+    assert!(!e.contains("plain text"), "{e}");
 }
 
 #[test]
