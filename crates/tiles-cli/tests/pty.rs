@@ -1577,8 +1577,8 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
     done(&lab);
 }
 
-/// Zed opened from Ghostty keeps Ghostty's GHOSTTY_RESOURCES_DIR beside its
-/// own TERM_PROGRAM: `tiles doctor` names no terminal by that leftover.
+/// Zed opened from Ghostty keeps Ghostty's `GHOSTTY_RESOURCES_DIR` beside its
+/// own `TERM_PROGRAM`: `tiles doctor` names no terminal by that leftover.
 #[test]
 fn doctor_names_no_terminal_by_another_terminals_leftover_variable() {
     let lab = quiet_lab("unknown-program-stray");
