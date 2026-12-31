@@ -68,6 +68,12 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
+/// The mask ends at the first frame that is not held, which Tiles' own
+/// scroll makes, so the same fault where the resize is seen by a look alone
+/// and Tiles' view was scrolled up while the agent drew for the new size
+/// still fails `shell-line-stays`, as on main (composed-screen seed 11; its
+/// token is in the test
+/// `a_hold_back_from_tiles_scroll_after_a_resize_seen_by_a_look_alone_still_moves_the_box`).
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1683,6 +1689,56 @@ mod tests {
             typed(130, 1),
         ]);
         assert!(s.card_shown(), "the card shows");
+    }
+
+    /// Known bug [`HELD_AFTER_RESIZE`], still open where the resize is seen
+    /// by a look alone: `OpenCode`'s card shown ahead of a 22-row block, the
+    /// window grown a row with no word of it, a row typed, Tiles' own view
+    /// scrolled up while the agent types and draws its screen for the new
+    /// size, then back. The hold goes on over the old size's layout, and a
+    /// frame the clock alone brings moves the box a row (22 to 23 at 130
+    /// ms), off the frames the mask covers, as on main. Composed-screen seed
+    /// 11, shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
+    /// A fix makes the last look pass: then this test asks it to.
+    #[test]
+    fn a_hold_back_from_tiles_scroll_after_a_resize_seen_by_a_look_alone_still_moves_the_box() {
+        let typed = |chars| ScreenAction::Type { ms: 0, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        let mut steps = vec![ScreenAction::Start {
+            layout: 0,
+            when: 1,
+            n: 22,
+            said: 1,
+            intro: 0,
+            rows: 26,
+            cols: 58,
+        }];
+        steps.extend(
+            [
+                60, 2, 1, 6, 5, 60, 8, 60, 60, 8, 1, 6, 18, 22, 11, 60, 60, 1, 4, 3,
+            ]
+            .map(typed),
+        );
+        steps.extend([
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 27,
+                cols: 58,
+                word: false,
+            },
+            typed(3),
+            scroll(1),
+            typed(3),
+            typed(4),
+            ScreenAction::Redraw { ms: 0 },
+            scroll(0),
+        ]);
+        let mut s = trial(&steps);
+        assert_eq!(
+            failed(s.act(&ScreenAction::Word { ms: 130 })),
+            (false, "shell-line-stays".into()),
+            "the box moved with nothing but the clock on, unmasked"
+        );
     }
 
     /// A block that takes no row after its card's first frame, the card in
