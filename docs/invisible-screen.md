@@ -42,7 +42,7 @@ OpenCode opens a block's place, blank rows that move its view up, before the blo
 
 ## Quitting
 
-When a harness on its main screen quits, as Claude Code does on `/quit`, the terminal is the shell's again, and under its lines the harness's last screen is printed once: its conversation's end and its input box, card rows blank. That print goes in one synchronized update, so a terminal that reads it in pieces shows the last frame until the print is whole, never a print half done with a lone rule of the input box.
+When a harness on its main screen quits, as Claude Code does on `/quit`, the terminal is the shell's again, and under its lines the harness's last screen is printed once: its conversation's end and its input box. A card drawn as a picture leaves its rows blank there, its picture gone; on the text route each card stays as its text in its block's place, as the session showed it ([ADR-231](adr/ADR-231-on-the-text-route-the-cards-text-stays-in-the-last-screen-printed-when-tiles-run-ends.md)). Only the last screen is printed: a card scrolled above it is not. That print goes in one synchronized update, so a terminal that reads it in pieces shows the last frame until the print is whole, never a print half done with a lone rule of the input box.
 
 ## Ctrl-Z
 
