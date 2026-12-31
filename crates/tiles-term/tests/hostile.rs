@@ -49,6 +49,7 @@ fn the_placeholder_block_and_the_summary_are_plain() {
         assert!(lines.iter().all(|l| plain(l)), "{e:?}");
         let summary = fallback::summary(&e, std::slice::from_ref(&e), &e);
         assert!(summary.iter().all(|l| plain(l)), "{e:?}");
+        assert!(plain(&fallback::line(&e, &e)), "{e:?}");
     }
 }
 
