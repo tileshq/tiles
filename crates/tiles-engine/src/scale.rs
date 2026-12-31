@@ -49,7 +49,9 @@ pub fn nice(mut lo: f64, mut hi: f64, count: f64) -> (f64, f64) {
     (lo, hi)
 }
 
-/// Round tick values inside the domain.
+/// Round tick values inside the domain. An end that division leaves a hair
+/// off a whole step (0.3 / 0.05 is 5.999…) still takes its tick, so a nice
+/// domain's ticks reach both its ends.
 #[must_use]
 pub fn ticks(lo: f64, hi: f64, count: f64) -> Vec<f64> {
     let step = tick_step(lo, hi, count);
