@@ -66,13 +66,12 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// old size, a second time under it or where the old size had it, and a
 /// frame the clock alone brings at the hold's end moves it to where the agent
 /// has it. Only on held frames, from a size change after the block began (or
-/// a screen drawn for another size) until that hold is over.
-/// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
-/// The mask ends at the first frame that is not held, which Tiles' own
-/// scroll makes, so composed-screen seed 11 (a resize in a hold, Tiles' view
-/// scrolled up and back, `OpenCode`'s box 22 to 23 at 130 ms) still fails
-/// `shell-line-stays`, as on main; its token is in the test
-/// `composed_screen_seed_11_still_moves_the_box`.
+/// a screen drawn for another size) until that hold is over. Still open where
+/// the window was shrunk past the agent's box and grown back part of the
+/// way, the agent on its old screen with the block's fence open, before its
+/// first row: the hold shows the box higher than the agent has it until its
+/// stall.
+/// Token: `tpbt1_VFBCVAEBk4RezGMNpOAGAAAkAAcAAwAAAwAAAgAABAAEIQACBAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAACEAAAIABAAABQMAAQMBAgMEAQAAAgcABQADAAADAACtAgACIQAAAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAMCAwACAwDEE5UjAAMAAAMDAAEDAQIA6JfySQ`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
