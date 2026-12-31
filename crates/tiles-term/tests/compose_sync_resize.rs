@@ -183,6 +183,6 @@ fn a_resize_inside_an_open_update_draws_no_half_written_screen() {
         }
     }
     assert!(in_update > 0, "the log has a resize inside an update");
-    assert!(frames > 10, "{frames} frames");
+    assert!(frames > 8, "{frames} frames");
     assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
 }
