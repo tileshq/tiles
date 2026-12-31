@@ -1690,17 +1690,17 @@ mod tests {
         assert!(s.card_shown(), "the card shows");
     }
 
-    /// Known bug [`HELD_AFTER_RESIZE`], still open at composed-screen seed
-    /// 11: `OpenCode`'s card shown ahead of a 22-row block, the window grown
-    /// a row, a row typed, Tiles' own view scrolled up while the agent types
-    /// and draws its screen for the new size, then back. A frame the clock
-    /// alone brings moves the box a row (22 to 23 at 130 ms), off the frames
-    /// the mask covers, as on main. The shrunk token's resize is seen by a
-    /// look alone; the same steps with it reported in words fail the same
-    /// way. Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
-    /// A fix makes the last look pass: then this test asks it to.
+    /// `OpenCode`'s card shown ahead of a 22-row block, the window grown a
+    /// row while the agent is on its old screen, a row typed there, Tiles'
+    /// own view scrolled up while the agent types the block whole and draws
+    /// its screen for the new size, then back: the layout kept at the resize
+    /// is the card's last, and the settle that follows shows the agent's box
+    /// where the agent has it, so the clock that ends it moves no box. For
+    /// a resize seen by a look alone and one reported in words alike.
+    /// Composed-screen seed 11: the box moved 22 to 23 at 130 ms.
+    /// Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
     #[test]
-    fn composed_screen_seed_11_still_moves_the_box() {
+    fn a_kept_layout_past_a_redraw_in_tiles_scroll_moves_no_box_at_the_settle() {
         let typed = |chars| ScreenAction::Type { ms: 0, chars };
         let scroll = |up| ScreenAction::Scroll { ms: 0, up };
         for word in [false, true] {
@@ -1732,14 +1732,83 @@ mod tests {
                 typed(4),
                 ScreenAction::Redraw { ms: 0 },
                 scroll(0),
+                ScreenAction::Word { ms: 130 },
             ]);
-            let mut s = trial(&steps);
-            assert_eq!(
-                failed(s.act(&ScreenAction::Word { ms: 130 })),
-                (false, "shell-line-stays".into()),
-                "word {word}: the box moved with nothing but the clock on, unmasked"
+            let s = trial(&steps);
+            assert!(
+                s.notes.contains(&"settle: resized"),
+                "word {word}: {:?}",
+                s.notes
             );
         }
+    }
+
+    /// Pi's box at the foot of its main screen, a block begun, the window
+    /// a row shorter, then Pi's screen drawn for it: the hold lays the box
+    /// out where Pi has it, once. The tear model masked this as
+    /// [`HELD_AFTER_RESIZE`]: the box laid out a row up from the old size,
+    /// and again under it.
+    #[test]
+    fn a_shrink_in_a_hold_lays_a_box_at_the_foot_out_once() {
+        let s = trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 24,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 4 },
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 23,
+                cols: 58,
+                word: true,
+            },
+            ScreenAction::Redraw { ms: 0 },
+        ]);
+        let shot = s.shot.as_ref().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+    }
+
+    /// `OpenCode`'s card placed at its tool's return, its block begun, the
+    /// window shrunk then grown taller than it was, a zero wheel, and a row
+    /// typed long after: the hold that stalls ends with the box where it
+    /// showed it. Composed-screen seed 1: the box moved 19 to 21 at
+    /// 5000 ms.
+    #[test]
+    fn two_resizes_in_a_hold_then_its_stall_move_no_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 10,
+                intro: 1,
+                rows: 19,
+                cols: 58,
+            },
+            ScreenAction::Word { ms: 1000 },
+            typed(0, 4),
+            typed(0, 6),
+            typed(0, 14),
+            typed(699, 1),
+            resize(0, 16),
+            resize(692, 25),
+            ScreenAction::Word { ms: 1275 },
+            ScreenAction::Wheel { ms: 76, by: 0 },
+            typed(1258, 1),
+        ]);
     }
 
     /// A block that takes no row after its card's first frame, the card in
