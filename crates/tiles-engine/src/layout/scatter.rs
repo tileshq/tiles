@@ -269,7 +269,10 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         })
         .collect();
     // A quarter's name gives way to a point the call named, and to its
-    // label, that it would cross, whatever is focused.
+    // label, that it would cross, whatever is focused. It also gives way to
+    // any point, named or not and whatever is focused, whose drawn circle
+    // would cross its box: a circle crosses the box when its centre, clamped
+    // into the box, is nearer than its radius to it.
     let named_boxes: Vec<Rect> = pts
         .iter()
         .zip(&placed)
@@ -283,7 +286,15 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         .collect();
     let crossed: Vec<usize> = names
         .iter()
-        .filter(|(_, n)| named_boxes.iter().any(|b| overlaps(b, n)))
+        .filter(|(_, n)| {
+            named_boxes.iter().any(|b| overlaps(b, n))
+                || pts.iter().any(|p| {
+                    let (cx, cy) = (x.map(p.x), ymap(p.y));
+                    let nx = cx.clamp(n.left, n.right);
+                    let ny = cy.clamp(n.top, n.bottom);
+                    (cx - nx).hypot(cy - ny) < p.r
+                })
+        })
         .map(|(at, _)| *at)
         .collect();
     for i in order {

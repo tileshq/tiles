@@ -19422,6 +19422,131 @@ fn m29_quadrants_stand_on_a_log_scale() {
     );
 }
 
+/// M29: a quarter's name gives way to any point drawn over it, named or
+/// not, whatever is focused, and an unchanged scatter keeps its names where
+/// no point crosses them.
+#[test]
+#[allow(clippy::too_many_lines)] // Two sweeps and one check read top to bottom.
+fn m29_a_quarter_name_gives_way_to_any_point_drawn_over_it() {
+    let e = engine();
+    let quarters = ["top_left", "top_right", "bottom_left", "bottom_right"];
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        quarters
+            .iter()
+            .map(|k| v["quadrants"][k].as_str().unwrap().to_string())
+            .collect()
+    };
+    let quarter_text = |text: &str, name: &str| {
+        text == name || (text.ends_with('…') && name.starts_with(text.trim_end_matches('…')))
+    };
+    let check = |width: f32, asked: Option<u16>, s: &Scene, names: &[String]| {
+        let height = asked.map_or_else(
+            || "no height asked".to_string(),
+            |h| format!("height {h} px asked"),
+        );
+        for item in s.part(Part::AxisLabel) {
+            let Shape::Text {
+                text,
+                x,
+                y,
+                style,
+                anchor,
+            } = &item.shape
+            else {
+                continue;
+            };
+            let Some(name) = names.iter().find(|name| quarter_text(text, name)) else {
+                continue;
+            };
+            let w = e.text_width(text, *style);
+            let left = match anchor {
+                Anchor::Start => *x,
+                Anchor::Middle => x - w / 2.0,
+                Anchor::End => x - w,
+            };
+            let b =
+                skia_safe::Rect::from_ltrb(left + 2.0, y - 0.7 * style.size, left + w - 2.0, *y);
+            for m in s.part(Part::Mark) {
+                let Shape::Circle { cx, cy, r } = m.shape else {
+                    continue;
+                };
+                let nx = cx.clamp(b.left, b.right);
+                let ny = cy.clamp(b.top, b.bottom);
+                assert!(
+                    (cx - nx).hypot(cy - ny) >= r,
+                    "M29: {name} at width {width} px, {height}, lies under a point at \
+                     ({cx}, {cy}) with radius {r}: box {b:?}"
+                );
+            }
+        }
+    };
+    // The fixture with cart's error rate set to 0.8: its bubble lies over
+    // "fast and healthy" at both widths.
+    let mut v = fixture("scatter-bubble");
+    let cart = v["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["service"] == "cart")
+        .unwrap();
+    cart["error rate"] = 0.8.into();
+    let names = names_of(&v);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    for width in [360.0_f32, 640.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        check(width, None, &s, &names);
+    }
+    // The unchanged fixture at asked heights: no point crosses a drawn name.
+    let v = fixture("scatter-bubble");
+    let names = names_of(&v);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for (width, lo, hi) in [(360.0_f32, 291_u16, 366_u16), (640.0, 269, 340)] {
+        for h in lo..=hi {
+            let align = tiles_engine::Align {
+                height: Some(f32::from(h)),
+                ..tiles_engine::Align::default()
+            };
+            let s = e
+                .scene_aligned(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                    align,
+                )
+                .unwrap();
+            check(width, Some(h), &s, &names);
+        }
+    }
+    // At 640 px with no height asked all four quarter names still stand.
+    let s = e
+        .scene(
+            &intent,
+            &Options {
+                width: 640.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    for name in &names {
+        assert!(
+            s.part(Part::AxisLabel)
+                .any(|i| i.text().is_some_and(|t| quarter_text(t, name))),
+            "M29: the unchanged fixture keeps its quarter name {name:?} at 640 px"
+        );
+    }
+}
+
 /// A flow's node bars and ribbons: each node by the name its hover text
 /// starts with, each ribbon with its ends and thickness.
 /// A ribbon: where it leaves (x, top), where it arrives (x, top), its
