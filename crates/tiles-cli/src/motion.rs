@@ -199,6 +199,7 @@ pub fn system_reduce_motion() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use super::{Motion, Read, Source, reduces, setting};
@@ -286,12 +287,34 @@ mod tests {
 
     /// The launch's stall: `defaults` that takes 5.5 s or more. The launch
     /// waits no longer than the deadline from the read's start, takes the
-    /// setting as unreadable, and the stand-in is killed.
+    /// setting as unreadable, and the stand-in is killed. The read's thread
+    /// answers only after it has killed and reaped its program, and a pid
+    /// the stand-in wrote must be gone.
     #[test]
     fn a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed() {
         let (dir, slow) = stand_in("slow", "echo $$ > \"$(dirname \"$0\")/pid\"; exec sleep 6");
         let deadline = Duration::from_millis(300);
-        let read = Read::start_with(slow, deadline);
+        let Read {
+            answer: original_answer,
+            start: read_start,
+            deadline: read_deadline,
+        } = Read::start_with(slow, deadline);
+        let original = original_answer.unwrap();
+        let (send_answer, receive_answer) = mpsc::channel();
+        let (send_done, receive_done) = mpsc::channel();
+        std::thread::spawn(move || {
+            // Pass the answer on from this thread so that it can also say
+            // when the read's thread is done, after `answer()` has given up.
+            if let Ok(answer) = original.recv() {
+                let _ = send_answer.send(answer);
+            }
+            let _ = send_done.send(());
+        });
+        let read = Read {
+            answer: Some(receive_answer),
+            start: read_start,
+            deadline: read_deadline,
+        };
         let start = Instant::now();
         assert_eq!(read.answer(), None, "a read past its deadline means on");
         let waited = start.elapsed();
@@ -299,15 +322,18 @@ mod tests {
             waited <= deadline + Duration::from_millis(200),
             "waited {waited:?} on a read with a {deadline:?} deadline"
         );
-        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
-        let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
-        let gone = Instant::now();
-        while rustix::process::test_kill_process(pid).is_ok() {
+        receive_done
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the slow read was not killed");
+        if let Some(pid) = std::fs::read_to_string(dir.join("pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse::<i32>().ok())
+        {
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
             assert!(
-                gone.elapsed() < Duration::from_secs(2),
+                rustix::process::test_kill_process(pid).is_err(),
                 "the slow read was not killed"
             );
-            std::thread::sleep(Duration::from_millis(20));
         }
         let _ = std::fs::remove_dir_all(dir);
     }
