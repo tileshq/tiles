@@ -656,6 +656,14 @@ struct Ahead {
     /// The agent has scrolled its view since: its own grid shows, the card
     /// cut in it, until the block ends.
     scrolled: bool,
+    /// The window changed size under a kept layout of the card, and neither
+    /// the person's wheel, nor a key, paste or mouse press of theirs
+    /// ([`Scene::pressed`]), nor the agent's drawing for the new size has
+    /// been told since: a view of the block first seen lower than typing
+    /// puts it is that drawing, the lines over the block wrapped anew, and
+    /// no scroll ([`Scene::show_ahead`]). A card cut at the resize stays
+    /// cut.
+    owed: bool,
     /// Whether the agent's box stands while the block takes its rows.
     stand: Stand,
 }
@@ -1408,6 +1416,17 @@ impl Scene {
         self.line.drain(..over);
     }
 
+    /// The person pressed a key, pasted, or pressed or dragged the mouse
+    /// for the agent: like the wheel, any may scroll the agent's view, so a
+    /// card shown ahead no longer waits for the agent's drawing for a new
+    /// size. Pointer motion with no button, a focus report and a key's
+    /// release are none of it.
+    pub fn pressed(&mut self) {
+        if let Some(a) = &mut self.ahead {
+            a.owed = false;
+        }
+    }
+
     /// When the person last pressed a key, pasted or clicked. Their wheel,
     /// which goes to the agent as a report too, answers nothing: it moves
     /// the agent's view, and a held block shows as the agent has it
@@ -1422,6 +1441,9 @@ impl Scene {
     pub fn wheel(&mut self, now: Duration) {
         self.wheel = Some(now);
         self.ahead_wheeled = true;
+        if let Some(a) = &mut self.ahead {
+            a.owed = false;
+        }
     }
 
     /// The person wheeled the agent's view at `now`, its `grid` as it stood
@@ -2256,6 +2278,7 @@ impl Scene {
                 boxed,
                 foot: None,
             });
+            a.owed = a.kept.is_some();
         }
         self.before = None;
         self.size = None;
@@ -2901,15 +2924,6 @@ impl Scene {
         }
         let top = top_of(block, block.y);
         ahead.stand.read(grid, top, g.to, edge);
-        if !ahead.loose && ahead.plan.is_none() {
-            // After a resize: a plan anew from the agent's new screen, once
-            // it is drawn for the new size.
-            match self.plan(grid, look, col) {
-                Ok(plan) => (ahead.plan, ahead.kept) = (Some(plan), None),
-                Err(why) if !unready(why) => ahead.kept = None,
-                Err(_) => {}
-            }
-        }
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             // Where the kept layout shows the agent's box as the agent has
             // it, lower: the room over it stays at the stall.
@@ -2923,9 +2937,25 @@ impl Scene {
                 next: Some(next),
             });
         }
+        if !ahead.loose && ahead.plan.is_none() {
+            // After a resize: a plan anew from the agent's new screen, once
+            // it is drawn for the new size; none from its old one, which
+            // the kept layout stands for.
+            ahead.plan = self.plan(grid, look, col).ok();
+        }
         ahead.loose |= ahead.plan.is_none();
         ahead.top = top;
+        let was = ahead.scrolled;
         ahead.read_view(grid, block, g.to);
+        if !was && ahead.scrolled && std::mem::take(&mut ahead.owed) {
+            // The agent's drawing for the new size, after a layout from its
+            // old screen: the lines over the block wrapped anew moved it,
+            // as no wheel, key nor press has since the resize: a plan from
+            // it.
+            ahead.scrolled = false;
+            ahead.plan = self.plan(grid, look, col).ok();
+            ahead.loose = ahead.plan.is_none();
+        }
         // Fewer rows in view than were, or text over one: the person has
         // scrolled it, or something covers it. Cut, where its rows stand.
         let cut = ahead.scrolled || g.typed < ahead.peak || parted(look, block);
@@ -3117,6 +3147,7 @@ impl Scene {
             redraw,
             view: view(grid, block, g.to),
             scrolled: false,
+            owed: false,
             stand: self.stood,
         });
         let due = now + MOST;
@@ -3187,6 +3218,7 @@ impl Scene {
             // never read, so a scroll leaves it as it is.
             view: None,
             scrolled: false,
+            owed: false,
             stand: self.stood,
         };
         // Where the rows to come would move a notice of the agent's, the card
@@ -3216,13 +3248,15 @@ impl Scene {
 
     /// After a resize, the layout the card shown ahead stood in, at the new
     /// size: while the agent has not drawn its screen for the new size,
-    /// which is no screen to lay the card out from. The card moves once a
-    /// plan is made; and, with the agent's box at the new size's foot (not
-    /// `old`), once the agent moves the block or its box, or the block grows
-    /// [`REDRAW`] or more after the first look at it. On its `old` screen,
-    /// cut or with room under it, none of that does: the agent's rows scroll
-    /// and grow there as for the old size, and the card would move again at
-    /// its redraw.
+    /// which is no screen to lay the card out from, nor to plan from. With
+    /// the agent's box at the new size's foot (not `old`), the card moves
+    /// once the agent moves the block or its box, or the block grows
+    /// [`REDRAW`] or more after the first look at it; a plan is made from
+    /// the screen then. On its `old` screen, cut, with room under it, or
+    /// with its box on the row it stood on at the resize over the blank rows
+    /// the window grew by, none of that does: the agent's rows scroll and
+    /// grow there as for the old size, and the card would move again at its
+    /// redraw.
     /// [`REDRAW`] passing alone never moves it. The one time that ends it is
     /// the stall, [`MOST`] after the block last grew, which `show_ahead`
     /// reads before this: the block is given up there as any that stops,
@@ -3237,8 +3271,8 @@ impl Scene {
         let kept = ahead.kept.as_mut()?;
         let at = region::region(grid);
         let foot = at.as_ref().ok().map(|r| r.foot);
-        if kept.since.is_none() {
-            self.note("early: kept at a resize");
+        let first = kept.since.is_none();
+        if first {
             // Where the kept layout shows the box: where the kept grid has
             // it at its own size, blank rows under it or not. The agent's
             // screen may already be its drawing for the new size, so its
@@ -3247,16 +3281,29 @@ impl Scene {
             kept.foot = region::input(&kept.grid).map(|(top, _)| top);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
+        // A window grown by fewer rows than may stand under a box: the box
+        // still on the row it stood on at the resize, over the rows the
+        // window grew by, blank, is on the agent's old screen, though a
+        // region reads it at the foot.
+        let stood = foot.is_some_and(|f| ahead.sized == Some(f))
+            && grid.rows > kept.grid.rows
+            && (kept.grid.rows..grid.rows).all(|y| blank(grid.row(y)));
         // The agent's screen is its old one: what the agent writes there
         // tells nothing of where the block ends.
-        let old = kept.boxed && matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose));
+        let old = kept.boxed
+            && (stood || matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose)));
         // The agent has drawn its screen for the new size: its box stands at
         // the foot, on another row than the kept layout shows it.
         let redrawn = foot.is_some() && foot != kept.foot;
-        let drawn = !old && (redrawn || top != ahead.top || ahead.grew >= bound);
-        if ahead.plan.is_some() || drawn {
+        let told = !old && (redrawn || top != ahead.top);
+        ahead.owed &= !told;
+        let drawn = told || (!old && ahead.grew >= bound);
+        if drawn {
             ahead.kept = None;
             return None;
+        }
+        if first {
+            self.note("early: kept at a resize");
         }
         let (shown, order) = fitted(&kept.grid, &kept.order, grid);
         ahead.laid = true;
@@ -4207,17 +4254,6 @@ fn first_word(row: &[Cell]) -> Option<(usize, String)> {
 /// Where the card's first row is when `b`'s is on row `y`.
 fn top_of(b: &Block, y: u16) -> i32 {
     i32::from(y) - i32::from(b.first)
-}
-
-/// Whether a plan refused at a resize may be one of a screen the agent has
-/// not yet drawn for the new size: the box cut off or not at the foot, the
-/// block's rows cut, or what it stands on otherwise not as planned.
-fn unready(why: predict::Refuse) -> bool {
-    use predict::Refuse;
-    matches!(
-        why,
-        Refuse::Region | Refuse::Cut | Refuse::Changed | Refuse::Resized
-    )
 }
 
 /// The layout `kept`, of another size, at `grid`'s: the rows and columns both
