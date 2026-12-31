@@ -4,8 +4,9 @@
 # architecture and `file` a 64-bit Mach-O executable of it. The release
 # builds each target natively (ADR-243), so a build that quietly took the
 # runner's own target is caught here rather than shipped; a cross-build, such
-# as aarch64-apple-darwin on an Intel runner, would need this check most, and
-# no route takes one now.
+# as aarch64-apple-darwin on an Intel runner, needs this check most, and only
+# a nightly dispatched with arm64_on_intel takes one (ADR-243, amended
+# 2026-12-31).
 #
 #   sh scripts/check-binary-arch.sh <binary> <target>
 set -eu
