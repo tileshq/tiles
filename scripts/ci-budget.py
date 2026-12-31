@@ -5,9 +5,9 @@ Reads this run attempt's jobs from the GitHub API, writes a table of their
 run times to the job summary, slowest first, and prints a GitHub warning for
 each job that took longer than its budget: BUDGET_SECONDS, but for the fuzz
 job, which fuzzes its targets one after another and has a budget that grows
-with their number (see budget_of). It never fails the run: a job over budget is a prompt to
-split or speed it up, not a broken merge gate. It always exits 0, an
-unreadable API answer included.
+with their number (see budget_of). It never fails the run: a job over
+budget is a prompt to split or speed it up, not a broken merge gate. It
+always exits 0, an unreadable API answer included.
 
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
 GITHUB_TOKEN, BUDGET_SECONDS and FUZZ_TARGETS, the plan's fuzz-targets
