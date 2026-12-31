@@ -19,8 +19,8 @@
 //! geometry is in place is left unlisted, and no card drawn again untold,
 //! of those the wrapper's gate is bound to list by then: a set back can
 //! have the folder stamped with a time the gate has settled on, which it
-//! lists only once a look has found the wall clock set back, and from when
-//! a look finds the wall clock at or past that time.
+//! lists at the look that finds the wall clock set back, and after it from
+//! when a look finds the wall clock at or past that time.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{File, FileTimes};
@@ -135,7 +135,8 @@ struct Saved {
 
 /// When the wrapper's gate (`Gate` in `src/wrap/pictures.rs`) is bound to
 /// list a card of this session: at once at a look that finds the folder's
-/// time other than the last look read it, else as below.
+/// time other than the last look read it, or the wall clock set back, else
+/// as below.
 #[derive(Clone, Copy, Debug)]
 enum Due {
     /// Once a look finds the wall clock at or past the folder's time: a set
@@ -143,8 +144,9 @@ enum Due {
     Waits,
     /// From the look that found it so.
     Now,
-    /// Not bound until the folder is written again: it was stamped with the
-    /// wall clock set back, and the next look did not find it set back.
+    /// Not bound until the folder is written again or a look finds the wall
+    /// clock set back: it was stamped with the wall clock set back, and the
+    /// next look did not find it set back.
     Unseen,
 }
 
@@ -473,12 +475,13 @@ impl Relay {
             undrawable,
         } = pictures.look(self.wall_now(), now)?;
         let changed = self.folder != self.read;
-        let unseen = self.put_back && self.behind() <= SET_BACK;
+        let jumped = self.behind() > SET_BACK;
+        let unseen = self.put_back && !jumped;
         let reached = self.wall_now() >= self.folder;
         for due in self.due.values_mut() {
             *due = match *due {
                 Due::Now => Due::Now,
-                _ if changed => Due::Now,
+                _ if changed || jumped => Due::Now,
                 Due::Waits if unseen => Due::Unseen,
                 Due::Waits if reached => Due::Now,
                 other => other,

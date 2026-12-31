@@ -1,6 +1,6 @@
 # ADR-194: The pre-cut painter follows each move of lines that takes a picture with its text
 
-- Status: Accepted; amends [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md)'s moves of lines the painter does not count
+- Status: Superseded by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the pre-cut painter and its screen model were removed with the older path in pull request 271, so no picture's row follows a move of lines on that route. Was: Accepted; amended [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md)'s moves of lines the painter did not count
 - Date: 2026-12-24
 - Decision: On `Route::KittyPrecut` a picture's row moves with the line of text it stands on for every move of lines the screen model can name (a scroll inside the margins, a reverse index at the top margin, `CSI S`, `T`, `L` and `M`), leaves the screen with it, and is cleared by `ESC c`; only a resize and text that may wrap past the last column on the bottom margin still leave its place unknown
 

@@ -70,7 +70,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
     // Another tiles on PATH: which one a terminal runs (ADR-178).
     out.extend(i.copies.as_deref().map(|fact| line(false, fact)));
-    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
+    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies).0;
     let detected = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);
@@ -2220,7 +2220,7 @@ mod snapshot_tests {
 
     /// What `tiles run` draws with is what check reports: Konsole, which
     /// Tiles does not know, by the kitty graphics it answered, and a herdr
-    /// pane as text, though herdr passes kitty graphics on.
+    /// pane whose terminal nothing names by the pictures herdr passes on.
     #[test]
     fn check_reports_the_route_tiles_run_draws_with() {
         let dir = cache("drawn");
@@ -2257,12 +2257,12 @@ mod snapshot_tests {
         );
         let terminal = of(&herdr, "terminal: ");
         assert!(
-            terminal.starts_with("fail terminal: unknown inside herdr, route text (")
-                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            terminal.starts_with("pass terminal: unknown inside herdr, route kitty-precut (")
+                && terminal.contains("herdr passes kitty graphics through"),
             "{herdr:#?}"
         );
         assert!(
-            of(&herdr, "claude: ").ends_with(", drawn as text by tiles run"),
+            of(&herdr, "claude: ").ends_with(", drawn by tiles run"),
             "{herdr:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
