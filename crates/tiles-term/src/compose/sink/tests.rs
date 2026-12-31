@@ -1057,6 +1057,133 @@ fn leaving_mid_entrance_deletes_every_frame_sent_ahead() {
     }
 }
 
+/// What kitty 0.32.2 shows of a sink's bytes: the pictures it holds by id,
+/// and each placement's cell and stacking order. A placement of a picture
+/// it does not hold shows nothing, a picture sent again under its id loses
+/// its placements, and a free (`d=I`) frees every other picture with no
+/// placement with it ([`kitty::delete`]), as kitty 0.32.2 does.
+#[derive(Default)]
+struct Kitty {
+    /// Row and column of the cursor, from 0.
+    at: (u16, u16),
+    /// Each picture held, by id: its PNG as base64.
+    held: std::collections::BTreeMap<String, String>,
+    /// Each placement: its image id, cell and stacking order.
+    placed: Vec<(String, (u16, u16), i32)>,
+}
+
+impl Kitty {
+    fn read(&mut self, bytes: &[u8]) {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let mut rest = text.as_str();
+        while let Some(esc) = rest.find('\x1b') {
+            rest = &rest[esc..];
+            if let Some(body) = rest.strip_prefix("\x1b_G") {
+                let end = body.find("\x1b\\").expect("a whole command");
+                self.command(&body[..end]);
+                rest = &body[end + 2..];
+            } else if let Some(body) = rest.strip_prefix("\x1b[") {
+                let end = body.find(|c: char| c.is_ascii_alphabetic()).unwrap();
+                if body[end..].starts_with('H') {
+                    let mut it = body[..end].split(';').map(|n| n.parse().unwrap_or(1));
+                    let row: u16 = it.next().unwrap_or(1);
+                    let col: u16 = it.next().unwrap_or(1);
+                    self.at = (row - 1, col - 1);
+                }
+                rest = &body[end + 1..];
+            } else {
+                rest = &rest[1..];
+            }
+        }
+    }
+
+    fn command(&mut self, body: &str) {
+        let (head, payload) = body.split_once(';').unwrap_or((body, ""));
+        let key = |name: &str| {
+            head.split(',')
+                .find_map(|k| k.strip_prefix(&format!("{name}=")))
+                .map(str::to_string)
+        };
+        let Some(id) = key("i") else {
+            panic!("a command with no image id: {head}");
+        };
+        assert_ne!(key("m").as_deref(), Some("1"), "a picture in one chunk");
+        match key("a").as_deref().unwrap_or("t") {
+            "t" | "T" => {
+                self.placed.retain(|p| p.0 != id);
+                self.held.insert(id.clone(), payload.to_string());
+                if key("a").as_deref() == Some("T") {
+                    let z = key("z").map_or(0, |z| z.parse().unwrap());
+                    self.placed.push((id, self.at, z));
+                }
+            }
+            "p" if self.held.contains_key(&id) => {
+                let z = key("z").map_or(0, |z| z.parse().unwrap());
+                self.placed.push((id, self.at, z));
+            }
+            "p" => {}
+            "d" => {
+                self.placed.retain(|p| p.0 != id);
+                if key("d").as_deref() == Some("I") {
+                    let placed = &self.placed;
+                    self.held.retain(|i, _| placed.iter().any(|p| p.0 == *i));
+                }
+            }
+            other => panic!("an action not modelled: {other}"),
+        }
+    }
+
+    /// The PNG of the topmost picture placed at `cell`, if any.
+    fn shows(&self, cell: (u16, u16)) -> Option<Vec<u8>> {
+        let top = self
+            .placed
+            .iter()
+            .filter(|p| p.1 == cell)
+            .max_by_key(|p| p.2)?;
+        let png = self.held.get(&top.0)?;
+        Some(png.as_bytes().to_vec())
+    }
+}
+
+/// kitty 0.32.2 frees every picture with no placement when it frees one
+/// (`d=I`): an entrance's frames sent ahead and not placed yet go with the
+/// first picture freed mid-entrance, a frame it covered or another card's
+/// copy, and a frame merely placed after that shows nothing; seen live in
+/// kitty, the card went blank mid-entrance until the block landed. Every
+/// draw shows its own step's picture there, from the first frame to the
+/// settled card, and the settled card stays.
+#[test]
+fn a_cut_pictures_entrance_shows_every_step_where_a_free_takes_pictures_not_placed() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut kitty = Kitty::default();
+    // Another card on screen, which goes in the draw the entrance starts.
+    let other = Band {
+        card: 7,
+        ..settled(20)
+    };
+    kitty.read(&draw_at(&mut sink, 0, &[other], &mut art));
+    kitty.read(&prepare(&mut sink, &mut art));
+    let mut ms = 100;
+    for step in 1..=12u8 {
+        let (shown, png) = match step {
+            1..=8 => (band(3, step), format!("f{step}r0n4")),
+            _ => (settled(3), "f255r0n4".to_string()),
+        };
+        // Two draws a step, so the copy each covers goes as it would.
+        for _ in 0..2 {
+            kitty.read(&draw_at(&mut sink, ms, &[shown], &mut art));
+            assert_eq!(
+                kitty.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(png.as_bytes()))),
+                "step {step} at {ms} ms"
+            );
+            ms += 25;
+        }
+    }
+    assert_eq!(kitty.placed.len(), 1, "the settled card alone");
+}
+
 /// A card whose picture is `0` bytes long.
 struct Big(usize);
 
