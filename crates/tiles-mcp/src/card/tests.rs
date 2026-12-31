@@ -1285,6 +1285,41 @@ fn where_no_window_shows_a_card_drawn_as_text_kept_values_are_not_guessed() {
     assert!(!reply_line(&block).contains("after the chart"), "{block}");
 }
 
+/// Where no window shows a card drawn as text, the note on its block does
+/// not say the terminal draws the chart, which would clash with the reply
+/// note's "the user sees no chart": the terminal draws the card's one line.
+/// Where a window shows it, or the session draws pictures, the note is as
+/// before.
+#[test]
+fn where_no_window_shows_a_card_drawn_as_text_its_block_draws_no_chart() {
+    let chart = "the terminal draws the chart in their place";
+    let (card, _) = in_a_text_session(&column_named("Signups by week", "W1"));
+    let block = super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(block.contains("```tiles\n[tile:"), "{block}");
+    assert!(!block.contains(chart), "{block}");
+    assert!(
+        block.contains("the terminal draws the card's one line"),
+        "{block}"
+    );
+    for (companion, window) in [(true, false), (false, true)] {
+        let told = super::result::result(
+            &card,
+            Draw::Block,
+            companion,
+            &[],
+            Reader::ById,
+            None,
+            window,
+        );
+        assert!(told.contains(chart), "{told}");
+    }
+    let painter = EnginePainter::new().unwrap();
+    let json = column_named("Signups by week", "W1");
+    let picture = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    let told = super::result::result(&picture, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(told.contains(chart), "{told}");
+}
+
 /// On macOS with `TILES_WINDOW` off, `tiles open` opens no window, so in a
 /// session that draws each card as text, with no window beside the
 /// terminal, nothing shows the card: its line sends the person to the
