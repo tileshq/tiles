@@ -1,0 +1,118 @@
+GROK-B66 PG results
+VM: VM-A
+uname -m: arm64
+sw_vers: macOS 26.6.2, BuildVersion 25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+bash: GNU bash, version 3.2.57(1)-release
+python3: Python 3.9.6
+OpenCode: opencode v2.6.7
+Screen at step 0: 1280x800, visible frame 1280x699 at 0,30
+Rex fits later logged visible frame 1280x705 at 0,30
+Grok weekly % at start: 54.8% (not readable live). Hard stop 80%.
+Grok weekly % after T500: 54.8% (not readable live).
+
+Heads
+main pinned 59ce6387026d16e66f37c6cce3dfc913e65c4db7, PR head now cc3c6d923dd58d952a143e27b6f99d6b3886a126
+PG is at 59ce6387, PR head now cc3c6d92.
+
+Build
+main rev-parse 59ce6387026d16e66f37c6cce3dfc913e65c4db7, wall 29.24 s, exit 0, tiles 0.0.0, sha256 83fcd3e24d6b56fc10880d826c8bfde63a0c711e6a7a5d9f76eed6ec6d52abd2, Mach-O 64-bit executable arm64
+at 59ce6387, PR head now cc3c6d92
+
+Rig sha256
+b66/brief.md 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+b66/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+b66/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b66/rig/intents/arabic.json a8d1cc623131e9e3de4101ef235e8f427889acd43d8dbb03d50842d25a92701b
+b66/rig/intents/churn.json d61acc87f4ed71f6f02ef41720d782c8d3b9bf7a8d7a7ce32e52609ca631cd73
+b66/rig/intents/weekly.json 0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9
+b66/rig/jobs.txt 0bd95d6ba0e3327be6039ca19b0c0c187170ed52d4d839c6fdf8eed003da1b03
+b66/rig/macleg.sh ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+b66/rig/mcplife-loop.sh b25b52349614273da42014414c092bff62757630d935d0b079438b07d3e34c1f
+b66/rig/model.py 4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3
+b66/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b66/rig/slowmodel.py b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2
+b66/rig/slowstart.sh 449e38074d405430bd00401eaf91502e43c8de99ade51271db79292c16da63fb
+Brief commit a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9, fetch full.
+
+Pre-job
+prompts_now PG-start: dialogs none
+PG-start shows leftover Warp, Device Hub, Tips, Dock Tile notification. No dialog.
+Leftover Warp pids 708 and 971 were not stopped.
+
+Warp
+Warp 0.2026.12.16.08.18.00
+New pid 16851. ps row: 16851 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+Asked size 1000x690. Given geom 0, 30, 1000, 690.
+prompts_now PG-warp-open and PG-warp-tab: dialogs none. No sign-in screen.
+Cmd+T opened a new session.
+Model: scripted, pace 0.05, pid 18852.
+size.txt: 89 and 40.
+doctor: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
+trace at ready: tiles session 18bf9be9968f2900 on the kitty-precut route, 40 rows by 89 columns
+Prompts chart weekly as bars and chart churn as bars were typed.
+No whole: line in 60 s for either prompt.
+Model pid 18852 was already gone when the prompts ran. model.jsonl is empty.
+PG-warp-1-two-cards:
+chart weekly as bars
+Error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+chart churn as bars
+Retrying in 2s · attempt 7 · ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+No card is drawn.
+PG-warp-2-up1, up2, up3, down1, down2, down3, shift-up and shift-down show the same error screen. The keys moved nothing that drew a card.
+Trace has no hold:, whole: or scroll line.
+Warp status: tiles run exit 0. Warp pid 16851 stopped. Leftover Warp left running.
+Warp: VOID (model). No card was on screen, so the tear check did not run.
+at 59ce6387, PR head now cc3c6d92
+
+Rex
+Rex app version 1.0.2. Doctor XTVERSION rex 1.0.1.
+Quarantine before: no such xattr. xattr -dr printed a missing Sparkle XPC path. Quarantine after: no such xattr.
+New pid 20557. ps row: 20557 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+fits PG: window 510x698 at 0,30, inside the visible frame. No place.
+prompts_now PG-rex-open: dialogs none. No sign-in screen. No click on Rex.
+rexready: a Rex shell tab ran the marker on try 1; stty size 42 67
+Model: scripted, pace 0.05, pid 20884. Model port answered before the row.
+size.txt: 67 and 42.
+doctor: terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+trace: tiles session 18a78c21dacb0048 on the kitty-precut route, 42 rows by 67 columns
+  25483.1 29187e whole: its block is on screen with its card
+  30552.8 afaf3c whole: its block is on screen with its card
+No hold: line. No scroll line.
+Cards: 29187e Signups peaked at 260 in W6 cols 47 rows 25. afaf3c Churn peaked at 14 in W3 cols 47 rows 26.
+
+PG-rex-1-two-cards: the weekly card is above the window. The last weekly reply line is visible: over a short stretch like this one.
+The churn card is whole: Churn peaked at 14 in W3, bars W3 14, W1 12, W4 11, W2 9.
+Reply under it: Signups more than doubled from 120 in W1 to 260 in W6. The dips in W3 and W5 did not break the climb.
+PG-rex-2-up1: Page Up 1. Churn card header and bars W3 and W1 are drawn. W4 and W2 are below the window. The weekly reply above the card is intact. No header or band over the reply.
+PG-rex-2-up2: Page Up 2. The weekly card is cut by the top edge: bars W3 150 and W1 120 only. Its reply under it is intact. The churn prompt is below. No card header stands over the other title.
+PG-rex-2-up3: Page Up 3. The weekly card is whole: Signups peaked at 260 in W6, bars W6 through W1.
+PG-rex-3-down1: Page Down 1. Weekly card bottom bars W3 and W1, reply intact.
+PG-rex-3-down2: Page Down 2. Churn card header whole, bars W3 W1 W4, W2 below the window.
+PG-rex-3-down3: Page Down 3. cmp with PG-rex-1-two-cards is 0. The churn card is whole again.
+PG-rex-4-shift-up: cmp with PG-rex-1-two-cards is 0. Shift+Page Up did not move the bottom screen.
+PG-rex-5-shift-down: cmp with PG-rex-1-two-cards is 0. Shift+Page Down did not move it.
+Page Up and Page Down did move the screen. No torn piece: no card header, axis row or band stands over reply text or over the other card's title.
+Rex status: tiles run exit 0. Model 20884 killed. Rex pid 20557 stopped. Rex Server pid 20575, started by opening Rex, killed.
+Rex: PASS
+at 59ce6387, PR head now cc3c6d92
+
+Verdict: PG VOID
+Warp VOID (model): PG-warp-1-two-cards shows ECONNREFUSED and no cards.
+Rex PASS: every Rex still keeps each visible card piece with its own block, and PG-rex-3-down3 matches PG-rex-1-two-cards.
+Exit 0 is not a pass.
+
+Timings
+PG start 2026-12-31T08:38:43Z
+Warp prompt waits 60 s each, no whole:
+Rex weekly whole: about 5 s, churn whole: about 5 s
+main build 29.24 s
+PG end 2026-12-31T08:45:30Z
+PG job wall 407 s
+
+gh auth status before PG push: Logged in to github.com account cursor
+Grok weekly % at end: 54.8% (not readable live)
+P7 files 4 lines 20
+P7 remain files 0 lines 0
+guard: nothing dropped

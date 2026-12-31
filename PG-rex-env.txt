@@ -1,0 +1,10 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=rex
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b66/ws/PG-rex/cache
+O=/Users/lume/b66/out/PG
+T=/Users/lume/b66/bin/main/tiles
+W=/Users/lume/b66/ws/PG-rex
+TILES_SCALE=1
+LANG=en_US.UTF-8
+HOME=/Users/lume/b66/home-s

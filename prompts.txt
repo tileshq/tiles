@@ -1,0 +1,65 @@
+== prompts_now 08:38:43Z (PG-start)
+dialogs: none
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+prompts_now PG-start: dialogs none
+== prompts_now 08:38:59Z (PG-warp-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+259 pid 16851 layer 0 Warp: ~
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+prompts_now PG-warp-open: dialogs none
+== prompts_now 08:39:15Z (PG-warp-tab)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+270 pid 191 layer 2147483630 Window Server: StatusIndicator
+269 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+259 pid 16851 layer 0 Warp: ~
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+prompts_now PG-warp-tab: dialogs none
+== prompts_now 08:43:03Z (PG-rex-before)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+prompts_now PG-rex-before: dialogs none
+== prompts_now 08:43:11Z (PG-rex-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+282 pid 613 layer 25 Control Center: Item-0
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+281 pid 20557 layer 0 Rex: zsh ~ - Onboarding
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+prompts_now PG-rex-open: dialogs none

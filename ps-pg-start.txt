@@ -1,0 +1,4 @@
+  PID  PPID TTY      COMM
+  708     1 ??       /Applications/Warp.app/Contents/MacOS/stable
+  971   708 ??       /Applications/Warp.app/Contents/MacOS/stable
+12437     1 ??       /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal

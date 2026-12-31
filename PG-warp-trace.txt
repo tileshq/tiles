@@ -1,0 +1,10 @@
+tiles session 18bf9be9968f2900 on the kitty-precut route, 40 rows by 89 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+compose: dropped APC G (kitty graphics) (1)
+compose: dropped CSI ? 2027 h (1)
+compose: dropped CSI ? 2027 l (1)
+compose: dropped OSC 1337 set (1)
+compose: dropped OSC 66 set (2)
+compose: dropped OSC 7501 query (1)
+compose: dropped OSC 99 set (1)

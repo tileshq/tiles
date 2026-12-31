@@ -1,0 +1,4 @@
+  PID  PPID TTY      COMM
+  708     1 ??       /Applications/Warp.app/Contents/MacOS/stable
+  971   708 ??       /Applications/Warp.app/Contents/MacOS/stable
+20575     1 ??       /Users/lume/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex

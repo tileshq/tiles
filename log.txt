@@ -1,0 +1,95 @@
+08:38:43Z PG start
+08:38:43Z Grok weekly % : 54.8% (not readable live)
+08:38:43Z whole-screen still PG-start
+08:38:43Z Warp version 0.2026.12.16.08.18.00
+08:38:43Z Rex version 1.0.2
+08:38:43Z Rex quarantine before: xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+08:38:59Z Warp pid 16851
+  PID  PPID TTY      COMM
+16851     1 ??       /Applications/Warp.app/Contents/MacOS/stable
+08:38:59Z whole-screen still PG-warp-opened
+08:38:59Z asked size 1000x690 pt of pid 16851
+08:39:00Z geom 0, 30, 1000, 690
+08:39:00Z frontpid 16851
+08:39:15Z geom 0, 30, 1000, 690 frontpid 16851
+259 pid 16851 layer 0 Warp: ~
+08:39:15Z whole-screen still PG-warp-settled
+08:39:19Z after Cmd+T frontpid 16851 geom 0, 30, 1000, 690
+08:39:19Z whole-screen still PG-warp-tab
+08:39:28Z model pid 18852
+08:39:28Z frontpid before type 16851 warp 16851
+08:39:38Z doctor: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
+08:39:38Z size: 89 40 
+08:39:38Z trace so far:
+tiles session 18bf9be9968f2900 on the kitty-precut route, 40 rows by 89 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+08:39:38Z whole-screen still PG-warp-ready
+08:39:38Z frontpid 16851
+08:40:06Z frontpid 16851
+08:41:09Z whole count after weekly 0
+0
+08:42:13Z whole count after churn 0
+0
+08:42:13Z still PG-warp-1-two-cards (window 259)
+08:42:14Z still PG-warp-2-up1 (window 259)
+08:42:15Z still PG-warp-2-up2 (window 259)
+08:42:16Z still PG-warp-2-up3 (window 259)
+08:42:17Z still PG-warp-3-down1 (window 259)
+08:42:18Z still PG-warp-3-down2 (window 259)
+08:42:20Z still PG-warp-3-down3 (window 259)
+08:42:21Z still PG-warp-4-shift-up (window 259)
+08:42:22Z still PG-warp-5-shift-down (window 259)
+08:42:22Z frontpid after keys 16851
+08:42:48Z close warp frontpid 16851
+08:42:51Z warp status tiles run exit 0
+08:42:51Z model 18852 already gone
+08:42:53Z stopped pid 16851
+08:42:54Z after stopapp warp
+08:42:55Z whole-screen still PG-warp-closed
+08:43:03Z Rex quarantine before again: xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+08:43:03Z Rex quarantine after: xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+08:43:11Z Rex pid 20557
+  PID  PPID TTY      COMM
+20557     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+08:43:11Z whole-screen still PG-rex-opened
+08:43:11Z screen 1280x800, visible frame 1280x705 at 0,30
+08:43:12Z fits PG: window 510x698 at 0,30, inside the visible frame 1280x705 at 0,30
+08:43:12Z geom after fits 0, 30, 510, 698
+08:43:12Z fits PG: window 510x698 at 0,30, inside the visible frame 1280x705 at 0,30
+08:43:12Z frontpid 20557
+08:43:17Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+08:43:18Z still rexready-1 (window 281)
+08:43:18Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 67
+08:43:18Z whole-screen still PG-rex-ready
+08:43:29Z model pid 20884
+08:43:29Z model port answers
+08:43:30Z frontpid 20557 rex 20557
+08:43:40Z doctor: terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+08:43:40Z size: 67 42 
+tiles session 18a78c21dacb0048 on the kitty-precut route, 42 rows by 67 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+08:43:40Z whole-screen still PG-rex-opencode
+08:43:55Z frontpid before weekly 20557
+08:44:00Z whole count after weekly 1
+08:44:05Z whole count after churn 2
+  25483.1 29187e whole: its block is on screen with its card
+  30552.8 afaf3c whole: its block is on screen with its card
+08:44:05Z still PG-rex-1-two-cards (window 281)
+08:44:06Z still PG-rex-2-up1 (window 281)
+08:44:08Z still PG-rex-2-up2 (window 281)
+08:44:09Z still PG-rex-2-up3 (window 281)
+08:44:10Z still PG-rex-3-down1 (window 281)
+08:44:11Z still PG-rex-3-down2 (window 281)
+08:44:12Z still PG-rex-3-down3 (window 281)
+08:44:13Z still PG-rex-4-shift-up (window 281)
+08:44:15Z still PG-rex-5-shift-down (window 281)
+08:44:15Z frontpid after keys 20557
+  25483.1 29187e whole: its block is on screen with its card
+  30552.8 afaf3c whole: its block is on screen with its card
+08:44:18Z rex status tiles run exit 0
+08:44:18Z killed model 20884
+08:44:20Z stopped pid 20557
+08:44:21Z Rex stopped
+08:44:21Z whole-screen still PG-rex-closed

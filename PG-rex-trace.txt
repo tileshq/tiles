@@ -1,0 +1,16 @@
+tiles session 18a78c21dacb0048 on the kitty-precut route, 42 rows by 67 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  25483.1 29187e whole: its block is on screen with its card
+  25491.5 picture: owed, the frame's text went first
+  30256.5 picture: owed, the frame's text went first
+  30512.1 picture: owed, the frame's text went first
+  30552.8 afaf3c whole: its block is on screen with its card
+  35430.5 picture: owed, the frame's text went first
+  36551.0 picture: owed, the frame's text went first
+  38851.1 picture: owed, the frame's text went first
+  39991.7 picture: owed, the frame's text went first
+compose: dropped APC G (kitty graphics) (1)
+compose: dropped OSC 1337 set (1)
+compose: dropped OSC 66 set (2)
+compose: dropped OSC 99 set (1)
