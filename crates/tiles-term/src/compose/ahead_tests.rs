@@ -121,6 +121,64 @@ fn opencode_s_card_stands_over_the_line_under_its_message() {
     assert_eq!(rows[16..], text(&grid, 60)[16..]);
 }
 
+/// `OpenCode` asks the person to allow a tool on its box's rows, as
+/// recorded (2.6.6): the ask's side runs down to the screen's last rows
+/// with no foot under it. The card's place is made under the tool's block
+/// as it would be over the box, and the ask stays on its rows (F4: refused
+/// for want of a box, the card and its room went until the ask was
+/// answered).
+#[test]
+fn opencode_s_ask_to_allow_a_tool_keeps_the_card_s_place() {
+    let lines = [
+        "   Title                         +",
+        "",
+        "  ┃",
+        "  ┃  chart it",
+        "  ┃",
+        "",
+        "     + 1 tool",
+        "  ┃",
+        "  ┃  ⠼ echo hello",
+        "  ┃",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "  ┃",
+        "  ┃  △ Permission required",
+        "  ┃",
+        "  ┃  $ echo hello",
+        "  ┃",
+        "  ┃   Allow once   Always allow   Reject",
+        "  ┃",
+        "",
+    ];
+    let grid = screen(60, &lines, 29);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    assert_eq!(rows[8], "  ┃  ⠼ echo hello", "{rows:#?}");
+    assert_eq!(rows[9], "  ┃", "{rows:#?}");
+    assert_eq!(rows[10], "", "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[10 + usize::from(n)], token(n, 4, 5), "{rows:#?}");
+    }
+    // The ask stays where it is.
+    assert_eq!(rows[23..], text(&grid, 60)[23..], "{rows:#?}");
+}
+
 /// A line under a message whose time is told is a turn that ended: the
 /// conversation, which the card goes under.
 #[test]

@@ -206,6 +206,9 @@ struct Arrival {
     /// Each frame with any of it: when, the entrance step it shows (the
     /// least of its bands') and the settled card's step.
     steps: Vec<(Duration, u8, u8)>,
+    /// The frames after it first showed, before a row of its block was on
+    /// the agent's screen, that show none of it.
+    left: Vec<Duration>,
 }
 
 impl Arrival {
@@ -394,6 +397,7 @@ impl Arrival {
             first_away: None,
             gone: Vec::new(),
             steps: Vec::new(),
+            left: Vec::new(),
             astray: 0,
             first_astray: None,
         }
@@ -487,6 +491,16 @@ impl Arrival {
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             format!("{} ms: {rows} rows from row {top}", now.as_millis())
         });
+    }
+
+    /// It shows none of its rows at `now`, a row of its block on the
+    /// agent's screen or not (`on_agent`): gone, if it showed before; and
+    /// left before its block, if no row of the block has been on the screen.
+    fn off(&mut self, on_agent: bool, now: Duration) {
+        self.gone.extend(self.first.map(|_| now));
+        if !on_agent && !self.typed_seen {
+            self.left.extend(self.first.map(|_| now));
+        }
     }
 
     /// When it first stood whole, and the frames before or after with it
@@ -677,7 +691,7 @@ impl Lab {
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
-                a.gone.extend(a.first.map(|_| now));
+                a.off(on_agent, now);
                 continue;
             }
             a.away(on_agent, &bands, now);
@@ -1019,6 +1033,9 @@ struct Script {
     queued: bool,
     /// The person's text in the box, a line a row.
     typed: Vec<String>,
+    /// The command `OpenCode` asks the person to allow, while it asks: its
+    /// ask stands on the rows of its input box until it is answered.
+    asking: Option<&'static str>,
     /// The window's rows and columns.
     tall: usize,
     wide: usize,
@@ -1060,6 +1077,7 @@ impl Script {
             list: None,
             queued: false,
             typed: Vec::new(),
+            asking: None,
             tall: TALL,
             wide: WIDE,
             back: None,
@@ -1172,6 +1190,13 @@ impl Script {
         if self.queued {
             rows.extend(["  ┃", "  ┃  1 queued · and one of costs", "  ┃", ""].map(String::from));
         }
+        if let Some(command) = self.asking {
+            rows.extend(ask(command));
+            rows.truncate(tall - 1);
+            rows.push(String::new());
+            self.frame(&rows, tall);
+            return;
+        }
         rows.push("  ┃".into());
         if self.typed.is_empty() {
             rows.push("  ┃".into());
@@ -1181,6 +1206,12 @@ impl Script {
         rows.push(format!("  ╹{}", "▀".repeat(wide - 5)));
         rows.push(if self.working { "   esc interrupt" } else { "" }.into());
         rows.push(String::new());
+        self.frame(&rows, tall);
+    }
+
+    /// `rows` drawn as the screen in one synchronized update, the cursor in
+    /// the box's rows of a screen `tall` rows high.
+    fn frame(&mut self, rows: &[String], tall: usize) {
         let mut out = String::new();
         if self.recs.is_empty() {
             out.push_str("\x1b[?1049h");
@@ -1280,6 +1311,24 @@ impl Script {
             self.lines.push(typed);
             self.draw();
         }
+    }
+
+    /// The model asks to run a shell command: `OpenCode` writes its tool
+    /// in a bordered block and asks the person to allow it on the rows of
+    /// its box; the person answers `ms` later and the tool runs.
+    fn ask_to_run(&mut self, ms: u64) {
+        self.wait(200);
+        self.lines.push(String::new());
+        self.lines
+            .extend(["  ┃", "  ┃  ⠼ echo hello", "  ┃"].map(String::from));
+        self.asking = Some("echo hello");
+        self.draw();
+        self.wait(ms);
+        self.asking = None;
+        let at = self.lines.len() - 2;
+        self.lines[at] = "  ┃  $ echo hello".into();
+        self.lines.insert(at + 1, "  ┃  hello".into());
+        self.draw();
     }
 
     /// The person stops the turn: `OpenCode` writes its line, the turn
@@ -1474,6 +1523,43 @@ fn two_in_one_turn() -> Vec<u8> {
     s.end();
     s.log()
 }
+
+/// `OpenCode`'s ask to allow `command`, as recorded (2.6.6): its side down
+/// to the screen's last rows, no foot under it, over the box's rows.
+fn ask(command: &str) -> [String; 6] {
+    [
+        "  ┃".into(),
+        "  ┃  △ Permission required".into(),
+        format!("  ┃  $ {command}"),
+        "  ┃".into(),
+        "  ┃   Allow once   Always allow   Reject".into(),
+        "  ┃".into(),
+    ]
+}
+
+/// After the chart tool returned, the model asks three times to run a shell
+/// command, and `OpenCode`'s ask takes its box's rows until the person
+/// answers, 2.1, 0.7 and 0.6 s later, as the person whose card and room
+/// went away and came back three times saw it.
+fn asked_to_run_after_the_card() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it and look at the data");
+    s.say("Let me chart it.");
+    s.card(0x00a5_0001, 12);
+    s.wait(400);
+    for ms in [2100, 700, 600] {
+        s.ask_to_run(ms);
+        s.wait(300);
+    }
+    s.say("Here is the chart.");
+    s.block(0x00a5_0001, 12);
+    s.say("Signups rose.");
+    s.end();
+    s.log()
+}
+
+/// The session whose model asks to run a tool after its card is made.
+const ASKED_TO_RUN: &str = "scripted/asked-to-run-after-the-card";
 
 /// A turn ends with no block, its card made; the next turn charts again.
 fn turn_without_block() -> Vec<u8> {
@@ -1715,6 +1801,11 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
             Harness::OpenCode,
             "scripted/turn-without-block".to_string(),
             turn_without_block(),
+        ),
+        (
+            Harness::OpenCode,
+            ASKED_TO_RUN.to_string(),
+            asked_to_run_after_the_card(),
         ),
         (
             Harness::OpenCode,
@@ -2262,4 +2353,27 @@ fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
         faults.len(),
         faults.join("\n")
     );
+}
+
+/// A card made ahead stays on every frame until its block is typed while
+/// `OpenCode` asks the person to allow a tool, as it does when the model
+/// runs a shell command after its chart: the ask stands on the rows of the
+/// box, and the card and its room stay where they stood (F4).
+#[test]
+fn a_card_stays_while_the_agent_asks_to_run_a_tool() {
+    let h = Harness::OpenCode;
+    for slow in [Duration::ZERO, SLOW] {
+        let arrivals = replay(&asked_to_run_after_the_card(), h.when(), slow, h.panel());
+        assert_eq!(arrivals.len(), 1);
+        let a = &arrivals[0];
+        assert!(a.first.is_some(), "card {:06x} never shown", a.card);
+        let left: Vec<u128> = a.left.iter().map(Duration::as_millis).collect();
+        assert!(
+            left.is_empty(),
+            "{ASKED_TO_RUN} (model wait {} s): card {:06x} shown at {:?} ms, off before its block at {left:?} ms",
+            slow.as_secs(),
+            a.card,
+            a.first.map(|f| f.as_millis())
+        );
+    }
 }

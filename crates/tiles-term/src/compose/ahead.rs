@@ -457,8 +457,8 @@ fn opencode_top(grid: &Grid, edge: u16) -> Option<u16> {
 /// The first row of the agent's input box near the screen's foot, read by
 /// its shape alone, the cursor anywhere: the agent moves it while it
 /// writes. `OpenCode`'s `┃` side over `╹▀`, two rules with the input
-/// between (Claude Code, Pi, the working line of Pi's a rule too), or
-/// Codex's `›` line.
+/// between (Claude Code, Pi, the working line of Pi's a rule too),
+/// Codex's `›` line, or `OpenCode`'s ask on its box's rows.
 fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
     if let Some(top) = opencode_top(grid, edge) {
         return Some(top);
@@ -484,7 +484,27 @@ fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
         }
         return Some(top);
     }
-    (low..grid.rows).rev().find(|y| at(grid, *y, 0) == "›")
+    (low..grid.rows)
+        .rev()
+        .find(|y| at(grid, *y, 0) == "›")
+        .or_else(|| opencode_ask(grid, edge))
+}
+
+/// `OpenCode`'s ask to allow a tool, drawn on its box's rows while it
+/// waits for the person's answer: its `┃` side down to the screen's last
+/// rows with no foot (`╹▀`) under it. Its first row stands for the box's.
+fn opencode_ask(grid: &Grid, edge: usize) -> Option<u16> {
+    let y = (grid.rows.saturating_sub(3)..grid.rows)
+        .rev()
+        .find(|y| grid.row(*y).iter().take(edge).any(|c| !c.text.is_blank()))?;
+    let x = grid
+        .row(y)
+        .iter()
+        .take(edge)
+        .position(|c| !c.text.is_blank())?;
+    let side = (0..=y).rev().take_while(|r| at(grid, *r, x) == "┃").count();
+    let side = u16::try_from(side).ok().filter(|n| *n >= 3)?;
+    Some(y + 1 - side)
 }
 
 /// Where the conversation ends over the agent's live lines: the row of its
@@ -831,7 +851,9 @@ fn untyped(
             room_from,
         });
     }
-    let ended = (!working(said)).then(|| anchor_of(grid, end, edge));
+    // While `OpenCode` asks the person to allow a tool, its turn goes on.
+    let asks = opencode_ask(grid, usize::from(edge)) == Some(top);
+    let ended = (!working(said) && !asks).then(|| anchor_of(grid, end, edge));
     let text = row_text(grid, end, edge);
     let line = text.trim();
     let indent = u16::try_from(text.chars().take_while(|c| *c == ' ').count()).unwrap_or(0);
