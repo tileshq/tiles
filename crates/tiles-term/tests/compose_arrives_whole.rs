@@ -203,6 +203,19 @@ struct Arrival {
     first_away: Option<String>,
     /// Frames, after its first, with none of it.
     gone: Vec<Duration>,
+    /// When a row of its block was first on the agent's screen: the text
+    /// over the block is in place then.
+    typed_at: Option<Duration>,
+    /// Its first frame, if that came before any row of its block was on
+    /// the agent's screen: shown out of reading order.
+    early: Option<String>,
+    /// The line it first stood under, and its first row's place below
+    /// that line, as long as the line is on the frame once.
+    kept: Option<(String, i32)>,
+    /// Frames on which it stood at another place below that line: moved by
+    /// text written over it, or by a place told again.
+    slid: usize,
+    first_slid: Option<String>,
 }
 
 impl Arrival {
@@ -363,6 +376,35 @@ impl Arrival {
             gone: Vec::new(),
             astray: 0,
             first_astray: None,
+            typed_at: None,
+            early: None,
+            kept: None,
+            slid: 0,
+            first_slid: None,
+        }
+    }
+
+    /// Where it stands at `now`, its first row's place `head` on a frame of
+    /// rows `text`, `over` the line nearest over it: the same place below
+    /// the line it first stood under as on its first frame, or it slid.
+    fn keeps(&mut self, text: &[String], head: i32, over: Option<&(String, i32)>, now: Duration) {
+        let Some((line, below)) = &self.kept else {
+            self.kept = over.map(|(l, y)| (l.clone(), head - y));
+            return;
+        };
+        let mut at = text.iter().enumerate().filter(|(_, t)| *t == line);
+        let (Some((y, _)), None) = (at.next(), at.next()) else {
+            return;
+        };
+        let now_below = head - i32::try_from(y).unwrap_or(0);
+        if now_below != *below {
+            self.slid += 1;
+            self.first_slid.get_or_insert_with(|| {
+                format!(
+                    "{} ms: {now_below} rows under {line:?}, first {below}",
+                    now.as_millis()
+                )
+            });
         }
     }
 
@@ -436,9 +478,12 @@ impl Arrival {
 
     /// Whether a row of its block is on the `agent`'s screen now; and
     /// whether one has been, since.
-    fn saw(&mut self, agent: &vt100::Parser) -> bool {
+    fn saw(&mut self, agent: &vt100::Parser, now: Duration) -> bool {
         let on = !token_rows(agent, self.card).is_empty();
         self.typed_seen |= on;
+        if on {
+            self.typed_at.get_or_insert(now);
+        }
         on
     }
 
@@ -640,7 +685,7 @@ impl Lab {
             if Some(i) == latest {
                 a.count(&self.agent, twice.as_deref(), drift.as_deref(), now);
             }
-            let on_agent = a.saw(&self.agent);
+            let on_agent = a.saw(&self.agent, now);
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
@@ -648,6 +693,13 @@ impl Lab {
                 continue;
             }
             a.away(on_agent, &bands, now);
+            if a.first.is_none() && !a.typed_seen {
+                a.early = Some(format!(
+                    "{} ms, {} ms after its tool returned, its block not yet typed",
+                    now.as_millis(),
+                    now.saturating_sub(a.made).as_millis()
+                ));
+            }
             a.first.get_or_insert(now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
@@ -731,6 +783,7 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
+            a.keeps(&text, head, anchor.as_ref(), now);
             let over = anchor.as_ref().map(|(l, y)| (l.as_str(), *y));
             a.stands(&self.agent, over, now);
             a.place = Some((head, anchor, between));
@@ -829,6 +882,17 @@ fn returned(mut recs: Vec<(u64, Rec<'_>)>) -> Vec<(u64, Rec<'_>)> {
 /// `bytes` through the pipe, every record after each card's own put off by
 /// `slow`: the model's wait before it types the block.
 fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -> Vec<Arrival> {
+    replay_on(bytes, when, slow, panel, Sink::PlaceholderKitty)
+}
+
+/// [`replay`], drawn by `sink`.
+fn replay_on(
+    bytes: &[u8],
+    when: When,
+    slow: Duration,
+    panel: Option<(u16, u16)>,
+    sink: Sink,
+) -> Vec<Arrival> {
     PANEL.set(panel);
     let mut late = Duration::ZERO;
     let mut recs: Vec<(Duration, Rec<'_>)> = Vec::new();
@@ -853,7 +917,7 @@ fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -
             _ => None,
         })
         .expect("a size");
-    let made = sink::make(Sink::PlaceholderKitty, 10, &facts);
+    let made = sink::make(sink, 10, &facts);
     let steps = made.steps();
     let mut pipe = Pipe::new(size, facts, made, panel);
     pipe.scene.entrance(Some((10, 50)), steps);
@@ -1636,6 +1700,35 @@ fn clicked_back() -> (Vec<u8>, u64) {
 }
 
 /// A recorded session under `fixtures/compose/`.
+/// A turn as `OpenCode`'s models write it: the chart tool returns, the
+/// model takes its time to its first token, then streams its words over
+/// the block a line at a time, then the block, then words under it. The
+/// words over the block come only after the tool returned, so where the
+/// block will stand is not known before them.
+fn text_lands_above() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart weekly signups, with a few words before and after");
+    s.card(0x00a1_d7e8, 12);
+    s.wait(2500);
+    s.lines.push(String::new());
+    for line in [
+        "I'll chart weekly signups over eight weeks, paid against organic,",
+        "so the pace of each and the gap between them read at a glance.",
+        "The paid line starts lower and climbs faster.",
+    ] {
+        s.wait(150);
+        let said = s.said(line);
+        s.lines.push(said);
+        s.draw();
+    }
+    s.wait(100);
+    s.block(0x00a1_d7e8, 12);
+    s.say("Paid signups climbed steadily through the period.");
+    s.say("Organic grew more slowly, so paid overtook it by week six.");
+    s.end();
+    s.log()
+}
+
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
         "{}/../../fixtures/compose/{path}.txt",
@@ -2156,4 +2249,60 @@ fn the_first_frame_after_a_wheel_over_queued_prompts_shows_no_card() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:?} {:?}", a.unders);
+}
+
+/// Reading order (F5): a card shows once the words over its block are in
+/// place, at its block's first row, whole, and never moves under the line
+/// it first stood under; on every picture sink, Rex's pre-cut one included.
+#[test]
+fn a_card_shows_in_reading_order_and_never_moves_under_its_text() {
+    let mut faults = Vec::new();
+    for sink in [
+        Sink::PlaceholderKitty,
+        Sink::PlaceholderSteps,
+        Sink::Precut,
+        Sink::Sixel,
+    ] {
+        let h = Harness::OpenCode;
+        for a in replay_on(
+            &text_lands_above(),
+            h.when(),
+            Duration::ZERO,
+            h.panel(),
+            sink,
+        ) {
+            let card = format!("{sink:?}: card {:06x}", a.card);
+            if let Some(early) = &a.early {
+                faults.push(format!("{card} shown at {early}"));
+            }
+            if a.slid > 0 {
+                faults.push(format!(
+                    "{card} moved under its text on {} frames, first at {}",
+                    a.slid,
+                    a.first_slid.clone().unwrap_or_default()
+                ));
+            }
+            match (a.typed_at, a.whole) {
+                (Some(typed), Some(whole)) if whole <= typed + 2 * POLL => {}
+                (typed, whole) => faults.push(format!(
+                    "{card}: its block's first row typed at {:?} ms, the card whole at {:?} ms",
+                    typed.map(|t| t.as_millis()),
+                    whole.map(|w| w.as_millis())
+                )),
+            }
+            if a.partial > 0 {
+                faults.push(format!(
+                    "{card} in part on {} frames, first at {}",
+                    a.partial,
+                    a.first_partial.clone().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
