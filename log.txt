@@ -1,0 +1,98 @@
+08:30:03Z T500 start
+08:30:03Z Grok weekly % : 54.8% (not readable live)
+08:30:03Z whole-screen still T500-start
+08:30:03Z Terminal version 2.15
+08:30:09Z terminal newpid '12437'
+08:30:09Z Terminal was not running; new pid 12437
+08:30:12Z whole-screen still T500-1-doctor
+08:30:12Z doctor lines:
+08:30:12Z doctor: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+08:30:12Z doctor:   pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+08:30:12Z check exit line: 
+08:30:17Z frontpid before close doctor 12437
+08:30:17Z windows: 175 pid 12437 layer 0 Terminal: lume — T500-doctor.command — bash --noprofile --norc -i — 120×30
+08:30:19Z closed doctor window with exit and Cmd+W
+08:30:19Z windows after close: 
+08:30:20Z opencode models exit 0 (opencode v2.6.7)
+08:30:22Z OpenCode free model opencode/flint-v1.1-free answers pong
+08:30:22Z ocfree PASS model opencode/flint-v1.1-free
+08:30:22Z opencode version opencode v2.6.7
+08:30:22Z config {   "model": "opencode/flint-v1.1-free" } 
+08:30:34Z T500-oc newpid 'none'
+08:30:54Z whole-screen still T500-2-ready
+08:30:54Z size: 140 40 
+08:30:54Z doctor: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+08:30:54Z trace so far:
+08:30:54Z trace: compose: as text, the terminal shows no pictures
+08:30:54Z trace: tiles session 18c4436c530d9ec8 on the text route, 40 rows by 140 columns
+08:30:54Z trace: compose: drawn by the text sink
+08:30:54Z frontpid 12437 terminal 12437
+08:30:54Z prompt typed
+08:31:04Z trace after card wait:
+08:31:04Z trace: compose: as text, the terminal shows no pictures
+08:31:04Z trace: tiles session 18c4436c530d9ec8 on the text route, 40 rows by 140 columns
+08:31:04Z trace: compose: drawn by the text sink
+08:31:04Z trace:   33469.8 987bb4 whole: its block is on screen with its card
+08:31:04Z trace: window: opened with 987bb4
+08:33:12Z whole-screen still T500-3-card
+08:33:12Z frontpid before copy 12437
+08:33:13Z screen grep:
+08:33:13Z six lines from card mark:
+08:33:13Z window lines:
+08:33:13Z trace: window: opened with 987bb4
+08:33:13Z cards:
+08:33:13Z card 987bb4.json: cols 51 rows 25 title Weekly signups
+08:33:50Z whole-screen still T500-3b-card
+08:33:50Z frontpid 12437
+08:33:51Z screen bytes        0
+08:34:09Z T500 live run: reply did not finish; card row present, no sentence under it
+08:34:12Z status: none
+08:34:12Z frontpid after exit 12437
+08:34:12Z windows: 180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+08:34:14Z windows after close: 180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+08:34:15Z arabic model pid 14060
+08:34:35Z arabic size: 140 40 
+08:34:35Z frontpid 12437
+08:34:41Z whole-screen still T500-4-arabic
+08:34:42Z arabic screen bytes        0
+08:34:42Z question marks: 0
+0
+08:34:42Z arabic trace:
+08:34:42Z trace: compose: as text, the terminal shows no pictures
+08:34:42Z trace: tiles session 18c153a0feff9ab8 on the text route, 40 rows by 140 columns
+08:34:42Z trace: compose: drawn by the text sink
+08:34:42Z trace: window: opened with d356f6
+08:34:45Z arabic status: none
+08:34:48Z killed arabic model 14060
+08:34:48Z windows left: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40
+180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+08:34:53Z whole-screen still T500-close-now
+08:34:53Z frontpid 12437
+08:35:10Z close arabic frontpid 12437 title 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40
+08:35:14Z after /exit windows: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40|180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:35:14Z status oc none ar none
+08:35:18Z after Cmd+W: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40|180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:35:18Z a Terminal window remains
+08:35:19Z close live frontpid 12437 title 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40
+08:35:23Z after /exit windows: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40|180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:35:23Z status oc none ar none
+08:35:26Z after Cmd+W: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40|180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:35:26Z whole-screen still T500-closed
+08:35:26Z windows end: 238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40|180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:35:38Z frontpid 12437
+08:35:39Z frontpid after open -a 12437
+08:35:41Z whole-screen still T500-after-exit-key
+08:35:41Z status ar none
+08:35:50Z whole-screen still T500-esc
+08:35:51Z whole-screen still T500-slash
+08:36:29Z close continue frontpid 12437
+238 pid 12437 layer 0 Terminal: lume — T500-ar.command — bash --noprofile --norc -i — 140×40
+180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+08:36:32Z after arabic close: 180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:36:33Z after cycle frontpid 12437 windows: 180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40|
+08:36:33Z whole-screen still T500-live-before-close
+08:36:35Z retry screen bytes 6106
+08:36:39Z live status tiles run exit 0
+08:36:39Z whole-screen still T500-live-exited
+08:36:42Z windows end: 
+08:36:42Z whole-screen still T500-windows-closed

@@ -1,0 +1,129 @@
+GROK-B66 T500 results
+VM: VM-A
+uname -m: arm64
+sw_vers: macOS 26.6.2, BuildVersion 25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+bash: GNU bash, version 3.2.57(1)-release
+python3: Python 3.9.6
+OpenCode: opencode v2.6.7
+Terminal: 2.15
+Screen: screen 1280x800, visible frame 1280x699 at 0,30
+Grok weekly % at start: 54.8% (not readable live). Hard stop 80%.
+Grok weekly % after R419: 54.8% (not readable live).
+
+Heads
+pull/500/head 9bb03a27c2fafa9a8c8b488e3897abc086a318e8 (matches pin)
+T500 is at 9bb03a27.
+
+Build
+500 rev-parse 9bb03a27c2fafa9a8c8b488e3897abc086a318e8, wall 27.43 s, exit 0, tiles 0.0.0, sha256 031808aa62511fc9180012392cad5967d1f4b11079cfe8701fe837a15da35494, Mach-O 64-bit executable arm64
+
+Rig sha256
+b66/brief.md 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+b66/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+b66/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b66/rig/intents/arabic.json a8d1cc623131e9e3de4101ef235e8f427889acd43d8dbb03d50842d25a92701b
+b66/rig/intents/churn.json d61acc87f4ed71f6f02ef41720d782c8d3b9bf7a8d7a7ce32e52609ca631cd73
+b66/rig/intents/weekly.json 0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9
+b66/rig/jobs.txt 0bd95d6ba0e3327be6039ca19b0c0c187170ed52d4d839c6fdf8eed003da1b03
+b66/rig/macleg.sh ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+b66/rig/mcplife-loop.sh b25b52349614273da42014414c092bff62757630d935d0b079438b07d3e34c1f
+b66/rig/model.py 4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3
+b66/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b66/rig/slowmodel.py b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2
+b66/rig/slowstart.sh 449e38074d405430bd00401eaf91502e43c8de99ade51271db79292c16da63fb
+Brief commit a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9, fetch full.
+
+Pre-job
+prompts_now T500-start: dialogs none
+T500-start shows Device Hub, Warp, Tips, Dock Tile notification. No dialog.
+Terminal was not running. New pid 12437. Terminal's process was not stopped.
+Leftover Warp 708 and 971, DeviceHub 684, not opened by this job and not stopped.
+
+Doctor
+Window size given 120x30. The doctor command did not send the 40x140 resize.
+T500-1-doctor and doctor.txt:
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+check.txt ends: pass cards, and the still shows check exit 0.
+Doctor window closed with exit and Cmd+W.
+
+Live model
+ocfree PASS model opencode/flint-v1.1-free. OpenCode v2.6.7. ocfree wall 2.79 s.
+Model used: opencode/flint-v1.1-free
+T500-oc size.txt: 140 and 40. Window title 140x40.
+doctor: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+T500-2-ready: OpenCode ready, frontpid 12437.
+Prompt typed at 08:30:54Z.
+Trace:
+compose: as text, the terminal shows no pictures
+tiles session 18c4436c530d9ec8 on the text route, 40 rows by 140 columns
+compose: drawn by the text sink
+  33469.8 987bb4 whole: its block is on screen with its card
+window: opened with 987bb4
+Card 987bb4 cols 51 rows 25 title Weekly signups
+card text: ▍ Weekly signups · in the Tiles window beside this terminal
+whole: and window: opened within about 10 s of the prompt.
+Reply wait ran to 120 s. T500-wait-24, T500-3-card and T500-3b-card are the same screen.
+First screen copy was 0 bytes. T500-3-screen.txt is empty.
+
+T500-3-card lines:
+Draw a bar chart with the chart tool: weekly signups W1 120, W2 180, W3 150. Made-up
+example data. Put the block the tool returns in your reply exactly as written, every
+line, then two short sentences.
+▍ Weekly signups · in the Tiles window beside this terminal
+The next line under the card row is blank. The input box follows. No model sentence.
+The Tiles window beside Terminal shows three bars labeled W1 W2 W3, values 120, 180, 150.
+The status line shows /Users/lume/b66/ws/T500-oc
+The footer shows esc interrupt.
+No value rows, no PNG:, no [tile: on the Terminal card area.
+T500-3b-card shows the same: the card row, a blank line, and no sentence under it.
+
+Later, after the 120 s wait, while closing: T500-live-before-close and the retry copy show the reply had finished:
+▍ Weekly signups · in the Tiles window beside this terminal
+The bar chart is drawn as a column card. W2 has the tallest bar.
+Build · Flint 1.1 Free · 4m 31s · 58.0 tok/s
+The retry copy also holds /Users/lume/b66/T500-oc.command and /Users/lume/b66/ws/T500-oc.
+That later screen is after the brief's wait and after T500-3-card.
+
+Step 2 counted on the stills named by the brief: FAIL
+T500-3-card and T500-3b-card: no reply text under the card row. The next non-blank line is not the model's sentence.
+Those stills also show /Users/lume/b66/ws/T500-oc on Terminal's status line.
+The card itself is exactly one row, the Tiles window shows the bars, and the trace has window: opened with 987bb4.
+The model did type the block, so no second model and no scripted fallback.
+
+Arabic, optional, scripted model pace 0.05, model pid 14060, stopped.
+size 140 and 40. doctor apple-terminal, route text.
+Trace: window: opened with d356f6
+Card d356f6 title المبيعات حسب المدينة
+card text: ▍ المبيعات حسب المدينة · in the Tiles window beside this terminal
+T500-4-arabic: Terminal shows the weekly English reply, not a row starting ▍ المبيعات حسب المدينة.
+The side window shows three bars with Arabic city labels and values 180, 150, 120.
+Screen copy was 0 bytes. Question-mark count on that empty copy: 0.
+Arabic: not PASS. The still does not show the Arabic card row. Not part of T500's verdict.
+Arabic session ended tiles run exit 0. Model 14060 killed.
+
+Close
+Job windows closed with /exit, exit and Cmd+W. Terminal pid 12437 left running.
+OpenCode pid 12642, started by this job, killed.
+Live status: tiles run exit 0.
+
+Verdict: T500 FAIL
+T500-3-card and T500-3b-card show ▍ Weekly signups · in the Tiles window beside this terminal and no reply sentence under it.
+Exit 0 is not a pass.
+
+Timings
+T500 start 2026-12-31T08:30:03Z
+ocfree 2.79 s
+prompt to whole: about 10 s
+reply wait 120 s, reply not finished on T500-3-card
+500 build 27.43 s
+T500 end 2026-12-31T08:38:30Z
+T500 job wall 507 s
+
+gh auth status before T500 push: Logged in to github.com account cursor
+Grok weekly % at end: 54.8% (not readable live)
+P7 files 6 lines 26
+P7 remain files 0 lines 0
+guard: nothing dropped

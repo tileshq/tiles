@@ -1,0 +1,48 @@
+== prompts_now 08:30:03Z (T500-start)
+dialogs: none
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+== prompts_now 08:30:29Z (T500-oc-open)
+dialogs: none
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+== prompts_now 08:34:15Z (T500-ar-open)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+184 pid 12996 layer 0 osascript: Weekly signups
+180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~
+== prompts_now 08:35:38Z (T500-keys)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 613 layer 25 Control Center: Item-0
+35 pid 613 layer 25 Control Center: BentoBox-0
+32 pid 613 layer 25 Control Center: Clock
+21 pid 191 layer 24 Window Server: Menubar
+14 pid 727 layer 21 Notification Center: Notification Center
+7 pid 731 layer 20 Dock: Dock
+240 pid 14216 layer 0 osascript: المبيعات حسب المدينة
+238 pid 12437 layer 0 Terminal: lume — OC | Title — tiles ◂ T500-ar.command — 140×40
+180 pid 12437 layer 0 Terminal: lume — OC | Weekly signups bar chart — tiles ◂ T500-oc.command — 140×40
+184 pid 12996 layer 0 osascript: Weekly signups
+37 pid 684 layer 0 Device Hub: iPhone 27.2
+43 pid 708 layer 0 Warp: ~

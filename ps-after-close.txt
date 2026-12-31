@@ -1,0 +1,3 @@
+  PID  PPID TTY      COMM
+12437     1 ??       /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+12642     1 ??       /Users/lume/.opencode/bin/opencode
