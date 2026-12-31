@@ -11,6 +11,13 @@ publish.workspace = true
 name = "tiles"
 path = "src/main.rs"
 
+# `nightly`: what a nightly build carries before a release does. The
+# release workflow's nightly channel builds with it, and its leak check
+# then lets the commands a release leaves out through
+# (scripts/check-release-binary.py --nightly).
+[features]
+nightly = []
+
 [dependencies]
 # zlib for the raw pixels `tiles pane` sends (ADR-063, ADR-065).
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }

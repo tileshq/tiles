@@ -120,7 +120,7 @@ pub fn find(
     uid: u32,
     version: &dyn Fn(&Path) -> Option<String>,
 ) -> Copies {
-    let release = |v: &str| Version::parse(v).filter(|v| !v.is_development());
+    let release = |v: &str| Version::parse_release(v).filter(|v| !v.is_development());
     let running = release(current);
     let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
     let here = id(this);

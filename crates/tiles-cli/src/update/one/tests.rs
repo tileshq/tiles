@@ -1,7 +1,6 @@
 //! [`super`] against fake filesystems: Homebrew's layout in a temporary
 //! prefix, `tiles` copies that are shell scripts naming a version, and
-//! never the real Homebrew or home; the real `PATH` is only read, by
-//! [`by_brew`] with no home, which moves and rewires nothing.
+//! never the real Homebrew, home or `PATH`.
 
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -730,7 +729,10 @@ fn with_the_kept_tiles_off_path_no_copy_of_tiles_own_on_path_is_moved() {
 }
 
 /// Homebrew's tiles just upgraded can take more than 5 s to answer
-/// `--version` on its first launch; the update still names its version.
+/// `--version`, here on every launch; the update still names its version,
+/// and settles the copies on the `PATH` it is given against that version,
+/// never 0.0.0: a newer copy of Tiles' own stays, with Homebrew's tap
+/// behind it.
 #[test]
 fn a_brew_upgrade_slow_to_say_its_version_is_named() {
     let root = scratch("brew-slow");
@@ -742,11 +744,282 @@ fn a_brew_upgrade_slow_to_say_its_version_is_named() {
     )
     .unwrap();
     tiles(&prefix.join("bin/brew"), "");
-    let out = by_brew(&Args::default(), &kept, &kept, &|_| None, &|| None, &[]).unwrap();
+    let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.5");
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let on = path(&[prefix.join("bin"), root.join("home/.local/bin")]);
+    let out = by_brew(&Args::default(), &kept, &kept, &env, &on, &|| None, &[]).unwrap();
     assert_eq!(
-        out.first(),
-        Some(&format!("tiles at {} is version 0.3.4", kept.display())),
-        "{out:?}"
+        out,
+        [
+            format!("tiles at {} is version 0.3.4", kept.display()),
+            format!(
+                "the other tiles, {}, version 0.3.5, is left: Homebrew's tiles, {}, version 0.3.4, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release",
+                local.display(),
+                kept.display()
+            ),
+            format!("a terminal runs {}, version 0.3.4", kept.display()),
+        ]
+    );
+    assert!(local.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Whether process `pid` has ended, given two seconds to be reaped.
+fn ended(pid: &str) -> bool {
+    let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        if rustix::process::test_kill_process(pid).is_err() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+/// A pull of Tiles' tap that hangs, as on a stalled download, is stopped
+/// at its time limit, a `git` that ignores SIGTERM included, and the tap
+/// counts as not brought up to date, so brew upgrades as it always does.
+#[test]
+fn a_tap_pull_that_hangs_is_stopped_at_its_time_limit() {
+    let root = scratch("tap-hangs");
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    let brew = prefix.join("bin/brew");
+    std::fs::create_dir_all(brew.parent().unwrap()).unwrap();
+    std::fs::write(
+        &brew,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+            prefix.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let git = root.join("git");
+    std::fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\n[ \"$3\" = config ] && exit 1\ntrap '' TERM\necho $$ > '{0}/git.pid'\ni=0\nwhile [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let start = std::time::Instant::now();
+    assert!(!super::tap_updated(
+        &brew,
+        &git,
+        std::time::Duration::from_secs(1),
+        &|_| None
+    ));
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    let pid = std::fs::read_to_string(root.join("git.pid")).unwrap();
+    assert!(ended(&pid), "git {pid} still runs");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The tap pull runs an `ssh` that fails at once rather than ask for a
+/// passphrase or a host key, unless the user names an ssh of their own in
+/// `GIT_SSH_COMMAND`, which the pull runs as it is, or in the tap's
+/// `core.sshCommand`, which git reads itself. A fake `git` answers `config
+/// --get core.sshCommand` as git does, the value and success when it is set,
+/// failure when not, and records the `GIT_SSH_COMMAND` its pull sees.
+#[test]
+fn the_tap_pull_runs_an_ssh_that_asks_nothing_unless_the_user_names_one() {
+    let root = scratch("tap-ssh");
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    let brew = prefix.join("bin/brew");
+    std::fs::create_dir_all(brew.parent().unwrap()).unwrap();
+    std::fs::write(
+        &brew,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+            prefix.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let git = root.join("git");
+    std::fs::write(
+        &git,
+        format!(
+            "#!/bin/sh\ncase \"$3\" in\n  config) [ -f '{0}/ssh-config' ] && cat '{0}/ssh-config' && exit 0; exit 1 ;;\n  pull) printf '%s' \"${{GIT_SSH_COMMAND-unset}}\" > '{0}/ssh.seen' ;;\nesac\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let seen = |env: &dyn Fn(&str) -> Option<String>| {
+        let _ = std::fs::remove_file(root.join("ssh.seen"));
+        assert!(super::tap_updated(
+            &brew,
+            &git,
+            std::time::Duration::from_secs(10),
+            env
+        ));
+        std::fs::read_to_string(root.join("ssh.seen")).unwrap()
+    };
+    assert_eq!(seen(&|_| None), "ssh -o BatchMode=yes");
+    assert_eq!(
+        seen(&|k| (k == "GIT_SSH_COMMAND").then(|| "ssh -i /keys/mine".to_string())),
+        "ssh -i /keys/mine"
+    );
+    std::fs::write(root.join("ssh-config"), "ssh -i /keys/tap\n").unwrap();
+    assert_eq!(seen(&|_| None), "unset");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A Homebrew prefix in `root` with Tiles' tap and a `brew` that answers
+/// `--repository`, and a fake `git` in `root` running `body`.
+fn tap_machine(root: &Path, body: &str) {
+    let prefix = root.join("opt/homebrew");
+    std::fs::create_dir_all(prefix.join("Library/Taps/tileshq/homebrew-tap/.git")).unwrap();
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    for (file, text) in [
+        (
+            prefix.join("bin/brew"),
+            format!(
+                "#!/bin/sh\n[ \"$1\" = --repository ] && echo '{}'\n",
+                prefix.display()
+            ),
+        ),
+        (root.join("git"), format!("#!/bin/sh\n{body}\n")),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Not a check of its own: with `TILES_TEST_TAP` naming a [`tap_machine`]
+/// folder, it runs [`super::tap_updated`] there with this process's
+/// environment, as `tiles update` does, so a test can run it in a process
+/// of its own, with an environment of its own or sent a signal; then, as
+/// it would start brew, a shell that sends itself `SIGHUP` and writes what
+/// it printed to `hup-after`, `carried on` only when the signal is ignored.
+#[test]
+fn tap_pull_in_a_process_of_its_own() {
+    let Some(root) = std::env::var_os("TILES_TEST_TAP").map(PathBuf::from) else {
+        return;
+    };
+    let updated = super::tap_updated(
+        &root.join("opt/homebrew/bin/brew"),
+        &root.join("git"),
+        std::time::Duration::from_secs(60),
+        &|k| std::env::var(k).ok(),
+    );
+    std::fs::write(root.join("updated"), updated.to_string()).unwrap();
+    let after = std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -HUP $$; echo carried on"])
+        .output()
+        .unwrap();
+    std::fs::write(root.join("hup-after"), after.stdout).unwrap();
+}
+
+/// [`tap_pull_in_a_process_of_its_own`] in `root`, with no `GIT_SSH` or
+/// `GIT_SSH_COMMAND` but `vars`.
+fn tap_process(root: &Path, vars: &[(&str, &str)]) -> std::process::Command {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args([
+        "--exact",
+        "update::one::tests::tap_pull_in_a_process_of_its_own",
+        "--test-threads=1",
+        "--nocapture",
+    ])
+    .env("TILES_TEST_TAP", root)
+    .env_remove("GIT_SSH")
+    .env_remove("GIT_SSH_COMMAND")
+    .envs(vars.iter().copied())
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    cmd
+}
+
+/// Git runs `GIT_SSH` when neither `GIT_SSH_COMMAND` nor `core.sshCommand`
+/// names an ssh, so a user's `GIT_SSH`, such as a wrapper that picks a key,
+/// is left to run: the pull gets no `GIT_SSH_COMMAND`, which git would run
+/// instead, and the user's `GIT_SSH` as it was.
+#[test]
+fn a_users_git_ssh_is_left_to_run_the_tap_pull() {
+    let root = scratch("tap-git-ssh");
+    tap_machine(
+        &root,
+        &format!(
+            "case \"$3\" in\n  config) exit 1 ;;\n  pull) printf '%s|%s' \"${{GIT_SSH_COMMAND-unset}}\" \"${{GIT_SSH-unset}}\" > '{}/ssh.seen' ;;\nesac",
+            root.display()
+        ),
+    );
+    let status = tap_process(&root, &[("GIT_SSH", "/keys/wrapper")])
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("updated")).unwrap(),
+        "true"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("ssh.seen")).unwrap(),
+        "unset|/keys/wrapper"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A `SIGHUP` ignored on entry, as under `nohup tiles update` over ssh,
+/// stays ignored: one sent while the pull runs neither stops the pull nor
+/// ends `tiles update`, which carries on once the pull ends, and a command
+/// it starts afterwards, as it starts brew, ignores `SIGHUP` too.
+#[test]
+fn a_hangup_ignored_on_entry_stays_ignored_through_the_tap_pull() {
+    let root = scratch("tap-nohup");
+    tap_machine(
+        &root,
+        &format!(
+            "[ \"$3\" = config ] && exit 1\necho $$ > '{0}/git.pid'\nwhile [ ! -e '{0}/release' ]; do sleep 0.05; done",
+            root.display()
+        ),
+    );
+    let cmd = tap_process(&root, &[]);
+    let program = cmd.get_program().to_owned();
+    let args: Vec<_> = cmd.get_args().map(ToOwned::to_owned).collect();
+    let mut nohup = std::process::Command::new("/bin/sh");
+    nohup
+        .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+        .arg(program)
+        .args(args)
+        .envs(cmd.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))))
+        .env_remove("GIT_SSH")
+        .env_remove("GIT_SSH_COMMAND")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut update = nohup.spawn().unwrap();
+    let start = std::time::Instant::now();
+    while !root.join("git.pid").exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the pull did not start"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = rustix::process::Pid::from_raw(update.id().try_into().unwrap()).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::HUP).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let early = update.try_wait().unwrap();
+    std::fs::write(root.join("release"), "").unwrap();
+    let status = update.wait().unwrap();
+    assert_eq!(early, None, "tiles update ended on an ignored SIGHUP");
+    assert!(status.success(), "{status}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("updated")).unwrap(),
+        "true"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("hup-after")).unwrap(),
+        "carried on\n"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
