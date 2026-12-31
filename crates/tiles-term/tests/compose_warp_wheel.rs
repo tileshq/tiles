@@ -926,6 +926,32 @@ impl Lab {
         (blank, bytes)
     }
 
+    /// The longest any frame that moved a card's rows left one of those
+    /// rows with no picture of it in sight, at a terminal that shows a
+    /// picture as soon as it is placed, and when that frame came: the
+    /// card blinking as it scrolls or as text streams under it.
+    fn rows_blank(&self, until: Duration) -> (Duration, String) {
+        let mut worst = (Duration::ZERO, String::new());
+        for i in 1..self.layouts.len() {
+            let (t, now) = &self.layouts[i];
+            let was = &self.layouts[i - 1].1;
+            for (card, layout) in now {
+                if was.get(card).is_none_or(|w| w.rows == layout.rows) {
+                    continue;
+                }
+                let next = self.layouts[i + 1..]
+                    .iter()
+                    .find(|(_, l)| l.get(card).map(|c| &c.rows) != Some(&layout.rows))
+                    .map_or(until, |l| l.0);
+                let long = self.blank_from((*t, next), *card, &layout.rows, Duration::ZERO);
+                if long > worst.0 {
+                    worst = (long, format!("card {card}, the frame at {t:?}"));
+                }
+            }
+        }
+        worst
+    }
+
     /// The longest `wrong` held for one card without a break, from the
     /// state it started at to the next state where it does not, and when.
     fn longest(
@@ -1098,6 +1124,9 @@ struct Seen {
     /// A card over text that is no longer its own.
     stale: Worst,
     lingers: Worst,
+    /// The longest a frame that moved a card's rows left one of them out
+    /// of sight, pictures shown as soon as they are placed, and which.
+    rows_blank: (Duration, String),
     early: Vec<(Duration, Duration, String)>,
     loose: Vec<Duration>,
     swaps: usize,
@@ -1131,6 +1160,7 @@ impl Seen {
             blank: lab.blank(until),
             stale: lab.stale(until),
             lingers: lab.lingers(until),
+            rows_blank: lab.rows_blank(until),
             early: lab.early.clone(),
             loose: lab.loose.clone(),
             swaps: lab.swaps,
@@ -1277,6 +1307,23 @@ fn with_a_maker_a_card_never_stands_over_text_that_moved() {
             );
         }
         assert_eq!(s.loose, Vec::<Duration>::new(), "{}", s.name);
+    }
+}
+
+/// With a maker, as the session runs, a chart never blinks: no frame that
+/// moves a card's rows, a wheel step at the view's edge or a line streamed
+/// under it, leaves one of the rows it shows without its picture, nor a
+/// card the frame shows with no picture at all, at a terminal that shows a
+/// picture once placed. Rex, `WezTerm` and VS Code cut a placed picture to
+/// a source rectangle, so the card's picture goes up cut to its rows in the
+/// frame that moves them, nothing made (ADR-245).
+#[test]
+fn with_a_maker_a_card_the_frame_shows_never_blinks() {
+    for s in seen_made() {
+        let (long, what) = &s.rows_blank;
+        assert_eq!(*long, Duration::ZERO, "{}: rows out of sight, {what}", s.name);
+        let (long, at, what) = &s.blank;
+        assert_eq!(*long, Duration::ZERO, "{}: no picture at {at:?}, {what}", s.name);
     }
 }
 
