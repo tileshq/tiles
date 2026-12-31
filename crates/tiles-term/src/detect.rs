@@ -1025,7 +1025,7 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     // names a multiplexer that set it in place of the terminal's: Zed opened
     // from Ghostty keeps GHOSTTY_RESOURCES_DIR beside TERM_PROGRAM=zed, and
     // is left unknown, to be drawn by what it answers.
-    let leftovers = matches!(program.as_str(), "" | "tmux" | "screen" | "herdr");
+    let leftovers = matches!(program.as_str(), "" | "tmux" | "herdr");
     let found = if program == "rex" || term == "xterm-rex" {
         (Terminal::Rex, "TERM_PROGRAM=rex or TERM=xterm-rex")
     } else if has("KITTY_WINDOW_ID") || program == "kitty" || term == "xterm-kitty" {
