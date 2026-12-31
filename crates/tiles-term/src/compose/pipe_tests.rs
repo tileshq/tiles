@@ -253,6 +253,39 @@ fn a_screen_written_past_its_last_column_again_and_again_is_drawn_a_second_after
     assert_eq!(text_of(p.shown().unwrap())[1], "new");
 }
 
+/// An agent that writes every row and then places its cursor past the last
+/// column, again and again (a size probe `CSI 999;999H` at the end of each
+/// redraw, or a stale width's input cursor), is held a second from the
+/// first time after a resize, not from each.
+#[test]
+fn every_row_then_past_the_last_column_again_and_again_is_drawn_a_second_after_the_first() {
+    use std::fmt::Write as _;
+
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    let since = ms(110);
+    let mut drawn = Vec::new();
+    for tick in 0..300u64 {
+        let now = since + ms(10 * tick);
+        if tick % 20 == 0 {
+            let mut line = String::new();
+            for row in 1..=6 {
+                let _ = write!(line, "\x1b[{row};1Hr{row}-{}\x1b[K", tick / 20);
+            }
+            line.push_str("\x1b[999;999H");
+            p.feed(line.as_bytes(), now);
+        }
+        if p.due().is_some_and(|due| due <= now) && !p.frame(&mut None_, now).is_empty() {
+            drawn.push(now);
+        }
+    }
+    assert_eq!(drawn.first(), Some(&(since + SYNC_WAIT)), "{drawn:?}");
+    assert_eq!(drawn.len(), 10, "{drawn:?}");
+}
+
 #[test]
 fn a_resize_ends_a_screen_written_past_its_last_column() {
     let mut p = pipe();
