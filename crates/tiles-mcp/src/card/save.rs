@@ -67,7 +67,7 @@ pub(super) fn save(
         titles.join(" · ")
     });
     let cells = cells_of(&art);
-    let text = text_of(&art.faces, &path.display().to_string());
+    let text = text_of(&title, &id, look);
     // Where the session draws the card as text, its block is its text's,
     // unless the text card cannot show its text whole.
     let (text, block, text_route) = if look.text {
@@ -145,24 +145,18 @@ pub(super) fn save(
     })
 }
 
-/// The card as lines of text, for a terminal that shows no picture: each
-/// face's title and values ([`tiles_term::fallback::summary`]), then where
-/// the picture was saved. A face drawn from fetched rows gives its title
-/// alone: those values are never written to the cache (ADR-027).
-fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for face in faces {
-        let values: &[String] = if face.fetched.is_some() {
-            &[]
-        } else {
-            &face.values
-        };
-        let mut lines = tiles_term::fallback::summary(&face.title, values, png);
-        lines.pop();
-        out.extend(lines);
-    }
-    out.extend(tiles_term::fallback::summary("", &[], png).pop());
-    out
+/// The card as one line of text, for a terminal that shows no picture: its
+/// title and where the card is (ADR-244). Fetched rows' values are never
+/// written to the cache (ADR-027).
+fn text_of(title: &str, id: &str, look: &Look) -> Vec<String> {
+    let place = if look.companion {
+        "in the Tiles window beside this terminal".to_string()
+    } else if super::result::WINDOW {
+        format!("tiles open {id} shows it in a window of its own")
+    } else {
+        format!("tiles open {id} prints its file's path")
+    };
+    vec![tiles_term::fallback::line(title, &place)]
 }
 
 /// The columns and rows a block of `rows` takes, a character a column: its
@@ -190,18 +184,6 @@ fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Face;
-
-    fn face(title: &str, values: &[&str], fetched: Option<&str>) -> Face {
-        Face {
-            title: title.into(),
-            form: "bar".into(),
-            values: values.iter().map(|v| (*v).to_string()).collect(),
-            notes: Vec::new(),
-            fetched: fetched.map(String::from),
-        }
-    }
-
     #[test]
     fn a_text_blocks_cells_are_its_widest_row_and_its_rows() {
         let rows = ["▍ Signups", "  W1: 120"].map(String::from);
@@ -209,23 +191,29 @@ mod tests {
         assert_eq!(super::text_cells(&[]), (1, 1));
     }
 
-    /// Each face's title and values, then the picture's path once; a face
-    /// drawn from fetched rows gives its title alone.
+    /// One line, its title and where it is; no fetched value in it.
     #[test]
-    fn a_cards_text_is_its_faces_and_its_path_and_no_fetched_value() {
-        let faces = [
-            face("Signups dipped in W3", &["W1: 120", "W2: 96"], None),
-            face("Orders by week", &["W1: 4,210"], Some("Omni")),
-        ];
+    fn a_cards_text_is_one_line_of_its_title_and_where_it_is() {
+        let id = "a1b2c3";
+        let place = if cfg!(target_os = "macos") {
+            format!("tiles open {id} shows it in a window of its own")
+        } else {
+            format!("tiles open {id} prints its file's path")
+        };
+        let title = "Signups dipped in W3 · Orders by week";
         assert_eq!(
-            super::text_of(&faces, "/c/cards/a1b2c3.png"),
-            [
-                "▍ Signups dipped in W3",
-                "  W1: 120",
-                "  W2: 96",
-                "▍ Orders by week",
-                "  PNG: /c/cards/a1b2c3.png",
-            ]
+            super::text_of(title, id, &super::Look::default()),
+            [format!("▍ {title} · {place}")]
+        );
+        let with_window = super::Look {
+            companion: true,
+            ..super::Look::default()
+        };
+        assert_eq!(
+            super::text_of(title, id, &with_window),
+            [format!(
+                "▍ {title} · in the Tiles window beside this terminal"
+            )]
         );
     }
 }
