@@ -1,0 +1,9 @@
+[1m[92m    Checking[0m tiles-intent v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-intent)
+[1m[92m   Compiling[0m tiles-engine v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-engine)
+[1m[92m    Checking[0m tiles-net v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-net)
+[1m[92m    Checking[0m tiles-term v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-term)
+[1m[92m    Checking[0m tiles-omni v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-omni)
+[1m[92m    Checking[0m tiles-bench v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-bench)
+[1m[92m    Checking[0m tiles-mcp v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-mcp)
+[1m[92m    Checking[0m tiles-cli v0.0.0 (/Users/lume/b66/ws/P491-aa6b2b44ce5e/crates/tiles-cli)
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 7.88s

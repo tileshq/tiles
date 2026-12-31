@@ -1,0 +1,44 @@
+job: P505-c97ec8386e7a (pr 505 c97ec8386e7a1e8dd43d22c6caa219675502475b)
+macleg: version 2, batch b66
+machine: grok-vm-b
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+start: 2026-12-31T08:58:03Z
+pr-head: c97ec8386e7a1e8dd43d22c6caa219675502475b (refs/pull/505/head, git ls-remote)
+checked-out: c97ec8386e7a1e8dd43d22c6caa219675502475b
+ci-yml: 576a03fbd58e2283fc75be502f7a6ae2edd75a43
+plan: toolchain clippy tests installer package (from ci.yml job 'lint and test (macOS)'; cargo test with --no-fail-fast)
+not-run: checkout: the clone at the exact sha does it
+not-run: rust-cache: no cache; the batch's jobs share one target folder, one after another
+not-run: upload-artifact (Keep the images of a failed comparison): a failed comparison's images stay in the target folder on this Mac
+not-run: window (tiles open window): opens a real tiles open window under osascript and presses its button; no GUI step runs here
+not-run: keychain (Keychain refusals): makes and locks a throwaway keychain through security(1); CI runs it only on a runner that is thrown away after
+not-run: pour: test_package.sh's Homebrew bottle pour runs only under GITHUB_ACTIONS (it installs into Homebrew); not here
+diff: 4 files against main (merge base e62d1d98d393)
+uncovered: none
+STEP toolchain rc=0 secs=0 tail: info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed info: it's active because: overridden by '<macleg>/ws/P505-c97ec8386e7a/rust-toolchain.toml' info: checking for self-update (current version: 1.29.4) 
+cargo: cargo 1.99.1 (5f94df478 2026-08-27) 
+STEP clippy rc=0 secs=11 tail:     Checking tiles-mcp v0.0.0 (<macleg>/ws/P505-c97ec8386e7a/crates/tiles-mcp)     Checking tiles-cli v0.0.0 (<macleg>/ws/P505-c97ec8386e7a/crates/tiles-cli)     Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.15s 
+STEP tests rc=0 secs=1217 tail:  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  
+tests: binaries=98 passed=3331 failed=0 ignored=34
+STEP installer rc=0 secs=76 tail: install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally a
+STEP package rc=0 secs=3 tail: bottle codename from Homebrew: big_sur package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step 
+head-at-end: same
+end: 2026-12-31T09:19:57Z
+MACLEG 505 c97ec8386e7a1e8dd43d22c6caa219675502475b arm64 PASS
+
+P7 line removal on the push copy:
+P491-aa6b2b44ce5e/tests.plain.log: 46 lines removed as P7
+P491-aa6b2b44ce5e/tests.log: 46 lines removed as P7
+P505-c97ec8386e7a/tests.plain.log: 46 lines removed as P7
+P505-c97ec8386e7a/tests.log: 46 lines removed as P7
+P503-912ceec72a85/tests.plain.log: 46 lines removed as P7
+P503-912ceec72a85/tests.log: 46 lines removed as P7
+P7 hits remaining: 0

@@ -1,0 +1,18 @@
+macleg: version 2, batch b66
+machine: grok-vm-b
+host-hash: 0184f4d5f604
+arch: arm64
+rosetta: sysctl.proc_translated=0
+model: VirtualMac2,1
+os: macOS 26.6.2 (25G83)
+ncpu: 6
+memory-gb: 10
+perl: yes
+homebrew: yes
+jobs: 3
+start: 2026-12-31T08:35:57Z
+MACLEG 503 912ceec72a8598429f4bcb5d27e66373fff532e4 arm64 PASS
+MACLEG 505 c97ec8386e7a1e8dd43d22c6caa219675502475b arm64 PASS
+MACLEG 491 aa6b2b44ce5edda51893c169c6393c6ef8ced05a arm64 PASS
+end: 2026-12-31T09:42:02Z
+batch: 3 jobs, 3 PASS, 0 FAIL, 0 VOID
