@@ -1643,6 +1643,48 @@ mod tests {
         assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
     }
 
+    /// A box the agent pins to the foot of its main screen, as `OpenCode`'s
+    /// is in this model: the window grown in a hold, the person reading
+    /// above in Tiles' own view while the agent draws its screen for the new
+    /// size and types the block whole, then back. The hold that goes on
+    /// shows the box where the agent has it for the new size, so the clock
+    /// that ends it moves no box. Composed-screen seed 5, trial 169 shrunk:
+    /// the hold went on over the old size's screen, and the box moved a row
+    /// at its end.
+    #[test]
+    fn a_hold_back_from_tiles_scroll_keeps_the_new_size_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        let s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 1),
+            typed(0, 1),
+            typed(0, 2),
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 17,
+                cols: 58,
+                word: true,
+            },
+            scroll(1),
+            ScreenAction::Redraw { ms: 0 },
+            typed(0, 60),
+            typed(0, 60),
+            typed(0, 2),
+            scroll(0),
+            typed(130, 1),
+        ]);
+        assert!(s.card_shown(), "the card shows");
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its
