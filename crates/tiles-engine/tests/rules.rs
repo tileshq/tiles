@@ -4325,6 +4325,43 @@ fn adr240_too_many_series_are_refused_against_the_category_slots() {
 }
 
 #[test]
+fn adr240_too_many_series_name_the_series_count_wherever_the_named_one_sits() {
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
+    let limit = engine().tokens().palette(Theme::default()).series;
+    let last = format!("S{limit}");
+    for form in ["grouped-bar", "stacked-bar", "stacked-100-bar"] {
+        let mut v = intent(form, &fields, &series_rows(limit + 1));
+        v["highlight"] = serde_json::json!([last]);
+        assert_eq!(
+            scene_of(&v).unwrap_err().to_string(),
+            format!(
+                "fields.series: {} distinct values, at most {limit} can be told apart; \
+                 keep the top {} and group the rest as Other, or pick another form",
+                limit + 1,
+                limit - 1
+            ),
+            "{form}"
+        );
+    }
+    let mut rows = series_rows(limit);
+    for row in &mut rows {
+        row["r"] = 5.into();
+    }
+    let f = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
+    let mut v = intent("bar-line", &f, &rows);
+    v["highlight"] = serde_json::json!([format!("S{}", limit - 1)]);
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        format!(
+            "fields.series: {limit} distinct values, at most {} can be told apart; \
+             keep the top {} and group the rest as Other, or pick another form",
+            limit - 1,
+            limit - 2
+        )
+    );
+}
+
+#[test]
 fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let mut v = intent("multi-line", &fields, &series_rows(3));

@@ -4998,39 +4998,50 @@ fn distinct_series_colours(
         }
         // Side-by-side series count categorical slots: the named series
         // holds the accent's slot even when a bad finding paints it red.
-        let shared = if filled {
-            kept.iter().any(|&i| slot(&scheme[i]) == slot(colour))
+        let earlier = if filled {
+            kept.iter()
+                .copied()
+                .find(|&i| slot(&scheme[i]) == slot(colour))
         } else {
-            kept.iter().chain(&rest).any(|&i| drawn[i] == drawn[j])
+            kept.iter()
+                .chain(&rest)
+                .copied()
+                .find(|&i| drawn[i] == drawn[j])
         };
         kept.push(j);
-        if !shared {
+        let Some(earlier) = earlier else {
             continue;
-        }
+        };
         let count = |f: fn(&SeriesColor) -> bool| scheme.iter().filter(|s| f(s)).count();
-        return Err(match colour {
-            SeriesColor::Named => IntentError::new(
-                "highlight",
-                format!(
-                    "{} series named on {}, only 1 can take the accent",
-                    count(|s| *s == SeriesColor::Named),
-                    form.name
-                ),
-                "name one, or drop highlight to give each series its own colour",
-            ),
-            SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
-                "fields.series",
-                format!(
-                    "{} distinct values, at most {} can be told apart",
-                    named.len(),
-                    pal.series - line
-                ),
-                format!(
-                    "keep the top {} and group the rest as Other, or pick another form",
-                    pal.series - 1 - line
-                ),
-            ),
-        });
+        return Err(
+            if matches!(
+                (&scheme[earlier], colour),
+                (SeriesColor::Named, SeriesColor::Named)
+            ) {
+                IntentError::new(
+                    "highlight",
+                    format!(
+                        "{} series named on {}, only 1 can take the accent",
+                        count(|s| *s == SeriesColor::Named),
+                        form.name
+                    ),
+                    "name one, or drop highlight to give each series its own colour",
+                )
+            } else {
+                IntentError::new(
+                    "fields.series",
+                    format!(
+                        "{} distinct values, at most {} can be told apart",
+                        named.len(),
+                        pal.series - line
+                    ),
+                    format!(
+                        "keep the top {} and group the rest as Other, or pick another form",
+                        pal.series - 1 - line
+                    ),
+                )
+            },
+        );
     }
     Ok(())
 }

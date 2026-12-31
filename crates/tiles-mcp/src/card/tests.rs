@@ -5051,6 +5051,47 @@ fn seven_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
     );
 }
 
+/// Cloud spend by seven services in a stacked bar, the last named: the
+/// named series sits past the sixth unnamed one, yet the card still draws
+/// with the tail summed as Other and says so without naming the grouped two
+/// (ADR-171, ADR-240).
+#[test]
+fn seven_services_in_a_stacked_bar_with_the_last_named_draw_the_tail_as_other_and_said() {
+    let note = "Form stacked-bar tells at most 6 series apart, so Tiles kept the named series \
+                and the 4 largest besides and summed the other 2 as one series, \"Other\".";
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| {
+            [
+                ("Compute", 40),
+                ("Database", 25),
+                ("Storage", 18),
+                ("Network", 6),
+                ("Support", 2),
+                ("Backup", 4),
+                ("Logging", 9),
+            ]
+            .map(|(s, k)| serde_json::json!({ "month": m, "service": s, "k": k }))
+        })
+        .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Logging drove cloud spend up in December",
+        "claim": { "kind": "change", "tone": "bad" }, "highlight": ["Logging"],
+        "fields": { "x": "month", "y": "k", "series": "service" },
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, &[]);
+    assert!(text.contains(note), "{text}");
+    assert!(
+        !text.contains("Backup") && !text.contains("Support"),
+        "{text}"
+    );
+}
+
 /// A bill's bridge as a model sends it, its closing row last and no
 /// `total`: the card draws that row once, as the total, never a Total of
 /// twice its value, and the result tells the model it did (ADR-135).
