@@ -1019,6 +1019,12 @@ fn shell_off_names_tiles_shell_on_by_name_unless_tiles_leaves_path() {
         lost_tiles(&places, (tiles.clone(), false), Some(Kind::Zsh), off_path),
         None
     );
+    // A tcsh or other login shell Tiles does not wire, or $SHELL unset,
+    // reads none of those files: tiles by its full path.
+    assert_eq!(
+        lost_tiles(&places, (tiles.clone(), false), None, off_path),
+        Some(tiles.clone())
+    );
     // A script with no PATH line, its folder on PATH without Tiles, as
     // Homebrew's is: by name too.
     fs::remove_file(&places.path_sh).unwrap();

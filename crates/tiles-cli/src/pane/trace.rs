@@ -16,6 +16,9 @@
 //!   text is written here.
 //! - `escape waited_ms=<w>`: an ESC with nothing after it for that long
 //!   was read as the Escape key.
+//! - `alt waited_ms=<w>`: an ESC and `]`, `P` or `_` with nothing after
+//!   them for that long were read as that character typed with Alt held,
+//!   and dropped.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
 //!   The pane draws the resize at once, even at the same size.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:
