@@ -605,7 +605,7 @@ fn ask_terminal() -> (
     let named = tiles_term::detect::names(&serve::env, None);
     let questions = tiles_term::detect::questions(&serve::env);
     let replies = probe.as_mut().ok().map(|p| p.query(questions, named));
-    let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
+    let typed = probe.as_mut().is_ok_and(|p| p.take_typed().held());
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err(), typed)
 }
@@ -634,11 +634,16 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         ));
     }
     let versions = versions(asking, opencode.as_ref());
+    let track = update::track(
+        &serve::env,
+        tiles_intent::TILES_VERSION,
+        update::installed_here(&serve::env),
+    );
     let update = update::refresh(
         &serve::env,
         tiles_intent::TILES_VERSION,
         update::now(),
-        &update::fetch_latest,
+        &|repo| update::fetch_on(track, repo),
     );
     let reach = serve::reach(sources, false);
     let mut lines = doctor::report(&doctor::Inputs {

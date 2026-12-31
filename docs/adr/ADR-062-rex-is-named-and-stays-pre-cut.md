@@ -1,6 +1,6 @@
 # ADR-062: Tiles names Rex and draws there on the pre-cut route
 
-- Status: Accepted; adds Rex to the pre-cut row of [ADR-004](ADR-004-surfaces.md) and retires Rex as [ADR-060](ADR-060-setup-prints-a-step-list.md)'s example of a terminal Tiles cannot name
+- Status: Accepted; adds Rex to the pre-cut row of [ADR-004](ADR-004-surfaces.md) and retires Rex as [ADR-060](ADR-060-setup-prints-a-step-list.md)'s example of a terminal Tiles cannot name; amended by [ADR-236](ADR-236-pictures-pass-a-multiplexer-that-carries-kitty-graphics-to-a-terminal-its-variables-name.md): inside herdr, which rewrites `TERM_PROGRAM`, `REX_BLOCK`, `REX_BIN_DIR` or `REX_SESSION` names Rex behind it
 - Date: 2026-11-01
 - Decision: Tiles names Rex from `TERM_PROGRAM=rex` or `TERM=xterm-rex` ahead of any other terminal's variables, and from an XTVERSION reply starting `rex `, never from `REX_*` alone; Rex takes the pre-cut route until a test in Tiles in Rex shows placeholders working
 
