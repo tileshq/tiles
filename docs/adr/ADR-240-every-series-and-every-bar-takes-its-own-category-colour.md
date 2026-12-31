@@ -8,7 +8,7 @@
 
 A design review found every chart read as one colour, or one colour and grey. With nothing named, a single-series chart drew every mark in the accent, so its marks were indistinguishable. Once a mark was named, every other mark went grey: single marks took the theme's grey, side-by-side series took the neutrals, and lines took the context greys. The theme's category colours therefore almost never showed, though each palette already carried a categorical order, and its first slot is the accent.
 
-The owner's decision is that colour should show the categories: every series and every bar takes its own category colour, the mark the title or highlight names keeps the accent, a bar-line's line stays a different colour from every column, and more bars than colours wrap.
+Colour shows the categories: every series and every bar takes its own category colour, the mark the title or highlight names keeps the accent, a bar-line's line stays a different colour from every column, and more bars than colours wrap.
 
 ## Decision
 
