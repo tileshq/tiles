@@ -640,6 +640,7 @@ pub fn run(
     screen.pipe.owing(maker.is_some());
     screen.pipe.scene.early(When::Never);
     screen.pipe.scene.ahead_cards(composed.ahead);
+    screen.pipe.scene.reading_order(true);
     let enter = screen.pipe.enter();
     screen.write(&enter);
     let mut known = std::collections::HashSet::new();
