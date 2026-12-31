@@ -73,9 +73,26 @@ pub fn accepted_schema() -> u32 {
 /// but the terminal could show one fitted ([`card::Look::screen_rows`]).
 pub const SCREEN_ROWS_ENV: &str = "TILES_SCREEN_ROWS";
 
+/// The widths, in device px, a `TILES_CELL_PX` cell may have
+/// ([`cell_px_from`]).
+pub const CELL_PX_WIDTHS: std::ops::RangeInclusive<f32> = 2.0..=200.0;
+/// The heights, in device px, a `TILES_CELL_PX` cell may have
+/// ([`cell_px_from`]).
+pub const CELL_PX_HEIGHTS: std::ops::RangeInclusive<f32> = 2.0..=400.0;
+
+/// The cell a `TILES_CELL_PX` value sets, `WxH` in device px with the width
+/// in [`CELL_PX_WIDTHS`] and the height in [`CELL_PX_HEIGHTS`]; None for a
+/// value cards ignore, which keeps the default cell.
+#[must_use]
+pub fn cell_px_from(v: &str) -> Option<(f32, f32)> {
+    let (w, h) = v.split_once('x')?;
+    let (w, h) = (w.parse::<f32>().ok()?, h.parse::<f32>().ok()?);
+    (CELL_PX_WIDTHS.contains(&w) && CELL_PX_HEIGHTS.contains(&h)).then_some((w, h))
+}
+
 /// The theme from [`settings::theme`] (`TILES_THEME`, else the settings
 /// file, else the design tokens' default theme), and the geometry from `TILES_COLS`, `TILES_ROWS`,
-/// `TILES_CELL_PX` (`WxH` device pixels), `TILES_SCALE`, `TILES_FRAMES`
+/// `TILES_CELL_PX` (`WxH` device pixels, [`cell_px_from`]), `TILES_SCALE`, `TILES_FRAMES`
 /// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
 /// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
@@ -100,13 +117,8 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     };
     look.term_rows = rows("TILES_ROWS");
     look.screen_rows = rows(SCREEN_ROWS_ENV);
-    if let Some((w, h)) = env("TILES_CELL_PX").and_then(|v| {
-        let (w, h) = v.split_once('x')?;
-        Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
-    }) && (2.0..=200.0).contains(&w)
-        && (2.0..=400.0).contains(&h)
-    {
-        look.cell_px = (w, h);
+    if let Some(cell) = env("TILES_CELL_PX").as_deref().and_then(cell_px_from) {
+        look.cell_px = cell;
     }
     if let Some(n) = env("TILES_FRAMES")
         .and_then(|v| v.parse::<u16>().ok())

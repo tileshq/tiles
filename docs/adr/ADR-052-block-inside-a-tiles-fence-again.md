@@ -1,6 +1,6 @@
 # ADR-052: The model writes the placeholder block inside a ```` ```tiles ```` fence again, because OpenCode draws a bare `[tile:]` line as a link
 
-- Status: Accepted; supersedes [ADR-043](ADR-043-block-as-plain-lines-and-fence-blanking.md)'s plain lines, and keeps its fence blanking; that blanking is amended by [ADR-057](ADR-057-precut-fence-resize-and-waiting-rows.md), which also blanks a fence under any row of a block
+- Status: Accepted; supersedes [ADR-043](ADR-043-block-as-plain-lines-and-fence-blanking.md)'s plain lines, and keeps its fence blanking; that blanking is amended by [ADR-057](ADR-057-precut-fence-resize-and-waiting-rows.md), which also blanks a fence under any row of a block; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter (`crates/tiles-cli/src/wrap/paint.rs`) was removed with the older path in pull request 271, so what this record names of it, its code and its tests, describes no code on main
 - Date: 2026-10-21
 - Decision: The model writes the placeholder block inside a ```` ```tiles ```` fence again, fence lines included, since OpenCode draws a bare `[tile:]` line as a link without its brackets and the wrapper then finds no block; ADR-043's fence blanking stays (amended by ADR-057)
 
