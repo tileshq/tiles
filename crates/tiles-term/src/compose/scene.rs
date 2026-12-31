@@ -1003,7 +1003,7 @@ pub struct Scene {
     ahead_on: bool,
     /// Whether a due card waits for its block's first row on the agent's
     /// screen before its place is made: the words over the block are in
-    /// place then, so the card shows in reading order (ADR-245).
+    /// place then, so the card shows in reading order (ADR-246).
     read_first: bool,
     /// Cards whose tool returned and whose block is not yet whole, in the
     /// order their tools returned, each with its place made ahead under the
@@ -1515,7 +1515,7 @@ impl Scene {
 
     /// Whether a due card's place waits for its block's first row on the
     /// agent's screen, so that it shows once the words over the block are
-    /// written and never moves as they land (ADR-245). Off at first: the
+    /// written and never moves as they land (ADR-246). Off at first: the
     /// place is made at the tool's return, as ADR-238 has it.
     pub fn reading_order(&mut self, on: bool) {
         self.read_first = on;
@@ -1831,7 +1831,7 @@ impl Scene {
         };
         self.dues[i].2 = typed;
         // In reading order no place is made before a row of the block has
-        // been on the agent's screen (ADR-245).
+        // been on the agent's screen (ADR-246).
         if self.read_first && matches!(typed, Typed::Not) {
             return Some(true);
         }

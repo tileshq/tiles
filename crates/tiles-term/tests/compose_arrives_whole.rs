@@ -388,6 +388,19 @@ impl Arrival {
         }
     }
 
+    /// It stands on a frame at `now`: its first, if none came before, and
+    /// out of reading order if no row of its block has been typed yet.
+    fn shown(&mut self, now: Duration) {
+        if self.first.is_none() && !self.typed_seen {
+            self.early = Some(format!(
+                "{} ms, {} ms after its tool returned, its block not yet typed",
+                now.as_millis(),
+                now.saturating_sub(self.made).as_millis()
+            ));
+        }
+        self.first.get_or_insert(now);
+    }
+
     /// Where it stands at `now`, its first row's place `head` on a frame of
     /// rows `text`, `over` the line nearest over it: the same place below
     /// the line it first stood under as on its first frame, or it slid.
@@ -450,7 +463,19 @@ impl Arrival {
     /// that, until a row of its block is on the `agent`'s screen (from
     /// then on the card's place is its block's, which the drift and away
     /// counts judge).
-    fn stands(&mut self, agent: &vt100::Parser, over: Option<(&str, i32)>, now: Duration) {
+    ///
+    /// Where it stands is also judged against the line it first stood
+    /// under, its first row at `head` on a frame of rows `text`
+    /// ([`Arrival::keeps`]).
+    fn stands(
+        &mut self,
+        agent: &vt100::Parser,
+        over: Option<&(String, i32)>,
+        (text, head): (&[String], i32),
+        now: Duration,
+    ) {
+        self.keeps(text, head, over, now);
+        let over = over.map(|(l, y)| (l.as_str(), *y));
         let typed = !token_rows(agent, self.card).is_empty();
         let Some((l, y)) = over.filter(|_| !typed) else {
             return;
@@ -704,14 +729,7 @@ impl Lab {
                 continue;
             }
             a.away(on_agent, &bands, now);
-            if a.first.is_none() && !a.typed_seen {
-                a.early = Some(format!(
-                    "{} ms, {} ms after its tool returned, its block not yet typed",
-                    now.as_millis(),
-                    now.saturating_sub(a.made).as_millis()
-                ));
-            }
-            a.first.get_or_insert(now);
+            a.shown(now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
             // foot as a shrink or the agent's own scrolled view leaves it: as
@@ -794,9 +812,7 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
-            a.keeps(&text, head, anchor.as_ref(), now);
-            let over = anchor.as_ref().map(|(l, y)| (l.as_str(), *y));
-            a.stands(&self.agent, over, now);
+            a.stands(&self.agent, anchor.as_ref(), (&text, head), now);
             a.place = Some((head, anchor, between));
             a.covers(covered.as_deref(), now);
         }

@@ -1,4 +1,4 @@
-# ADR-245: A card shows in reading order, at its block's first row
+# ADR-246: A card shows in reading order, at its block's first row
 
 - Status: Accepted (main's decision of 31 Dec 2026, the owner's preferred option for fault F5); amends [ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md)'s "When" and "Before the block"
 - Date: 2026-12-31
