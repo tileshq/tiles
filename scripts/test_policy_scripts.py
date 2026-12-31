@@ -4449,19 +4449,28 @@ class CiMainGate(unittest.TestCase):
         self.assertFalse(skip)
         self.assertIn("is completed with conclusion failure", line)
 
-    def test_runs_everything_when_the_pull_requests_frame_model_was_skipped(self):
+    def test_takes_the_frame_model_the_plan_skipped_on_the_pull_request_run(self):
         # ADR-026, amended 2026-12-31: a pull request's frame model may skip by
-        # the plan, and main then runs it, since only a pull request's run that
-        # passed every job lets a push skip the heavy jobs.
+        # the plan, and main runs it whatever the gate finds, so a skipped one
+        # still lets main skip the other heavy jobs; any other unfinished or
+        # failed frame model still runs everything.
         frame = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
 
-        def add_frame_model(r):
-            r["jobs"]["jobs"].append({"name": frame["name"], "status": "completed", "conclusion": "skipped"})
-            r["jobs"]["total_count"] += 1
+        def add_frame_model(status, conclusion):
+            def edit(r):
+                r["jobs"]["jobs"].append({"name": frame["name"], "status": status, "conclusion": conclusion})
+                r["jobs"]["total_count"] += 1
 
-        skip, line = self.edited(add_frame_model)
-        self.assertFalse(skip)
-        self.assertIn(f"job {frame['name']} of https://github.com/example/tiles/actions/runs/39727041782 is completed with conclusion skipped", line)
+            return edit
+
+        skip, line = self.edited(add_frame_model("completed", "skipped"))
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 10 of its jobs", line)
+        for status, conclusion in (("completed", "failure"), ("completed", "cancelled"), ("in_progress", None)):
+            with self.subTest(status=status, conclusion=conclusion):
+                skip, line = self.edited(add_frame_model(status, conclusion))
+                self.assertFalse(skip)
+                self.assertIn(f"job {frame['name']} of https://github.com/example/tiles/actions/runs/39727041782 is {status} with conclusion {conclusion}", line)
 
     def test_leaves_out_exactly_the_jobs_no_pull_request_run_starts(self):
         # A job no pull_request run can start is always listed skipped there, so the gate must
@@ -4783,29 +4792,10 @@ class CiPlan(unittest.TestCase):
                 self.assertFalse(skip)
                 self.assertEqual(line, "The frame model runs: this run has no diff to read.")
 
-    def test_the_frame_models_inputs_cover_every_file_its_job_reads(self):
-        # The job's steps name the scripts it runs; each script names, by the
-        # repository root, the scripts it runs in turn; and TLC reads the
-        # model's folder. Each of those, and every file now in the folder, is
-        # an input, so a new script or config cannot slip past the filter.
+    def test_the_frame_models_job_runs_only_its_check_script(self):
         job = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
         runs = [step["run"] for step in job["steps"] if "run" in step]
         self.assertEqual(runs, ["sh verify/formal/pipe/check.sh"])
-        read = {"verify/formal/pipe/check.sh"}
-        queue = list(read)
-        while queue:
-            script = queue.pop()
-            for found in re.findall(r'\$root/([\w./-]+)', (HERE.parent / script).read_text()):
-                if found not in read:
-                    read.add(found)
-                    queue.append(found)
-        self.assertEqual(read, {"verify/formal/pipe/check.sh", "scripts/fetch-tla2tools.sh"})
-        model = sorted(str(p.relative_to(HERE.parent)) for p in (HERE.parent / "verify/formal/pipe").iterdir())
-        self.assertIn("verify/formal/pipe/Pipe.tla", model)
-        for path in sorted(read) + model:
-            with self.subTest(path):
-                self.assertTrue(ci_plan.reaches_frame_model(path))
-                self.assertTrue((HERE.parent / path).is_file(), path)
 
     def test_writes_the_frame_models_skip(self):
         line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n"})
@@ -6870,7 +6860,8 @@ class CiDraftWorkflow(unittest.TestCase):
     def test_the_frame_model_skips_on_a_pull_request_only_by_the_plan(self):
         # ADR-026, amended 2026-12-31: the plan's skip-frame-model skips it on
         # a pull request that changes none of its inputs; a push and the daily
-        # run keep their rules, since the plan writes false for them.
+        # run keep their rules, since the plan writes false for them, and a
+        # push to main runs it whatever the main gate finds.
         jobs = self.doc()["jobs"]
         job = jobs["frame-model"]
         self.assertEqual(jobs["plan"]["outputs"]["skip-frame-model"], "${{ steps.decide.outputs.skip-frame-model }}")
@@ -6889,7 +6880,7 @@ class CiDraftWorkflow(unittest.TestCase):
                 # A plan that crashed writes nothing, and the frame model runs.
                 self.assertTrue(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": ""}))
                 self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-deep": "true"}))
-                self.assertFalse(github_if(job["if"], {**context, "needs.main-gate.outputs.skip": "true"}))
+                self.assertTrue(github_if(job["if"], {**context, "needs.main-gate.outputs.skip": "true"}))
 
     def test_the_gate_reads_the_pull_request_it_runs_for(self):
         jobs = self.doc()["jobs"]

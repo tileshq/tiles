@@ -711,13 +711,13 @@ jobs:
   # and uses the runner's own Java. Its bounds are the same states on every
   # run, but the runners differ in speed: they take 21 to 41 minutes, so the
   # limit is half again the slowest. On a pull request it runs only when one
-  # of its inputs changed, as scripts/ci-plan.py lists them; a push to main,
-  # the daily run and a run by hand keep their rules (ADR-026, amended
-  # 2026-12-31).
+  # of its inputs changed, as scripts/ci-plan.py lists them; a push to main
+  # runs it whatever the main gate finds, and the daily run and a run by hand
+  # keep their rules (ADR-026, amended 2026-12-31).
   frame-model:
     name: frame model
     needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' && needs.plan.outputs.skip-frame-model != 'true' }}
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-deep != 'true' && needs.plan.outputs.skip-frame-model != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
