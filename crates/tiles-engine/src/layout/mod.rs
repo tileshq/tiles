@@ -208,6 +208,25 @@ fn written_period(label: &str) -> bool {
         })
 }
 
+/// Whether `labels` are a run of numbered steps, each the same word and a
+/// whole number, as `Wk 1` to `Wk 60` or `Sprint 1` to `Sprint 12`, thinned
+/// as a run of periods is.
+fn numbered_run(labels: &[String]) -> bool {
+    fn word(label: &str) -> Option<&str> {
+        match label.split_whitespace().collect::<Vec<_>>()[..] {
+            [word, n]
+                if word.chars().all(char::is_alphabetic)
+                    && n.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                Some(word)
+            }
+            _ => None,
+        }
+    }
+    let first = labels.first().and_then(|l| word(l));
+    first.is_some() && labels.iter().all(|l| word(l) == first)
+}
+
 /// Month words that are also common words: "may", "march" and "mar".
 const COMMON_MONTH_WORDS: [&str; 3] = ["may", "march", "mar"];
 
@@ -4237,11 +4256,27 @@ impl Ctx<'_> {
         let mut drawn_to = f32::NEG_INFINITY;
         let mut drawn: Vec<(String, f32)> = Vec::new();
         let mut shown: Vec<Vec<String>> = Vec::new();
+        // Where each label drawn ends on the right.
+        let mut ends: Vec<f32> = Vec::new();
         let count = labels.len();
+        // The last name as written under points, columns or a bar-line's
+        // years, not a period, date or time, is always drawn, as the first
+        // is: it is set after the labels before it, which give way to it
+        // (`last_to_room`). A run of numbered steps, each the same word and
+        // a whole number, as `Wk 1` to `Wk 60`, counts as a run of periods
+        // here, so it keeps its even step.
+        let keep_last = matches!(under, Under::Points | Under::Bands | Under::YearOnce)
+            && read.is_none()
+            && count >= 2
+            && !written_period(&names[count - 1])
+            && !numbered_run(&names);
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
         let mut day_drawn = None;
         for (i, ((lines, x), &half)) in labels.iter().zip(&halves).enumerate().step_by(every) {
+            if keep_last && i + 1 == count {
+                break;
+            }
             let day = days.get(i).and_then(Option::as_ref);
             let date = day
                 .filter(|(d, _)| day_drawn != Some(*d))
@@ -4269,8 +4304,24 @@ impl Ctx<'_> {
                 day_drawn = Some(*d);
             }
             drawn_to = x + half;
+            ends.push(drawn_to);
             drawn.push((names[i].clone(), x));
             shown.push(lines.clone());
+        }
+        if keep_last {
+            let (lines, x) = &labels[count - 1];
+            let (one, x) = self.last_to_room(
+                &names[count - 1],
+                &lines[0],
+                *x,
+                &names,
+                &mut ends,
+                &mut drawn,
+                &mut shown,
+                style,
+            );
+            drawn.push((names[count - 1].clone(), x));
+            shown.push(vec![one]);
         }
         if names_cut {
             self.show_alike_apart(&drawn, &mut shown, style, LEAST_CUT);
@@ -4332,6 +4383,101 @@ impl Ctx<'_> {
         let chars: Vec<char> = name.chars().collect();
         let one = self.fit_end(&chars, style, room);
         (letters(&one) >= LEAST_CUT).then(|| vec![one])
+    }
+
+    /// The last name under the plot, `name`, set as `set`, at `x`, after the
+    /// labels `drawn` before it, ending at `ends`, and where it is drawn.
+    /// Its room runs from 8 px past the label drawn before it to the card's
+    /// right edge, centred on `x` unless it moves in from that edge, and at
+    /// most [`LABEL_SHARE`] of the width. As set, it is drawn where it fits
+    /// that room, unless it is cut to read as only the start of one of
+    /// `others`; else it is cut with an ellipsis to the room, as a middle
+    /// name is (ADR-139), or, where that cut does not read, cut to show the
+    /// word where it differs from the longest start it shares with one of
+    /// `others`, as ADR-010's labels do. A cut reads where it keeps at least
+    /// [`LEAST_CUT`] letters and reads neither as a period nor as only the
+    /// start of one of `others`. Where neither cut reads, the label drawn
+    /// before it gives way and the room is reckoned again, down to the
+    /// first, which never gives way; beside the first alone, any cut keeps
+    /// at least its first whole character.
+    #[allow(clippy::too_many_arguments)] // The name, and the labels it follows.
+    fn last_to_room(
+        &self,
+        name: &str,
+        set: &str,
+        x: f32,
+        others: &[String],
+        ends: &mut Vec<f32>,
+        drawn: &mut Vec<(String, f32)>,
+        shown: &mut Vec<Vec<String>>,
+        style: Style,
+    ) -> (String, f32) {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let chars: Vec<char> = name.chars().collect();
+        let others: Vec<&String> = others.iter().filter(|o| o.as_str() != name).collect();
+        // What a cut shows reads as only the start of another name.
+        let alike = |one: &str| {
+            let kept = one.replace('…', "");
+            others.iter().any(|o| o.starts_with(kept.trim()))
+        };
+        let readable = |one: &str, room: f32| {
+            letters(one) >= LEAST_CUT
+                && self.width_of(one, style) <= room
+                && !written_period(&one.replace('…', ""))
+                && !alike(one)
+        };
+        // The longest start the name shares with another on the axis.
+        let shared = others
+            .iter()
+            .map(|o| {
+                chars
+                    .iter()
+                    .zip(o.chars())
+                    .take_while(|(a, b)| **a == *b)
+                    .count()
+            })
+            .max()
+            .unwrap_or(0);
+        loop {
+            let from = ends.last().map_or(lo, |end| end + LABEL_GAP);
+            let room = (2.0 * (x - from)).min(hi - from).min(cap);
+            if self.width_of(set, style) <= room && (set == name || !alike(set)) {
+                return self.last_at(set.to_string(), x, style);
+            }
+            let end = self.fit_end(&chars, style, room);
+            if readable(&end, room) {
+                return self.last_at(end, x, style);
+            }
+            let around = self.fit_around(&chars, shared, style, room);
+            if readable(&around, room) {
+                return self.last_at(around, x, style);
+            }
+            if drawn.len() > 1 {
+                ends.pop();
+                drawn.pop();
+                shown.pop();
+                continue;
+            }
+            if letters(&end) > 0 {
+                return self.last_at(end, x, style);
+            }
+            let kept: String = chars[..least_cut(&chars)].iter().collect();
+            let one = if starts_right_to_left(name) {
+                format!("…{kept}")
+            } else {
+                format!("{kept}…")
+            };
+            return self.last_at(one, x, style);
+        }
+    }
+
+    /// The last name's text `one` and where it is drawn: centred on `x`,
+    /// moved in to stay on the card.
+    fn last_at(&self, one: String, x: f32, style: Style) -> (String, f32) {
+        let half = self.width_of(&one, style) / 2.0;
+        let x = x.min(self.left + self.width - half).max(self.left + half);
+        (one, x)
     }
 
     /// The n for which every n-th of `labels`, set `step` apart, is drawn
