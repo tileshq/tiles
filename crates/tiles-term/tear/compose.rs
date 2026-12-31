@@ -1644,4 +1644,34 @@ mod tests {
             }
         }
     }
+
+    /// `OpenCode`'s card placed at its tool's return, anchored under its
+    /// line after a second with no working sign, then one frame in which
+    /// that line is gone (replaced, the lines over it kept), new lines come
+    /// and the block's first characters are typed: the card is dropped, and
+    /// the hold its block begins stands on the agent's own screen, not on
+    /// the grid made for the card, so no line shows twice.
+    #[test]
+    fn a_line_removed_as_a_block_begins_shows_no_line_twice() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 10,
+                intro: 1,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Look { ms: 1100 },
+            ScreenAction::Look { ms: 100 },
+        ]);
+        assert!(s.card_shown());
+        let foot: Vec<String> = s.term.shown()[10..].to_vec();
+        let mut lines: Vec<String> = (5..=9).map(|i| format!("  line {i}")).collect();
+        lines.extend((1..=4).map(|i| format!("  more {i}")));
+        lines.push("  [t".into());
+        lines.extend(foot);
+        s.step(&lines).expect("no line twice");
+    }
 }
