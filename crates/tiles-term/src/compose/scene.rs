@@ -3860,10 +3860,18 @@ impl Scene {
             Drawing::As(.., alt) => (Drawing::Done, alt),
         };
         still.drawing = drawing;
-        // On the main screen, a box the agent keeps at the foot, the blank
-        // rows over it apart from the block, is laid out anew as on the
-        // alternate screen; one that follows the text is not.
-        let foot = !alternate && region::region(grid).is_ok_and(|r| r.foot > g.to);
+        // On the main screen, a box the agent keeps at the foot apart from
+        // the block is laid out anew as on the alternate screen: `OpenCode`'s,
+        // or one with a blank row over its gap (Pi's under a short
+        // conversation). Not one at the foot of a full view, as Claude
+        // Code's, whose box follows the text.
+        let foot = !alternate
+            && region::region(grid).is_ok_and(|r| {
+                let over = r.foot - r.gap;
+                r.foot > g.to
+                    && (r.shape == region::Shape::OpenCode
+                        || over > g.to && blank(&grid.row(over - 1)[..edge]))
+            });
         if !alternate && !foot {
             return;
         }
