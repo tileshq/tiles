@@ -8,7 +8,7 @@
 
 The macOS rust gate ([ADR-188](ADR-188-macos-runs-the-rust-gate-in-one-job.md)) is CI's longest job and waits for one of GitHub's free hosted macOS runners, which GitHub often refuses to give ([ADR-239](ADR-239-a-pull-requests-macos-leg-runs-on-intel-skips-what-macos-cannot-see-and-refusals-are-re-run.md)). Branches that are still being worked on are pushed many times. Each push starts a run with a macOS job, and the push after it cancels that run (the workflow's `concurrency` group). In the 57 pull request runs from 23 December 12:01Z to 24 December 00:17Z, 39 of the 100 macOS jobs were cancelled: 27 never got a runner, 11 were cancelled by a newer push to the same pull request, and 1 ran out of time. A macOS job for a push that is not yet meant to merge waits in the same queue as the jobs of pull requests that are.
 
-The owner's rule for CI stands: macOS checks stay mandatory on pull requests, with no move to main alone or to a nightly run.
+The rule for CI stands: macOS checks stay mandatory on pull requests, with no move to main alone or to a nightly run.
 
 A pull request that is still a draft cannot be merged. Its macOS result is not needed until it is ready.
 
