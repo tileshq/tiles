@@ -1906,7 +1906,7 @@ impl Scene {
                 self.unmade = None;
                 self.keys = None;
             }
-            if let Some(shown) = self.hold(grid, &g, edge, now) {
+            if let Some(shown) = self.hold((grid, look, edge), &g, now) {
                 return shown;
             }
             self.show_typed(look);
@@ -3400,7 +3400,12 @@ impl Scene {
     /// to stand still on. A hold begun [`REDRAW`] after the first look at a
     /// resize or sooner may stand on the agent's screen for the old size, as
     /// one the resize came in ([`Scene::redrawn`]).
-    fn begin(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> bool {
+    fn begin(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        g: &Growing,
+        now: Duration,
+    ) -> bool {
         let same = self
             .still
             .as_ref()
@@ -3418,13 +3423,15 @@ impl Scene {
             }
             // A held block's rows that go right after the person's wheel, as
             // the view switches from it to the next block's fence, are that
-            // wheel's: the new hold takes the old one's peak. Known narrow
-            // gap: this alone decides by time, so a block that begins in the
-            // very frame another ends with no card known, within FOLLOWS of
-            // a wheel that moved nothing, loses its hold (shown as the agent
-            // has it; nothing tears).
+            // wheel's: the new hold takes the old one's peak. Only when some
+            // of them went: a block that begins in the very frame another
+            // ends with no card known, all its rows in view, is no wheel's.
             let held = self.still.as_ref().map_or(0, |s| s.peak);
-            let peak = if follows(self.wheel, now) {
+            let shown = self.still.as_ref().map_or(0, |s| {
+                let old = look.blocks.iter().filter(|b| b.id == s.id);
+                old.map(|b| b.first + b.count).max().unwrap_or(0)
+            });
+            let peak = if follows(self.wheel, now) && shown < held {
                 held.max(g.typed)
             } else {
                 g.typed
@@ -3574,8 +3581,13 @@ impl Scene {
     }
 
     /// The still grid while `g` is typed; `None` when the agent's own shows.
-    fn hold(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> Option<Arranged> {
-        if !self.begin(grid, g, edge, now) {
+    fn hold(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        g: &Growing,
+        now: Duration,
+    ) -> Option<Arranged> {
+        if !self.begin((grid, look, edge), g, now) {
             return None;
         }
         let before = self.before.take()?;
