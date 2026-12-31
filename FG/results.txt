@@ -1,0 +1,18 @@
+job MCPLIFE-FG sha 59ce6387026d16e66f37c6cce3dfc913e65c4db7 mode fg patch  host arm64 translated=0 bash 3.2.57(1)-release start 2026-12-31T08:08:54Z
+checked out 59ce6387026d16e66f37c6cce3dfc913e65c4db7
+build rc=0
+this script's ignored mask: %cpu%memacflagacflgargsblockedcommcommandcpucputimeetimefflagsgid
+groupinblkinblockjobcktracektraceplimloginlognamelstartmajfltminflt
+msgrcvmsgsndninicenivcswnsignalsnsigsnswapnvcswnwchanoublkoublock
+p_rupaddrpageinpcpupendingpgidpidpmemppidpriprsnapstimeputimere
+rgidrgrouprssruidrusersesssigsigmaskslstartstatstatestimesvgid
+svuidtdevtimetpgidtsesstsizttttyucommuidupruserusrpriutimevsize
+vszwchanwqwqbwqlwqrxstat
+runs 200 pass 200 fail 0
+ignored masks the runs inherited (count mask):  200 %cpu%memacflagacflgargsblockedcommcommandcpucputimeetimefflagsgid 200 groupinblkinblockjobcktracektraceplimloginlognamelstartmajfltminflt 200 msgrcvmsgsndninicenivcswnsignalsnsigsnswapnvcswnwchanoublkoublock 200 p_rupaddrpageinpcpupendingpgidpidpmemppidpriprsnapstimeputimere 200 ps:ignored:keywordnotfound 200 ps:novalidkeywords;validkeywords: 200 rgidrgrouprssruidrusersesssigsigmaskslstartstatstatestimesvgid 200 svuidtdevtimetpgidtsesstsizttttyucommuidupruserusrpriutimevsize 200 vszwchanwqwqbwqlwqrxstat 
+panic lines: 0
+end 2026-12-31T08:25:44Z
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0

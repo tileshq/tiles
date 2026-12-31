@@ -1,0 +1,23 @@
+job MCPLIFE-LEG sha 59ce6387026d16e66f37c6cce3dfc913e65c4db7 mode leg patch  host arm64 translated=0 bash 3.2.57(1)-release start 2026-12-31T08:25:54Z
+this script's ignored mask: %cpu%memacflagacflgargsblockedcommcommandcpucputimeetimefflagsgid
+groupinblkinblockjobcktracektraceplimloginlognamelstartmajfltminflt
+msgrcvmsgsndninicenivcswnsignalsnsigsnswapnvcswnwchanoublkoublock
+p_rupaddrpageinpcpupendingpgidpidpmemppidpriprsnapstimeputimere
+rgidrgrouprssruidrusersesssigsigmaskslstartstatstatestimesvgid
+svuidtdevtimetpgidtsesstsizttttyucommuidupruserusrpriutimevsize
+vszwchanwqwqbwqlwqrxstat
+runs 10 pass 0 fail 10
+ignored masks the runs inherited (count mask):  10 %cpu%memacflagacflgargsblockedcommcommandcpucputimeetimefflagsgid 10 groupinblkinblockjobcktracektraceplimloginlognamelstartmajfltminflt 10 msgrcvmsgsndninicenivcswnsignalsnsigsnswapnvcswnwchanoublkoublock 10 p_rupaddrpageinpcpupendingpgidpidpmemppidpriprsnapstimeputimere 10 rgidrgrouprssruidrusersesssigsigmaskslstartstatstatestimesvgid 10 svuidtdevtimetpgidtsesstsizttttyucommuidupruserusrpriutimevsize 10 vszwchanwqwqbwqlwqrxstat 
+panic lines: 10
+  10 INT, /bin/sh, try 0: the agent: the process (<pid>) still runs <t> after it was told to end
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (98890) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (30012) still runs 20.013325791s after it was told to end: 30012 29961 29961 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-29961/agent.sh
+--
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (100048) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (30467) still runs 20.019561166s after it was told to end: 30467 30416 30416 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-30416/agent.sh
+--
+end 2026-12-31T08:29:22Z
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0

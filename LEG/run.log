@@ -1,0 +1,220 @@
+=== run 1
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (98890) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (30012) still runs 20.013325791s after it was told to end: 30012 29961 29961 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-29961/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.75s
+
+=== run 1 FAILED
+=== run 2
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (100048) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (30467) still runs 20.019561166s after it was told to end: 30467 30416 30416 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-30416/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.82s
+
+=== run 2 FAILED
+=== run 3
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (101341) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (30922) still runs 20.009514792s after it was told to end: 30922 30870 30870 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-30870/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.76s
+
+=== run 3 FAILED
+=== run 4
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (102419) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (31342) still runs 20.009773625s after it was told to end: 31342 31290 31290 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-31290/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.83s
+
+=== run 4 FAILED
+=== run 5
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (103514) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (31774) still runs 20.016918333s after it was told to end: 31774 31720 31720 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-31720/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.84s
+
+=== run 5 FAILED
+=== run 6
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (104752) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (32236) still runs 20.012994875s after it was told to end: 32236 32186 32186 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-32186/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.82s
+
+=== run 6 FAILED
+=== run 7
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (105927) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (32671) still runs 20.006836417s after it was told to end: 32671 32621 32621 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-32621/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.74s
+
+=== run 7 FAILED
+=== run 8
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (107030) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (33087) still runs 20.007695791s after it was told to end: 33087 33037 33037 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-33037/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.73s
+
+=== run 8 FAILED
+=== run 9
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (108128) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (33511) still runs 20.020227791s after it was told to end: 33511 33458 33458 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-33458/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.74s
+
+=== run 9 FAILED
+=== run 10
+ps: ignored: keyword not found
+ps: no valid keywords; valid keywords:
+
+running 1 test
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... FAILED
+
+failures:
+
+---- no_tiles_mcp_outlives_its_agent_however_the_agent_ends stdout ----
+
+thread 'no_tiles_mcp_outlives_its_agent_however_the_agent_ends' (109203) panicked at crates/tiles-cli/tests/mcp_life.rs:135:13:
+INT, /bin/sh, try 0: the agent: the process (33934) still runs 20.012790125s after it was told to end: 33934 33879 33879 S    ??       /bin/sh /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tiles-mcp-life-agent-sh-INT-0-33879/agent.sh
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_tiles_mcp_outlives_its_agent_however_the_agent_ends
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 20.75s
+
+=== run 10 FAILED

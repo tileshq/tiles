@@ -1,0 +1,18 @@
+VM-B
+uname -m: arm64
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+cargo: cargo 1.98.1 (797e8a9bc 2026-08-05)
+sysctl.proc_translated: 0
+ncpu: 6
+memsize: 10737418240
+brief commit: a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9
+brief.md sha256: 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+mcplife-loop.sh sha256: b25b52349614273da42014414c092bff62757630d935d0b079438b07d3e34c1f
+guard.sh sha256: 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+macleg.sh sha256: ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52
+jobs.txt sha256: 0bd95d6ba0e3327be6039ca19b0c0c187170ed52d4d839c6fdf8eed003da1b03
+Grok weekly % at launch: 54.8% (not readable live on this VM)
+job MCPLIFE wall: start 2026-12-31T08:08:54Z end 2026-12-31T08:35:32Z
+pinned main 59ce6387026d16e66f37c6cce3dfc913e65c4db7
+main head now cc3c6d923dd58d952a143e27b6f99d6b3886a126
+exe /Users/lume/b66/target-mcplife/debug/deps/mcp_life-b5b0408d29709cc7
