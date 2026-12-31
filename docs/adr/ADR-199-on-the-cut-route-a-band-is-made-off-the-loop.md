@@ -1,6 +1,6 @@
 # ADR-199: On the cut route a band that is not the whole card is made off the loop, from the moment the card exists
 
-- Status: Accepted; amends [ADR-114](ADR-114-foots-sixel-steps-are-made-ahead-between-frames.md) and [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md), whose every other route had nothing to make: the cut route's bands that are not a whole card are made on [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md)'s maker too
+- Status: Accepted; amends [ADR-114](ADR-114-foots-sixel-steps-are-made-ahead-between-frames.md) and [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md), whose every other route had nothing to make: the cut route's bands that are not a whole card are made on [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md)'s maker too; its moved card and spare cut for a move, made in their frame, are superseded by [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md): a moved card showing the same cut goes up from the picture kept, nothing made, and one whose cut changed is owed to the maker
 - Date: 2026-12-25
 - Decision: On the cut-picture route a band that shows only part of its card's rows, as a card standing in its block from the block's second row, is made on the maker thread: its second-row band from the moment the card exists, an entrance's coming steps ahead of their frames, and a frame that shows a band not made yet writes its text at once and places the picture a frame later, the same bytes
 

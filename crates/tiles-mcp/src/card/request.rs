@@ -114,13 +114,15 @@ struct Board {
 }
 
 /// The `dashboard` key ([`Board`]). Text under it can only be the title, so
-/// it is read as one (ADR-207). A note with no title is refused, and where
+/// it is read as one (ADR-207), and [`BARE_TITLE`] says so; empty text is
+/// no title, as an empty `dashboard.title` is, and nothing is said of it.
+/// A note with no title is refused, and where
 /// the call holds `several` cards its fix no longer offers to leave the key
 /// out, since such a call always has a title (ADR-202).
 fn dashboard(v: Option<serde_json::Value>, several: bool) -> Result<Board, IntentError> {
     use serde_json::Value;
     let mut notes = Vec::new();
-    let bare = matches!(v, Some(Value::String(_)));
+    let bare = matches!(&v, Some(Value::String(text)) if !text.is_empty());
     let v = match v {
         Some(title @ Value::String(_)) => Some(serde_json::json!({ "title": title })),
         v => v,

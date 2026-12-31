@@ -1,0 +1,61 @@
+# macOS capacity re-runs (ADR-239): every 10 minutes, re-run a CI macOS job
+# that GitHub cancelled because no runner took it (runner_id 0, no step, 15
+# minutes or more queued), on a run that concluded `failure` and is still its
+# branch's head, from a branch of this repository, with no other job failed
+# but an advisory one: at most three times a run, at least 20 minutes apart.
+# It never re-runs a failed test, a timeout (a cancel with a runner), a run a
+# person or a newer push cancelled (it concludes `cancelled`) or a run a newer
+# push replaced.
+# scripts/ci-macos-rerun.py decides.
+#
+# It starts on a schedule, not on a run's completion (no workflow_run), runs
+# main's script and reads only the GitHub API: no pull request's code is
+# checked out and no event of a pull request starts it, so a fork's run
+# cannot steer it. Its token may re-run workflows and nothing more. It waits
+# for the repository variable PUBLIC to be "true" (ADR-101), as the macOS jobs
+# do; `gh workflow disable macos-rerun.yml` switches it off.
+name: macOS capacity re-runs
+
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One sweep at a time, so two cannot re-run one run twice.
+concurrency:
+  group: macos-rerun
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: re-run macOS jobs refused a runner
+    if: vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci-macos-rerun.py
+          sparse-checkout-cone-mode: false
+      - name: Re-run each refused macOS job of a run still at its branch's head
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW: ci.yml
+          # The jobs that only judge the others; their failure is the
+          # refusal's, and re-running the refused job re-runs them.
+          JUDGES: |
+            checks passed
+          # The jobs that never block a merge, as checks passed reads them.
+          ADVISORY: |
+            time budget
+            bench
+        run: python3 scripts/ci-macos-rerun.py
