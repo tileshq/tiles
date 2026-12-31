@@ -40,6 +40,15 @@ pub fn default_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     Some(set("XDG_CACHE_HOME").map_or_else(|| home.join(".cache/tiles"), |x| x.join("tiles")))
 }
 
+/// The file `tiles run` leaves in the cache directory `dir` once its
+/// composed screen gave session `session` up and passes the harness's bytes
+/// through untouched: from then on no screen draws over a block, so the
+/// session's cards take the text route ([`Cache::gave_up`], ADR-230).
+#[must_use]
+pub fn gave_up_file(dir: &Path, session: u64) -> PathBuf {
+    dir.join(format!("gave-up-{session:016x}"))
+}
+
 /// Largest geometry or call file read back: the intent's payload limit
 /// with room to spare, since a call file written before ADR-027 also held
 /// the rows fetched for it.
@@ -364,6 +373,15 @@ impl Cache {
                 break;
             }
         }
+    }
+
+    /// Whether the composed screen gave `tiles run` session `session` up:
+    /// its [`gave_up_file`] is a plain file beside the cards.
+    #[must_use]
+    pub fn gave_up(&self, session: u64) -> bool {
+        self.cards.parent().is_some_and(|dir| {
+            fs::symlink_metadata(gave_up_file(dir, session)).is_ok_and(|m| m.file_type().is_file())
+        })
     }
 
     /// The cards the `tiles run` session `session` made that can be drawn

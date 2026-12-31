@@ -179,3 +179,38 @@ fn a_screen_that_gives_up_passes_the_session_through_and_says_so() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// After a give-up the harness's bytes reach the terminal untouched, so a
+/// later chart's block would show as raw `[tile:` rows: the session's next
+/// chart takes the text route instead, its result saying why (ADR-230).
+/// What told the server goes with the session.
+#[test]
+fn a_chart_after_a_give_up_puts_no_token_on_the_screen() {
+    let intent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+    let dir = lab(
+        "over-card",
+        &format!(
+            "printf '\\005'; sleep 1\n'{TILES}' card '{}' | tr ',' '\\n' \
+             | grep -o -e '\\[tile:[^]]*\\]' -e 'stopped drawing cards' | sort -u\n\
+             printf 'chart made\\n'; sleep 1; exit 7",
+            intent.display()
+        ),
+    );
+    let (out, code, _) = run_with(&dir, None, &[("TILES_COMPOSE_FAIL", "1")]);
+    let out = text(&out);
+    assert_eq!(code, Some(7), "the harness's own exit");
+    let (_, after) = out
+        .rsplit_once("\x1b[H\x1b[2J")
+        .expect("the screen is cleared for the harness");
+    assert!(after.contains("chart made"), "{after:?}");
+    assert!(!after.contains("[tile:"), "{after:?}");
+    assert!(after.contains("stopped drawing cards"), "{after:?}");
+    let left = std::fs::read_dir(dir.join("cache"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("gave-up-"))
+        .count();
+    assert_eq!(left, 0, "the session's mark is removed as it ends");
+    let _ = std::fs::remove_dir_all(&dir);
+}

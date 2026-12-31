@@ -877,6 +877,16 @@ jobs:
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
   # job of this run attempt, legs one by one, from the API (ADR-180).
+  # On a pull request, a macOS job GitHub refused a runner passes only when the
+  # run is still its open pull request's newest run at that pull request's
+  # head, and a `mac-verdict` commit status on the run's head commit is
+  # `success`: a Mac verdict a maintainer set after judging a batch's logs
+  # from Apple silicon at that exact head (ADR-239, amended 2026-12-30). A
+  # status is per commit, so a new push has none; one set before the run was
+  # created is not read, and an older run's re-run reads none. Once the status
+  # is set, re-run this one job of the newest run, not the failed jobs, which
+  # would queue the macOS job again:
+  #   gh run rerun <run id> --job <this job's id in the newest attempt>
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -886,25 +896,32 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      statuses: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
         env:
           FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || github.event.pull_request.author_association == 'OWNER' || github.event.pull_request.author_association == 'MEMBER' || github.event.pull_request.author_association == 'COLLABORATOR' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          # A cancelled macOS job is left to the next step, which passes it
+          # only when GitHub refused it a runner and a mac-verdict stands in.
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$FULL" != true ]; then
             echo "::error::An outside pull request runs the full suite only after a maintainer adds the full-ci label (CONTRIBUTING.md)."
             exit 1
           fi
-          if [ "$FAILED" = true ]; then
-            echo "::error::A job failed or was cancelled; see the failed jobs in this run."
+          failed="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or (.value.result == "cancelled" and .key != "rust-macos")) | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::A job failed or was cancelled ($(printf '%s' "$failed" | paste -sd ' ')); see the failed jobs in this run."
             exit 1
           fi
           echo "Every job passed or skipped by plan."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-checks-passed.py
+          sparse-checkout: |
+            scripts/ci-checks-passed.py
+            scripts/ci-macos-rerun.py
           sparse-checkout-cone-mode: false
       - name: Require every job of this run attempt, each matrix leg on its own, to pass or skip
         timeout-minutes: 3
