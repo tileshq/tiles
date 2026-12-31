@@ -1594,6 +1594,55 @@ mod tests {
         assert!(s.card_shown(), "the card whole on its block");
     }
 
+    /// `OpenCode`'s box after a hold the clock ended, where the hold showed
+    /// it on another row than the agent's screen has it: the frame the clock
+    /// alone brings moves no box. Two shapes tear found (composed-screen seed
+    /// 3 trial 546, seed 33 with resizes weighted 4): a card placed at its
+    /// tool's return, the window grown, and the first characters of a block
+    /// typed under the card where the place made ahead took the blank row
+    /// over the box, held to its stall, the window grown before the block
+    /// began or in its hold. The box moved a row at the stall.
+    #[test]
+    fn a_hold_the_clock_ends_moves_no_box() {
+        let start = |when, said, intro| ScreenAction::Start {
+            layout: 0,
+            when,
+            n: 6,
+            said,
+            intro,
+            rows: 16,
+            cols: 58,
+        };
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(300, 1),
+            ScreenAction::Look { ms: 160 },
+            resize(0, 23),
+            ScreenAction::Word { ms: 430 },
+            typed(110, 15),
+            typed(0, 5),
+            typed(0, 3),
+            typed(4000, 1),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(0, 2),
+            typed(1000, 21),
+            typed(0, 1),
+            resize(0, 24),
+            resize(4000, 16),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its
