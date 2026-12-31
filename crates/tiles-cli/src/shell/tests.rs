@@ -148,22 +148,29 @@ fn bash_files(name: &str, login: &'static str, files: &[&str]) -> Vec<String> {
     out
 }
 
+/// As bash the login shell, a `.bashrc` too, made if there is none: a
+/// terminal that starts bash as no login shell, such as GNOME Terminal,
+/// reads only that one.
 #[test]
 fn bash_gets_its_bashrc_and_the_login_file_a_login_bash_reads() {
     let cases: [(&str, &[&str], &[&str]); 7] = [
-        ("none", &[], &[".bash_profile"]),
-        ("profile", &[".profile"], &[".profile"]),
+        ("none", &[], &[".bashrc", ".bash_profile"]),
+        ("profile", &[".profile"], &[".bashrc", ".profile"]),
         ("bashrc", &[".bashrc"], &[".bashrc", ".bash_profile"]),
         (
             "both",
             &[".bashrc", ".bash_profile", ".profile"],
             &[".bashrc", ".bash_profile"],
         ),
-        ("login", &[".bash_login", ".profile"], &[".bash_login"]),
+        (
+            "login",
+            &[".bash_login", ".profile"],
+            &[".bashrc", ".bash_login"],
+        ),
         (
             "first",
             &[".bash_profile", ".bash_login"],
-            &[".bash_profile"],
+            &[".bashrc", ".bash_profile"],
         ),
         (
             "rc-and-profile",
@@ -188,6 +195,28 @@ fn bash_gets_its_bashrc_and_the_login_file_a_login_bash_reads() {
         [".zshrc"],
         ".profile alone is not bash's"
     );
+    assert_eq!(
+        bash_files("bash-zsh-login", "zsh", &[".bash_profile"]),
+        [".zshrc", ".bash_profile"],
+        "no .bashrc is made for a bash that is not the login shell"
+    );
+}
+
+#[test]
+fn a_bashrc_setup_created_holds_only_the_block_and_undo_deletes_it() {
+    let (root, places) = home("bashrc-created");
+    apply(&plan_for(&places, "bash").unwrap().edits).unwrap();
+    assert_eq!(
+        fs::read_to_string(&places.bashrc).unwrap(),
+        block(&places.script, false)
+    );
+    let done = undo(&places, false).unwrap();
+    assert!(
+        done.contains(&Undone::Deleted(places.bashrc.clone())),
+        "{done:?}"
+    );
+    assert!(!places.bashrc.exists());
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

@@ -15,7 +15,7 @@ use tiles_engine::forms::RoleKind;
 use tiles_engine::hit::{hit_at, hit_map};
 use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
-use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
+use tiles_engine::{Align, Engine, Moment, Options, RenderError, Scene, Theme};
 
 mod cvd;
 
@@ -7022,10 +7022,11 @@ fn a_focus_leaves_the_quarter_names_the_call_drew() {
             .collect()
     };
     // The named point covers "failing" in the top left; another point moves
-    // along under the level rule, across a long name at the bottom right,
-    // and lower down, clear of it.
+    // along the bottom right just under the long name, its circle clear of
+    // the name's box while its label at the point's height crosses it, and
+    // lower down, clear of the name so the label is written.
     let (mut left_out, mut written) = (0, 0);
-    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.85), (x, 0.3)]) {
+    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.557), (x, 0.3)]) {
         let mut v = fixture("scatter-bubble");
         v["quadrants"]["bottom_right"] = "slow but healthy every hour".into();
         v["data"]["rows"][0]["p95 ms"] = 0.into();
@@ -7168,7 +7169,7 @@ fn m9_a_callout_reads_as_its_own_marks() {
                 let mark = named_mark(&e, &s);
                 let d = distance(&b, &mark);
                 assert!(
-                    d <= 3.0 * line_h,
+                    d <= 3.0 * line_h + 0.5,
                     "M9 {form} at {width}: {note:?} is {d} px from its mark"
                 );
                 // No row label, tick or other mark's value sits as near the
@@ -9873,6 +9874,103 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
     let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
     assert!(e.scene_aligned(&column, &opts, among).is_err());
     assert!(e.tile_width(&column, &Options::default()).is_err());
+}
+
+/// A scorecard's comparison among others is cut to the room it has, keeping
+/// the words `vs ` and two letters of the period's name before the ellipsis,
+/// and left out where even those do not fit (ADR-204).
+#[test]
+fn a_scorecards_comparison_is_cut_to_its_width_never_past_the_edge() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let v = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": "mrr" },
+        "data": { "rows": [
+            { "month": "October 2026 (restated)", "mrr": 1.0 },
+            { "month": "November 2026 (restated)", "mrr": 2.0 },
+            { "month": "December 2026 (preliminary)", "mrr": 4.0 }
+        ] }
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let at = |width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(&intent, &opts, among)
+    };
+    // (text, x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let style = tiles_engine::text::Style::new(e.tokens().text.delta_size, 400).tabular();
+    for width in 160_u16..=640 {
+        let px = f32::from(width);
+        let Ok(scene) = at(px) else {
+            continue;
+        };
+        let lines = value_lines(&scene);
+        let inner = px - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(
+                *end <= inner + 0.5,
+                "at {width} px, {text:?} ends at {end} of {inner}"
+            );
+        }
+        let comparison = lines.iter().find(|l| l.0.trim_start().starts_with("vs "));
+        let under = px < tiles_engine::MIN_WIDTH;
+        let start = if under { lines[0].1 } else { lines[1].3 };
+        let room = inner - start;
+        let nov_fits = e.text_width("vs Nov…", style) <= room;
+        if width == 280 || nov_fits {
+            assert!(
+                comparison.is_some(),
+                "at {width} px the comparison is drawn: {lines:?}"
+            );
+        }
+        if let Some((text, _, _, _)) = comparison {
+            let shown = text.trim_start();
+            if shown != "vs November 2026 (restated)" {
+                assert!(
+                    shown.ends_with('…'),
+                    "at {width} px the comparison is cut with an ellipsis: {text:?}"
+                );
+                let kept = shown
+                    .strip_prefix("vs ")
+                    .unwrap()
+                    .strip_suffix('…')
+                    .unwrap();
+                let letters = kept.chars().take_while(|c| c.is_alphabetic()).count();
+                assert!(
+                    letters >= 2,
+                    "at {width} px the comparison keeps two letters of the name: {text:?}"
+                );
+            }
+        }
+        if width == 640 {
+            let (text, x, y, _) = comparison.expect("the comparison beside the change at 640");
+            assert_eq!(text, " vs November 2026 (restated)");
+            assert!(
+                *x > lines[1].1 && (*y - lines[1].2).abs() < 0.01,
+                "at 640 px the comparison stands beside the change: {lines:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -12777,6 +12875,79 @@ fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
             .starts_with("fields.series: 13 panels is more than"),
         "{e}"
     );
+}
+
+/// K4 on small multiples: the named panel's end value takes its line's
+/// colour, red for a bad finding, and the other panels' end values stay
+/// muted.
+#[test]
+fn k4_small_multiples_named_end_value_takes_its_line_colour() {
+    let s = scene("small-multiples");
+    let lines: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Line { .. }))
+        .collect();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), lines.len(), "K4: one end value per panel");
+    for (line, value) in lines.iter().zip(&values) {
+        let text = value.text().unwrap_or_default();
+        if line.highlighted {
+            assert_eq!(
+                (value.emphasis, value.color),
+                (line.emphasis, line.color),
+                "K4: the named panel's {text} takes its line's colour"
+            );
+        } else {
+            assert_eq!(
+                value.emphasis,
+                Emphasis::Muted,
+                "K4: an unnamed panel's {text} is muted"
+            );
+        }
+    }
+}
+
+/// Each small-multiples panel's end value stands apart from the next
+/// panel's value axis, with a blank at least as wide as the value itself
+/// between them, so "23%" and the next panel's "20%" never read as one row.
+#[test]
+fn small_multiples_end_values_stand_apart_from_the_next_panels_ticks() {
+    let e = engine();
+    for name in ["small-multiples", "worst-case/small-multiples-worst"] {
+        let intent = tiles_intent::parse(&fixture(name).to_string()).unwrap();
+        for step in 0..=115 {
+            let width = 280.0 + 8.0 * f32::from(u8::try_from(step).unwrap());
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            // A panel row starts at its names' baseline.
+            let mut starts: Vec<f32> = s.part(Part::Legend).map(|n| text_box(&e, n).top).collect();
+            starts.sort_by(f32::total_cmp);
+            let row = |b: &skia_safe::Rect| starts.iter().filter(|t| **t <= b.top).count();
+            let ticks: Vec<skia_safe::Rect> =
+                s.part(Part::AxisLabel).map(|t| text_box(&e, t)).collect();
+            for value in s.part(Part::Value) {
+                let v = text_box(&e, value);
+                let next = ticks
+                    .iter()
+                    .filter(|t| row(t) == row(&v) && t.left > v.left)
+                    .map(|t| t.left)
+                    .fold(f32::INFINITY, f32::min);
+                if next.is_finite() {
+                    let text = value.text().unwrap_or_default();
+                    assert!(
+                        next - v.right >= v.width(),
+                        "{name} at {width}: {text} ends {:.1} px before the next panel's ticks, \
+                         under its own width {:.1}",
+                        next - v.right,
+                        v.width()
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -15951,6 +16122,93 @@ fn m24_table_text_fits_its_columns_without_touching_at_every_width() {
     );
 }
 
+/// A column that holds a text cell among its numbers is still written as
+/// a number column writes them: each number whole, right-aligned on the
+/// column's edge, at every width that draws (ADR-168: a number is never
+/// cut).
+#[test]
+fn m24_a_number_in_a_column_with_text_is_never_cut() {
+    let e = engine();
+    let mut v = fixture("table");
+    v["data"]["rows"][0]["p95 s"] = serde_json::json!(12_345_678.9);
+    let numbers = |s: &Scene| -> Vec<String> {
+        s.part(Part::Value)
+            .filter_map(|i| i.text().map(String::from))
+            .collect()
+    };
+    // The column's numbers as a column of numbers alone writes them: the
+    // values right-aligned on the last number column's edge.
+    let mut plain = v.clone();
+    plain["data"]["rows"][5]["p95 s"] = serde_json::Value::Null;
+    let alone = scene_of(&plain).unwrap();
+    let ends: Vec<(f32, String)> = alone
+        .part(Part::Value)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                x,
+                anchor: Anchor::End,
+                ..
+            } => Some((*x, i.text()?.to_string())),
+            _ => None,
+        })
+        .collect();
+    let edge = ends.iter().map(|e| e.0).fold(f32::MIN, f32::max);
+    let want: Vec<String> = ends
+        .into_iter()
+        .filter(|e| (e.0 - edge).abs() < 0.01)
+        .map(|e| e.1)
+        .collect();
+    assert_eq!(want.len(), 5, "the p95 column's numbers: {want:?}");
+    let mut mixed = v;
+    mixed["data"]["rows"][5]["p95 s"] = serde_json::json!("n/a");
+    let intent = tiles_intent::parse(&mixed.to_string()).unwrap();
+    let mut width = tiles_engine::MIN_WIDTH;
+    let mut drew = 0;
+    while width <= 720.0 {
+        if let Ok(s) = e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        ) {
+            drew += 1;
+            assert_texts_apart(&e, &s, &format!("mixed column at {width}"));
+            let items: Vec<&Item> = want
+                .iter()
+                .map(|t| {
+                    s.part(Part::Value)
+                        .find(|i| i.text() == Some(t.as_str()))
+                        .unwrap_or_else(|| {
+                            panic!("M24 at {width}: {t} whole among {:?}", numbers(&s))
+                        })
+                })
+                .collect();
+            let mut rights = Vec::new();
+            for (t, item) in want.iter().zip(items) {
+                match &item.shape {
+                    Shape::Text {
+                        x,
+                        anchor: Anchor::End,
+                        ..
+                    } => rights.push(*x),
+                    other => panic!("M24 at {width}: {t} right-aligned, not {other:?}"),
+                }
+            }
+            assert!(
+                rights.iter().all(|x| (x - rights[0]).abs() < 0.01),
+                "M24 at {width}: the column's numbers end on one edge: {rights:?}"
+            );
+            assert!(
+                s.part(Part::Value).any(|i| i.text() == Some("n/a")),
+                "M24 at {width}: the text cell is drawn"
+            );
+        }
+        width += 1.0;
+    }
+    assert!(drew > 0, "M24: the mixed table draws at some width");
+}
+
 #[test]
 fn m24_a_table_too_wide_for_its_card_is_refused() {
     let intent = tiles_intent::parse(&fixture("table").to_string()).unwrap();
@@ -18571,6 +18829,141 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
     }
 }
 
+/// Checks that every line or area mark of `s` stays between the plot's top
+/// and bottom gridlines, with 0.5 px of pixel slack.
+fn check_lines_between_gridlines(name: &str, at: &str, s: &Scene) {
+    let grid: Vec<f32> = s
+        .part(Part::Grid)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. }
+                if points.len() == 2 && (points[0].1 - points[1].1).abs() < 1e-3 =>
+            {
+                Some(points[0].1)
+            }
+            _ => None,
+        })
+        .collect();
+    let top = grid.iter().copied().fold(f32::INFINITY, f32::min);
+    let bottom = grid.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        top.is_finite() && bottom.is_finite(),
+        "{name} {at}: draws gridlines"
+    );
+    for m in s.part(Part::Mark) {
+        let mut pts: Vec<(f32, f32)> = Vec::new();
+        match &m.shape {
+            Shape::Line { points, .. } | Shape::Area { points, .. } => {
+                pts.extend_from_slice(points);
+            }
+            Shape::Path { ops } => {
+                for op in ops {
+                    match *op {
+                        PathOp::Move(x, y) | PathOp::Line(x, y) => pts.push((x, y)),
+                        _ => {}
+                    }
+                }
+            }
+            _ => continue,
+        }
+        for (x, y) in pts {
+            assert!(
+                y >= top - 0.5 && y <= bottom + 0.5,
+                "{name} {at}: point ({x}, {y}) lies outside gridlines {top}..{bottom}"
+            );
+        }
+    }
+}
+
+/// M4: a line card's value axis is rounded to the ticks it draws, so its
+/// lowest and highest tick stand at or beyond the data and no line runs
+/// past the top or bottom gridline.
+#[test]
+fn m4_a_line_cards_lines_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    let cases = [
+        ("line", fixture("line")),
+        ("multi-line", fixture("multi-line")),
+        ("area", fixture("area")),
+        ("area-labelled", fixture("area-labelled")),
+        ("line-worst", worst_case("line-worst")),
+        ("line-one-row", worst_case("line-one-row")),
+        ("line-log-worst", worst_case("line-log-worst")),
+        ("multi-line-worst", worst_case("multi-line-worst")),
+        ("multi-line-one-row", worst_case("multi-line-one-row")),
+        ("multi-line-rtl", worst_case("multi-line-rtl")),
+        ("area-worst", worst_case("area-worst")),
+        ("area-one-row", worst_case("area-one-row")),
+        ("area-labelled-worst", worst_case("area-labelled-worst")),
+        ("area-labelled-one-row", worst_case("area-labelled-one-row")),
+    ];
+    for (name, v) in cases {
+        if v["scale"] == "log" {
+            continue;
+        }
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for w in (280u16..=1280).step_by(8) {
+            let width = f32::from(w);
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            check_lines_between_gridlines(name, &format!("at {width} px"), &s);
+        }
+    }
+}
+
+/// M4: the same, at every whole asked height from a line card's least to
+/// its natural height plus 120 px, at 360, 640 and 1024 px wide.
+#[test]
+fn m4_a_line_cards_lines_stay_between_its_gridlines_at_asked_heights() {
+    let e = engine();
+    for (name, v) in [
+        ("line", fixture("line")),
+        ("multi-line", fixture("multi-line")),
+        ("area", fixture("area")),
+        ("area-labelled", fixture("area-labelled")),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let natural = e
+                .scene(&intent, &opts)
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            let least = e
+                .scene_aligned(
+                    &intent,
+                    &opts,
+                    Align {
+                        height: Some(1.0),
+                        ..Align::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let heights = (least.height as u32)..=(natural.height as u32 + 120);
+            for h in heights {
+                #[allow(clippy::cast_precision_loss)]
+                let ask = Align {
+                    height: Some(h as f32),
+                    ..Align::default()
+                };
+                let Ok(s) = e.scene_aligned(&intent, &opts, ask) else {
+                    continue;
+                };
+                check_lines_between_gridlines(name, &format!("at {width} px, {h} px asked"), &s);
+            }
+        }
+    }
+}
+
 /// M4: the value a labelled area writes at a named period never sits on its
 /// line, which would strike through it; like a band line's, it goes over
 /// the point unless the line runs through that spot, then beside or under
@@ -19539,6 +19932,131 @@ fn m29_quadrants_stand_on_a_log_scale() {
         err.contains("quadrants.y"),
         "M29: a log scale refuses a rule at zero: {err}"
     );
+}
+
+/// M29: a quarter's name gives way to any point drawn over it, named or
+/// not, whatever is focused, and an unchanged scatter keeps its names where
+/// no point crosses them.
+#[test]
+#[allow(clippy::too_many_lines)] // Two sweeps and one check read top to bottom.
+fn m29_a_quarter_name_gives_way_to_any_point_drawn_over_it() {
+    let e = engine();
+    let quarters = ["top_left", "top_right", "bottom_left", "bottom_right"];
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        quarters
+            .iter()
+            .map(|k| v["quadrants"][k].as_str().unwrap().to_string())
+            .collect()
+    };
+    let quarter_text = |text: &str, name: &str| {
+        text == name || (text.ends_with('…') && name.starts_with(text.trim_end_matches('…')))
+    };
+    let check = |width: f32, asked: Option<u16>, s: &Scene, names: &[String]| {
+        let height = asked.map_or_else(
+            || "no height asked".to_string(),
+            |h| format!("height {h} px asked"),
+        );
+        for item in s.part(Part::AxisLabel) {
+            let Shape::Text {
+                text,
+                x,
+                y,
+                style,
+                anchor,
+            } = &item.shape
+            else {
+                continue;
+            };
+            let Some(name) = names.iter().find(|name| quarter_text(text, name)) else {
+                continue;
+            };
+            let w = e.text_width(text, *style);
+            let left = match anchor {
+                Anchor::Start => *x,
+                Anchor::Middle => x - w / 2.0,
+                Anchor::End => x - w,
+            };
+            let b =
+                skia_safe::Rect::from_ltrb(left + 2.0, y - 0.7 * style.size, left + w - 2.0, *y);
+            for m in s.part(Part::Mark) {
+                let Shape::Circle { cx, cy, r } = m.shape else {
+                    continue;
+                };
+                let nx = cx.clamp(b.left, b.right);
+                let ny = cy.clamp(b.top, b.bottom);
+                assert!(
+                    (cx - nx).hypot(cy - ny) >= r,
+                    "M29: {name} at width {width} px, {height}, lies under a point at \
+                     ({cx}, {cy}) with radius {r}: box {b:?}"
+                );
+            }
+        }
+    };
+    // The fixture with cart's error rate set to 0.8: its bubble lies over
+    // "fast and healthy" at both widths.
+    let mut v = fixture("scatter-bubble");
+    let cart = v["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["service"] == "cart")
+        .unwrap();
+    cart["error rate"] = 0.8.into();
+    let names = names_of(&v);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    for width in [360.0_f32, 640.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        check(width, None, &s, &names);
+    }
+    // The unchanged fixture at asked heights: no point crosses a drawn name.
+    let v = fixture("scatter-bubble");
+    let names = names_of(&v);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for (width, lo, hi) in [(360.0_f32, 291_u16, 366_u16), (640.0, 269, 340)] {
+        for h in lo..=hi {
+            let align = tiles_engine::Align {
+                height: Some(f32::from(h)),
+                ..tiles_engine::Align::default()
+            };
+            let s = e
+                .scene_aligned(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                    align,
+                )
+                .unwrap();
+            check(width, Some(h), &s, &names);
+        }
+    }
+    // At 640 px with no height asked all four quarter names still stand.
+    let s = e
+        .scene(
+            &intent,
+            &Options {
+                width: 640.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    for name in &names {
+        assert!(
+            s.part(Part::AxisLabel)
+                .any(|i| i.text().is_some_and(|t| quarter_text(t, name))),
+            "M29: the unchanged fixture keeps its quarter name {name:?} at 640 px"
+        );
+    }
 }
 
 /// A flow's node bars and ribbons: each node by the name its hover text

@@ -92,6 +92,62 @@ fn an_update_left_open_is_composed_after_a_second() {
     assert_eq!(p.due(), Some(ms(12).min(FLOOR)));
 }
 
+/// `OpenCode`'s screen of 10 rows: `talk` in its conversation, and its
+/// box at the foot with the cursor in it and `foot` under it.
+fn opencode_foot(talk: &str, foot: &str) -> Vec<u8> {
+    let rows = [
+        "  line 1",
+        talk,
+        "",
+        "",
+        "  ┃",
+        "  ┃ + box",
+        "  ┃",
+        "  ╹▀▀▀▀▀▀▀",
+        foot,
+        "",
+    ];
+    let mut out = Vec::new();
+    for (y, row) in rows.iter().enumerate() {
+        out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
+    }
+    out.extend(b"\x1b[6;7H\x1b[?25h");
+    out
+}
+
+/// The agent's footer shows "esc again to interrupt" when it is drawn under
+/// its box, not when the conversation over the box quotes it.
+#[test]
+fn footer_shows_text_under_the_box_only() {
+    const AGAIN: &str = "  esc again to interrupt";
+    for (talk, foot, shows) in [
+        ("", AGAIN, true),
+        (AGAIN, "  esc interrupt", false),
+        ("", "  esc interrupt", false),
+    ] {
+        let mut p = Pipe::new((10, 60), Facts::default(), Box::new(Precut::new(0)), None);
+        p.feed(&opencode_foot(talk, foot), ms(0));
+        p.frame(&mut None_, ms(0));
+        assert_eq!(
+            p.footer_shows("esc again to interrupt"),
+            shows,
+            "{talk:?} {foot:?}"
+        );
+    }
+}
+
+/// What the agent drew since the last frame is read: its footer shows the
+/// hint drawn after that frame, before the next is made.
+#[test]
+fn footer_shows_text_drawn_since_the_last_frame() {
+    let mut p = Pipe::new((10, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(&opencode_foot("", "  esc interrupt"), ms(0));
+    p.frame(&mut None_, ms(0));
+    assert!(!p.footer_shows("esc again to interrupt"), "before");
+    p.feed(&opencode_foot("", "  esc again to interrupt"), ms(10));
+    assert!(p.footer_shows("esc again to interrupt"), "drawn since");
+}
+
 /// The frame's text, a line a row.
 fn text_of(f: &Frame) -> Vec<String> {
     (0..f.rows)

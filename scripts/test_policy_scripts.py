@@ -194,6 +194,20 @@ class CheckDocs(unittest.TestCase):
         root = repo("1. **Point.**\n   Checked by: maintainer review\n", GOOD_PLAYBOOK, readme)
         self.assertEqual(check_docs.run(root), ["README.md:1: link `docs/missing.md` does not resolve"])
 
+    def test_refuses_a_user_doc_that_pins_tiles_check_to_one_tag(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        page = "```sh\ntiles check\ntiles check --tag <tag>\ntiles check --tag v0.1.1\n```\n"
+        (root / "docs/install.md").write_text(page)
+        with (root / "docs/adr/ADR-001-first.md").open("a") as record:
+            record.write(page)
+        self.assertEqual(
+            check_docs.run(root),
+            [
+                "docs/install.md:4: `tiles check --tag` names one release's tag, "
+                "so it fails on every other install; leave the tag out"
+            ],
+        )
+
     def pin_problems(self, jobs: str, rows: str) -> list[str]:
         root = repo(DOD, GOOD_PLAYBOOK)
         (root / ".github/workflows/ci.yml").write_text(f"name: CI\non: push\njobs:\n{jobs}")
