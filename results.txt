@@ -3,7 +3,7 @@ Grok weekly % after R419 and at H399: 65.5% (not readable live)
 2026-12-31T15:15:37Z
 tool checks (nothing installed):
 command -v herdr
-command -v herdr exit: 0
+command -v herdr exit: 1
 ls: /opt/homebrew/bin/herdr: No such file or directory
 ls: /Users/lume/.local/bin/herdr: No such file or directory
 ls: /usr/local/bin/herdr: No such file or directory
@@ -21,7 +21,6 @@ dialogs answered: none
 env files: none (job stopped at the herdr check)
 terminal.txt files: none
 399 build: 399 rev-parse 753625732d13fa8c4d98aea5d321730417385b78 399 wall 24.751 s 399 build exit 0 399 version tiles 0.0.0 399 sha256 5194beb154c4377e0029540ae39198d8cb3cd36dab71167ee7f49f01534ab0f4 399 file /Users/lume/b68/bin/399/tiles: Mach-O 64-bit executable arm64 
-guard: pending
 
 P7 lines deleted: 0
 P7 remaining: 0
