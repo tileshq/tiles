@@ -1573,6 +1573,25 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
     done(&lab);
 }
 
+/// Zed opened from Ghostty keeps Ghostty's `GHOSTTY_RESOURCES_DIR` beside its
+/// own `TERM_PROGRAM`: `tiles doctor` names no terminal by that leftover.
+#[test]
+fn doctor_names_no_terminal_by_another_terminals_leftover_variable() {
+    let lab = quiet_lab("unknown-program-stray");
+    let vars: Vars = &[
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "zed"),
+        (
+            "GHOSTTY_RESOURCES_DIR",
+            "/Applications/Ghostty.app/Contents/Resources/ghostty",
+        ),
+    ];
+    let doctor = printed(&typed(&lab, "\"$TILES\" doctor | head -5", vars));
+    assert!(doctor.contains("terminal: unknown, "), "{doctor}");
+    assert!(!doctor.contains("ghostty"), "{doctor}");
+    done(&lab);
+}
+
 /// `tiles run --dry-run` reports the route `tiles run` draws with: Konsole,
 /// which Tiles does not know, by the kitty graphics it answered, and a herdr
 /// pane, whether a variable it leaves names Rex or nothing names the
