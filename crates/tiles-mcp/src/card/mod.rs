@@ -39,7 +39,7 @@ pub use redraw::{
 pub use request::BARE_TITLE;
 #[cfg(debug_assertions)]
 pub use result::pane_result;
-pub use result::{inline_instead, text_result};
+pub use result::{GAVE_UP, after_give_up, inline_instead, text_result};
 
 #[cfg(test)]
 use draw::draw;

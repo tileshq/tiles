@@ -816,6 +816,9 @@ enum Rise {
 struct Kept {
     grid: Grid,
     order: Vec<Option<u16>>,
+    /// Columns still copied from the original layout. After another resize,
+    /// `grid` may include padding from [`fitted`] that [`kept_pin`] must skip.
+    cols: u16,
     /// Since when it is shown at the new size.
     since: Option<Duration>,
     /// The agent's box was told at the foot of its screen before: until it
@@ -2113,6 +2116,7 @@ impl Scene {
             // A second resize before the agent drew for the first: its
             // screen is the old one still.
             let kept = a.kept.as_ref().is_some_and(|k| k.boxed);
+            let cols = a.kept.as_ref().map(|k| k.cols);
             let view = std::mem::take(&mut a.view);
             let boxed = view.is_some() || kept;
             a.sized = view.map(|v| v.region.foot).or(a.sized.filter(|_| kept));
@@ -2122,6 +2126,7 @@ impl Scene {
             // the new size.
             let laid = self.before.take().filter(|_| a.laid);
             a.kept = laid.map(|grid| Kept {
+                cols: cols.map_or(grid.cols, |c| c.min(grid.cols)),
                 grid,
                 order: std::mem::take(&mut self.order),
                 since: None,
@@ -2785,7 +2790,7 @@ impl Scene {
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             // Where the kept layout shows the agent's box as the agent has
             // it, lower: the room over it stays at the stall.
-            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.grid.cols);
+            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.cols);
             ahead.pin = kept_pin((&shown, cols), grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
