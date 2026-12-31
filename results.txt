@@ -1,0 +1,718 @@
+GROK-B68 job R419, VM A
+Grok weekly % at start: 65.5% (not readable live)
+uname -m: arm64
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+sysctl.proc_translated: 0
+hw.ncpu: 6
+vm.loadavg: { 151.50 38.52 14.12 }
+GNU bash, version 3.2.57(1)-release (arm64-apple-darwin25)
+Python 3.9.6
+cargo: cargo 1.98.1 (797e8a9bc 2026-08-05)
+opencode: opencode v2.6.7
+ghostty: 1.4.0
+heads:
+56d60930695a0a138b297b527bc9385683788b81	refs/heads/main
+753625732d13fa8c4d98aea5d321730417385b78	refs/pull/399/head
+72b6a4de631076a82e146801c6fff9ea00874b05	refs/pull/419/head
+leftovers closed by pid from ps -axo pid,ppid,tty,comm: Warp 431 and child 448; Device Hub 3192
+brief hashes matched: b68/brief.md, b68/rig/h399.sh, B66, B66R, B67, and B67's 9 rig files
+
+Build
+419 rev-parse 72b6a4de631076a82e146801c6fff9ea00874b05
+419 wall 39.479 s
+419 build exit 0
+419 version tiles 0.0.0
+419 sha256 62a2a093828af235a757e23cecf0f114c3e5c98320fd31c0f7a42cfda2386178
+419 file /Users/lume/b68/bin/419/tiles: Mach-O 64-bit executable arm64
+main rev-parse 56d60930695a0a138b297b527bc9385683788b81
+main wall 25.588 s
+main build exit 0
+main version tiles 0.0.0
+main sha256 ea659912fb8e47b77f98451d35c0b982b4484e5fc27221039a1c1956393d5c31
+main file /Users/lume/b68/bin/main/tiles: Mach-O 64-bit executable arm64
+399 rev-parse 753625732d13fa8c4d98aea5d321730417385b78
+399 wall 24.751 s
+399 build exit 0
+399 version tiles 0.0.0
+399 sha256 5194beb154c4377e0029540ae39198d8cb3cd36dab71167ee7f49f01534ab0f4
+399 file /Users/lume/b68/bin/399/tiles: Mach-O 64-bit executable arm64
+
+Rig sha256
+a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18  b51.sh
+24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e  guard.sh
+10ec0e7dcd2d7a2b98df707a82f4b3414608bd474b7a65c7233de83f30c0cc1f  h399.sh
+91ce52b1d6de3eac49c8d5b2f3f0116c9089e2fac97893477843baa71aa9587f  jobs.txt
+ca3e64099518fefc0ef5a71de9a075e640b1881b6fa0e3a8b9bacdb2fc46bd52  macleg.sh
+4a73360877a2ca139e4d83acc0ede715f710d6c740783f873f39f124f4533eb3  model.py
+d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606  rc1.sh
+b45a8227023be2207b316e44f87156d150eef2ff49c1c2f06ae98a7e32b22ba2  slowmodel.py
+33ea7a2605ca6223e52abe8191d1b8635ed7737ce171b8d1bc5d41f9ecfab2a1  slowstart.sh
+0ff26b12d5cdb1066c119c615c62dfb7347ca9b4a25602a7c94da4cf3dd157d9  intents/weekly.json
+Ghostty 1.4.0
+OpenCode opencode v2.6.7
+model: scripted
+window sizes asked: open 140x39; place 804x699 then 644x699. size.txt of every try: 140 39
+prompts: see prompts.txt; dialogs none on every try
+VOID tries: none
+
+== R419-h1 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 46.419 s
+rec.log present, 381057 bytes, starts 'TILESLOG 1'
+15:03:21Z still R419-h1-3-held-100 (window 56)
+15:03:23Z burst R419-h1-4: 15 stills, window 56
+15:03:24Z still R419-h1-5-held-80b (window 56)
+15:10:27Z still R419-h10-3-held-100 (window 182)
+15:10:29Z burst R419-h10-4: 15 stills, window 182
+15:10:29Z still R419-h10-5-held-80b (window 182)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: clean
+  top three: (blank) | Title + | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .262
+last burst still with a cut or mixed line: 4-b03 offset .262
+trace:
+    26552.6 hold: resized
+    27262.8 hold: resized
+    36446.1 d3d761 whole: its block is on screen with its card
+R419-h1: hits 15 (4-b01…5-held-80b)
+
+== R419-h2 ==
+counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.863 s
+rec.log present, 379424 bytes, starts 'TILESLOG 1'
+15:04:20Z still R419-h2-3-held-100 (window 70)
+15:04:22Z burst R419-h2-4: 15 stills, window 70
+15:04:22Z still R419-h2-5-held-80b (window 70)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .252
+last burst still with a cut or mixed line: 4-b03 offset .252
+trace:
+    26667.3 hold: resized
+    27330.3 hold: resized
+    36591.1 6fc527 whole: its block is on screen with its card
+R419-h2: hits 16 (4-b01…5-held-80b)
+
+== R419-h3 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 46.344 s
+rec.log present, 380283 bytes, starts 'TILESLOG 1'
+15:05:06Z still R419-h3-3-held-100 (window 84)
+15:05:08Z burst R419-h3-4: 15 stills, window 84
+15:05:08Z still R419-h3-5-held-80b (window 84)
+3-held-100: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .260
+last burst still with a cut or mixed line: 4-b03 offset .260
+trace:
+    27215.8 hold: resized
+    27925.0 hold: resized
+    37113.1 47655a whole: its block is on screen with its card
+R419-h3: hits 17 (3-held-100…5-held-80b)
+
+== R419-h4 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.934 s
+rec.log present, 378887 bytes, starts 'TILESLOG 1'
+15:05:52Z still R419-h4-3-held-100 (window 98)
+15:05:54Z burst R419-h4-4: 15 stills, window 98
+15:05:54Z still R419-h4-5-held-80b (window 98)
+3-held-100: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .258
+last burst still with a cut or mixed line: 4-b03 offset .258
+trace:
+    26689.9 hold: resized
+    27399.1 hold: resized
+    36616.5 4509bc whole: its block is on screen with its card
+R419-h4: hits 17 (3-held-100…5-held-80b)
+
+== R419-h5 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.888 s
+rec.log present, 379242 bytes, starts 'TILESLOG 1'
+15:06:38Z still R419-h5-3-held-100 (window 112)
+15:06:40Z burst R419-h5-4: 15 stills, window 112
+15:06:40Z still R419-h5-5-held-80b (window 112)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .260
+last burst still with a cut or mixed line: 4-b03 offset .260
+trace:
+    26492.1 hold: resized
+    27211.3 hold: resized
+    36425.5 c6b04b whole: its block is on screen with its card
+R419-h5: hits 16 (4-b01…5-held-80b)
+
+== R419-h6 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.999 s
+rec.log present, 381482 bytes, starts 'TILESLOG 1'
+15:07:24Z still R419-h6-3-held-100 (window 126)
+15:07:26Z burst R419-h6-4: 15 stills, window 126
+15:07:26Z still R419-h6-5-held-80b (window 126)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .263
+last burst still with a cut or mixed line: 4-b03 offset .263
+trace:
+    26737.4 hold: resized
+    27437.4 hold: resized
+    36660.2 2798ba whole: its block is on screen with its card
+R419-h6: hits 16 (4-b01…5-held-80b)
+
+== R419-h7 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.878 s
+rec.log present, 376032 bytes, starts 'TILESLOG 1'
+15:08:10Z still R419-h7-3-held-100 (window 140)
+15:08:12Z burst R419-h7-4: 15 stills, window 140
+15:08:12Z still R419-h7-5-held-80b (window 140)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .272
+last burst still with a cut or mixed line: 4-b03 offset .272
+trace:
+    26651.7 hold: resized
+    27325.5 hold: resized
+    36568.8 8a5c5d whole: its block is on screen with its card
+R419-h7: hits 16 (4-b01…5-held-80b)
+
+== R419-h8 ==
+counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.888 s
+rec.log present, 378249 bytes, starts 'TILESLOG 1'
+15:08:55Z still R419-h8-3-held-100 (window 154)
+15:08:58Z burst R419-h8-4: 15 stills, window 154
+15:08:58Z still R419-h8-5-held-80b (window 154)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .261
+last burst still with a cut or mixed line: 4-b03 offset .261
+trace:
+    26672.4 hold: resized
+    27338.3 hold: resized
+    36650.5 75b285 whole: its block is on screen with its card
+R419-h8: hits 16 (4-b01…5-held-80b)
+
+== R419-h9 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.899 s
+rec.log present, 379909 bytes, starts 'TILESLOG 1'
+15:09:41Z still R419-h9-3-held-100 (window 168)
+15:09:44Z burst R419-h9-4: 15 stills, window 168
+15:09:44Z still R419-h9-5-held-80b (window 168)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .284
+last burst still with a cut or mixed line: 4-b03 offset .284
+trace:
+    26689.4 hold: resized
+    27397.6 hold: resized
+    36591.3 1eb142 whole: its block is on screen with its card
+R419-h9: hits 16 (4-b01…5-held-80b)
+
+== R419-h10 ==
+counted: trace has hold: resized; held-100 rows 2 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.775 s
+rec.log present, 379509 bytes, starts 'TILESLOG 1'
+15:10:27Z still R419-h10-3-held-100 (window 182)
+15:10:29Z burst R419-h10-4: 15 stills, window 182
+15:10:29Z still R419-h10-5-held-80b (window 182)
+3-held-100: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b01: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b02: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | Dips are worth a look as well...
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .265
+last burst still with a cut or mixed line: 4-b03 offset .265
+trace:
+    26593.3 hold: resized
+    27275.1 hold: resized
+    36516.0 31c961 whole: its block is on screen with its card
+R419-h10: hits 17 (3-held-100…5-held-80b)
+
+== R419-m1 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.888 s
+rec.log present, 377831 bytes, starts 'TILESLOG 1'
+15:11:23Z still R419-m1-3-held-100 (window 196)
+15:11:26Z burst R419-m1-4: 15 stills, window 196
+15:11:26Z still R419-m1-5-held-80b (window 196)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: clean
+  top three: Title | Dips... or fading... | prose wrapped inside the window
+4-b02: clean
+  top three: Title | Dips... or fading... | prose wrapped inside the window
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .281
+last burst still with a cut or mixed line: 4-b03 offset .281
+trace:
+    26701.1 hold: resized
+    27403.2 hold: resized
+    36607.3 a57899 whole: its block is on screen with its card
+R419-m1: hits 14 (4-b03…5-held-80b)
+
+== R419-m2 ==
+counted: trace has hold: resized; held-100 rows 3 (<21); env TILES_COMPOSE_EARLY=0 and TILES_COMPOSE_RECORD
+wall 45.853 s
+rec.log present, 385934 bytes, starts 'TILESLOG 1'
+15:12:09Z still R419-m2-3-held-100 (window 210)
+15:12:11Z burst R419-m2-4: 15 stills, window 210
+15:12:11Z still R419-m2-5-held-80b (window 210)
+3-held-100: clean
+  top three: Title | Dips are worth a look as well... | fading, but a drop...
+4-b01: clean
+  top three: Title | Dips... or fading... | prose wrapped inside the window
+4-b02: clean
+  top three: Title | Dips... or fading... | prose wrapped inside the window
+4-b03: HIT (a) text cut at the right edge and (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | that put people off. (lines cut at the right edge)
+4-b04: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b05: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b06: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b07: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b08: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b09: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b10: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b11: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b12: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b13: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b14: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+4-b15: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+5-held-80b: HIT (b) Title header row shows twice
+  top three: Title + (upper) | Title + (lower) | the ones whose new users come back...
+6-final: clean
+  top three: Title | each dip is smaller than the rise before it... | (chart card)
+first burst still with a cut or mixed line: 4-b03 offset .257
+last burst still with a cut or mixed line: 4-b03 offset .257
+trace:
+    26648.3 hold: resized
+    27351.5 hold: resized
+    36555.1 70b685 whole: its block is on screen with its card
+R419-m2: hits 14 (4-b03…5-held-80b)
+
+narrow/placed/burst log lines (from log.txt):
+15:03:22Z narrow to 80 at +1.347193 rows 3
+15:03:22Z narrow to 80 placed at +1.675193 (+.328 after the ask)
+15:03:23Z burst R419-h1-4: 15 stills, window 56
+15:04:20Z narrow to 80 at +1.3191852 rows 3
+15:04:20Z narrow to 80 placed at +1.6001852 (+.281 after the ask)
+15:04:22Z burst R419-h2-4: 15 stills, window 70
+15:05:06Z narrow to 80 at +1.349419 rows 3
+15:05:07Z narrow to 80 placed at +1.674419 (+.325 after the ask)
+15:05:08Z burst R419-h3-4: 15 stills, window 84
+15:05:52Z narrow to 80 at +1.3787 rows 3
+15:05:52Z narrow to 80 placed at +1.6637 (+.285 after the ask)
+15:05:54Z burst R419-h4-4: 15 stills, window 98
+15:06:38Z narrow to 80 at +1.387917 rows 3
+15:06:38Z narrow to 80 placed at +1.675917 (+.288 after the ask)
+15:06:40Z burst R419-h5-4: 15 stills, window 112
+15:07:24Z narrow to 80 at +1.3911161 rows 3
+15:07:24Z narrow to 80 placed at +1.6731161 (+.282 after the ask)
+15:07:26Z burst R419-h6-4: 15 stills, window 126
+15:08:10Z narrow to 80 at +1.337525 rows 3
+15:08:10Z narrow to 80 placed at +1.634525 (+.297 after the ask)
+15:08:12Z burst R419-h7-4: 15 stills, window 140
+15:08:56Z narrow to 80 at +1.302122 rows 3
+15:08:56Z narrow to 80 placed at +1.583122 (+.281 after the ask)
+15:08:58Z burst R419-h8-4: 15 stills, window 154
+15:09:42Z narrow to 80 at +1.33649 rows 3
+15:09:42Z narrow to 80 placed at +1.65249 (+.316 after the ask)
+15:09:44Z burst R419-h9-4: 15 stills, window 168
+15:10:28Z narrow to 80 at +1.306675 rows 3
+15:10:28Z narrow to 80 placed at +1.604675 (+.298 after the ask)
+15:10:29Z burst R419-h10-4: 15 stills, window 182
+15:11:24Z narrow to 80 at +1.34465 rows 3
+15:11:24Z narrow to 80 placed at +1.66265 (+.318 after the ask)
+15:11:26Z burst R419-m1-4: 15 stills, window 196
+15:12:10Z narrow to 80 at +1.352187 rows 3
+15:12:10Z narrow to 80 placed at +1.674187 (+.322 after the ask)
+15:12:11Z burst R419-m2-4: 15 stills, window 210
+
+head hits: 10 of 10
+main hits: 2 of 2
+Grok weekly % after R419: 65.5% (not readable live)
+
+P7 lines deleted: 120 in 24 files
+P7 remaining: 0

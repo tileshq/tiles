@@ -1,0 +1,124 @@
+== prompts_now 15:02:51Z (R419-start)
+dialogs: none
+3 pid 204 layer 2147483630 Window Server: Cursor
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:02:53Z (R419-h1-start)
+dialogs: none
+3 pid 204 layer 2147483630 Window Server: Cursor
+51 pid 204 layer 2147483630 Window Server: StatusIndicator
+50 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:03:52Z (R419-h2-start)
+dialogs: none
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:04:38Z (R419-h3-start)
+dialogs: none
+78 pid 204 layer 2147483630 Window Server: StatusIndicator
+77 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:05:24Z (R419-h4-start)
+dialogs: none
+92 pid 204 layer 2147483630 Window Server: StatusIndicator
+91 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:06:10Z (R419-h5-start)
+dialogs: none
+106 pid 204 layer 2147483630 Window Server: StatusIndicator
+105 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:06:56Z (R419-h6-start)
+dialogs: none
+120 pid 204 layer 2147483630 Window Server: StatusIndicator
+119 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:07:42Z (R419-h7-start)
+dialogs: none
+134 pid 204 layer 2147483630 Window Server: StatusIndicator
+133 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:08:28Z (R419-h8-start)
+dialogs: none
+148 pid 204 layer 2147483630 Window Server: StatusIndicator
+147 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:09:14Z (R419-h9-start)
+dialogs: none
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:10:00Z (R419-h10-start)
+dialogs: none
+176 pid 204 layer 2147483630 Window Server: StatusIndicator
+175 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:10:56Z (R419-m1-start)
+dialogs: none
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
+== prompts_now 15:11:42Z (R419-m2-start)
+dialogs: none
+204 pid 204 layer 2147483630 Window Server: StatusIndicator
+203 pid 204 layer 2147483630 Window Server: StatusIndicator
+25 pid 439 layer 25 Control Center: Item-0
+16 pid 439 layer 25 Control Center: BentoBox-0
+15 pid 439 layer 25 Control Center: Clock
+39 pid 204 layer 24 Window Server: Menubar
+12 pid 482 layer 21 Notification Center: Notification Center
+7 pid 438 layer 20 Dock: Dock
