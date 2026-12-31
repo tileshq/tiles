@@ -52,8 +52,37 @@ fn sink() -> Precut {
     sink
 }
 
+/// A 24-byte PNG header naming a `cols` by `count` picture, 10 pixels a
+/// column and 20 a card row.
+fn png_header(cols: u16, count: u16) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend_from_slice(&(u32::from(cols) * 10).to_be_bytes());
+    png.extend_from_slice(&(u32::from(count) * 20).to_be_bytes());
+    png
+}
+
+/// Cards of 40 columns by 9 rows whose pictures have a PNG header naming
+/// their size before the text that names what they show.
+#[derive(Default)]
+struct PngCards {
+    /// The step, first row and count of each picture asked for.
+    calls: Vec<(u8, u16, u16)>,
+}
+
+impl Art for PngCards {
+    fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        self.calls.push((step, first, count));
+        let mut png = png_header(40, count);
+        png.extend(format!("{card}:{step}:{first}+{count}").into_bytes());
+        Some(png)
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((40, 9))
+    }
+}
+
 /// Makes every picture the sink names, as the maker would.
-fn make_all(sink: &mut Precut, art: &mut Cards) {
+fn make_all<A: Art>(sink: &mut Precut, art: &mut A) {
     while sink.making().is_some() {
         if let Some((key, work)) = sink.ahead(art, Colour::Default) {
             sink.made(key, work());
@@ -214,7 +243,12 @@ impl Screen {
         let action = keys.get("a").copied().unwrap_or("t");
         if !data.is_empty() {
             let bytes = unbase64(data);
-            let text = String::from_utf8_lossy(&bytes).to_string();
+            let bytes = if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                &bytes[24..]
+            } else {
+                &bytes[..]
+            };
+            let text = String::from_utf8_lossy(bytes).to_string();
             let mut parts = text.split([':', '+']);
             let card = parts.next().and_then(|c| c.parse().ok()).expect("a card");
             let first = parts.nth(1).and_then(|f| f.parse().ok()).expect("a row");
@@ -356,6 +390,128 @@ fn a_card_moved_with_its_cut_changed_is_owed_and_its_copy_goes_at_once() {
     assert_eq!(screen.astray(&[clipped]), Vec::<String>::new());
     assert_eq!(screen.placed.len(), 1, "placed once made");
     assert_eq!(sink.owed(), Vec::<CardId>::new());
+}
+
+/// The image id of the first placement in `bytes`.
+fn placed_image(bytes: &[u8]) -> u32 {
+    let text = String::from_utf8_lossy(bytes);
+    for command in text.split("\x1b_G").skip(1) {
+        let head = command.split([';', '\x1b']).next().unwrap_or_default();
+        let keys: BTreeMap<&str, &str> = head
+            .split(',')
+            .filter_map(|kv| kv.split_once('='))
+            .collect();
+        if keys.get("a") == Some(&"T")
+            && let Some(id) = keys.get("i").and_then(|v| v.parse().ok())
+        {
+            return id;
+        }
+    }
+    panic!("no placement in {text:?}");
+}
+
+/// On a terminal that cuts a placed picture to its source rectangle, a band
+/// cut by the view's top edge goes up as its card's whole picture with a
+/// source rectangle for its rows, and nothing is owed.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_top_band_goes_up_whole_at_once() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+    assert_eq!(sink.making(), None, "nothing made");
+    assert!(art.calls.contains(&(u8::MAX, 0, 9)), "{:?}", art.calls);
+    assert!(!art.calls.iter().any(|c| c.1 == 1), "{:?}", art.calls);
+    let text = String::from_utf8_lossy(&out);
+    assert!(text.contains("a=T"), "{text:?}");
+    assert!(
+        text.contains(",x=0,y=20,w=400,h=160,"),
+        "its rows of the whole picture: {text:?}"
+    );
+}
+
+/// Moved one row further past the edge, the band goes up that draw under a
+/// new id at its new rows, and its old copy is deleted after it.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_moved_band_goes_up_with_its_new_source_rect() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    let moved = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..at
+    };
+    sink.at(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.draw(&[at], &[moved], &mut art, &mut out);
+    let new = placed_image(&out);
+    assert_ne!(new, old, "under a new id");
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.contains(",x=0,y=40,w=400,h=140,"),
+        "its new rows: {text:?}"
+    );
+    let placed = text.find("a=T").expect("placed");
+    let deleted = text
+        .find(&format!("a=d,d=I,q=2,i={old}"))
+        .expect("old copy deleted");
+    assert!(placed < deleted, "after the new placement: {text:?}");
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+}
+
+/// Without source rectangles, a band whose cut changed is owed: its old copy
+/// goes at once and nothing is placed until its picture is made.
+#[test]
+fn without_crops_a_band_whose_cut_changed_is_owed_and_its_copy_goes_at_once() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(false);
+    sink.owing(true);
+    let mut out = Vec::new();
+    sink.prepare(7, &mut art, &mut out);
+    make_all(&mut sink, &mut art);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    let moved = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..at
+    };
+    sink.at(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.draw(&[at], &[moved], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(sink.owed(), [7], "owed to the maker");
+    assert!(!text.contains("a=T"), "nothing placed: {text:?}");
+    assert!(
+        text.contains(&format!("a=d,d=I,q=2,i={old}")),
+        "old copy gone: {text:?}"
+    );
 }
 
 /// Screen rows of the property's terminal.

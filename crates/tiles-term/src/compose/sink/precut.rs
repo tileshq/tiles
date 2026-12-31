@@ -47,6 +47,11 @@
 //! standing meanwhile. A band whose cut changed as its card moved is owed
 //! alike, its old copy gone in the update that moves its text: blank until
 //! its picture is made, never over text that moved.
+//!
+//! On a terminal that cuts a placed picture to its source rectangle, as Rex,
+//! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
+//! source rectangle: nothing is made and nothing is owed (ADR-245). Warp
+//! keeps the rules above.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -206,6 +211,17 @@ fn cut_of(band: &Band) -> Cut {
     (frame_of(band).unwrap_or(SETTLED), band.first, band.rows)
 }
 
+/// The cut `band`'s picture is kept under: the card's whole picture where
+/// the terminal cuts a placed picture to its source rectangle, else the
+/// band's own cut.
+fn kept_cut(crops: bool, band: &Band) -> Cut {
+    if crops {
+        (frame_of(band).unwrap_or(SETTLED), 0, band.card_rows)
+    } else {
+        cut_of(band)
+    }
+}
+
 /// Whether `band` shows the whole card's rows: its picture is the card's
 /// own, read and sent as it is, and nothing is made.
 fn whole_rows(band: &Band) -> bool {
@@ -246,6 +262,9 @@ pub struct Precut {
     trapped: Vec<(u32, Duration)>,
     /// Engine frames drawn to each of main's (ADR-104).
     split: u8,
+    /// The terminal cuts a placed picture to its source rectangle: a band
+    /// is its card's whole picture at its step placed with one (ADR-245).
+    crops: bool,
     /// What the last prepare left to send after it: entrance frames
     /// between main's.
     later: Vec<u8>,
@@ -293,6 +312,7 @@ impl Precut {
             reels: BTreeMap::new(),
             trapped: Vec::new(),
             split: 1,
+            crops: false,
             later: Vec::new(),
             owing: false,
             made: BTreeMap::new(),
@@ -311,6 +331,15 @@ impl Precut {
     #[must_use]
     pub fn paced(mut self, split: u8) -> Self {
         self.split = split.max(1);
+        self
+    }
+
+    /// The same sink where the terminal cuts a placed picture to its source
+    /// rectangle: no band is cut or made, its card's whole picture goes up
+    /// with a source rectangle (ADR-245).
+    #[must_use]
+    pub fn crops(mut self, on: bool) -> Self {
+        self.crops = on;
         self
     }
 
@@ -391,10 +420,28 @@ impl Precut {
     }
 
     /// `band`'s picture as PNG: its entrance step's, else the settled
-    /// card's.
+    /// card's. On a terminal that cuts a placed picture to its source
+    /// rectangle it is its card's whole picture at its step (ADR-245).
     fn png(&mut self, band: &Band, art: &mut dyn Art) -> Option<Vec<u8>> {
-        let step = frame_of(band).unwrap_or(SETTLED);
-        let cut = (step, band.first, band.rows);
+        let cut = kept_cut(self.crops, band);
+        let (first, rows) = if self.crops {
+            (0, band.card_rows)
+        } else {
+            (band.first, band.rows)
+        };
+        self.png_at(band, art, cut, first, rows)
+    }
+
+    /// `band`'s card picture of cut `cut`'s step, rows `first` and `rows`,
+    /// kept under `cut`.
+    fn png_at(
+        &mut self,
+        band: &Band,
+        art: &mut dyn Art,
+        cut: Cut,
+        first: u16,
+        rows: u16,
+    ) -> Option<Vec<u8>> {
         if let Some(png) = self.kept(band.card, cut) {
             return Some(png.to_vec());
         }
@@ -402,8 +449,8 @@ impl Precut {
         let png = if self.is_made(band.card, cut) {
             self.take_made(band.card, cut)?
         } else {
-            picture(art, band.card, step, band.first, band.rows)
-                .or_else(|| picture(art, band.card, SETTLED, band.first, band.rows))?
+            picture(art, band.card, cut.0, first, rows)
+                .or_else(|| picture(art, band.card, SETTLED, first, rows))?
         };
         let cuts = self.cuts.entry(band.card).or_default();
         cuts.push((cut, png.clone()));
@@ -430,8 +477,23 @@ impl Precut {
             out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
             return Some(image);
         }
-        let png = self.png(band, art)?;
-        let cut = crop(band, &png);
+        let (png, cut) = if self.crops {
+            let whole = self.png(band, art)?;
+            if let Some(cut) = whole_crop(band, &whole) {
+                (whole, Some(cut))
+            } else {
+                // The whole picture's size cannot be read: its own cut, as
+                // without crops, so nothing is placed squashed.
+                let own = cut_of(band);
+                let png = self.png_at(band, art, own, band.first, band.rows)?;
+                let cut = crop(band, &png);
+                (png, cut)
+            }
+        } else {
+            let png = self.png(band, art)?;
+            let cut = crop(band, &png);
+            (png, cut)
+        };
         let image = self.ids.take();
         let z = self.z;
         self.z = z.saturating_add(1);
@@ -465,7 +527,7 @@ impl Precut {
         // before any band takes a copy to go up over. Nothing is made.
         let mut rest = Vec::new();
         for band in bands.iter().copied() {
-            let kept = self.kept(band.card, cut_of(&band)).is_some();
+            let kept = self.kept(band.card, kept_cut(self.crops, &band)).is_some();
             let same = gone
                 .iter()
                 .enumerate()
@@ -557,7 +619,7 @@ impl Precut {
     /// band is a cut of its card not made yet, and its card has not waited
     /// one make of its own for it (ADR-199).
     fn owes(&self, band: &Band) -> bool {
-        if !self.owing || band.rows == 0 || band.cols == 0 || whole_rows(band) {
+        if self.crops || !self.owing || band.rows == 0 || band.cols == 0 || whole_rows(band) {
             return false;
         }
         !self.had(band.card, cut_of(band)) && self.overdue(band).is_none_or(|t| t > self.now)
@@ -675,6 +737,10 @@ impl Precut {
     /// kept, those of cuts no longer to come go. A card not shown yet keeps
     /// its second-row band's.
     fn queue(&mut self, shown: &[Band]) {
+        if self.crops {
+            self.ahead.clear();
+            return;
+        }
         let mut next: Vec<(CardId, Cut)> = Vec::new();
         for band in shown {
             if whole_rows(band) || band.rows == 0 || band.cols == 0 || frame_of(band).is_none() {
@@ -732,6 +798,33 @@ fn crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
         })
 }
 
+/// The source rectangle of `band` in its card's whole picture `png`: its
+/// rows and, where it is narrower than its card, its columns (ADR-245).
+fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
+    let (w, h) = image::png_size(png)?;
+    let card_rows = u64::from(band.card_rows);
+    if card_rows == 0 {
+        return None;
+    }
+    let h = u64::from(h);
+    let w = if band.cols < band.card_cols {
+        let card_cols = u64::from(band.card_cols.max(1));
+        (u64::from(w) * u64::from(band.cols))
+            .div_ceil(card_cols)
+            .max(1)
+    } else {
+        u64::from(w)
+    };
+    let y = u64::from(band.first) * h / card_rows;
+    let height = u64::from(band.rows) * h / card_rows;
+    Some(kitty::Crop {
+        x: 0,
+        y: u32::try_from(y).unwrap_or(u32::MAX),
+        w: u32::try_from(w).unwrap_or(u32::MAX),
+        h: u32::try_from(height).unwrap_or(u32::MAX),
+    })
+}
+
 impl BandSink for Precut {
     fn name(&self) -> &'static str {
         "precut"
@@ -778,7 +871,9 @@ impl BandSink for Precut {
             } else {
                 SETTLED
             };
-            if let Some((_, rows)) = art.size(card).filter(|(_, rows)| *rows >= 2) {
+            if !self.crops
+                && let Some((_, rows)) = art.size(card).filter(|(_, rows)| *rows >= 2)
+            {
                 // The newest card first.
                 if self.unshown.len() >= MOST_UNSHOWN {
                     let old = self.unshown.remove(0);
@@ -794,7 +889,7 @@ impl BandSink for Precut {
     /// A band owed first, then the next picture ahead; none ahead past
     /// [`MOST_BYTES`] held, and none at all without a thread to make them.
     fn making(&self) -> Option<bool> {
-        if !self.owing {
+        if !self.owing || self.crops {
             return None;
         }
         if self.first_owed().is_some() {
@@ -809,7 +904,7 @@ impl BandSink for Precut {
     }
 
     fn ahead(&mut self, art: &mut dyn Art, _ground: Colour) -> Option<(u64, Work)> {
-        if !self.owing {
+        if !self.owing || self.crops {
             return None;
         }
         let (card, cut) = match self.first_owed() {
@@ -968,7 +1063,7 @@ impl BandSink for Precut {
         let shown: Vec<(CardId, Cut)> = self
             .placed
             .iter()
-            .map(|p| (p.band.card, cut_of(&p.band)))
+            .map(|p| (p.band.card, kept_cut(self.crops, &p.band)))
             .collect();
         self.cuts.retain(|card, cuts| {
             cuts.retain(|(cut, _)| shown.contains(&(*card, *cut)));
