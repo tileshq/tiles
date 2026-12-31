@@ -1016,26 +1016,42 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     // a multiplexer or SSH rewrote. Rex comes before them all, since a stray
     // GHOSTTY_RESOURCES_DIR or KITTY_WINDOW_ID must not name it, and only by
     // these two: a tmux or herdr inside Rex inherits its REX_* variables.
+    // Then a TERM_PROGRAM the terminal sets itself, before the variables
+    // another terminal left in the shell it was started from: VS Code
+    // opened from iTerm2 keeps ITERM_SESSION_ID, and iTerm2 opened from
+    // Ghostty keeps GHOSTTY_RESOURCES_DIR. kitty sets no TERM_PROGRAM and
+    // keeps the one it was started with, so its own variable comes first.
+    let ghostty = (Terminal::Ghostty, "TERM_PROGRAM=ghostty");
+    let warp = (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*");
+    let iterm2 = (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app");
+    let wezterm = (Terminal::Wezterm, "TERM_PROGRAM=WezTerm");
     let found = if program == "rex" || term == "xterm-rex" {
         (Terminal::Rex, "TERM_PROGRAM=rex or TERM=xterm-rex")
     } else if has("KITTY_WINDOW_ID") || program == "kitty" || term == "xterm-kitty" {
         (Terminal::Kitty, "KITTY_WINDOW_ID or TERM")
-    } else if program == "ghostty" || term.contains("ghostty") || has("GHOSTTY_RESOURCES_DIR") {
-        (Terminal::Ghostty, "TERM_PROGRAM=ghostty")
-    } else if program == "warpterminal"
-        || has("WARP_SESSION_ID")
-        || has("WARP_TERMINAL_SESSION_UUID")
-        || has("WARP_IS_LOCAL_SHELL_SESSION")
-    {
-        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*")
-    } else if program == "iterm.app" || has("ITERM_SESSION_ID") {
-        (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app")
-    } else if program == "wezterm" || has("WEZTERM_PANE") {
-        (Terminal::Wezterm, "TERM_PROGRAM=WezTerm")
+    } else if program == "ghostty" || term.contains("ghostty") {
+        ghostty
+    } else if program == "warpterminal" {
+        warp
+    } else if program == "iterm.app" {
+        iterm2
+    } else if program == "wezterm" {
+        wezterm
     } else if program == "vscode" {
         (Terminal::Vscode, "TERM_PROGRAM=vscode")
     } else if program == "apple_terminal" {
         (Terminal::AppleTerminal, "TERM_PROGRAM=Apple_Terminal")
+    } else if has("GHOSTTY_RESOURCES_DIR") {
+        ghostty
+    } else if has("WARP_SESSION_ID")
+        || has("WARP_TERMINAL_SESSION_UUID")
+        || has("WARP_IS_LOCAL_SHELL_SESSION")
+    {
+        warp
+    } else if has("ITERM_SESSION_ID") {
+        iterm2
+    } else if has("WEZTERM_PANE") {
+        wezterm
     } else if has("WT_SESSION") {
         (Terminal::WindowsTerminal, "WT_SESSION")
     } else if has("ALACRITTY_WINDOW_ID") || term == "alacritty" {
@@ -2011,6 +2027,62 @@ mod tests {
     }
 
     #[test]
+    fn a_terminals_own_term_program_wins_over_a_stray_variable_of_another() {
+        // A terminal started from another one's shell keeps that shell's
+        // variables beside the TERM_PROGRAM it sets itself.
+        let own = [
+            ("ghostty", Terminal::Ghostty),
+            ("WarpTerminal", Terminal::Warp),
+            ("iTerm.app", Terminal::Iterm2),
+            ("WezTerm", Terminal::Wezterm),
+            ("vscode", Terminal::Vscode),
+            ("Apple_Terminal", Terminal::AppleTerminal),
+        ];
+        let strays = [
+            ("GHOSTTY_RESOURCES_DIR", "/g"),
+            ("WARP_SESSION_ID", "w"),
+            ("ITERM_SESSION_ID", "w0t0p0:ABC"),
+            ("WEZTERM_PANE", "0"),
+        ];
+        let mut wrong = Vec::new();
+        for (program, named) in own {
+            for stray in strays {
+                let got = terminal(&[("TERM_PROGRAM", program), stray]);
+                if got != named {
+                    wrong.push(format!(
+                        "TERM_PROGRAM={program}, {}: {}",
+                        stray.0,
+                        got.name()
+                    ));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "named by a stray variable:\n{}",
+            wrong.join("\n")
+        );
+        // Under tmux, whose TERM_PROGRAM names no terminal, each variable
+        // still names its own.
+        let theirs = [
+            Terminal::Ghostty,
+            Terminal::Warp,
+            Terminal::Iterm2,
+            Terminal::Wezterm,
+        ];
+        for (stray, named) in strays.into_iter().zip(theirs) {
+            assert_eq!(terminal(&[("TERM_PROGRAM", "tmux"), stray]), named);
+        }
+        // kitty sets no TERM_PROGRAM and keeps the one it was started with.
+        let kitty_from_iterm2 = [
+            ("TERM_PROGRAM", "iTerm.app"),
+            ("ITERM_SESSION_ID", "w0t0p0:ABC"),
+            ("KITTY_WINDOW_ID", "1"),
+        ];
+        assert_eq!(terminal(&kitty_from_iterm2), Terminal::Kitty);
+    }
+
+    #[test]
     fn tmux_inside_rex_stays_on_text() {
         // tmux rewrites TERM_PROGRAM and TERM and inherits REX_*.
         let rewritten = [
@@ -2113,9 +2185,15 @@ mod tests {
     #[test]
     fn each_plain_terminal_is_named_before_it_is_asked() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let named: [(&[(&str, &str)], &str); 11] = [
+        let named: [(&[(&str, &str)], &str); 12] = [
             (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
             (&[apple], "Terminal.app"),
+            // Terminal.app opened from Warp keeps WARP_*, and its own
+            // TERM_PROGRAM names it.
+            (
+                &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
+                "Terminal.app",
+            ),
             (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
             (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux"),
             (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
@@ -2153,13 +2231,12 @@ mod tests {
     #[test]
     fn a_terminal_not_named_plain_is_asked_everything() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let asked: [&[(&str, &str)]; 16] = [
+        let asked: [&[(&str, &str)]; 15] = [
             &[],
             &[("TERM", "xterm-256color")],
             &[("TERM", "dumb")],
             &[apple, ("KITTY_WINDOW_ID", "1")],
             &[apple, ("TERM", "xterm-256color"), ("KITTY_WINDOW_ID", "1")],
-            &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
             &[apple, ("TILES_TERMINAL", "no-such")],
             &[("TERM", "linux"), ("TILES_TERMINAL", "unknown")],
             &[apple, ("TERM", "xterm-kitty")],
