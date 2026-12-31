@@ -1,0 +1,16 @@
+job LOOP-BASE sha 898c44dd46f246aab259aa8c45341430562803d4 host arm64 translated=0 start 2026-12-31T02:51:48Z
+checked out 898c44dd46f246aab259aa8c45341430562803d4
+rustc: host: aarch64-apple-darwin
+build rc=0
+exe tiles_cli-74a7b62d2e4f79ac Mach-O 64-bit executable arm64
+runs 200 pass 199 fail 1
+panic lines: 1
+   1 crates/tiles-cli/src/motion.rs:302:60:
+thread 'motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed' (38833) panicked at crates/tiles-cli/src/motion.rs:302:60:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+end 2026-12-31T02:54:47Z
+
+P7 line removal on the push copy:
+no lines removed
+P7 hits remaining: 0
