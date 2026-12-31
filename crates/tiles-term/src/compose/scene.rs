@@ -2309,9 +2309,10 @@ impl Scene {
             .find(|e| {
                 // A card ahead is on screen once: there is no other copy.
                 let ahead = self.ahead.as_ref().is_some_and(|a| a.card == e.card);
-                // A card made ahead has no row of the agent's to match: it
-                // is on screen once while its tool's return is in `dues`.
-                let due = top.is_none() && self.dues.iter().any(|(c, _, _)| *c == e.card);
+                // So is a due card, which had no entrance before it was due,
+                // wherever its place is made ahead: its rows made ahead are
+                // no row of the agent's to match.
+                let due = self.dues.iter().any(|(c, _, _)| *c == e.card);
                 e.card == card.id && (ahead || due || top == Some(e.top))
             })
             .and_then(|e| step_at(e.clock, now, e.times()))
