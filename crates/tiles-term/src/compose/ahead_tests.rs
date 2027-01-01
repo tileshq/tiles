@@ -286,6 +286,150 @@ fn claude_code_s_blank_rows_under_its_box_are_room() {
     assert!(rows[14..].iter().all(String::is_empty), "{rows:#?}");
 }
 
+/// The place made for a card of `rows` on `grid`, `near` as given, as
+/// text.
+fn made_near(grid: &Grid, rows: u16, near: Near<'_>) -> Vec<String> {
+    let made = make(
+        grid,
+        &look(grid, grid.cols, rows),
+        grid.cols,
+        &due(rows),
+        near,
+    )
+    .expect("made")
+    .expect("a place");
+    text(&made.grid, made.grid.cols)
+}
+
+/// `OpenCode`'s screen full once its turn ended: its line under the reply
+/// timed, its hints under the box, its padding row at the screen's foot.
+fn opencode_full_ended() -> Grid {
+    let lines = [
+        "  ┃",
+        "  ┃  earlier question",
+        "  ┃",
+        "",
+        "     Earlier answer, its first line.",
+        "     Earlier answer, its last line.",
+        "",
+        "  ┃",
+        "  ┃  chart it",
+        "  ┃",
+        "",
+        "     Here is the chart.",
+        "",
+        "     ▣  Build · scripted · 2.1s",
+        "",
+        "  ┃",
+        "  ┃  Build · scripted loop",
+        "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+        "                              tab agents  ctrl+p commands",
+        "",
+    ];
+    screen(60, &lines, 16)
+}
+
+/// A card that lands on `OpenCode`'s full screen once its turn ended, under
+/// its last line or under the line it stood under (F, 1 Jan 2027, on a
+/// Mac: the box and the status line went down a row for about 1.4 s):
+/// the padding row is no room, the conversation moves up by all the card
+/// needs, and the box, its hints and the padding row stay on their rows.
+#[test]
+fn opencode_s_padding_row_on_a_full_screen_is_no_room_once_its_turn_ended() {
+    let grid = opencode_full_ended();
+    let was = text(&grid, 60);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    let anchor = end_of(&grid, 60).expect("the conversation's end");
+    for anchor in [None, Some(&anchor)] {
+        let rows = made_near(
+            &grid,
+            4,
+            Near {
+                lay: Some(lay),
+                anchor,
+                ..Near::default()
+            },
+        );
+        // Five rows needed, none blank under the place save the one kept
+        // over the box: five lines go off the top.
+        assert_eq!(rows[8], was[13], "{anchor:?} {rows:#?}");
+        assert_eq!(rows[9], "", "{anchor:?} {rows:#?}");
+        for n in 1..=4 {
+            assert_eq!(
+                rows[9 + usize::from(n)],
+                token(n, 4, 5),
+                "{anchor:?} {rows:#?}"
+            );
+        }
+        assert_eq!(rows[14..], was[14..], "{anchor:?} {rows:#?}");
+    }
+}
+
+/// Claude Code's screen full: the conversation down to its box, its hint
+/// under the box, and at the screen's foot the blank row it keeps under
+/// all it writes, each of its frames ending with a line break (as its
+/// recorded bytes have it). `more` lines end the conversation.
+fn claude_full(more: &[&str]) -> Grid {
+    let rule = "────────────────────────────────────────";
+    let mut lines = vec![
+        "❯ earlier question",
+        "",
+        "● Earlier answer, its first line.",
+        "  Earlier answer, its last line.",
+        "",
+        "❯ chart it",
+        "",
+        "● Here is the chart.",
+    ];
+    lines.extend_from_slice(more);
+    lines.extend(["", rule, "❯", rule, "  ? for shortcuts", ""]);
+    let cursor = u16::try_from(lines.len() - 4).unwrap();
+    screen(40, &lines, cursor)
+}
+
+/// Claude Code's blank last row on a full screen is its own, not room: a
+/// card landing there moves the conversation up by all it needs, and the
+/// box, the hint and that row stay on their rows (F, 1 Jan 2027).
+#[test]
+fn claude_code_s_blank_last_row_on_a_full_screen_is_no_room_for_a_card() {
+    let grid = claude_full(&[]);
+    let was = text(&grid, 40);
+    let lay = Lay {
+        col: 2,
+        over: 2,
+        under: 0,
+    };
+    let rows = made(&grid, 4, Some(lay));
+    // Six rows needed, none blank under the place save the one kept over
+    // the box: six lines go off the top.
+    assert_eq!(rows[..2], was[6..8], "{rows:#?}");
+    assert_eq!(rows[2..4], ["", ""], "{rows:#?}");
+    for n in 1..=4 {
+        assert_eq!(rows[3 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[8..], was[8..], "{rows:#?}");
+}
+
+/// The same with the block part typed: its rows to come take no row under
+/// Claude Code's hint either.
+#[test]
+fn claude_code_s_blank_last_row_is_no_room_for_a_block_part_typed() {
+    let tokens: Vec<String> = (1..=2).map(|n| token(n, 4, 2)).collect();
+    let mut more = vec!["", "  tiles"];
+    more.extend(tokens.iter().map(String::as_str));
+    let grid = claude_full(&more);
+    let was = text(&grid, 40);
+    let rows = made(&grid, 4, None);
+    for n in 1..=4 {
+        assert_eq!(rows[7 + usize::from(n)], token(n, 4, 2), "{rows:#?}");
+    }
+    assert_eq!(rows[12..], was[12..], "{rows:#?}");
+}
+
 /// `OpenCode` asks the person to allow a tool on its box's rows, as
 /// recorded (2.6.6): the ask's side runs down to the screen's last rows
 /// with no foot under it. The card's place is made under the tool's block
