@@ -326,8 +326,15 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
 /// its grid says is `said`.
-pub(super) fn working(said: &[Says]) -> bool {
+fn working(said: &[Says]) -> bool {
     said.iter().any(|s| s.working)
+}
+
+/// Whether the agent's turn goes on, as its `grid` shows: it shows it is
+/// working (`said`, [`working`]), or `OpenCode` asks the person to allow a
+/// tool on the rows of its box, whose first row is `top`.
+pub(super) fn goes_on(grid: &Grid, edge: u16, top: Option<u16>, said: &[Says]) -> bool {
+    working(said) || opencode_ask(grid, usize::from(edge)).is_some_and(|ask| top == Some(ask))
 }
 
 /// What a row says that a place made ahead turns on, left of the edge.
@@ -889,9 +896,7 @@ fn untyped(
             room_from,
         });
     }
-    // While `OpenCode` asks the person to allow a tool, its turn goes on.
-    let asks = opencode_ask(grid, usize::from(edge)) == Some(top);
-    let ended = (!working(said) && !asks).then(|| anchor_of(grid, end, edge));
+    let ended = (!goes_on(grid, edge, Some(top), said)).then(|| anchor_of(grid, end, edge));
     let text = row_text(grid, end, edge);
     let line = text.trim();
     let indent = u16::try_from(text.chars().take_while(|c| *c == ' ').count()).unwrap_or(0);

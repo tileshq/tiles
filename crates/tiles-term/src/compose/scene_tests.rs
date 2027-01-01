@@ -11183,6 +11183,66 @@ fn a_card_stays_due_through_a_long_think_before_its_first_token() {
     }
 }
 
+/// `OpenCode` asks the person to allow a tool after the chart tool returned,
+/// as recorded (2.6.6): its ask on its box's rows, no sign of work, for
+/// three seconds. The turn goes on through it, so the card stays due and
+/// expected, and shows at its block's first row once the person allows it.
+#[test]
+fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
+    const CARD: u32 = 0x00a1_b2c3;
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    lab.scene.expect(CARD);
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    // The ask takes the box's rows and the blank row over them.
+    let mut asking = turn_screen(&talk, false, 0);
+    asking.truncate(asking.len() - 6);
+    asking.extend(
+        [
+            "  ┃",
+            "  ┃  △ Permission required",
+            "  ┃  $ echo hello",
+            "  ┃",
+            "  ┃   Allow once   Always allow   Reject",
+            "  ┃",
+        ]
+        .map(String::from),
+    );
+    let asked = lab.now;
+    while lab.now < asked + Duration::from_secs(3) {
+        lab.step(&asking);
+        let at = (lab.now - asked).as_millis();
+        assert!(
+            lab.scene.dues.iter().any(|d| d.0 == CARD),
+            "not due at {at} ms into the ask"
+        );
+        assert!(
+            lab.scene.expected.contains(&CARD),
+            "not expected at {at} ms into the ask"
+        );
+    }
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+    frame(&mut lab, &talk, true);
+    talk.push("  [tile:a1b2c3 01/04]".into());
+    let first = frame(&mut lab, &talk, true);
+    assert!(
+        first.bands.iter().any(|b| b.0 == CARD),
+        "no card at its block's first row: {:#?}",
+        first.text
+    );
+}
+
 /// The person scrolls the view up while the model thinks, so the line that
 /// shows the agent working is off the view: the card stays due, as the
 /// turn may be going on, and shows at its block's first row once the view

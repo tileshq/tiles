@@ -1609,6 +1609,7 @@ impl Scene {
         let look = read.look();
         self.learn(grid, &look);
         let held = wheeled || grid.up > 0 || said.iter().any(|s| s.scrolled);
+        let goes_on = made_ahead::goes_on(grid, edge, made_ahead::box_row(grid, edge), &said);
         // The grids made in turn, the last made so far; and its rows.
         let mut chain: Vec<MadeRead> = Vec::new();
         let mut made_look = None;
@@ -1629,7 +1630,7 @@ impl Scene {
                 .blocks
                 .iter()
                 .any(|b| b.card.is_some_and(|c| c.id == due.card));
-            match self.off_with_its_rows(i, on, held, &said, now) {
+            match self.off_with_its_rows(i, on, held, goes_on, now) {
                 Some(true) => {
                     i += 1;
                     continue;
@@ -1858,7 +1859,8 @@ impl Scene {
     /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
     /// it is due no more, taken out, `Some(false)`. In reading order a card
     /// none of whose rows has been on the screen yet waits, `Some(true)`,
-    /// until the agent's screen has shown it not working (`said`) for
+    /// until the agent's screen has shown its turn not going on (`goes_on`:
+    /// neither working nor asking the person to allow a tool) for
     /// [`TURN_IDLE`], the view neither `held` nor just wheeled, when it is
     /// due no more, taken out of the cards due and the cards expected
     /// (ADR-246).
@@ -1867,7 +1869,7 @@ impl Scene {
         i: usize,
         on: bool,
         held: bool,
-        said: &[Says],
+        goes_on: bool,
         now: Duration,
     ) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
@@ -1878,14 +1880,14 @@ impl Scene {
         self.dues[i].2 = typed;
         // In reading order no place is made before a row of the block has
         // been on the agent's screen, and the card is due no more once the
-        // agent has shown no sign of working for TURN_IDLE with the view not
-        // held off the conversation's end (ADR-246).
+        // agent has shown no sign of working or asking for TURN_IDLE with the
+        // view not held off the conversation's end (ADR-246).
         if self.read_first
             && let Typed::Not(idle) = typed
         {
             // A held view treats the card as while the agent works, since
             // the line that shows it working may be off the view.
-            if made_ahead::working(said) || held || follows(self.wheel, now) {
+            if goes_on || held || follows(self.wheel, now) {
                 self.dues[i].2 = Typed::Not(None);
                 return Some(true);
             }
