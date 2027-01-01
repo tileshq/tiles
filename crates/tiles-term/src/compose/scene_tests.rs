@@ -10859,6 +10859,33 @@ fn a_hold_begun_on_the_old_screen_after_a_resize_lays_the_box_out_from_the_redra
     s.as_drawn(from, "16 to 17, a block begun on the old screen");
 }
 
+/// The same on a conversation that fills the agent's screen over a blank
+/// row, its box pinned to the foot of its alternate screen: the block begun
+/// 31 ms after the resize takes that blank row. The hold stands on the last
+/// look's screen, as a hold begun with no resize does: the conversation on
+/// the rows it had, not the agent's screen with the block taken out, a blank
+/// row opened over it and every line a row lower.
+#[test]
+fn a_hold_begun_on_the_alternate_screen_after_a_resize_stands_on_the_last_look() {
+    let said: Vec<String> = (1..=12).map(|i| format!("  line {i}")).collect();
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    let mut s = Redrawn::with(16, &said, When::ByDefault);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.resize(17);
+    let last = s.shots.last().unwrap().text.clone();
+    assert_eq!(last[0], "  line 4", "the last look's top row");
+    s.type_on(31, 2);
+    let held = s.shots.last().unwrap();
+    assert_eq!(
+        held.drawn[9..11],
+        ["  [t", ""],
+        "the block takes the blank row"
+    );
+    assert!(held.held, "the block's first row is held");
+    assert_eq!(held.text[..12], last[..12], "{:#?}", held.text);
+}
+
 /// The same with the block begun 450 ms after the resize, still within
 /// [`REDRAW`] of the first look at the new size, and a character more typed
 /// on the old screen before the agent draws for 17 rows.

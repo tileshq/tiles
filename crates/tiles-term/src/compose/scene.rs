@@ -3787,11 +3787,13 @@ impl Scene {
                 g.typed
             };
             let sized = self.redraw.is_some_and(|r| now < r);
-            if sized {
-                // Begun while the agent may still be drawing for a new size:
-                // the last look's screen may be the old one, cut and grown
-                // back blank where the agent has since written its box. The
-                // hold stands on the agent's screen as it is now.
+            if sized && !grid.alternate {
+                // Begun while the agent may still be drawing for a new size,
+                // on the main screen: the last look's screen may be the old
+                // one, cut and grown back blank where the agent has since
+                // written its box. The hold stands on the agent's screen as
+                // it is now. The alternate screen keeps the last look's
+                // screen, as before.
                 self.before = None;
                 self.keys = None;
             }
