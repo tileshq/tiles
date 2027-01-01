@@ -2,10 +2,12 @@
 //! bubble, the ring round the mark under the pointer and its tooltip, over
 //! the card's own cells, on the composed screen.
 //!
-//! Tiles only reads the pointer. Every report reaches whoever asked for
-//! it, byte for byte as before ([`crate::wrap::compose::input`]); where the
-//! agent asked for none on its main screen, Tiles' own mouse, which it
-//! takes for its wheel scroll, adds motion and focus reports
+//! Tiles reads the pointer. Every report reaches whoever asked for it,
+//! byte for byte as before ([`crate::wrap::compose::input`]), but a left
+//! press on a card's Copy or Download button, kept with its drag and
+//! release (ADR-247); where the agent asked for none on its main screen,
+//! Tiles' own mouse, which it takes for its wheel scroll, adds motion and
+//! focus reports
 //! ([`tiles_term::compose::mirror::Ledger::hover`]). Any key, paste, wheel,
 //! press or focus change takes the bubble away, and so does any frame that
 //! no longer shows the card as the bubble was drawn for
@@ -13,8 +15,9 @@
 //!
 //! Only cards whose rows the model typed answer: a card drawn from Omni or
 //! a warehouse keeps its rows in the chart server's memory (ADR-027) and
-//! stays still. `TILES_HOVER=off`, or `tiles hover off` for good, turns it
-//! off ([`off_because`]).
+//! stays still; the Copy and Download buttons show on any card whose id
+//! Tiles knows (ADR-247). `TILES_HOVER=off`, or `tiles hover off` for good,
+//! turns both off ([`off_because`]).
 //!
 //! [`Hover`] runs on the composed screen's loop; the laying out and the
 //! drawing happen on a thread of their own ([`Worker`]), which takes only

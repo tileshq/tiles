@@ -1,10 +1,11 @@
 //! What the person types, on its way to the agent.
 //!
-//! Every byte goes on untouched but two kinds. A mouse report's row is
+//! Every byte goes on untouched but three kinds. A mouse report's row is
 //! mapped while a held block has the rows on screen out of the agent's
-//! order. And a report the agent never asked for is taken out: Tiles turns
+//! order. A report the agent never asked for is taken out: Tiles turns
 //! the mouse on for itself while the agent is on its main screen, to hear
-//! the wheel.
+//! the wheel. And a whole left press with no modifier on a card's button is
+//! kept, with its drag and release ([`Input::buttons`], ADR-247).
 
 use std::time::Duration;
 
