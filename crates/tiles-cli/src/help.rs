@@ -206,8 +206,9 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     an image app; elsewhere use tiles save. With no id it copies the most \
                     recent card. In a coding tool, ask it to copy the chart and it runs \
                     this for you, except for a card drawn from Omni, warehouse or file \
-                    rows, which you copy in your own terminal. The Copy button of the \
-                    tiles open window does the same."
+                    rows, which you copy in your own terminal. The Copy button on a card \
+                    in the chat, shown while the pointer is over it, and the one in the \
+                    tiles open window do the same."
                 .into(),
             usage: one("tiles copy [<card id>]"),
             options: vec![opt(
@@ -223,8 +224,9 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     already there, and prints its path. With no id it saves the most \
                     recent card. In a coding tool, ask it to save the chart and it runs \
                     this for you, except for a card drawn from Omni, warehouse or file \
-                    rows, which you save in your own terminal. On macOS the Download \
-                    button of the tiles open window does the same."
+                    rows, which you save in your own terminal. The Download button on a \
+                    card in the chat, shown while the pointer is over it, does the same, \
+                    and on macOS so does the one in the tiles open window."
                 .into(),
             usage: one("tiles save [<card id>]"),
             options: vec![opt(
@@ -250,12 +252,12 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             options: vec![dry_run()],
         },
         "hover" => Help {
-            summary: "turn off the value shown under the pointer",
+            summary: "turn off the value under the pointer and the card buttons",
             about: "tiles hover off stops cards in the chat showing the value under a \
-                    resting pointer, in every session from then on; tiles hover on shows \
-                    it again. It is on unless turned off. TILES_HOVER=off turns it off for \
-                    one session, and TILES_HOVER=on on. tiles doctor says whether it is on \
-                    here, and why not."
+                    resting pointer, and their Copy and Download buttons, in every session \
+                    from then on; tiles hover on shows them again. It is on unless turned \
+                    off. TILES_HOVER=off turns both off for one session, and TILES_HOVER=on \
+                    on. tiles doctor says whether it is on here, and why not."
                 .into(),
             usage: one(crate::hover::USAGE),
             options: Vec::new(),

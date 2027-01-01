@@ -812,7 +812,7 @@ Cards
   tiles open          show a card again and print its file
   tiles copy          put a card's picture on the clipboard
   tiles save          save a card's picture to Downloads
-  tiles hover off     turn off the value shown under the pointer
+  tiles hover off     turn off the value under the pointer and the card buttons
   tiles cache clear   delete every saved card
 
 Set up by hand
