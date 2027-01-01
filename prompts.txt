@@ -1,0 +1,42 @@
+== prompts_now 00:05:25Z (MR-start)
+dialogs: none
+26 pid 425 layer 25 Control Center: Item-0
+22 pid 425 layer 25 Control Center: BentoBox-0
+20 pid 425 layer 25 Control Center: Clock
+15 pid 197 layer 24 Window Server: Menubar
+29 pid 511 layer 21 Notification Center: Notification Center
+6 pid 423 layer 20 Dock: Dock
+== prompts_now 00:05:32Z (MR-rex-try-start)
+dialogs: none
+26 pid 425 layer 25 Control Center: Item-0
+22 pid 425 layer 25 Control Center: BentoBox-0
+20 pid 425 layer 25 Control Center: Clock
+15 pid 197 layer 24 Window Server: Menubar
+29 pid 511 layer 21 Notification Center: Notification Center
+6 pid 423 layer 20 Dock: Dock
+== prompts_now 00:08:19Z (MR-rex-try-start)
+dialogs: none
+26 pid 425 layer 25 Control Center: Item-0
+22 pid 425 layer 25 Control Center: BentoBox-0
+20 pid 425 layer 25 Control Center: Clock
+15 pid 197 layer 24 Window Server: Menubar
+29 pid 511 layer 21 Notification Center: Notification Center
+6 pid 423 layer 20 Dock: Dock
+== prompts_now 00:11:58Z (MR-rex-try-start)
+dialogs: none
+3 pid 197 layer 2147483630 Window Server: Cursor
+26 pid 425 layer 25 Control Center: Item-0
+22 pid 425 layer 25 Control Center: BentoBox-0
+20 pid 425 layer 25 Control Center: Clock
+15 pid 197 layer 24 Window Server: Menubar
+29 pid 511 layer 21 Notification Center: Notification Center
+6 pid 423 layer 20 Dock: Dock
+== prompts_now 00:14:45Z (MR-rex-main-start)
+dialogs: none
+3 pid 197 layer 2147483630 Window Server: Cursor
+26 pid 425 layer 25 Control Center: Item-0
+22 pid 425 layer 25 Control Center: BentoBox-0
+20 pid 425 layer 25 Control Center: Clock
+15 pid 197 layer 24 Window Server: Menubar
+29 pid 511 layer 21 Notification Center: Notification Center
+6 pid 423 layer 20 Dock: Dock

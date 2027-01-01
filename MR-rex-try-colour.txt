@@ -1,0 +1,6 @@
+cell grid 7.00 x 13.67 px at 18,84 in the stills (f00006.png)
+c1         COLOUR   PASS    f00270.png (+0.969 s after the arrival): 0% of 3990 samples of the room beside the card off the background (255, 255, 255) (0 of them grey; commonest None)
+c1         COLOUR   PASS    f00346.png (+6.088 s after the arrival): 0% of 3990 samples of the room beside the card off the background (255, 255, 255) (0 of them grey; commonest None)
+c2         COLOUR   PASS    f00374.png (+1.015 s after the arrival): 0% of 4165 samples of the room beside the card off the background (255, 255, 255) (0 of them grey; commonest None)
+c2         COLOUR   PASS    f00762.png (+28.391 s after the arrival): 0% of 4165 samples of the room beside the card off the background (255, 255, 255) (0 of them grey; commonest None)
+colour: PASS

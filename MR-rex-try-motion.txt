@@ -1,0 +1,12 @@
+c1         arrival  at 1798762351.255 s (ask at 1798762350.403, window to 1798762357.566)
+c1         ENTRANCE PASS    15 distinct card states in the 600 ms after the first picture, over 451 ms (need 5 over 300-500 ms)
+c1         BLINK    PASS    0 blink spans
+c1         VANISH   PASS    0 vanish-and-return spans
+c1         LINE     PASS    0 of 4 frame steps read with the card and the text next to it out of step
+c2         arrival  at 1798762358.417 s (ask at 1798762357.566, window to 1798762386.990)
+c2         ENTRANCE PASS    15 distinct card states in the 600 ms after the first picture, over 459 ms (need 5 over 300-500 ms)
+c2         BLINK    PASS    0 blink spans
+c2         VANISH   FAIL    1 vanish-and-return spans: +22.317 to +23.426 s 1109 ms (25 rows, room gone)
+c2         LINE     FAIL    8 of 73 frame steps read with the card and the text next to it out of step: +1.502 s the card's foot -5 rows and top -5, the text by it +0; +8.815 s the card's foot -3 rows and top -3, the text by it +0; +12.648 s the card's foot -3 rows and top -3, the text by it +0; +17.298 s the card's foot -3 rows and top -3, the text by it +0; +19.009 s the card's foot +5 rows and top +16, the text by it +0
+times are seconds after each chart's arrival (its first new picture)
+frames 165 (states a sync-honouring terminal shows), charts 2: FAIL

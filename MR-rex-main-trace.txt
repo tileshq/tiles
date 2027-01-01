@@ -1,0 +1,40 @@
+tiles session 18b5e4f771632c58 on the kitty-precut route, 42 rows by 67 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  14282.1 859265 whole: its block is on screen with its card
+  14300.7 picture: owed, the frame's text went first
+  21040.6 picture: owed, the frame's text went first
+  21287.4 picture: owed, the frame's text went first
+  21369.3 223de6 whole: its block is on screen with its card
+  28288.9 picture: owed, the frame's text went first
+  28373.0 picture: owed, the frame's text went first
+  28455.6 picture: owed, the frame's text went first
+  28538.8 picture: owed, the frame's text went first
+  30272.4 picture: owed, the frame's text went first
+  30355.5 picture: owed, the frame's text went first
+  30439.9 picture: owed, the frame's text went first
+  32422.0 picture: owed, the frame's text went first
+  32507.5 picture: owed, the frame's text went first
+  34241.4 picture: owed, the frame's text went first
+  36238.8 picture: owed, the frame's text went first
+  36322.3 picture: owed, the frame's text went first
+  36407.1 picture: owed, the frame's text went first
+  36488.9 picture: owed, the frame's text went first
+  36572.6 picture: owed, the frame's text went first
+  36655.8 picture: owed, the frame's text went first
+  36738.2 picture: owed, the frame's text went first
+  36738.2 picture: owed, the frame's text went first
+  38472.3 picture: owed, the frame's text went first
+  38555.0 picture: owed, the frame's text went first
+  38639.0 picture: owed, the frame's text went first
+  38722.3 picture: owed, the frame's text went first
+  38805.3 picture: owed, the frame's text went first
+  38888.9 picture: owed, the frame's text went first
+  40763.7 picture: owed, the frame's text went first
+  41847.0 picture: owed, the frame's text went first
+  44065.2 picture: owed, the frame's text went first
+  45175.5 picture: owed, the frame's text went first
+compose: dropped APC G (kitty graphics) (1)
+compose: dropped OSC 1337 set (1)
+compose: dropped OSC 66 set (2)
+compose: dropped OSC 99 set (1)

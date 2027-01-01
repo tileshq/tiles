@@ -1,0 +1,163 @@
+00:05:25Z mrow.sh: MR_NO_STRIP='1' (screencapture -l stills only)
+00:05:25Z helpers ready
+00:05:32Z mrow.sh: MR_NO_STRIP='1' (screencapture -l stills only)
+00:05:32Z drive MR-rex-try start
+xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+00:05:32Z Rex quarantine: none
+00:05:42Z Rex pid 5595
+  PID  PPID TTY      COMM
+ 5595     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+00:05:42Z screen 1280x800, visible frame 1280x699 at 0,30
+00:05:43Z fits MR-rex-try: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+0, 30, 510, 698
+00:05:48Z rexready try 1: after Cmd+T the window is ' Rex'
+00:05:58Z still rexready-1 (window 52)
+00:05:58Z rexready try 1: marker '', stty '': not a Rex shell tab (read still rexready-1)
+00:06:04Z rexready try 2: after Cmd+T the window is ' Rex'
+00:06:14Z still rexready-2 (window 52)
+00:06:14Z rexready try 2: marker '', stty '': not a Rex shell tab (read still rexready-2)
+00:06:14Z rexready: no Rex shell tab after 2 tries
+00:06:14Z VOID MR-rex-try: rexready failed
+00:06:15Z stopped pid 5595
+Rex server started by included helper after app install failed; pid 6696
+00:08:19Z mrow.sh: MR_NO_STRIP='1' (screencapture -l stills only)
+00:08:19Z drive MR-rex-try start
+xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+00:08:19Z Rex quarantine: none
+00:08:27Z Rex pid 6990
+  PID  PPID TTY      COMM
+ 6990     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+00:08:27Z screen 1280x800, visible frame 1280x699 at 0,30
+00:08:27Z fits MR-rex-try: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+0, 30, 510, 698
+00:08:32Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+00:08:34Z still rexready-1 (window 64)
+00:08:34Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 67
+00:08:34Z model pid 7119
+00:08:35Z calib at 1798762115.022 waited 1s
+terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+00:08:50Z size 67 42 
+00:08:50Z model check c1 ok
+00:08:50Z burst MR-rex-try: screencapture -l stills of window 64 (about 5 a second: the colour judge runs, frame timing comes from the bytes)
+00:08:50Z mark MR-rex-try chart c1
+00:08:51Z c1 whole wait 1s count 1
+00:08:57Z model check c2 ok
+00:08:57Z mark MR-rex-try chart c2
+00:08:59Z c2 whole wait 2s count 2
+00:09:06Z mark MR-rex-try wheel up5
+00:09:08Z mark MR-rex-try wheel down5
+00:09:10Z mark MR-rex-try wheel up3
+00:09:12Z mark MR-rex-try wheel down3
+00:09:14Z mark MR-rex-try wheel up8
+00:09:16Z mark MR-rex-try wheel down8
+00:09:18Z mark MR-rex-try key pgup
+00:09:19Z mark MR-rex-try key pgup
+00:09:21Z mark MR-rex-try key pgup
+00:09:22Z mark MR-rex-try key pgdn
+00:09:23Z mark MR-rex-try key pgdn
+00:09:24Z mark MR-rex-try key pgdn
+00:09:28Z mark MR-rex-try end all
+00:09:29Z burst MR-rex-try off: 530 stills, 35604 KB
+00:09:32Z status tiles run exit 0
+00:09:32Z killed model 7119
+00:09:35Z stopped pid 6990
+00:09:35Z judge MR-rex-try rows 42 cols 67
+00:09:36Z motion MR-rex-try exit 1: frames 176 (states a sync-honouring terminal shows), charts 2: FAIL
+00:09:51Z colour MR-rex-try exit 2: COLOUR NOT RUN: no cell grid read from the calibration still /Users/lume/b69/out/MR/MR-rex-try-strip/f00000.png
+00:09:52Z motion last: frames 176 (states a sync-honouring terminal shows), charts 2: FAIL
+00:09:52Z colour last: COLOUR NOT RUN: no cell grid read from the calibration still /Users/lume/b69/out/MR/MR-rex-try-strip/f00000.png
+00:09:52Z drive MR-rex-try done
+00:11:58Z mrow.sh: MR_NO_STRIP='1' (screencapture -l stills only)
+00:11:58Z drive MR-rex-try start
+xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+00:11:58Z Rex quarantine: none
+00:12:07Z Rex pid 11422
+  PID  PPID TTY      COMM
+11422     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+00:12:07Z screen 1280x800, visible frame 1280x699 at 0,30
+00:12:07Z fits MR-rex-try: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+0, 30, 510, 698
+00:12:12Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+00:12:13Z still rexready-1 (window 80)
+00:12:13Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 67
+00:12:14Z model pid 11546
+00:12:14Z burst MR-rex-try: screencapture -l stills of window 80 (about 5 a second: the colour judge runs, frame timing comes from the bytes)
+00:12:15Z calib at 1798762334.372 waited 1s
+terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+00:12:30Z size 67 42 
+00:12:30Z model check c1 ok
+00:12:30Z mark MR-rex-try chart c1
+00:12:31Z c1 whole wait 1s count 1
+00:12:37Z model check c2 ok
+00:12:37Z mark MR-rex-try chart c2
+00:12:38Z c2 whole wait 1s count 2
+00:12:44Z mark MR-rex-try wheel up5
+00:12:46Z mark MR-rex-try wheel down5
+00:12:48Z mark MR-rex-try wheel up3
+00:12:50Z mark MR-rex-try wheel down3
+00:12:52Z mark MR-rex-try wheel up8
+00:12:54Z mark MR-rex-try wheel down8
+00:12:57Z mark MR-rex-try key pgup
+00:12:58Z mark MR-rex-try key pgup
+00:12:59Z mark MR-rex-try key pgup
+00:13:00Z mark MR-rex-try key pgdn
+00:13:01Z mark MR-rex-try key pgdn
+00:13:02Z mark MR-rex-try key pgdn
+00:13:06Z mark MR-rex-try end all
+00:13:08Z burst MR-rex-try off: 766 stills, 44404 KB
+00:13:11Z status tiles run exit 0
+00:13:11Z killed model 11546
+00:13:14Z stopped pid 11422
+00:13:14Z judge MR-rex-try rows 42 cols 67
+00:13:15Z motion MR-rex-try exit 1: frames 165 (states a sync-honouring terminal shows), charts 2: FAIL
+00:13:35Z colour MR-rex-try exit 0: colour: PASS
+00:13:36Z motion last: frames 165 (states a sync-honouring terminal shows), charts 2: FAIL
+00:13:36Z colour last: colour: PASS
+00:13:36Z drive MR-rex-try done
+00:14:45Z mrow.sh: MR_NO_STRIP='1' (screencapture -l stills only)
+00:14:45Z drive MR-rex-main start
+xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+00:14:45Z Rex quarantine: none
+00:14:53Z Rex pid 16970
+  PID  PPID TTY      COMM
+16970     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+00:14:53Z screen 1280x800, visible frame 1280x699 at 0,30
+00:14:53Z fits MR-rex-main: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+0, 30, 510, 698
+00:14:59Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+00:15:00Z still rexready-1 (window 94)
+00:15:00Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 67
+00:15:00Z model pid 17109
+00:15:01Z burst MR-rex-main: screencapture -l stills of window 94 (about 5 a second: the colour judge runs, frame timing comes from the bytes)
+00:15:02Z calib at 1798762501.168 waited 1s
+terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+00:15:17Z size 67 42 
+00:15:17Z model check c1 ok
+00:15:17Z mark MR-rex-main chart c1
+00:15:18Z c1 whole wait 1s count 1
+00:15:24Z model check c2 ok
+00:15:24Z mark MR-rex-main chart c2
+00:15:25Z c2 whole wait 1s count 2
+00:15:31Z mark MR-rex-main wheel up5
+00:15:33Z mark MR-rex-main wheel down5
+00:15:35Z mark MR-rex-main wheel up3
+00:15:37Z mark MR-rex-main wheel down3
+00:15:39Z mark MR-rex-main wheel up8
+00:15:41Z mark MR-rex-main wheel down8
+00:15:44Z mark MR-rex-main key pgup
+00:15:45Z mark MR-rex-main key pgup
+00:15:46Z mark MR-rex-main key pgup
+00:15:47Z mark MR-rex-main key pgdn
+00:15:48Z mark MR-rex-main key pgdn
+00:15:49Z mark MR-rex-main key pgdn
+00:15:53Z mark MR-rex-main end all
+00:15:54Z burst MR-rex-main off: 736 stills, 42124 KB
+00:15:57Z status tiles run exit 0
+00:15:57Z killed model 17109
+00:16:00Z stopped pid 16970
+00:16:00Z judge MR-rex-main rows 42 cols 67
+00:16:01Z motion MR-rex-main exit 1: frames 167 (states a sync-honouring terminal shows), charts 2: FAIL
+00:16:19Z colour MR-rex-main exit 0: colour: PASS
+00:16:20Z motion last: frames 167 (states a sync-honouring terminal shows), charts 2: FAIL
+00:16:20Z colour last: colour: PASS
+00:16:20Z drive MR-rex-main done

@@ -1,0 +1,164 @@
+GROK-B69 job MR, VM A
+plain builds, TILES_DESIGN_PACK unset, --release --locked -p tiles-cli
+Grok weekly % at start: 80.6% (launch value; live % not readable on this VM)
+Grok weekly % at end: 80.6% (launch value; live % not readable on this VM)
+Saiem approved this run at 80.6%. Only MR-rex-try and MR-rex-main ran.
+NOT RUN: MR-warp-try, MR-gh-try, MR-it-try, MR-rex-e0 (weekly usage at or over 80%)
+kitty: VOID (never opened; /Applications/kitty.app absent)
+
+Step 0
+  VM A
+  uname -m: arm64
+  sw_vers: macOS 26.6.2 (25G83)
+  sysctl.proc_translated: 0
+  hw.ncpu: 6
+  vm.loadavg at leftover close: { 99.63 38.54 15.19 }
+  /bin/bash: GNU bash, version 3.2.57(1)-release (arm64-apple-darwin25)
+  /usr/bin/python3: Python 3.9.6
+  cargo at build: cargo 1.98.1 (797e8a9bc 2026-08-05)
+  OpenCode: opencode v2.6.7 at /Users/lume/.opencode/bin/opencode
+  Rex: 1.0.2; quarantine xattr none
+  doctor XTVERSION: rex 1.0.1
+  Heads before try build (git ls-remote https://github.com/tileshq/tiles.git refs/heads/main refs/heads/try-combined-20261231):
+    8d6eac3f8c34845a273bcd0c294a7a5d2cb835e2	refs/heads/main
+    da2f2d25cc50d0ec7fd5d0013065b15d1c106bf1	refs/heads/try-combined-20261231
+  try-combined head matched the pin; try was built.
+  Heads after the rows (same ls-remote):
+    8d6eac3f8c34845a273bcd0c294a7a5d2cb835e2	refs/heads/main
+    fdf0d30f439408dcb77c8a5be0cbb7776c32c3c5	refs/heads/try-combined-20261231
+    try-combined moved after the pinned build; counted try row stays at da2f2d25.
+  gh auth status: Logged in to github.com account cursor
+  Leftovers closed by pid from ps -axo pid,ppid,tty,comm:
+    578, 593 (Warp leftovers), 3091 (DeviceHub; SIGTERM ignored, then SIGKILL)
+  B66 Step 0 empty auth-check branch: not created (this batch pushes only scratch/grok-b69-MR; earlier scratch branches are not deleted)
+
+Brief and rig
+  scratch/grok-b69-brief at 6f1c90225084ae3f0019cff144f5536bd951dcfe (full fetch)
+  b69/brief.md sha256 9a8f41f8e413e346fa968318e7424d0bc17e9b1b80e78ac05d08c956309df828
+  b69/sha256.txt sha256 73d45fc95d665a0be685a0f880b3a146317daf4dc03f5a347c03a240fb4b0a9e
+  rig/mcolour.py 817675607242d87f636d3470e90ab18dbe4bcb4da12fbfd07f3b8c5b93289d21
+  rig/motion.py 96cc7e8c611c6456b314a664ed5ec83ac1f76c0a8ea88058ecca9decf877290a
+  rig/mrow.sh 35d5b77d8fe413061b6e0054ade536ea64d722cec9af3a587907d6920e3d881b
+  rig/ofs.py bfddb8b3f7abd1492731c1f7a20b787785d705bd1d597206b1b576d3ea638745
+  rig/slowstart.sh 33ea7a2605ca6223e52abe8191d1b8635ed7737ce171b8d1bc5d41f9ecfab2a1
+  B66 brief a06e8579cf8618ce3f3c14f5c54d7b41f27e48d9 sha256 89f77c1a844f33af28bb8335c9ffc61a5ff11bad0a489d3e2f40d4617971dded
+  B66 rig hashes matched the B66 table (b51.sh, guard.sh, intents, jobs.txt, macleg.sh, mcplife-loop.sh, model.py, rc1.sh, slowmodel.py)
+  all hashes matched; batch continued
+
+Builds
+  try rev-parse da2f2d25cc50d0ec7fd5d0013065b15d1c106bf1
+  try wall 46.011 s, exit 0, tiles 0.0.0
+  try sha256 a1777dd6ef899e02269aede4254082da6df43d2b37c0dfbcd948ae7c55055714
+  try file: Mach-O 64-bit executable arm64
+  main rev-parse 8d6eac3f8c34845a273bcd0c294a7a5d2cb835e2
+  main wall 28.003 s, exit 0, tiles 0.0.0
+  main sha256 fec83cbced45d6d02e9249455c02a994da23561e7fc793fdd28c0f1958906f3c
+  main file: Mach-O 64-bit executable arm64
+
+Windows and prompts
+  Rex window both counted rows: 510x698 at 0,30, inside visible frame 1280x699 at 0,30
+  size.txt both rows: 67 cols, 42 rows
+  prompts_now: dialogs none at MR-start, MR-rex-try-start (three times), MR-rex-main-start
+  no password prompt, no sign-in, no Gatekeeper click
+  MR_NO_STRIP=1; stills screencapture -l of the test window only
+
+VOID / uncounted (kept on the VM, not the counted verdict)
+  try1 MR-rex-try: VOID rexready failed (Rex server socket absent). Rex pid 5595 stopped. Rex server then started, pid 6696.
+  uncounted MR-rex-try: burst started after calib, colour judge COLOUR NOT RUN (no cell grid). Not counted. Counted try rerun with burst_on before the row script, as the brief's step 1.
+
+MR-rex-try  FAIL
+  bin try da2f2d25, Rex pid 11422, window 80, model pid 11546, scripted pace 0.05
+  doctor: terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+  calib 1798762334.372; tiles run exit 0
+  stills 766; burst 00:12:14Z to 00:13:08Z
+  c1 whole wait 1s; c2 whole wait 1s
+  trace:
+    tiles session 18db92d09d4fdf18 on the kitty-precut route, 42 rows by 67 columns
+    compose: drawn by the precut sink
+    compose: entrance 10 frames, 50.0 ms apart (20 fps)
+      14608.6 769aa3 whole: its block is on screen with its card
+      21770.5 cb953f whole: its block is on screen with its card
+  motion.py:
+    c1 ENTRANCE PASS  15 distinct card states in the 600 ms after the first picture, over 451 ms (need 5 over 300-500 ms)
+    c1 BLINK PASS     0 blink spans
+    c1 VANISH PASS    0 vanish-and-return spans
+    c1 LINE PASS      0 of 4 frame steps read with the card and the text next to it out of step
+    c2 ENTRANCE PASS  15 distinct card states in the 600 ms after the first picture, over 459 ms (need 5 over 300-500 ms)
+    c2 BLINK PASS     0 blink spans
+    c2 VANISH FAIL    1 vanish-and-return spans: +22.317 to +23.426 s 1109 ms (25 rows, room gone)
+    c2 LINE FAIL      8 of 73 frame steps read with the card and the text next to it out of step: +1.502 s the card's foot -5 rows and top -5, the text by it +0; +8.815 s the card's foot -3 rows and top -3, the text by it +0; +12.648 s the card's foot -3 rows and top -3, the text by it +0; +17.298 s the card's foot -3 rows and top -3, the text by it +0; +19.009 s the card's foot +5 rows and top +16, the text by it +0
+    frames 165 (states a sync-honouring terminal shows), charts 2: FAIL
+  colour: PASS (0% of room samples off background on all four judged stills)
+  key stills:
+    f00006.jpg calib: two full block rows, white field
+    f00270.jpg / f00270.png c1 +1 s: weekly bar card whole, white room beside it
+    f00374.jpg c2 +1 s: churn bar card whole
+    f00676.jpg c2 vanish start (+22.317 s, during Page Down): weekly card on screen, churn card not in view
+    f00692.jpg c2 vanish end (+23.426 s): churn card back, foot cut by the input area, Jump to latest
+    f00765.jpg end: churn card whole again
+  row verdict FAIL (c2 VANISH and LINE)
+
+MR-rex-main  FAIL
+  bin main 8d6eac3f, Rex pid 16970, window 94, model pid 17109, scripted pace 0.05
+  doctor: terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)
+  calib 1798762501.168; tiles run exit 0
+  stills 736; burst 00:15:01Z to 00:15:54Z
+  c1 whole wait 1s; c2 whole wait 1s
+  trace:
+    tiles session 18b5e4f771632c58 on the kitty-precut route, 42 rows by 67 columns
+    compose: drawn by the precut sink
+    compose: entrance 10 frames, 50.0 ms apart (20 fps)
+      14282.1 859265 whole: its block is on screen with its card
+      21369.3 223de6 whole: its block is on screen with its card
+    picture: owed, the frame's text went first  (many lines during scroll)
+  motion.py:
+    c1 ENTRANCE FAIL  1 distinct card states in the 600 ms after the first picture, over 0 ms (need 5 over 300-500 ms)
+    c1 BLINK PASS     0 blink spans
+    c1 VANISH PASS    0 vanish-and-return spans
+    c1 LINE FAIL      1 of 26 frame steps read with the card and the text next to it out of step: +0.119 s the card's foot +0 rows and top +0, the text by it -6
+    c2 ENTRANCE FAIL  1 distinct card states in the 600 ms after the first picture, over 0 ms (need 5 over 300-500 ms)
+    c2 BLINK FAIL     22 blink spans: +6.894 to +6.904 s 10 ms (26 rows, room kept); +6.978 to +6.988 s 9 ms (25 rows, room kept); +7.061 to +7.071 s 10 ms (22 rows, room kept); +7.144 to +7.154 s 10 ms (19 rows, room kept); +8.878 to +8.887 s 10 ms (16 rows, room kept); +8.961 to +8.971 s 10 ms (19 rows, room kept)
+    c2 VANISH FAIL    2 vanish-and-return spans: +19.369 to +19.378 s 10 ms (26 rows, room gone); +22.670 to +23.791 s 1121 ms (25 rows, room gone)
+    c2 LINE FAIL      6 of 45 frame steps read with the card and the text next to it out of step: +0.002 s the card's foot +2 rows and top +2, the text by it +0; +1.813 s the card's foot -5 rows and top -5, the text by it +0; +9.212 s the card's foot -3 rows and top -3, the text by it +0; +13.013 s the card's foot -3 rows and top -3, the text by it +0; +17.663 s the card's foot -3 rows and top -3, the text by it +0
+    frames 167 (states a sync-honouring terminal shows), charts 2: FAIL
+  colour: PASS (0% of room samples off background on all four judged stills)
+  key stills:
+    f00006.jpg calib: two full block rows, white field
+    f00249.jpg c1 +1 s: weekly bar card whole, shown in one step (entrance FAIL)
+    f00346.jpg c2 +1 s: churn bar card whole, shown in one step (entrance FAIL)
+    f00427.jpg c2 blink window: churn card still drawn
+    f00601.jpg c2 first vanish (+19.369 s, Page Up): churn card partly on screen
+    f00647.jpg c2 second vanish start (+22.670 s, Page Down): weekly card on screen, churn not in view
+    f00663.jpg c2 second vanish end (+23.791 s): churn card back, foot cut, Jump to latest
+    f00735.jpg end: churn card whole again
+  row verdict FAIL (ENTRANCE, BLINK, VANISH, LINE; COLOUR PASS)
+  brief expected main to FAIL ENTRANCE, BLINK and LINE; this Mac run also failed VANISH on c2
+
+ps rows used
+  MR-rex-try counted: 11422 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+  MR-rex-main counted: 16970 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+  Rex server started for the rows: 6696
+
+Real timings
+  try build 46.011 s
+  main build 28.003 s
+  MR-rex-try counted drive 00:11:58Z to 00:13:36Z (98 s)
+  MR-rex-main counted drive 00:14:45Z to 00:16:20Z (95 s)
+  batch start 2026-12-31T23:59:55Z
+
+Model
+  scripted slowmodel.py pace 0.05, home-s
+  model check before each chart printed {"models": [], ...}
+
+90 MB rule
+  counted strips as judge left them were 51M + 49M; tree was 103M.
+  pushed every PNG judge left, times.txt, and every even JPEG plus the key JPEGs named above.
+  odd JPEGs that were not key stills were left off the branch.
+  tree after thinning: 62M.
+
+Guard
+  guard.sh exit 0; guard dropped nothing
+  P7 extra scan: dropped 1 staged file MR-rex-try-strip/f00250.png (P1)
+  binary .rec files kept (NUL bytes; required proof); text hits remaining 0
+  results.txt remained staged
+  gh auth status before push: Logged in to github.com account cursor

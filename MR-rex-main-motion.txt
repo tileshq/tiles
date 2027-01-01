@@ -1,0 +1,12 @@
+c1         arrival  at 1798762517.753 s (ask at 1798762517.180, window to 1798762524.358)
+c1         ENTRANCE FAIL    1 distinct card states in the 600 ms after the first picture, over 0 ms (need 5 over 300-500 ms)
+c1         BLINK    PASS    0 blink spans
+c1         VANISH   PASS    0 vanish-and-return spans
+c1         LINE     FAIL    1 of 26 frame steps read with the card and the text next to it out of step: +0.119 s the card's foot +0 rows and top +0, the text by it -6
+c2         arrival  at 1798762524.837 s (ask at 1798762524.358, window to 1798762553.763)
+c2         ENTRANCE FAIL    1 distinct card states in the 600 ms after the first picture, over 0 ms (need 5 over 300-500 ms)
+c2         BLINK    FAIL    22 blink spans: +6.894 to +6.904 s 10 ms (26 rows, room kept); +6.978 to +6.988 s 9 ms (25 rows, room kept); +7.061 to +7.071 s 10 ms (22 rows, room kept); +7.144 to +7.154 s 10 ms (19 rows, room kept); +8.878 to +8.887 s 10 ms (16 rows, room kept); +8.961 to +8.971 s 10 ms (19 rows, room kept)
+c2         VANISH   FAIL    2 vanish-and-return spans: +19.369 to +19.378 s 10 ms (26 rows, room gone); +22.670 to +23.791 s 1121 ms (25 rows, room gone)
+c2         LINE     FAIL    6 of 45 frame steps read with the card and the text next to it out of step: +0.002 s the card's foot +2 rows and top +2, the text by it +0; +1.813 s the card's foot -5 rows and top -5, the text by it +0; +9.212 s the card's foot -3 rows and top -3, the text by it +0; +13.013 s the card's foot -3 rows and top -3, the text by it +0; +17.663 s the card's foot -3 rows and top -3, the text by it +0
+times are seconds after each chart's arrival (its first new picture)
+frames 167 (states a sync-honouring terminal shows), charts 2: FAIL
