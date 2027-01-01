@@ -1954,11 +1954,8 @@ fn title_note(name: &str) -> String {
 /// Whether `intent` highlights the line of a bar-line chart: its highlight
 /// names the `line` column.
 fn names_line(form: &Form, intent: &Intent) -> bool {
-    form.layout == Layout::BarLine
-        && intent
-            .fields
-            .get("line")
-            .is_some_and(|l| intent.highlight.contains(l))
+    form.line_name(intent)
+        .is_some_and(|l| intent.highlight.iter().any(|h| h == l))
 }
 
 /// Corrects what an intent asks of its form wherever the card it then

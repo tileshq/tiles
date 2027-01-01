@@ -1371,6 +1371,17 @@ mod tests {
         out
     }
 
+    /// The line `intent`'s form sets over its columns, as the selection a
+    /// click on one of its points makes.
+    fn line_of(intent: &Intent, forms: &[tiles_engine::Form]) -> Option<Selection> {
+        let form = forms.iter().find(|f| f.name == intent.form).unwrap();
+        form.line_name(intent).map(|line| Selection {
+            card: 0,
+            column: line.to_string(),
+            value: line.to_string(),
+        })
+    }
+
     /// The most values the sweeps focus on one card: more than any card
     /// with a category per row has, so only a long series is sampled.
     const MOST_FOCUSED: usize = 24;
@@ -1387,7 +1398,8 @@ mod tests {
             .collect()
     }
 
-    /// Draws `call` with and without each of its values focused and holds
+    /// Draws `call` with and without each of its values focused, and its
+    /// line where it has one, and holds
     /// every mark to its hit box, every label to its place, the note to its
     /// text, line breaks and place, and the card to its size. Returns how
     /// many focused cards drew.
@@ -1405,7 +1417,10 @@ mod tests {
             return 0;
         };
         let mut drew = 0;
-        for focus in spread(values(&call[0], forms), &call[0].highlight) {
+        let focuses = spread(values(&call[0], forms), &call[0].highlight)
+            .into_iter()
+            .chain(line_of(&call[0], forms));
+        for focus in focuses {
             let next = State {
                 focus: Some(focus.clone()),
                 ..state.clone()
@@ -1458,12 +1473,14 @@ mod tests {
         let forms = tiles_engine::forms::load(None).unwrap();
         let mut seen = BTreeSet::new();
         for (name, call) in fixtures() {
-            // The call's own highlight; none; and each of two others, the
-            // title's finding good and bad.
+            // The call's own highlight; none; and each of two others, and
+            // the line where the card has one, the title's finding good and
+            // bad.
             let mut calls = vec![call.clone()];
             let mut named = vec![Vec::new()];
             let all = values(&call, &forms);
-            for pick in all.first().into_iter().chain(all.last()) {
+            let line = line_of(&call, &forms);
+            for pick in all.first().into_iter().chain(all.last()).chain(&line) {
                 named.push(vec![pick.value.clone()]);
             }
             for highlight in named {
