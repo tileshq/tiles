@@ -6,7 +6,10 @@
 //! itself, so this holds where Tiles ships no release build, such as Linux,
 //! and runs on every platform. A loopback server (`TILES_RELEASES_HOST`,
 //! read by no optimised build) serves the public release page, whose latest
-//! release is v9.9.9. Never the real cargo or the network.
+//! release is v9.9.9. Never the real cargo or the network, so only in a
+//! build with debug assertions: an optimised `tiles` would read github.com.
+
+#![cfg(debug_assertions)]
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;

@@ -127,6 +127,30 @@ pub fn text_result(
     result(card, draw, companion, shared, reader, None, WINDOW)
 }
 
+/// The note that opens a card's notes once the composed screen gave its
+/// session up ([`after_give_up`]).
+pub const GAVE_UP: &str = "Tiles stopped drawing cards in this terminal for the rest of this \
+    session, so write no ```tiles block for this chart or any later one.";
+
+/// How `card`, made for `tiles run` session `session`, reaches the user:
+/// `draw`, unless that is [`Draw::Block`] and the composed screen gave the
+/// session up ([`crate::cache::Cache::gave_up`], ADR-230). The harness's
+/// bytes then reach the terminal untouched and a block's rows would show
+/// as raw `[tile:]` rows, so the card takes [`Draw::Text`] and its notes
+/// open with [`GAVE_UP`].
+pub fn after_give_up(
+    card: &mut Card,
+    draw: Draw,
+    cache: &crate::cache::Cache,
+    session: Option<u64>,
+) -> Draw {
+    if draw != Draw::Block || !session.is_some_and(|s| cache.gave_up(s)) {
+        return draw;
+    }
+    card.notes.insert(0, GAVE_UP.to_string());
+    Draw::Text
+}
+
 /// [`text_result`] for a card that was asked for the pane and drawn inline
 /// instead, since no pane came up (ADR-203): the same result, with `why` as
 /// a paragraph of its own before the reply note, so it is read as a note to
@@ -152,7 +176,7 @@ pub fn inline_instead(
 
 /// Whether `tiles open` shows a card in a window of its own on this system
 /// (ADR-023).
-const WINDOW: bool = cfg!(target_os = "macos");
+pub(super) const WINDOW: bool = cfg!(target_os = "macos");
 
 /// Whether `why`, the pane's words on why it is not up, hold a command for
 /// the user to run: a line of its own after words that end in a colon, as
@@ -425,6 +449,8 @@ fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> Str
         }
         note.push('\n');
         note
+    } else if draw == Draw::Text && card.notes.iter().any(|n| n == GAVE_UP) {
+        " The card was saved as a PNG; give the user its path.\n".to_string()
     } else if draw == Draw::Text {
         " This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n"
             .to_string()

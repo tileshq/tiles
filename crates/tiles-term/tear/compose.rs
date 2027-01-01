@@ -24,10 +24,11 @@
 //!   then: [`MOST`] after the block last grew. What the agent has typed is
 //!   the agent's own, not read back from the screen: the block grew when a
 //!   piece of it typed past the furthest one seen comes into view, and, once
-//!   [`REDRAW`] has passed since the first look at a resize, when the last
-//!   row of the block in view is another (the person's wheel). So the card
-//!   is never given up while a row typed since the last look is in view,
-//!   and a resize loses no typed row and types none.
+//!   [`REDRAW`] has passed since the first look at a resize (one seen before
+//!   the card's first frame included), when the last row of the block in
+//!   view is another (the person's wheel). So the card is never given up
+//!   while a row typed since the last look is in view, and a resize loses no
+//!   typed row and types none.
 //!
 //! The faults found on main are masked as known bugs, each only where its
 //! own failure can show: the frame must have the fault's shape, on the
@@ -67,6 +68,11 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
+/// The mask ends at the first frame that is not held, which Tiles' own
+/// scroll makes, so composed-screen seed 11 (a resize in a hold, Tiles' view
+/// scrolled up and back, `OpenCode`'s box 22 to 23 at 130 ms) still fails
+/// `shell-line-stays`, as on main; its token is in the test
+/// `composed_screen_seed_11_still_moves_the_box`.
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -80,7 +86,11 @@ const COVER: &[(&str, f64)] = &[
     ("given-up-at-the-stall-after-a-resize", 15.0),
     ("redrawn-for-a-new-size", 50.0),
     ("wheeled-over-a-block", 50.0),
+    (AT_RETURN, 8.0),
 ];
+/// A trial whose card's place is made from its tool's return, as `tiles run`
+/// makes it (ADR-238).
+const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -501,6 +511,19 @@ pub struct Screen {
     labels: Vec<&'static str>,
     /// The window changed size under the card shown ahead now.
     resized_ahead: bool,
+    /// The last resize, until a card's first frame takes it, as the
+    /// scene's own: a card shown within [`REDRAW`] of its first look is
+    /// shown at a resize.
+    told: Option<Told>,
+}
+
+/// A resize that the next card shown ahead is to know of.
+#[derive(Clone, Copy, Debug)]
+enum Told {
+    /// Its first look is still to come.
+    Unseen,
+    /// Until when the agent may be drawing its screen for it, in ms.
+    Until(u64),
 }
 
 impl Screen {
@@ -534,6 +557,7 @@ impl Screen {
             notes: Vec::new(),
             labels: Vec::new(),
             resized_ahead: false,
+            told: None,
         }
     }
 
@@ -574,6 +598,7 @@ impl Screen {
     pub fn resized(&mut self) {
         self.scene.resized();
         self.word = true;
+        self.told = Some(Told::Unseen);
         if let Early::Ahead(a) = &mut self.early {
             a.resized = true;
         }
@@ -842,6 +867,9 @@ impl Screen {
         let resized = !up && self.sized.is_some_and(|s| s != size);
         if !up {
             self.sized = Some(size);
+            if resized || matches!(self.told, Some(Told::Unseen)) {
+                self.told = Some(Told::Until(now + ms(REDRAW)));
+            }
         }
         let ends = view.last == Some(self.n);
         // A look that reads the block: live, a row of it in view, not whole.
@@ -852,12 +880,19 @@ impl Screen {
         match &mut self.early {
             Early::Before => {
                 if let Some(&(_, first, n)) = shot.bands.first().filter(|_| !had_band) {
+                    // A resize whose REDRAW is not over is one under the
+                    // card: a change in view until then is the agent's
+                    // drawing for the new size.
+                    let redraw = match self.told.take() {
+                        Some(Told::Until(t)) if t > now => t,
+                        _ => now,
+                    };
                     self.early = if reads && first == 0 && n == self.n && !stalled {
                         Early::Ahead(Ahead {
                             grew: now,
                             seen: typed,
                             end: view.text.clone(),
-                            redraw: now,
+                            redraw,
                             resized: false,
                         })
                     } else {
@@ -974,13 +1009,21 @@ impl Screen {
                 } else {
                     Layout::Pi
                 };
-                let when = if when == 0 {
-                    When::ByDefault
-                } else {
-                    When::Always
+                // `tiles run`'s own: the card's place made from its tool's
+                // return, before its block (ADR-238), else held to its last
+                // row. Appended, so that a pinned token keeps its choice.
+                let (when, ahead) = match when {
+                    0 => (When::ByDefault, false),
+                    1 => (When::Always, false),
+                    _ => (When::Never, true),
                 };
                 let agent = Agent::new(layout, usize::from(said), intro, n, rows);
                 self.begin(when, agent, cols);
+                if ahead {
+                    self.scene.ahead_cards(true);
+                    self.scene.expect(CARD);
+                    self.labels.push(AT_RETURN);
+                }
                 self.draw();
                 self.look()
             }
@@ -1030,7 +1073,10 @@ impl Screen {
                 if self.agent.begun() {
                     self.labels.push("wheeled-over-a-block");
                 }
-                self.scene.wheel(self.now);
+                // As the pipe tells it: the grid before the agent moves
+                // its view.
+                let grid = self.term.grid();
+                self.scene.wheel_over(&grid, self.term.cols, self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
                 self.draw();
@@ -1176,7 +1222,7 @@ impl Test for ScreenTest {
                             "layout",
                             g::frequency([(3, g::constant(0)), (1, g::constant(1))]),
                         ),
-                        ("when", g::int(0, 1)),
+                        ("when", g::int(0, 2)),
                         ("n", g::element([6, 10, 16, 22])),
                         ("said", g::element([1, 10, 40, 80])),
                         ("intro", g::int(0, 2)),
@@ -1439,6 +1485,263 @@ mod tests {
         }
     }
 
+    /// A card shown ahead at 0 ms, within [`REDRAW`] of the window's word
+    /// of a resize, then the person's wheel at 1000 ms with nothing more
+    /// typed: the redraw time is over by then, so the wheel's change in
+    /// view is the block growing and the stall is [`MOST`] after it, at
+    /// 5000 ms, not 4000 ms. It fails if the window a resize gives the
+    /// card's first frame is stretched past [`REDRAW`], in the scene or in
+    /// the check, and a random trial seldom builds this sequence.
+    #[test]
+    fn a_wheel_after_the_redraw_time_of_a_resize_at_a_cards_first_frame_moves_the_stall() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 15 },
+            ScreenAction::Word { ms: 0 },
+            ScreenAction::Type { ms: 0, chars: 10 },
+        ]);
+        assert!(s.card_shown(), "the card shown ahead at 0 ms");
+        for a in [
+            ScreenAction::Wheel { ms: 1000, by: 1 },
+            ScreenAction::Look { ms: 3990 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert_eq!(ms(s.now), 4990);
+        assert!(!s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+        s.act(&ScreenAction::Look { ms: 20 })
+            .expect("the trial's looks pass");
+        assert!(s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+    }
+
+    /// `OpenCode`'s card placed at its tool's return, the first letter of the
+    /// line over its block typed, then a second with no sign of work, so
+    /// that the agent's turn seems to have ended, and the rest of that line
+    /// with the block's first characters typed in one look: the card stays
+    /// under the line, written on, and no line shows twice, then or as the
+    /// block is typed whole. tear found it (seed 20261230, trial 206): the
+    /// card was dropped and the hold its block began laid the agent's rows
+    /// against the grid the card had been placed on.
+    #[test]
+    fn a_line_written_on_a_second_after_its_card_was_placed_shows_no_line_twice() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 10,
+                intro: 1,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 3 },
+            ScreenAction::Type {
+                ms: 1000,
+                chars: 21,
+            },
+        ]);
+        assert!(s.card_shown(), "the card stays at its place");
+        for a in [
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Look { ms: 5000 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert!(s.card_shown(), "the card whole on its block");
+    }
+
+    /// `OpenCode`'s card placed at its tool's return, the reply's sentence
+    /// and the first character of its fence typed, then a second with no
+    /// sign of work, and the rest of the fence with the block's first
+    /// character typed in one look: the agent's turn went on, the card
+    /// follows the block where it is typed and shows once, then and as the
+    /// block is typed whole. tear found it (seed 20261231, trial 210): the
+    /// card stood under the fence, taken for its line written on, while its
+    /// block was typed under it.
+    #[test]
+    fn a_fence_written_on_a_second_after_its_card_was_placed_shows_the_card_once() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 1,
+                intro: 2,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 1 },
+            ScreenAction::Type { ms: 0, chars: 22 },
+            ScreenAction::Type {
+                ms: 1000,
+                chars: 10,
+            },
+        ]);
+        assert!(s.card_shown(), "the card stays at its place");
+        for a in [
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Type { ms: 40, chars: 60 },
+            ScreenAction::Look { ms: 5000 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert!(s.card_shown(), "the card whole on its block");
+    }
+
+    /// `OpenCode`'s box after a hold the clock ended, where the hold showed
+    /// it on another row than the agent's screen has it: the frame the clock
+    /// alone brings moves no box. Two shapes tear found (composed-screen seed
+    /// 3 trial 546, seed 33 with resizes weighted 4): a card placed at its
+    /// tool's return, the window grown, and the first characters of a block
+    /// typed under the card where the place made ahead took the blank row
+    /// over the box, held to its stall, the window grown before the block
+    /// began or in its hold. The box moved a row at the stall.
+    #[test]
+    fn a_hold_the_clock_ends_moves_no_box() {
+        let start = |when, said, intro| ScreenAction::Start {
+            layout: 0,
+            when,
+            n: 6,
+            said,
+            intro,
+            rows: 16,
+            cols: 58,
+        };
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(300, 1),
+            ScreenAction::Look { ms: 160 },
+            resize(0, 23),
+            ScreenAction::Word { ms: 430 },
+            typed(110, 15),
+            typed(0, 5),
+            typed(0, 3),
+            typed(4000, 1),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(0, 2),
+            typed(1000, 21),
+            typed(0, 1),
+            resize(0, 24),
+            resize(4000, 16),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+    }
+
+    /// A box the agent pins to the foot of its main screen, as `OpenCode`'s
+    /// is in this model: the window grown in a hold, the person reading
+    /// above in Tiles' own view while the agent draws its screen for the new
+    /// size and types the block whole, then back. The hold that goes on
+    /// shows the box where the agent has it for the new size, so the clock
+    /// that ends it moves no box. Composed-screen seed 5, trial 169 shrunk:
+    /// the hold went on over the old size's screen, and the box moved a row
+    /// at its end.
+    #[test]
+    fn a_hold_back_from_tiles_scroll_keeps_the_new_size_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        let s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 1),
+            typed(0, 1),
+            typed(0, 2),
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 17,
+                cols: 58,
+                word: true,
+            },
+            scroll(1),
+            ScreenAction::Redraw { ms: 0 },
+            typed(0, 60),
+            typed(0, 60),
+            typed(0, 2),
+            scroll(0),
+            typed(130, 1),
+        ]);
+        assert!(s.card_shown(), "the card shows");
+    }
+
+    /// Known bug [`HELD_AFTER_RESIZE`], still open at composed-screen seed
+    /// 11: `OpenCode`'s card shown ahead of a 22-row block, the window grown
+    /// a row, a row typed, Tiles' own view scrolled up while the agent types
+    /// and draws its screen for the new size, then back. A frame the clock
+    /// alone brings moves the box a row (22 to 23 at 130 ms), off the frames
+    /// the mask covers, as on main. The shrunk token's resize is seen by a
+    /// look alone; the same steps with it reported in words fail the same
+    /// way. Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
+    /// A fix makes the last look pass: then this test asks it to.
+    #[test]
+    fn composed_screen_seed_11_still_moves_the_box() {
+        let typed = |chars| ScreenAction::Type { ms: 0, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        for word in [false, true] {
+            let mut steps = vec![ScreenAction::Start {
+                layout: 0,
+                when: 1,
+                n: 22,
+                said: 1,
+                intro: 0,
+                rows: 26,
+                cols: 58,
+            }];
+            steps.extend(
+                [
+                    60, 2, 1, 6, 5, 60, 8, 60, 60, 8, 1, 6, 18, 22, 11, 60, 60, 1, 4, 3,
+                ]
+                .map(typed),
+            );
+            steps.extend([
+                ScreenAction::Resize {
+                    ms: 0,
+                    rows: 27,
+                    cols: 58,
+                    word,
+                },
+                typed(3),
+                scroll(1),
+                typed(3),
+                typed(4),
+                ScreenAction::Redraw { ms: 0 },
+                scroll(0),
+            ]);
+            let mut s = trial(&steps);
+            assert_eq!(
+                failed(s.act(&ScreenAction::Word { ms: 130 })),
+                (false, "shell-line-stays".into()),
+                "word {word}: the box moved with nothing but the clock on, unmasked"
+            );
+        }
+    }
+
     /// A block that takes no row after its card's first frame, the card in
     /// its own place over a short conversation in either layout: all its
     /// rows but the last and half of that typed in one look, after its
@@ -1488,5 +1791,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `OpenCode`'s card placed at its tool's return, anchored under its
+    /// line after a second with no working sign, then one frame in which
+    /// that line is gone (replaced, the lines over it kept), new lines come
+    /// and the block's first characters are typed: the card is dropped, and
+    /// the hold its block begins stands on the agent's own screen, not on
+    /// the grid made for the card, so no line shows twice.
+    #[test]
+    fn a_line_removed_as_a_block_begins_shows_no_line_twice() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 2,
+                n: 6,
+                said: 10,
+                intro: 1,
+                rows: 16,
+                cols: 58,
+            },
+            ScreenAction::Look { ms: 1100 },
+            ScreenAction::Look { ms: 100 },
+        ]);
+        assert!(s.card_shown());
+        let foot: Vec<String> = s.term.shown()[10..].to_vec();
+        let mut lines: Vec<String> = (5..=9).map(|i| format!("  line {i}")).collect();
+        lines.extend((1..=4).map(|i| format!("  more {i}")));
+        lines.push("  [t".into());
+        lines.extend(foot);
+        s.step(&lines).expect("no line twice");
     }
 }

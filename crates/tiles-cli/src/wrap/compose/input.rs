@@ -13,8 +13,11 @@ use tiles_term::detect::{Answer, answer};
 
 /// Rows one notch of the wheel scrolls.
 const NOTCH: i32 = 3;
-/// Longest sequence waited for across two reads.
+/// Longest key or report waited for across two reads.
 const MAX_HELD: usize = 64;
+/// Longest answer string, an OSC, DCS, APC or PM, waited for across two
+/// reads: kitty's XTGETTCAP answers run past [`MAX_HELD`].
+const MAX_STRING: usize = 256;
 /// How long the rest of a cut sequence is waited for.
 const CUT: Duration = Duration::from_millis(50);
 /// What a read of the keys holds at most (`wrap::read_keys`).
@@ -22,8 +25,9 @@ const BUFFER: usize = 4096;
 const PASTE_END: &[u8] = b"\x1b[201~";
 /// The modes that report the mouse.
 const TRACKING: [u16; 4] = [9, 1000, 1002, 1003];
-/// How long `OpenCode` waits for the second Escape that stops it.
-const AGAIN: Duration = Duration::from_secs(5);
+/// What `OpenCode`'s footer reads while one Escape is counted toward its
+/// interrupt.
+const INTERRUPT_HINT: &str = "esc again to interrupt";
 
 /// Who hears the mouse, and how its reports are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -122,6 +126,10 @@ enum Stop {
 
 enum What {
     Key,
+    /// A key that moves the view of an agent that scrolls its own:
+    /// `OpenCode`'s Page Up, Home and Ctrl-Alt-U up, Page Down, End and
+    /// Ctrl-Alt-D down.
+    Scroll,
     Interrupt(Stop),
     /// A focus report, a key's release, a late answer: not a key press.
     Quiet,
@@ -148,6 +156,10 @@ pub struct Input {
     paste: Option<usize>,
     /// The person scrolled up and pressed no key since.
     scrolled: bool,
+    /// A key, a paste, or a mouse press or drag went to the agent in this
+    /// read: any may scroll its view. Pointer motion with no button, a
+    /// focus report and a key's release do not.
+    pressed: bool,
     /// Buttons pressed on a row the agent does not have.
     lost: u16,
     /// When the rest of `held` is waited for no more.
@@ -157,16 +169,16 @@ pub struct Input {
     /// What the person sent for the agent that waits for a frame kept back,
     /// one that shows the lines a settle held ([`Pipe::withholds`]).
     waiting: Vec<u8>,
-    /// The agent stops at a second Escape only, within [`AGAIN`] of the
-    /// first (`OpenCode`'s "esc again to interrupt"); and when the last
-    /// Escape that did not stop it came.
+    /// The agent stops at an Escape only when its screen asks for another,
+    /// as `OpenCode`'s "esc again to interrupt" does, and its scroll keys
+    /// move its own view, as its wheel does.
     twice: bool,
-    armed: Option<Duration>,
 }
 
 impl Input {
-    /// The input for an agent that a first Escape does not stop: it waits
-    /// for a second, as `OpenCode`.
+    /// The input for an agent that stops at an Escape only when its screen
+    /// asks for another, as `OpenCode`, whose scroll keys are told as its
+    /// wheel.
     #[must_use]
     pub fn twice() -> Self {
         Self {
@@ -175,24 +187,21 @@ impl Input {
         }
     }
 
-    /// Whether `stop`, pressed at `now`, is told as a stop: Ctrl-C is, and
-    /// Escape, but for an agent that waits for a second ([`Input::twice`]),
-    /// where only one within [`AGAIN`] of the last that was not told is. A
-    /// stop the agent never takes would cut a card while its rows still
-    /// come. Every Escape counts, though the agent counts none that closes
-    /// its autocomplete or a dialog, or comes at an idle prompt: after one,
-    /// the person's first Escape to stop it is told, and the card is cut.
-    fn stops(&mut self, stop: Stop, now: Duration) -> bool {
-        if !self.twice || stop == Stop::CtrlC {
+    /// Whether `stop` is told as a stop: every stop of another agent; of
+    /// one that stops at an Escape only when its screen asks for another
+    /// ([`Input::twice`]), an Escape only when `again` says its footer shows
+    /// "esc again to interrupt", and never Ctrl-C. A stop the agent never
+    /// takes would cut a card while its rows still come. The footer shows
+    /// that hint only for an Escape the agent counts, so one that closes a
+    /// list or a dialog, or comes at an idle prompt, is not told, nor is
+    /// Ctrl-C, which clears its prompt or quits it. Two Escapes in one read,
+    /// or a second before the agent has drawn the hint, are left to the 4 s
+    /// stall.
+    fn stops(&self, stop: Stop, again: impl FnOnce() -> bool) -> bool {
+        if !self.twice {
             return true;
         }
-        match self.armed.take() {
-            Some(first) if now < first + AGAIN => true,
-            _ => {
-                self.armed = Some(now);
-                false
-            }
-        }
+        stop == Stop::Esc && again()
     }
 
     /// When the loop must come back though nothing is typed, with
@@ -247,7 +256,7 @@ impl Input {
                 Act::Scroll(lines) => pipe.scroll(lines),
                 Act::Live => pipe.typed(),
                 Act::Interrupt(stop) => {
-                    if self.stops(stop, now) {
+                    if self.stops(stop, || pipe.footer_shows(INTERRUPT_HINT)) {
                         pipe.scene.interrupt(now);
                     }
                 }
@@ -266,6 +275,9 @@ impl Input {
                     }
                 }
             }
+        }
+        if std::mem::take(&mut self.pressed) {
+            pipe.scene.pressed();
         }
         out
     }
@@ -297,7 +309,7 @@ impl Input {
             }
             let (n, what) = match sequence(rest, full == Some(true), view.mouse) {
                 Seq::Whole(n, what) => (n, what),
-                Seq::Cut if full.is_some() && rest.len() <= MAX_HELD => {
+                Seq::Cut if full.is_some() && rest.len() <= most(rest) => {
                     self.held = rest.to_vec();
                     break;
                 }
@@ -316,9 +328,13 @@ impl Input {
                     acts.push(Act::Answer(bytes.to_vec()));
                 }
                 What::Quiet | What::Unread => agent(&mut acts, bytes),
-                What::Key | What::Interrupt(_) | What::Paste => {
+                What::Key | What::Scroll | What::Interrupt(_) | What::Paste => {
+                    self.pressed = true;
                     if std::mem::take(&mut self.scrolled) {
                         acts.push(Act::Live);
+                    }
+                    if self.twice && matches!(what, What::Scroll) {
+                        acts.push(Act::Wheel);
                     }
                     agent(&mut acts, bytes);
                     match what {
@@ -352,6 +368,7 @@ impl Input {
 
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
         let wheel = report.button & 64 != 0 && report.button < 128;
+        let press = !wheel && !report.release && report.button & 3 != 3;
         match view.mouse {
             Mouse::Off => {}
             Mouse::Own => {
@@ -373,6 +390,7 @@ impl Input {
                 if wheel && !report.release {
                     acts.push(Act::Wheel);
                 }
+                self.pressed |= press;
                 agent(acts, bytes);
             }
             mouse => {
@@ -391,6 +409,7 @@ impl Input {
                 if wheel && !report.release {
                     acts.push(Act::Wheel);
                 }
+                self.pressed |= press;
                 agent(acts, &encode(report, y, mouse, bytes));
             }
         }
@@ -488,16 +507,52 @@ fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
             legacy(rest, mouse)
         }
         [0x1b, b'[', rest @ ..] => csi(rest),
-        // An answer that came late, whole; else Alt with that letter.
-        [0x1b, b']' | b'P' | b'_' | b'^', ..] => match tiles_term::detect::string_len(data) {
-            Some(n) => Seq::Whole(n, What::Quiet),
-            None => Seq::Whole(2, What::Key),
-        },
+        // An answer that came late, whole; the start of one whose end the
+        // next read brings; else Alt with that letter.
+        [0x1b, b']' | b'P' | b'_' | b'^', body @ ..] => {
+            match tiles_term::detect::string_len(data) {
+                Some(n) => Seq::Whole(n, What::Quiet),
+                None if owed(body, full) => Seq::Cut,
+                None => Seq::Whole(2, What::Key),
+            }
+        }
+        // Ctrl-Alt with u, d, b, f, y, e or g: `OpenCode`'s half page,
+        // page, line and last-message keys.
+        [0x1b, 0x15 | 0x04 | 0x02 | 0x06 | 0x19 | 0x05 | 0x07, ..] => Seq::Whole(2, What::Scroll),
+        [0x1b, b'O', b'H' | b'F', ..] => Seq::Whole(3, What::Scroll),
         [0x1b, _, ..] => Seq::Whole(2, What::Key),
+        // Ctrl-G: `OpenCode`'s first-message key.
+        [0x07, ..] => Seq::Whole(1, What::Scroll),
         _ => {
-            let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
+            let n = data.iter().position(|b| matches!(b, 0x03 | 0x07 | 0x1b));
             Seq::Whole(n.unwrap_or(data.len()), What::Key)
         }
+    }
+}
+
+/// The longest cut sequence at the start of `rest` that is waited for.
+fn most(rest: &[u8]) -> usize {
+    match rest {
+        [0x1b, b']' | b'P' | b'_' | b'^', ..] => MAX_STRING,
+        _ => MAX_HELD,
+    }
+}
+
+/// Whether `body`, what follows `ESC ]`, `P`, `_` or `^` with no BEL or ST
+/// yet, may be an answer whose rest the next read brings: text, with the
+/// ST's Esc perhaps last. The terminal answers in one write, but the pty
+/// can hand it over in two reads, and its rest would be typed into the
+/// agent. Alt with that letter is still a key: alone, it goes at once, as
+/// Esc and `[` do, unless a read that filled its buffer ends with it; with
+/// a byte after it that no answer has, an arrow, Enter or Ctrl-C, at once;
+/// with text after it in the same read, once no read comes for [`CUT`],
+/// each read of more text waiting [`CUT`] again, or the text runs past
+/// [`MAX_STRING`].
+fn owed(body: &[u8], full: bool) -> bool {
+    let text = |b: &u8| matches!(b, 0x20..=0x7e | 0x80..=0xff);
+    match body.split_last() {
+        None => full,
+        Some((last, before)) => before.iter().all(text) && (text(last) || *last == 0x1b),
     }
 }
 
@@ -600,8 +655,23 @@ fn key(body: &[u8], last: u8) -> What {
         b'u' if code == 99 && mods == 4 => What::Interrupt(Stop::CtrlC),
         // modifyOtherKeys: `CSI 27 ; modifiers ; code ~`
         b'~' if code == 27 && part(2, 0) == Some(99) && mods == 4 => What::Interrupt(Stop::CtrlC),
+        // `OpenCode`'s scroll keys: Ctrl-Alt with u, d, b, f, y, e or g,
+        // Ctrl-G, the page and line keys, and Home or Alt-Home and End.
+        b'~' if code == 27 && part(2, 0).is_some_and(scroll_letter) && mods == 6 => What::Scroll,
+        b'~' if code == 27 && part(2, 0) == Some(103) && mods == 4 => What::Scroll,
+        b'~' if matches!(code, 1 | 4..=8) && mods == 0 => What::Scroll,
+        b'H' | b'F' if code <= 1 && mods == 0 => What::Scroll,
+        b'H' if code <= 1 && mods == 2 => What::Scroll,
+        b'u' if scroll_letter(code) && mods == 6 => What::Scroll,
+        b'u' if code == 103 && mods == 4 => What::Scroll,
         _ => What::Key,
     }
+}
+
+/// Whether `code` is a letter `OpenCode` scrolls its view with under
+/// Ctrl-Alt: b, d, e, f, g, u or y.
+fn scroll_letter(code: u32) -> bool {
+    matches!(code, 98 | 100 | 101 | 102 | 103 | 117 | 121)
 }
 
 /// The cell's size, width first, in an answer to `CSI 16 t`.
@@ -622,17 +692,14 @@ pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
     tiles_term::detect::reply_cell(cell, window).0
 }
 
-/// What was typed, out of everything read while the terminal answered
-/// Tiles' own questions: the same bytes in the same order without the
-/// answers. An answer cut by the end of the wait is left in, as its rest
-/// comes with the keys.
-pub fn typed(read: &[u8]) -> Vec<u8> {
-    tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a read of the live stream keeps as keys ([`tiles_term::detect::typed`]).
+    fn typed(read: &[u8]) -> Vec<u8> {
+        tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
+    }
 
     fn view(mouse: Mouse) -> View {
         View {
@@ -818,6 +885,56 @@ mod tests {
         assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
     }
 
+    /// What may scroll the agent's view is told the scene once a read: a
+    /// key, a paste, a mouse press or drag. Not the wheel, which is told as
+    /// itself, nor what moves nothing: pointer motion with no button, focus,
+    /// a key's release, a lone modifier, a mouse release.
+    #[test]
+    fn a_key_a_paste_or_a_press_is_told_as_pressed_and_a_hover_is_not() {
+        let pressed = |bytes: &[u8], view: &View| {
+            let mut input = Input::default();
+            input.feed(bytes, false, view);
+            input.pressed
+        };
+        for mouse in [Mouse::Off, Mouse::Cells, Mouse::Pixels(20)] {
+            for key in [
+                &b"x"[..],
+                b"\x1b[6~",
+                b"\x1b[A",
+                b"\x1b",
+                b"\x03",
+                b"\x1b[200~a\x1b[201~",
+                b"\x1b[97;5u",
+            ] {
+                assert!(pressed(key, &view(mouse)), "{mouse:?} {key:?}");
+            }
+            for quiet in ["\x1b[I", "\x1b[O", "\x1b[97;1:3u", "\x1b[57441;2u"] {
+                assert!(
+                    !pressed(quiet.as_bytes(), &view(mouse)),
+                    "{mouse:?} {quiet:?}"
+                );
+            }
+        }
+        for mouse in [Mouse::Cells, Mouse::Pixels(20)] {
+            for (report, press) in [
+                ("<0;1;1M", true),
+                ("<2;1;1M", true),
+                ("<32;1;1M", true),
+                ("<0;1;1m", false),
+                ("<35;1;1M", false),
+                ("<64;1;1M", false),
+            ] {
+                let bytes = format!("\x1b[{report}");
+                for at in [view(mouse), held(mouse)] {
+                    assert_eq!(pressed(bytes.as_bytes(), &at), press, "{mouse:?} {report}");
+                }
+            }
+        }
+        // Tiles' own wheel, and a press nobody hears.
+        assert!(!pressed(b"\x1b[<64;1;1M", &view(Mouse::Own)));
+        assert!(!pressed(b"\x1b[<0;1;1M", &view(Mouse::Off)));
+    }
+
     #[test]
     fn a_key_while_scrolled_up_returns_to_live_and_reaches_the_agent() {
         let own = view(Mouse::Own);
@@ -906,29 +1023,86 @@ mod tests {
         }
     }
 
-    /// `OpenCode`'s first Escape shows "esc again to interrupt" and goes on:
-    /// only a second within 5 s stops it, so only that one is told, and a
-    /// card whose rows still come is not cut. Tiles tells Ctrl-C as a stop
-    /// at once for every agent, `OpenCode` included; a known gap, as
-    /// `OpenCode`'s Ctrl-C that only clears its prompt is told as a stop too.
+    /// Every stop is told for another agent, whatever its screen; for
+    /// `OpenCode`, an Escape only when its screen shows "esc again to
+    /// interrupt", and never Ctrl-C.
     #[test]
-    fn opencodes_first_escape_is_no_stop_and_a_second_within_5_s_is() {
-        let s = Duration::from_secs;
-        let mut once = Input::default();
-        assert!(once.stops(Stop::Esc, s(10)));
-        assert!(once.stops(Stop::Esc, s(11)));
-        assert!(once.stops(Stop::CtrlC, s(12)));
-        let mut twice = Input::twice();
-        assert!(!twice.stops(Stop::Esc, s(10)), "the first");
-        assert!(twice.stops(Stop::Esc, s(14)), "a second within 5 s");
-        assert!(!twice.stops(Stop::Esc, s(20)), "a first again");
-        assert!(
-            !twice.stops(Stop::Esc, s(25)),
-            "5 s after it, a first again"
-        );
-        assert!(twice.stops(Stop::Esc, s(25) + Duration::from_millis(300)));
-        assert!(twice.stops(Stop::CtrlC, s(40)), "Ctrl-C");
-        assert!(!twice.stops(Stop::Esc, s(41)), "Ctrl-C is no first Escape");
+    fn opencodes_escape_is_a_stop_only_when_its_screen_asks_for_again_and_its_ctrl_c_never() {
+        for again in [true, false] {
+            let once = Input::default();
+            assert!(once.stops(Stop::Esc, || again), "another agent's Escape");
+            assert!(once.stops(Stop::CtrlC, || again), "another agent's Ctrl-C");
+            let twice = Input::twice();
+            assert_eq!(twice.stops(Stop::Esc, || again), again, "OpenCode's Escape");
+            assert!(
+                !twice.stops(Stop::CtrlC, || again),
+                "OpenCode's Ctrl-C, hint {again}"
+            );
+        }
+    }
+
+    /// `OpenCode` moves its own view at Page Up, Page Down, Home, End,
+    /// Ctrl-Alt-U and Ctrl-Alt-D, in every form: each is told as its wheel,
+    /// and reaches it as typed. Another agent's are keys only, as is every
+    /// other key, and a release.
+    #[test]
+    fn opencodes_scroll_keys_are_told_as_its_wheel_and_reach_it() {
+        let base: &[&[u8]] = &[
+            b"\x1b[5~",
+            b"\x1b[6~",
+            b"\x1b[H",
+            b"\x1b[F",
+            b"\x1b[1~",
+            b"\x1b[4~",
+            b"\x1b[7~",
+            b"\x1b[8~",
+            b"\x1bOH",
+            b"\x1bOF",
+            b"\x1b\x15",
+            b"\x1b\x04",
+            b"\x1b[5;1:2~",
+            b"\x1b[1;1H",
+            b"\x1b[117;7u",
+            b"\x1b[100;7u",
+            b"\x1b[27;7;117~",
+        ];
+        let keys: Vec<&[u8]> = base
+            .iter()
+            .copied()
+            .chain(
+                OPENCODE_SCROLLS
+                    .iter()
+                    .flat_map(|(_, up, down)| [*up, *down]),
+            )
+            .collect();
+        let others: &[&[u8]] = &[
+            b"\x1b[A",
+            b"\x1b[3~",
+            b"\x1b[5;5~",
+            b"\x1b[117;5u",
+            b"\x15",
+            b"\x1bu",
+            b"\x1bO",
+            b"\x1b[5;1:3~",
+        ];
+        for mouse in [Mouse::Cells, Mouse::Off] {
+            let view = view(mouse);
+            for key in &keys {
+                assert_eq!(
+                    Input::twice().feed(key, false, &view),
+                    [Act::Wheel, Act::Agent(key.to_vec())],
+                    "{key:?}"
+                );
+                assert_eq!(feed(key, &view), [Act::Agent(key.to_vec())], "{key:?}");
+            }
+            for other in others {
+                assert_eq!(
+                    Input::twice().feed(other, false, &view),
+                    [Act::Agent(other.to_vec())],
+                    "{other:?}"
+                );
+            }
+        }
     }
 
     /// The card `a1b2c3`, 30 columns by 22 rows.
@@ -959,17 +1133,25 @@ mod tests {
         }
     }
 
+    /// `OpenCode`'s footer while it works.
+    const WORKING: &str = "  esc interrupt";
+    /// `OpenCode`'s footer once it has counted one Escape toward its
+    /// interrupt.
+    const AGAIN: &str = "  esc again to interrupt";
+    /// A line `OpenCode` writes under its reply's block.
+    const THINKING: &str = "  thinking";
+
     /// `OpenCode`'s screen, 40 rows, its reply's block of 22 rows typed to
     /// row `k`, `under` on the row right under it, and its box pinned to
-    /// the foot with the cursor in it.
-    fn opencode(k: u16, under: &str) -> Vec<u8> {
+    /// the foot with the cursor in it and `foot` under it.
+    fn opencode(k: u16, under: &str, foot: &str) -> Vec<u8> {
         let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
         talk.push("  Here is the chart.".into());
         talk.push("  ```tiles".into());
         talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/22]")));
         let mut rows: Vec<String> = talk.split_off(talk.len() - 34);
         rows.push(under.into());
-        rows.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "  esc interrupt"].map(String::from));
+        rows.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", foot].map(String::from));
         let mut out = Vec::new();
         for (y, row) in rows.iter().enumerate() {
             out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
@@ -979,40 +1161,52 @@ mod tests {
     }
 
     /// The rows of the card the frame shows once `OpenCode`'s screen is
-    /// typed to the block's row `k` with `under` under it.
-    fn rows(pipe: &mut Pipe, k: u16, under: &str, now: Duration) -> Option<u16> {
-        pipe.feed(&opencode(k, under), now);
+    /// typed to the block's row `k` with `under` under it and `foot` under
+    /// its box.
+    fn rows(pipe: &mut Pipe, k: u16, under: &str, foot: &str, now: Duration) -> Option<u16> {
+        pipe.feed(&opencode(k, under, foot), now);
         let _ = pipe.frame(&mut Tall, now);
         pipe.shown().and_then(|f| f.bands.first()).map(|b| b.rows)
     }
 
-    /// An early `OpenCode` card stays whole while its rows come under the
-    /// "esc again to interrupt" its first Escape writes, and the second
-    /// Escape within 5 s cuts it at its typed rows: `OpenCode` stops at the
-    /// second only. An agent any Escape stops has its card cut at once.
+    /// A pipe for `OpenCode`'s screen with its early card shown ahead, its
+    /// block typed to row 10, at the time returned.
+    fn shown_ahead() -> (Pipe, Duration) {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+        pipe.scene.early(When::Always);
+        let mut now = Duration::ZERO;
+        for k in 1..=10 {
+            now += Duration::from_millis(45);
+            rows(&mut pipe, k, "", WORKING, now);
+        }
+        assert_eq!(
+            rows(&mut pipe, 10, "", WORKING, now),
+            Some(22),
+            "shown ahead"
+        );
+        (pipe, now)
+    }
+
+    /// An early `OpenCode` card stays whole while its rows come over the
+    /// "esc again to interrupt" its first Escape writes in its footer, and
+    /// the second Escape, told as that hint shows, cuts it at its typed
+    /// rows: `OpenCode` stops at the second only. An agent any Escape stops
+    /// has its card cut at once.
     #[test]
     fn opencodes_first_escape_typed_leaves_its_early_card_whole_and_the_second_cuts_it() {
-        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
-        const AGAIN_LINE: &str = "  esc again to interrupt";
         for twice in [true, false] {
-            let facts = Facts::default();
-            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
-            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
-            pipe.scene.early(When::Always);
+            let (mut pipe, mut now) = shown_ahead();
             let mut input = if twice {
                 Input::twice()
             } else {
                 Input::default()
             };
-            let mut now = Duration::ZERO;
-            for k in 1..=10 {
-                now += Duration::from_millis(45);
-                rows(&mut pipe, k, "", now);
-            }
-            assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
-            let first = rows(&mut pipe, 10, AGAIN_LINE, now);
+            let first = rows(&mut pipe, 10, THINKING, AGAIN, now);
             if !twice {
                 assert_eq!(first, Some(10), "any Escape a stop: cut at once");
                 continue;
@@ -1020,13 +1214,263 @@ mod tests {
             assert_eq!(first, Some(22), "the first Escape");
             for k in 11..=15 {
                 now += Duration::from_millis(45);
-                assert_eq!(rows(&mut pipe, k, AGAIN_LINE, now), Some(22), "row {k}");
+                assert_eq!(
+                    rows(&mut pipe, k, THINKING, AGAIN, now),
+                    Some(22),
+                    "row {k}"
+                );
             }
             now += Duration::from_secs(1);
-            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(22), "no stop");
+            assert_eq!(
+                rows(&mut pipe, 15, THINKING, AGAIN, now),
+                Some(22),
+                "no stop"
+            );
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
-            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+            assert_eq!(
+                rows(&mut pipe, 15, THINKING, AGAIN, now),
+                Some(15),
+                "the second"
+            );
+        }
+    }
+
+    /// An Escape that `OpenCode` does not count (one that closed its list),
+    /// and one with "esc again to interrupt" only in the conversation over
+    /// its box, as a reply that quotes it, leave the card whole; only an
+    /// Escape with that hint in its footer cuts it at its typed rows.
+    #[test]
+    fn an_escape_opencode_does_not_count_does_not_make_the_next_one_cut_its_early_card() {
+        let (mut pipe, mut now) = shown_ahead();
+        let mut input = Input::twice();
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        for k in 11..=13 {
+            now += Duration::from_millis(45);
+            assert_eq!(rows(&mut pipe, k, "", WORKING, now), Some(22), "row {k}");
+        }
+        now += Duration::from_secs(1);
+        assert_eq!(rows(&mut pipe, 13, AGAIN, WORKING, now), Some(22), "quoted");
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(
+            rows(&mut pipe, 13, THINKING, WORKING, now),
+            Some(22),
+            "the Escape OpenCode does not count leaves the card whole"
+        );
+        now += Duration::from_millis(45);
+        assert_eq!(
+            rows(&mut pipe, 14, THINKING, AGAIN, now),
+            Some(22),
+            "row 14"
+        );
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(
+            rows(&mut pipe, 14, THINKING, AGAIN, now),
+            Some(14),
+            "the Escape OpenCode stops at cuts it"
+        );
+    }
+
+    /// A second Escape that comes once `OpenCode` has drawn "esc again to
+    /// interrupt" in its footer, before Tiles has made a frame of that
+    /// screen, is told as the stop it is, and cuts the card at its typed
+    /// rows.
+    #[test]
+    fn opencodes_second_escape_before_the_frame_of_its_hint_cuts_its_early_card() {
+        let (mut pipe, mut now) = shown_ahead();
+        let mut input = Input::twice();
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        now += Duration::from_millis(45);
+        assert_eq!(rows(&mut pipe, 11, "", WORKING, now), Some(22), "row 11");
+        now += Duration::from_millis(45);
+        pipe.feed(&opencode(11, THINKING, AGAIN), now);
+        assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+        let _ = pipe.frame(&mut Tall, now);
+        assert_eq!(
+            pipe.shown().and_then(|f| f.bands.first()).map(|b| b.rows),
+            Some(11),
+            "the second Escape cuts it"
+        );
+    }
+
+    /// `OpenCode`'s Ctrl-C clears its prompt or quits it and stops no turn,
+    /// so it reaches the agent and cuts no card; another agent's cuts at
+    /// once.
+    #[test]
+    fn opencodes_ctrl_c_does_not_cut_its_early_card() {
+        for twice in [true, false] {
+            let (mut pipe, mut now) = shown_ahead();
+            let mut input = if twice {
+                Input::twice()
+            } else {
+                Input::default()
+            };
+            assert_eq!(input.take(b"\x03", &mut pipe, now), b"\x03");
+            now += Duration::from_millis(45);
+            let cut = rows(&mut pipe, 10, THINKING, WORKING, now);
+            if !twice {
+                assert_eq!(cut, Some(10), "another agent's Ctrl-C cuts at once");
+                continue;
+            }
+            assert_eq!(cut, Some(22), "OpenCode's Ctrl-C cuts no card");
+            for k in 11..=12 {
+                now += Duration::from_millis(45);
+                assert_eq!(
+                    rows(&mut pipe, k, THINKING, WORKING, now),
+                    Some(22),
+                    "row {k}"
+                );
+            }
+        }
+    }
+
+    /// The card `a1b2c3` of 4 rows, its tool returned once `fresh` is
+    /// set.
+    #[derive(Default)]
+    struct Due {
+        fresh: Vec<u32>,
+    }
+
+    impl tiles_term::compose::types::Art for Due {
+        fn png(&mut self, _: u32, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            Some(vec![1; 16])
+        }
+        fn size(&mut self, _: u32) -> Option<(u16, u16)> {
+            Some((30, 4))
+        }
+    }
+
+    impl tiles_term::compose::pipe::Deck for Due {
+        fn card(&mut self, id: &str) -> Option<tiles_term::compose::frame::Card> {
+            (id == "a1b2c3").then_some(tiles_term::compose::frame::Card {
+                id: 0x00a1_b2c3,
+                cols: 30,
+                rows: 4,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<u32> {
+            std::mem::take(&mut self.fresh)
+        }
+    }
+
+    /// `OpenCode`'s screen, 40 rows, its view `scroll` lines up from the
+    /// end of its talk, and its box pinned to the foot with the cursor in
+    /// it.
+    fn opencode_at(scroll: usize) -> Vec<u8> {
+        let mut talk: Vec<String> = (1..=60).map(|i| format!("     line {i}")).collect();
+        talk.extend(["", "     Here it is.", "", "     ▣  Build · scripted"].map(String::from));
+        let end = talk.len() - scroll;
+        let mut rows = talk[end - 36..end].to_vec();
+        rows.extend(
+            [
+                "  ┃",
+                "  ┃  Build · scripted loop",
+                "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+                "   ⬝⬝⬝■■■  esc interrupt",
+            ]
+            .map(String::from),
+        );
+        let mut out = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
+        }
+        out.extend(b"\x1b[38;7H\x1b[?25h");
+        out
+    }
+
+    /// The last line over the card the frame shows, `None` for no card.
+    fn under(pipe: &Pipe) -> Option<String> {
+        let frame = pipe.shown()?;
+        let band = frame.bands.first()?;
+        (0..band.row).rev().find_map(|y| {
+            let line: String = frame
+                .row(y)
+                .iter()
+                .map(|c| match c.text.as_str() {
+                    "" => " ",
+                    t => t,
+                })
+                .collect();
+            let line = line.trim_end();
+            (!line.is_empty()).then(|| line.to_owned())
+        })
+    }
+
+    /// `OpenCode`'s default keys that move its view up and back down
+    /// (its keybinds: messages page, half page, line, first and last), in
+    /// their plain, kitty-protocol and modifyOtherKeys forms.
+    const OPENCODE_SCROLLS: &[(&str, &[u8], &[u8])] = &[
+        ("page up / page down", b"\x1b[5~", b"\x1b[6~"),
+        ("ctrl+alt+b / ctrl+alt+f", b"\x1b\x02", b"\x1b\x06"),
+        ("ctrl+alt+u / ctrl+alt+d", b"\x1b\x15", b"\x1b\x04"),
+        ("ctrl+alt+y / ctrl+alt+e", b"\x1b\x19", b"\x1b\x05"),
+        ("ctrl+g / ctrl+alt+g", b"\x07", b"\x1b\x07"),
+        ("home / end", b"\x1b[H", b"\x1b[F"),
+        ("alt+home / end", b"\x1b[1;3H", b"\x1b[4~"),
+        ("kitty ctrl+g / ctrl+alt+g", b"\x1b[103;5u", b"\x1b[103;7u"),
+        (
+            "kitty ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[98;7u",
+            b"\x1b[102;7u",
+        ),
+        (
+            "kitty ctrl+alt+y / ctrl+alt+e",
+            b"\x1b[121;7u",
+            b"\x1b[101;7u",
+        ),
+        (
+            "other keys ctrl+alt+b / ctrl+alt+f",
+            b"\x1b[27;7;98~",
+            b"\x1b[27;7;102~",
+        ),
+    ];
+
+    /// A card due as the person reads above with any of `OpenCode`'s
+    /// scroll keys is off their view with its line, not under an old
+    /// message, and stands under its line again once the matching key
+    /// brings the view back.
+    #[test]
+    fn a_card_due_as_opencode_s_page_up_moves_its_view_stands_under_no_old_message() {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        const LINE: &str = "     Here it is.";
+        let ms = Duration::from_millis;
+        for (name, up, down) in OPENCODE_SCROLLS {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.ahead_cards(true);
+            let mut input = Input::twice();
+            let mut deck = Due::default();
+            pipe.feed(&opencode_at(0), ms(0));
+            let _ = pipe.frame(&mut deck, ms(0));
+            assert_eq!(under(&pipe), None, "{name}: no card due");
+            deck.fresh.push(0x00a1_b2c3);
+            let _ = pipe.frame(&mut deck, ms(100));
+            assert_eq!(under(&pipe).as_deref(), Some(LINE), "{name}: due");
+            assert_eq!(input.take(up, &mut pipe, ms(200)), *up, "{name}: up passes");
+            pipe.feed(&opencode_at(15), ms(350));
+            for at in [350, 1500, 3000] {
+                let _ = pipe.frame(&mut deck, ms(at));
+                assert_eq!(under(&pipe), None, "{name}: read above, {at} ms");
+            }
+            assert_eq!(
+                input.take(down, &mut pipe, ms(3100)),
+                *down,
+                "{name}: down passes"
+            );
+            pipe.feed(&opencode_at(0), ms(3250));
+            let _ = pipe.frame(&mut deck, ms(3250));
+            assert_eq!(
+                under(&pipe).as_deref(),
+                Some(LINE),
+                "{name}: back at the end"
+            );
         }
     }
 
@@ -1181,6 +1625,133 @@ mod tests {
             [Act::Answer(read.to_vec())]
         );
         assert_eq!(typed(read), b"");
+    }
+
+    /// A pipe for [`Input::take`]: 24 rows of 80, kitty's placeholders.
+    fn a_pipe() -> Pipe {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        Pipe::new((24, 80), facts, sink, None)
+    }
+
+    /// A late answer the pty hands over in two reads is read as it would
+    /// be in one, wherever the reads split it: an OSC, a DCS, an APC or a
+    /// PM string, to its BEL or its ST. Split right after its first two
+    /// bytes, only a read that filled its buffer holds them.
+    #[test]
+    fn a_late_string_cut_across_two_reads_is_read_as_one() {
+        let own = view(Mouse::Own);
+        for whole in [
+            &b"\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\"[..],
+            b"\x1b]11;rgb:0/0/0\x07",
+            b"\x1b]4;15;rgb:ffff/ffff/ffff\x1b\\",
+            b"\x1bP>|kitty(0.32.2)\x1b\\",
+            b"\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\",
+            b"\x1b_Gi=31;OK\x1b\\",
+            // Longer than a cut key or report is held.
+            b"\x1b_Gi=31;EINVAL:Zero width/height not allowed for an image of direct transmission\x1b\\",
+            b"\x1b^note\x1b\\",
+        ] {
+            let once = Input::default().feed(whole, false, &own);
+            for at in 1..whole.len() {
+                let mut input = Input::default();
+                let mut acts = input.feed(&whole[..at], at < 3, &own);
+                acts.extend(input.feed(&whole[at..], false, &own));
+                assert_eq!(acts, once, "{whole:?} cut at {at}");
+                assert!(input.due().is_none(), "{whole:?} cut at {at}");
+            }
+        }
+    }
+
+    /// The reads of the hostile fuzz's split theme answer, through
+    /// [`Input::take`]: the agent is typed nothing of it.
+    #[test]
+    fn a_theme_answer_cut_across_two_reads_types_nothing() {
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        let first = input.take(b"\x1b]11;rgb:1e1e/1e1e/1e1e", &mut pipe, now);
+        assert_eq!(first, b"", "the first read");
+        let then = now + Duration::from_millis(2);
+        assert_eq!(input.take(b"\x1b\\", &mut pipe, then), b"", "the second");
+        assert!(input.due().is_none());
+    }
+
+    /// Alt with `]`, `P`, `_` or `^` is a key, and reaches the agent: at
+    /// once when typed alone or before another key, or a byte no answer
+    /// has; once the wait for the rest of an answer ends when text follows
+    /// it in the same read, or a full read ends with it; and at once when
+    /// what follows it is longer than any answer waited for.
+    #[test]
+    fn alt_with_a_strings_letter_still_reaches_the_agent() {
+        let none = view(Mouse::Off);
+        for letter in *b"]P_^" {
+            let alt = [0x1b, letter];
+            assert_eq!(feed(&alt, &none), [Act::Agent(alt.to_vec())], "{alt:?}");
+            for after in [&b"\x1b[A"[..], b"\x1bx", b"\r", b"\t", b"\x7f"] {
+                let read = [&alt[..], after].concat();
+                assert_eq!(to_agent(&feed(&read, &none)), read, "{read:?}");
+            }
+            let read = [&alt[..], b"\x03"].concat();
+            assert_eq!(
+                feed(&read, &none),
+                [Act::Agent(read.clone()), Act::Interrupt(Stop::CtrlC)],
+                "{read:?}"
+            );
+            let long = [&alt[..], &[b'a'; MAX_STRING]].concat();
+            assert_eq!(to_agent(&feed(&long, &none)), long, "{letter}");
+            for (read, full) in [([&alt[..], b"ab"].concat(), false), (alt.to_vec(), true)] {
+                let mut input = Input::default();
+                assert_eq!(input.feed(&read, full, &none), [], "{read:?}");
+                assert_eq!(to_agent(&input.flush(&none)), read, "{read:?}");
+                assert!(input.due().is_none());
+            }
+        }
+        // Through the session's loop: Alt and `]`, then text, come once the
+        // wait ends.
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        let wait = Duration::from_millis(50);
+        assert_eq!(input.take(b"\x1b]x", &mut pipe, now), b"");
+        assert_eq!(input.take(&[], &mut pipe, now + wait), b"\x1b]x");
+    }
+
+    /// The rest of a cut sequence is waited for 50 ms from the read that
+    /// cut it, through [`Input::take`] with no bytes as the session's loop
+    /// calls it, and no longer: what came then goes on to the agent.
+    #[test]
+    fn a_cut_sequence_is_waited_for_until_its_wait_ends_and_no_longer() {
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        let wait = Duration::from_millis(50);
+        assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
+        assert_eq!(input.due(), Some(now + wait));
+        let just_before = now + wait.saturating_sub(Duration::from_millis(1));
+        assert_eq!(input.take(&[], &mut pipe, now), b"", "at once");
+        assert_eq!(input.take(&[], &mut pipe, just_before), b"", "1 ms before");
+        assert_eq!(input.due(), Some(now + wait), "still waited for");
+        assert_eq!(input.take(&[], &mut pipe, now + wait), b"\x1b[1;5");
+        assert_eq!(input.due(), None);
+        assert_eq!(input.take(&[], &mut pipe, now + wait * 2), b"", "once");
+        // A read of its rest in time ends the wait, the sequence whole.
+        let mut input = Input::default();
+        assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
+        assert_eq!(input.take(b"A", &mut pipe, just_before), b"\x1b[1;5A");
+        assert_eq!(input.due(), None);
+        // A later read that cuts again waits from that read.
+        let mut input = Input::default();
+        assert_eq!(input.take(b"\x1b[1", &mut pipe, now), b"");
+        assert_eq!(input.take(b";5", &mut pipe, just_before), b"");
+        assert_eq!(input.due(), Some(just_before + wait));
+        assert_eq!(
+            input.take(&[], &mut pipe, now + wait),
+            b"",
+            "from the later"
+        );
+        assert_eq!(input.take(&[], &mut pipe, just_before + wait), b"\x1b[1;5");
     }
 
     #[test]

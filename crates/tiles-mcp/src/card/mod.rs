@@ -39,7 +39,7 @@ pub use redraw::{
 pub use request::BARE_TITLE;
 #[cfg(any(debug_assertions, feature = "nightly"))]
 pub use result::pane_result;
-pub use result::{inline_instead, text_result};
+pub use result::{GAVE_UP, after_give_up, inline_instead, text_result};
 
 #[cfg(test)]
 use draw::draw;
@@ -87,6 +87,10 @@ pub struct Look {
     /// The session draws each card as its text, so a card's block is its
     /// text's rows and not its picture's ([`crate::TEXT_BLOCK_ENV`]).
     pub text: bool,
+    /// The window beside the terminal shows the session's cards
+    /// (`TILES_COMPANION`, ADR-046), so a card drawn as text says it is
+    /// there (ADR-244).
+    pub companion: bool,
 }
 
 impl Look {
@@ -117,6 +121,7 @@ impl Default for Look {
             beside: false,
             split: 1,
             text: false,
+            companion: false,
         }
     }
 }

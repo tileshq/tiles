@@ -125,6 +125,14 @@ impl Text {
         std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
     }
 
+    /// Whether the text is `text`, which is not empty: as `as_str() == text`,
+    /// with no check that the bytes are UTF-8.
+    #[must_use]
+    pub fn is(&self, text: &str) -> bool {
+        debug_assert_ne!(text, "");
+        &self.bytes[..usize::from(self.len)] == text.as_bytes()
+    }
+
     /// Whether the cell is blank: no text, or one space.
     #[must_use]
     pub fn is_blank(&self) -> bool {
@@ -382,7 +390,7 @@ pub trait Art {
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
     /// Card `card` as lines of text, for a terminal that shows no picture:
-    /// its title, its values and where its picture was saved. Empty where
+    /// its title and where it is, one line wrapped (ADR-244). Empty where
     /// none can be had.
     fn text(&mut self, _card: CardId) -> Vec<String> {
         Vec::new()
