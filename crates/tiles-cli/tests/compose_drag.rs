@@ -122,6 +122,7 @@ impl Session {
             .env("INTENT", intent)
             .envs(env.iter().copied())
             .env("TILES_MOTION", "off")
+            .env("TILES_TRACE", dir.join("trace.txt"))
             .env("TILES_CACHE_DIR", dir.join("cache"))
             .env("TILES_UPDATE_CHECK", "off")
             .env("TILES_DISPLAYS", "off")
@@ -178,11 +179,65 @@ impl Session {
         }
     }
 
+    /// Waits until `what` is on the screen, and fails saying so when it never
+    /// is. The wait holds the whole start: Tiles asking the terminal, the
+    /// agent, its Tiles server and the card. A macOS runner has taken 10 s
+    /// and 20 s more than usual for that, so the wait is long; it ends as
+    /// soon as `what` shows. A start that took over 8 s says when each of
+    /// its steps came, past the test's capture, so one that passes late is
+    /// in the log too.
     fn until(&self, what: &str) {
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end && !String::from_utf8_lossy(&self.bytes()).contains(what) {
+        let start = Instant::now();
+        while !String::from_utf8_lossy(&self.bytes()).contains(what) {
+            if start.elapsed() > Duration::from_secs(90) {
+                let bytes = self.bytes();
+                let tail = &bytes[bytes.len().saturating_sub(600)..];
+                let trace = std::fs::read_to_string(self.dir.join("trace.txt"));
+                panic!(
+                    "{what:?} not shown in {:?}, {} bytes read ({}); the last: {:?}\ntrace: {}",
+                    start.elapsed(),
+                    bytes.len(),
+                    self.steps(),
+                    String::from_utf8_lossy(tail),
+                    trace.unwrap_or_default()
+                );
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
+        if start.elapsed() > Duration::from_secs(8) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "compose_drag: {what:?} shown after {:.1?}: {}",
+                start.elapsed(),
+                self.steps()
+            );
+        }
+    }
+
+    /// When each step of the start came, by the session's clock: Tiles'
+    /// first questions, its second round (asked only of a terminal that
+    /// answered the first), its screen, the agent's first frame and the
+    /// card.
+    fn steps(&self) -> String {
+        let out = self.out.lock().unwrap();
+        let at = |what: &str| {
+            let mut seen = Vec::new();
+            for (t, b) in out.iter() {
+                seen.extend_from_slice(b);
+                if String::from_utf8_lossy(&seen).contains(what) {
+                    return format!("{t:.1?}");
+                }
+            }
+            "never".to_string()
+        };
+        format!(
+            "asked {}, asked again {}, Tiles' screen {}, the agent's first frame {}, the card {}",
+            at("\x1b[c"),
+            at("\x1b[?u"),
+            at("\x1b[?1049h"),
+            at("Here is the chart"),
+            at("\u{10EEEE}")
+        )
     }
 
     fn key(&mut self, key: &[u8]) {
