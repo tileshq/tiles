@@ -1326,10 +1326,10 @@ fn a_forced_free_mid_entrance_frees_the_pictures_sent_ahead_by_their_ids() {
 
 /// A card prepared whose block never comes (the turn ended without it, or
 /// was interrupted) holds no free back: another card's copy covered where
-/// it stands goes a tick after the copy over it, as with nothing prepared,
-/// and its pictures sent ahead go too. Shown after all, its entrance still
-/// plays every step, sent again, where a free takes the pictures not
-/// placed.
+/// it stands goes a tick after the copy over it, as with nothing prepared.
+/// Shown after all, its entrance still plays every step, sent again, where
+/// a free takes the pictures not placed, and none of its pictures sent
+/// ahead stays once it has settled.
 #[test]
 fn a_card_prepared_and_never_shown_holds_no_covered_copy_back() {
     for by_id in [false, true] {
@@ -1356,7 +1356,6 @@ fn a_card_prepared_and_never_shown_holds_no_covered_copy_back() {
         term.read(&next);
         assert!(keys(&next, "i").contains(&first), "by_id {by_id}: freed");
         assert!(!sink.pending(), "by_id {by_id}: nothing waits");
-        assert_eq!(term.unplaced(), Vec::<String>::new(), "by_id {by_id}");
         let mut ms = 1200;
         for step in 1..=9u8 {
             let (shown, png) = match step {
@@ -1373,7 +1372,58 @@ fn a_card_prepared_and_never_shown_holds_no_covered_copy_back() {
                 ms += 25;
             }
         }
+        assert_eq!(term.unplaced(), Vec::<String>::new(), "by_id {by_id}");
     }
+}
+
+/// A card's pictures sent ahead wait in the pipe's queue while a replaced
+/// copy waits to go ([`BandSink::going`]), so the free that takes that copy
+/// can come before them. A terminal whose free frees only the id it names
+/// then holds them once they come: they are freed by their ids when the
+/// card's entrance ends, never before the terminal has them.
+#[test]
+fn pictures_sent_ahead_after_the_free_that_lost_them_are_freed_when_the_entrance_ends() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut term = Kitty {
+        by_id: true,
+        ..Kitty::default()
+    };
+    let other = Band {
+        card: 7,
+        ..settled(20)
+    };
+    term.read(&draw_at(&mut sink, 1000, &[other], &mut art));
+    let recoloured = Band {
+        surround: Colour::Rgb(1, 2, 3),
+        ..other
+    };
+    term.read(&draw_at(&mut sink, 1100, &[recoloured], &mut art));
+    // Prepared while the copy it replaced waits: its pictures stay queued.
+    let queued = prepare(&mut sink, &mut art);
+    term.read(&draw_at(&mut sink, 1150, &[recoloured], &mut art));
+    term.read(&queued);
+    let mut ms = 1200;
+    for step in 1..=9u8 {
+        let (shown, png) = match step {
+            1..=8 => (band(3, step), format!("f{step}r0n4")),
+            _ => (settled(3), "f255r0n4".to_string()),
+        };
+        for _ in 0..2 {
+            term.read(&draw_at(&mut sink, ms, &[recoloured, shown], &mut art));
+            assert_eq!(
+                term.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(png.as_bytes()))),
+                "step {step} at {ms} ms"
+            );
+            ms += 25;
+        }
+    }
+    assert_eq!(
+        term.unplaced(),
+        Vec::<String>::new(),
+        "nothing kept unplaced"
+    );
 }
 
 /// A card whose picture is `0` bytes long.

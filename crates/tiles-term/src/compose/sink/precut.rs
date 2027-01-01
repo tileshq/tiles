@@ -224,6 +224,9 @@ struct Reel {
     settled: Option<(u32, bool, Vec<u8>)>,
     /// A free took the pictures sent ahead and not placed.
     lost: bool,
+    /// Those of them to free by their ids once the entrance ends: a card not
+    /// shown yet may have them queued behind that free.
+    left: Vec<u32>,
 }
 
 impl Reel {
@@ -231,6 +234,15 @@ impl Reel {
     fn waiting(&self) -> bool {
         self.used.iter().any(|used| !*used)
             || self.settled.as_ref().is_some_and(|(_, used, _)| !*used)
+    }
+
+    /// The pictures sent ahead here and not placed.
+    fn unplaced(&self) -> Vec<u32> {
+        let settled = self.settled.iter().map(|(image, used, _)| (image, used));
+        let all = self.images.iter().zip(&self.used).chain(settled);
+        all.filter(|(_, used)| !**used)
+            .map(|(image, _)| *image)
+            .collect()
     }
 }
 
@@ -378,6 +390,7 @@ impl Precut {
                 pngs,
                 settled,
                 lost: false,
+                left: Vec::new(),
             },
         );
     }
@@ -394,37 +407,38 @@ impl Precut {
 
     /// Marks every reel not lost with a picture unplaced lost, freeing the
     /// pictures it sent ahead by their ids: a free takes every unplaced one.
+    /// A card not shown yet frees them when its entrance ends, since its
+    /// pictures may still be queued behind this free.
     fn lose_waiting(&mut self, out: &mut Vec<u8>) {
-        for reel in self.reels.values_mut() {
+        let placed = &self.placed;
+        for (card, reel) in &mut self.reels {
             if reel.lost || !reel.waiting() {
                 continue;
             }
             reel.lost = true;
-            let settled = reel.settled.iter().map(|(image, used, _)| (image, used));
-            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
-                if !used {
-                    out.extend(kitty::delete(*image));
+            let unplaced = reel.unplaced();
+            if placed.iter().any(|p| p.band.card == *card) {
+                for image in unplaced {
+                    out.extend(kitty::delete(image));
                 }
+            } else {
+                reel.left = unplaced;
             }
         }
     }
 
     /// Frees card `card`'s entrance frames not placed: those placed go
     /// with their placements. While an entrance under way waits, its frames
-    /// wait too; a lost reel's went when it was lost.
+    /// wait too; a lost reel's went when it was lost, or go now if left.
     fn drop_entrance(&mut self, card: CardId, out: &mut Vec<u8>) {
         let Some(reel) = self.reels.remove(&card) else {
             return;
         };
-        let mut unused = Vec::new();
-        if !reel.lost {
-            let settled = reel.settled.iter().map(|(image, used, _)| (image, used));
-            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
-                if !used {
-                    unused.push(*image);
-                }
-            }
-        }
+        let unused = if reel.lost {
+            reel.left
+        } else {
+            reel.unplaced()
+        };
         if self.reel_waiting() {
             self.waiting.extend(unused);
         } else if !unused.is_empty() {
@@ -1230,14 +1244,13 @@ impl BandSink for Precut {
         }
         self.cuts.clear();
         for (_, reel) in std::mem::take(&mut self.reels) {
-            if reel.lost {
-                continue;
-            }
-            let settled = reel.settled.iter().map(|(image, used, _)| (image, used));
-            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
-                if !used {
-                    out.extend(kitty::delete(*image));
-                }
+            let unused = if reel.lost {
+                reel.left
+            } else {
+                reel.unplaced()
+            };
+            for image in unused {
+                out.extend(kitty::delete(image));
             }
         }
         for image in self.waiting.drain(..) {
