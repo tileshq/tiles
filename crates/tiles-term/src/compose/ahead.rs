@@ -11,7 +11,8 @@
 //! conversation's end, over the agent's live lines (its working line, its
 //! tip, its input box), read again on every frame; once the block is typed
 //! its rows to come follow its typed ones; once it is whole the agent's
-//! grid shows as it is.
+//! grid shows as it is. In reading order, as `tiles run` has it, no place
+//! is made before the block's first row (ADR-246).
 
 use super::frame::{Look, Row};
 use super::region::{self, Shape};

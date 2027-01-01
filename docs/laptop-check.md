@@ -26,7 +26,7 @@ Record the Warp window (Cmd-Shift-5) for both prompts. Ask "Chart our weekly sig
 
 What the recording shows ([invisible-screen.md](invisible-screen.md)):
 
-- The whole card appears at once and fades and floats in over about half a second, at the conversation's end within half a second of its chart tool returning, before the model types its block; the block, typed, takes the card's place ([invisible-screen.md](invisible-screen.md#a-card-at-its-tools-return)). No row of it appears a band at a time, it never covers a line of text, and Claude Code's input rule pinned at the foot of the full screen is never cut.
+- The whole card appears at once and fades and floats in over about half a second, at its block's first row, once the words above the block are written and before those under it, and no line lands over it after it shows; the block, typed, takes the card's place ([invisible-screen.md](invisible-screen.md#a-card-made-ahead)). No row of it appears a band at a time, it never covers a line of text, and Claude Code's input rule pinned at the foot of the full screen is never cut.
 - Press Esc while a card's rows are being typed: the card stays whole where it stood, and the Interrupted line and input box show under it.
 - While a card's block is typed, the harness's own lines (Pi's editor, Claude Code's working lines and input box, OpenCode's status lines) stay visible under the card, never hidden or covered; they move down by the rows the card takes when it first shows.
 - No frame shows the card's place empty, and no frame shows another card's picture there, in either theme. Step the recording (`ffmpeg -ss <t> -frames:v 1`) across the card's arrival and across a scroll.
