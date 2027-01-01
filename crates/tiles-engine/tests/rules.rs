@@ -4086,7 +4086,10 @@ fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
             );
         }
     }
-    // A bad finding that names the line draws it red at the named width.
+    // A bad finding that names the line keeps it, and every dot on it, in
+    // its own slot at the named width: red over the ocean columns broke the
+    // line up where it crossed them, so the bad reading is carried by the
+    // title and the line's values instead.
     let mut bad = fixture("bar-line");
     bad["claim"]["tone"] = "bad".into();
     for (s, pal) in in_every_theme(&bad) {
@@ -4100,13 +4103,34 @@ fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
         };
         assert_eq!(
             (line.emphasis, line.color),
-            (Emphasis::Bad, pal.bad),
-            "K2 {theme}: a bad finding's named line is red"
+            (Emphasis::Series(2), pal.categorical[2]),
+            "K2 {theme}: a bad finding's named line keeps slot 3, not red"
         );
         assert!(
             (width - token_marks.line_width_named).abs() < 1e-6,
             "M4 {theme}: the named bad line is firm"
         );
+        let dots: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+            .collect();
+        assert_eq!(dots.len(), 6, "K2 {theme}: a dot on every month");
+        for dot in dots {
+            assert_eq!(
+                (dot.emphasis, dot.color),
+                (Emphasis::Series(2), pal.categorical[2]),
+                "K2 {theme}: a bad finding's line dots keep slot 3, not red"
+            );
+        }
+        for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+            let row = m.datum.expect("a column marks its row");
+            let slot = row % 2;
+            assert_eq!(
+                (m.emphasis, m.color),
+                (Emphasis::Series(slot), pal.categorical[slot]),
+                "ADR-240 bad bar-line {theme}: column row {row}"
+            );
+        }
     }
     // A one-series bar-line naming its line: column slot 1, line slot 3.
     let rows: Vec<serde_json::Value> = ["W1", "W2", "W3", "W4"]
@@ -4147,6 +4171,520 @@ fn adr240_a_bar_line_keeps_its_line_slot_and_its_column_colours_when_the_line_is
             "M4 {theme}: the named line is firm"
         );
     }
+}
+
+/// The unpremultiplied pixels of `scene` drawn at `scale`, row by row, with
+/// the image's width and height.
+fn drawn_pixels(e: &Engine, scene: &Scene, scale: f32) -> (Vec<u8>, usize, usize) {
+    use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
+    let png = e.png(scene, scale).expect("the card draws");
+    let image = Image::from_encoded(Data::new_copy(&png)).expect("a PNG");
+    let (w, h) = (image.width(), image.height());
+    let row = usize::try_from(w).unwrap() * 4;
+    let mut rgba = vec![0; row * usize::try_from(h).unwrap()];
+    assert!(image.read_pixels(
+        &ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None),
+        &mut rgba,
+        row,
+        (0, 0),
+        skia_safe::image::CachingHint::Disallow,
+    ));
+    (
+        rgba,
+        usize::try_from(w).unwrap(),
+        usize::try_from(h).unwrap(),
+    )
+}
+
+/// How far `p` is from the polyline through `points`.
+fn to_polyline(p: (f32, f32), points: &[(f32, f32)]) -> f32 {
+    points
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 0.0 {
+                (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Whether a box holds a point.
+trait HoldsPoint {
+    fn holds_point(&self, p: (f32, f32)) -> bool;
+}
+
+impl HoldsPoint for skia_safe::Rect {
+    fn holds_point(&self, p: (f32, f32)) -> bool {
+        p.0 >= self.left && p.0 <= self.right && p.1 >= self.top && p.1 <= self.bottom
+    }
+}
+
+/// Whether two colours are within `tol` of each other in every channel.
+fn near_colour(a: Rgba, b: Rgba, tol: u8) -> bool {
+    a.r.abs_diff(b.r) <= tol && a.g.abs_diff(b.g) <= tol && a.b.abs_diff(b.b) <= tol
+}
+
+/// Where a bar-line's line or one of its dots crosses a column, a halo in
+/// the card's colour, 1.5 px wide, parts it from the column, so the line's
+/// edge reads at card-against-column contrast whatever the line's colour,
+/// on a good finding and a bad one. Off the columns the card draws as it
+/// did: a gridline runs up to the line's own edge, with no halo cut in it.
+/// Measured on the drawn pixels at scale 2, one device pixel at a time, each
+/// judged at its centre's distance from the line.
+#[test]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
+    clippy::too_many_lines
+)] // Pixel indices inside the image; geometry's usual short names.
+fn a_bar_lines_line_and_dots_wear_a_card_halo_over_its_columns_only() {
+    let e = engine();
+    let scale = 2.0;
+    // Columns falling while the rate rises: the line runs through the tall
+    // columns on the left and over bare card and gridlines on the right.
+    let rows: Vec<serde_json::Value> = [
+        ("Jan", 100, 1.0),
+        ("Feb", 92, 1.8),
+        ("Mar", 78, 2.9),
+        ("Apr", 55, 4.1),
+        ("May", 34, 5.2),
+        ("Jun", 20, 6.0),
+    ]
+    .iter()
+    .map(|(m, o, r)| serde_json::json!({"month": m, "orders": o, "refund rate": r}))
+    .collect();
+    let mut crossing = intent(
+        "bar-line",
+        &serde_json::json!({"x": "month", "y": "orders", "line": "refund rate"}),
+        &rows,
+    );
+    crossing["line_unit"] = "percent".into();
+    crossing["title"] = "Refund rate rose as orders fell".into();
+    crossing["claim"] = serde_json::json!({"kind": "trend", "tone": "good"});
+    let mut crossing_bad = crossing.clone();
+    crossing_bad["claim"]["tone"] = "bad".into();
+    let mut two_bad = fixture("bar-line");
+    two_bad["claim"]["tone"] = "bad".into();
+    let (mut on_line, mut on_dots, mut beyond, mut off) = (0, 0, 0, 0);
+    for v in [&crossing, &crossing_bad, &two_bad] {
+        for (s, pal) in in_every_theme(v) {
+            let theme = s.theme.name();
+            let (rgba, w, h) = drawn_pixels(&e, &s, scale);
+            // The device pixel whose centre is nearest CSS `p`, as that
+            // centre in CSS px and its colour.
+            let pixel = |(x, y): (f32, f32)| -> Option<((f32, f32), Rgba)> {
+                let (px, py) = ((x * scale).floor(), (y * scale).floor());
+                if px < 0.0 || py < 0.0 || px as usize >= w || py as usize >= h {
+                    return None;
+                }
+                let at = (py as usize * w + px as usize) * 4;
+                let c = Rgba {
+                    r: rgba[at],
+                    g: rgba[at + 1],
+                    b: rgba[at + 2],
+                    a: rgba[at + 3],
+                };
+                Some((((px + 0.5) / scale, (py + 0.5) / scale), c))
+            };
+            let line = s
+                .marks()
+                .find(|m| matches!(m.shape, Shape::Line { .. }))
+                .expect("a line");
+            let Shape::Line { points, width } = &line.shape else {
+                unreachable!()
+            };
+            let half = width / 2.0;
+            let columns: Vec<(skia_safe::Rect, Rgba)> = s
+                .marks()
+                .filter_map(|m| match m.shape {
+                    Shape::Rect { rect, .. } => Some((rect, m.color)),
+                    _ => None,
+                })
+                .collect();
+            let dots: Vec<(f32, f32, f32)> = s
+                .marks()
+                .filter_map(|m| match m.shape {
+                    Shape::Circle { cx, cy, r } => Some((cx, cy, r)),
+                    _ => None,
+                })
+                .collect();
+            // Written words and their knockouts, which the samples keep off.
+            let words: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter_map(|i| {
+                    if i.text().is_some() {
+                        Some(text_box(&e, i).with_outset((2.5, 2.5)))
+                    } else if i.part == Part::Knockout {
+                        Some(i.bounds().with_outset((1.0, 1.0)))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let clear = |p: (f32, f32), dot_room: f32| {
+                !words.iter().any(|b| b.holds_point(p))
+                    && dots
+                        .iter()
+                        .all(|&(cx, cy, r)| (p.0 - cx).hypot(p.1 - cy) > r + dot_room)
+            };
+            // The column whose inside, 1.5 px in from its edges, holds `p`.
+            let inside = |p: (f32, f32)| {
+                columns.iter().find(|(r, _)| {
+                    p.0 > r.left + 1.5
+                        && p.0 < r.right - 1.5
+                        && p.1 > r.top + 1.5
+                        && p.1 < r.bottom - 1.5
+                })
+            };
+            let near_any = |p: (f32, f32)| {
+                columns
+                    .iter()
+                    .any(|(r, _)| r.with_outset((1.5, 1.5)).holds_point(p))
+            };
+            // Beside the line, along every segment on both sides.
+            for seg in points.windows(2) {
+                let (a, b) = (seg[0], seg[1]);
+                let len = (b.0 - a.0).hypot(b.1 - a.1);
+                let (ux, uy) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+                let steps = (len * 4.0) as usize;
+                for k in 0..=steps {
+                    let t = k as f32 / 4.0;
+                    for side in [-1.0, 1.0] {
+                        for (gap, judge_beyond) in [(0.8, false), (2.7, true)] {
+                            let q = (
+                                a.0 + ux * t - side * uy * (half + gap),
+                                a.1 + uy * t + side * ux * (half + gap),
+                            );
+                            let Some((c, colour)) = pixel(q) else {
+                                continue;
+                            };
+                            let d = to_polyline(c, points) - half;
+                            if !clear(c, 3.5) {
+                                continue;
+                            }
+                            if !judge_beyond
+                                && (0.55..=1.05).contains(&d)
+                                && let Some((_, col)) = inside(c)
+                            {
+                                assert!(
+                                    near_colour(colour, pal.card, 12),
+                                    "{theme}: {c:?}, {d:.2} px off the line over a column, draws {colour:?}, not the card {:?} (column {col:?})",
+                                    pal.card
+                                );
+                                on_line += 1;
+                            }
+                            if judge_beyond
+                                && (2.45..=2.95).contains(&d)
+                                && let Some((_, col)) = inside(c)
+                            {
+                                assert!(
+                                    near_colour(colour, *col, 12),
+                                    "{theme}: {c:?}, {d:.2} px off the line over a column, draws {colour:?}, not the column {col:?}: the halo is wider than 2 px"
+                                );
+                                beyond += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            // Around every dot over a column.
+            for &(cx, cy, r) in &dots {
+                let reach = ((r + 1.5) * scale).ceil() as i32;
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let q = (cx + dx as f32 / scale, cy + dy as f32 / scale);
+                        let Some((c, colour)) = pixel(q) else {
+                            continue;
+                        };
+                        let d = (c.0 - cx).hypot(c.1 - cy) - r;
+                        if !(0.55..=1.05).contains(&d) || to_polyline(c, points) < half + 0.55 {
+                            continue;
+                        }
+                        if !words.iter().all(|b| !b.holds_point(c)) {
+                            continue;
+                        }
+                        // Clear of every other dot, which draws its own.
+                        if dots.iter().any(|&(ox, oy, or)| {
+                            (ox, oy) != (cx, cy) && (c.0 - ox).hypot(c.1 - oy) <= or + 0.55
+                        }) {
+                            continue;
+                        }
+                        if inside(c).is_some() {
+                            assert!(
+                                near_colour(colour, pal.card, 12),
+                                "{theme}: {c:?}, {d:.2} px off the dot at ({cx}, {cy}) over a column, draws {colour:?}, not the card {:?}",
+                                pal.card
+                            );
+                            on_dots += 1;
+                        }
+                    }
+                }
+            }
+            // Off the columns, every gridline the line crosses keeps its
+            // colour right up to the line's edge.
+            for g in s.part(Part::Grid) {
+                let Shape::Line { points: run, .. } = &g.shape else {
+                    continue;
+                };
+                let (gy, xa, xb) = (run[0].1, run[0].0, run[1].0);
+                // The two device rows a 1 px gridline fills once set on
+                // whole device pixels.
+                let rows_at = [
+                    ((gy * scale).round() - 0.5) / scale,
+                    ((gy * scale).round() + 0.5) / scale,
+                ];
+                for seg in points.windows(2) {
+                    let (a, b) = (seg[0], seg[1]);
+                    if (a.1 - gy) * (b.1 - gy) > 0.0 || (a.1 - b.1).abs() < 1e-3 {
+                        continue;
+                    }
+                    let cx = a.0 + (b.0 - a.0) * (gy - a.1) / (b.1 - a.1);
+                    for y in rows_at {
+                        for k in -40..=40 {
+                            let x = cx + k as f32 / scale;
+                            let Some((c, colour)) = pixel((x, y)) else {
+                                continue;
+                            };
+                            let d = to_polyline(c, points) - half;
+                            if !(0.55..=1.05).contains(&d)
+                                || c.0 < xa + 1.0
+                                || c.0 > xb - 1.0
+                                || near_any(c)
+                                || !clear(c, 3.5)
+                            {
+                                continue;
+                            }
+                            assert!(
+                                near_colour(colour, pal.grid, 6),
+                                "{theme}: the gridline at {gy} draws {colour:?} at {c:?}, {d:.2} px off the line, not its {:?}: a halo reached off the columns",
+                                pal.grid
+                            );
+                            off += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        on_line >= 20,
+        "the line crosses columns at {on_line} judged pixels, too few to judge"
+    );
+    assert!(
+        on_dots >= 10,
+        "dots sit on columns at {on_dots} judged pixels, too few to judge"
+    );
+    assert!(
+        beyond >= 20,
+        "{beyond} judged pixels past the halo, too few to judge"
+    );
+    assert!(
+        off >= 4,
+        "the line crosses gridlines off the columns at {off} judged pixels, too few to judge"
+    );
+}
+
+/// The change chip of a bar-line scene: its text item and the plate under
+/// it, where it has one. The chip is the only value written in red that
+/// says what its change is against.
+fn change_chip(s: &Scene) -> Option<(&Item, Option<&Item>)> {
+    let at = s
+        .items
+        .iter()
+        .position(|i| i.part == Part::Value && i.text().is_some_and(|t| t.contains(" vs ")))?;
+    let plate = s.items[..at].iter().rev().find(|i| {
+        i.part == Part::Guide
+            && i.emphasis == Emphasis::Bad
+            && matches!(i.shape, Shape::Rect { .. })
+    });
+    Some((&s.items[at], plate))
+}
+
+/// A bar-line whose bad finding names its line carries the bad reading in a
+/// red change chip beside its subtitle: the line's change from its first
+/// reading to its last, signed, in points for a percent line, and what it
+/// is against, in red on a faint red plate that keeps the text at 4.5:1.
+/// A good finding, or a bad one that names a month, writes no chip.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
+    let e = engine();
+    let mut rose = fixture("bar-line");
+    rose["claim"]["tone"] = "bad".into();
+    let mut fell = fixture("bar-line-combo");
+    fell["claim"]["tone"] = "bad".into();
+    for (v, starts) in [(&rose, "+3.0 pts vs "), (&fell, "\u{2212}0.65 pts vs ")] {
+        for (s, pal) in in_every_theme(v) {
+            let theme = s.theme.name();
+            let (chip, plate) = change_chip(&s)
+                .unwrap_or_else(|| panic!("{theme}: a bad named line writes a change chip"));
+            let text = chip.text().unwrap();
+            assert!(
+                text.starts_with(starts),
+                "{theme}: the chip reads {text:?}, not {starts:?}…"
+            );
+            assert_eq!(
+                (chip.emphasis, chip.color),
+                (Emphasis::Bad, pal.bad),
+                "{theme}: the chip's text is red"
+            );
+            let sub = s
+                .part(Part::Subtitle)
+                .last()
+                .expect("a bar-line card writes a subtitle");
+            let (Shape::Text { y: sub_y, .. }, Shape::Text { y: chip_y, .. }) =
+                (&sub.shape, &chip.shape)
+            else {
+                unreachable!()
+            };
+            assert!(
+                (sub_y - chip_y).abs() < 0.5,
+                "{theme}: the chip stands on the subtitle's line ({chip_y} vs {sub_y})"
+            );
+            let (sub_box, chip_box) = (text_box(&e, sub), text_box(&e, chip));
+            assert!(
+                chip_box.left >= sub_box.right + 6.0,
+                "{theme}: the chip {chip_box:?} stands beside the subtitle {sub_box:?}"
+            );
+            let inner = s.card.right - e.tokens().card.border - e.tokens().card.padding;
+            assert!(
+                chip_box.right <= inner + 0.5,
+                "{theme}: the chip {chip_box:?} stays inside the card's padding, {inner}"
+            );
+            let plate = plate.unwrap_or_else(|| panic!("{theme}: the chip stands on a plate"));
+            assert_eq!(
+                Rgba {
+                    a: 255,
+                    ..plate.color
+                },
+                pal.bad,
+                "{theme}: the plate is red"
+            );
+            assert!(
+                plate.color.a > 0 && plate.color.a < 64,
+                "{theme}: the plate is faint, alpha {}",
+                plate.color.a
+            );
+            let plate_box = plate.bounds();
+            assert!(
+                plate_box.left <= chip_box.left - 2.0
+                    && plate_box.right >= chip_box.right + 2.0
+                    && plate_box.top <= chip_box.top
+                    && plate_box.bottom >= chip_box.bottom,
+                "{theme}: the plate {plate_box:?} holds the chip's text {chip_box:?}"
+            );
+            let under = pal.card.mix(
+                Rgba {
+                    a: 255,
+                    ..plate.color
+                },
+                f32::from(plate.color.a) / 255.0,
+            );
+            let ratio = pal.bad.contrast(under);
+            assert!(
+                ratio >= 4.5,
+                "{theme}: the chip's text reads {ratio:.2}:1 on its plate"
+            );
+        }
+    }
+    // The line's values keep its text colour: only a named month is red.
+    for (s, pal) in in_every_theme(&rose) {
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .expect("a line");
+        let want = bar_line_text(&pal, (line.emphasis, line.color));
+        for value in s
+            .part(Part::Value)
+            .filter(|t| t.text().is_some_and(|t| t.ends_with('%')))
+        {
+            assert_eq!(
+                (value.emphasis, value.color),
+                want,
+                "{}: the line value {:?} keeps the line's text colour",
+                s.theme.name(),
+                value.text()
+            );
+        }
+    }
+    // No chip on a good finding, or on a bad one that names a month.
+    let good = fixture("bar-line");
+    let mut month = fixture("bar-line");
+    month["claim"]["tone"] = "bad".into();
+    month["highlight"] = serde_json::json!(["Jun"]);
+    month["title"] = "Trials peaked in Jun".into();
+    for v in [&good, &month] {
+        for (s, _) in in_every_theme(v) {
+            assert!(
+                change_chip(&s).is_none(),
+                "{}: {:?} writes no change chip",
+                s.theme.name(),
+                v["title"]
+            );
+        }
+    }
+}
+
+/// Every category, period or value label a card writes under its plot (its
+/// x axis) stands at least 4.5:1 on the card in every theme the build
+/// carries, measured on the colour the scene draws it in: the text floor
+/// that ink and muted meet (ADR-163). Every fixture card is checked.
+#[test]
+fn x_axis_labels_read_at_the_text_floor_on_the_card_in_every_theme() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|x| x == "json")
+        })
+        .collect();
+    names.sort();
+    let mut judged = 0;
+    for name in &names {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+        let Ok(intent) = tiles_intent::parse(&v.to_string()) else {
+            continue;
+        };
+        let e = engine();
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let Ok(s) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            let pal = e.tokens().palette(theme);
+            for label in s
+                .part(Part::AxisLabel)
+                .filter(|i| i.bounds().top >= s.plot.bottom)
+            {
+                let ratio = label.color.contrast(pal.card);
+                assert!(
+                    ratio >= 4.5,
+                    "{name} {}: the x-axis label {:?} reads {ratio:.2}:1 on the card",
+                    theme.name(),
+                    label.text()
+                );
+                judged += 1;
+            }
+        }
+    }
+    assert!(judged > 100, "only {judged} x-axis labels were judged");
 }
 
 #[test]
