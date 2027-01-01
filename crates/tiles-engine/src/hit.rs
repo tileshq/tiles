@@ -22,6 +22,10 @@ pub struct Hit {
     pub row: Option<usize>,
     /// The hover text, one `name: value` per line.
     pub tip: String,
+    /// Whether the mark draws the line its card sets over its columns, a
+    /// bar-line's second measure, which a click on it then names, and no
+    /// value of the series its row holds.
+    pub line: bool,
 }
 
 impl Hit {
@@ -73,6 +77,7 @@ pub(crate) fn target(item: &Item, scale: f32) -> Option<Hit> {
         bottom: (b.bottom * scale).ceil() as i32,
         row: item.datum,
         tip: tip.clone(),
+        line: item.line,
     })
 }
 
