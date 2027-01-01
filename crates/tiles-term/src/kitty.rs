@@ -86,6 +86,25 @@ pub fn show_png_over(
     command(&keys, png)
 }
 
+/// [`show_png_over`] under placement id `placement`, so that placing the same
+/// image and placement again moves it (ADR-248).
+#[must_use]
+pub fn show_png_placed(
+    id: u32,
+    placement: u32,
+    png: &[u8],
+    cols: u16,
+    rows: u16,
+    crop: Option<Crop>,
+    z: i32,
+) -> Vec<u8> {
+    let mut keys = format!("a=T,f=100,t=d,q=2,C=1,i={id},p={placement},c={cols},r={rows},z={z}");
+    if let Some(c) = crop {
+        let _ = write!(keys, ",x={},y={},w={},h={}", c.x, c.y, c.w, c.h);
+    }
+    command(&keys, png)
+}
+
 /// Where and how [`show_rgba_zlib`] places a picture: at the cursor, at
 /// its own pixel size, so the terminal never scales it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
