@@ -457,9 +457,9 @@ impl Signals {
 
     /// Reads the terminal with `parser` until `asked` ends, and returns
     /// what it sent; ends the process at what closes the pane, a `q` as `q`
-    /// says, with `ending` printed. An ESC with nothing after it is the Escape key after
-    /// [`super::ESCAPE_WAIT`], as in the pane's own loop, so a `q` typed
-    /// after it is a `q`.
+    /// says, with `ending` printed. An ESC with nothing after it is the Escape
+    /// key after [`super::ESCAPE_WAIT`], as in the pane's own loop, and is
+    /// taken by `q` like any other key, so a `q` typed after it is a `q`.
     fn watch(
         &self,
         asked: &std::io::PipeReader,
@@ -484,6 +484,7 @@ impl Signals {
                 on(rustix::stdio::stdin()),
                 on(asked.as_fd()),
             ];
+            let from = sent.len();
             match poll(&mut fds, within.as_ref()) {
                 Ok(0) => parser.quiet(&mut sent),
                 Ok(_) => {}
@@ -495,19 +496,18 @@ impl Signals {
                 end(ending);
             }
             if input {
-                let from = sent.len();
                 match read() {
                     Ok(Some(bytes)) => parser.feed(&bytes, &mut sent),
                     Ok(None) => end(ending),
                     Err(_) => return sent,
                 }
-                for event in &sent[from..] {
-                    let (ends, next) = q.takes(event);
-                    if ends {
-                        end(ending);
-                    }
-                    q = next;
+            }
+            for event in &sent[from..] {
+                let (ends, next) = q.takes(event);
+                if ends {
+                    end(ending);
                 }
+                q = next;
             }
             if done {
                 return sent;
@@ -539,11 +539,15 @@ impl Signals {
     }
 }
 
-/// Gives the screen back, prints `ending` and ends the process with
-/// success, as `q` ends the pane: from the thread that watches the terminal
-/// while the pane's own waits for a source, which cannot be told to stop.
+/// Gives the screen back, takes [`super::DRAWS`] for good so no thread is in
+/// the drawing library as the process ends, prints `ending` and ends the
+/// process with success, as `q` ends the pane: from the thread that watches
+/// the terminal while the pane's own waits for a source, which cannot be
+/// told to stop. The pane's thread holds the lock only while it is in the
+/// library, so this waits for it to leave, never for the source.
 fn end(ending: &[String]) -> ! {
     give_back();
+    let _ends = std::mem::ManuallyDrop::new(super::draws());
     let mut out = std::io::stdout().lock();
     for line in ending {
         let _ = writeln!(out, "{line}");

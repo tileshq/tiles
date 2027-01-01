@@ -1023,11 +1023,12 @@ impl OnQ {
 type SessionOmni = RefCell<Option<agent::Omni>>;
 
 /// Held by the thread that fetches a card's rows whenever it is in the
-/// drawing library, and taken for good by a pane that ends ([`main`]). The
-/// library frees what it keeps for the whole process as the process ends
-/// (its font scanner, its shaping caches), and a thread still in it then
-/// reads what was freed: the pane died of SIGSEGV after it had given the
-/// screen back.
+/// drawing library, and by the pane's own thread while a warehouse's answer
+/// is read, and taken for good by a pane that ends ([`main`], and the watch
+/// that ends one during a warehouse wait). The library frees what it keeps
+/// for the whole process as the process ends (its font scanner, its shaping
+/// caches), and a thread still in it then reads what was freed: the pane died
+/// of SIGSEGV after it had given the screen back.
 static DRAWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// [`DRAWS`], held until dropped.
@@ -3568,8 +3569,9 @@ impl App<'_> {
             .is_ok_and(|p| p.fetches())
             .then(|| (self.clock)());
         let got = if saved.fetches {
-            let (got, sent) =
-                self.asking(parser, |app| content(&saved.json, &app.painter, app.fetch))?;
+            let (got, sent) = self.asking(parser, |app, fetch| {
+                content(&saved.json, &app.painter, fetch)
+            })?;
             // Made on the card before, which is about to go.
             self.leaving = true;
             let open = self.held(&sent);
@@ -3613,8 +3615,8 @@ impl App<'_> {
         self.trace.line("load", format_args!("what=first"));
         let (id, said) = (self.card.clone(), self.note.clone());
         let Some(job) = job else {
-            let (got, sent) = self.asking(parser, |app| {
-                Call::read_naming(json, &app.painter, app.fetch).map_err(|(card, e)| Fail {
+            let (got, sent) = self.asking(parser, |app, fetch| {
+                Call::read_naming(json, &app.painter, fetch).map_err(|(card, e)| Fail {
                     why: e.to_string(),
                     elsewhere: false,
                     card,
@@ -3653,11 +3655,12 @@ impl App<'_> {
     /// the agent's questions wait for it. A `q` closes it there only where
     /// it would in the pane's own loop: not with the keys `?` shows up,
     /// which it closes, nor in a name being typed, where it is a letter
-    /// ([`OnQ`]).
+    /// ([`OnQ`]). [`DRAWS`] is held while `ask` reads and lays out the answer,
+    /// and given up around each fetch so the source is asked without it.
     fn asking<T>(
         &self,
         parser: &mut Parser,
-        ask: impl FnOnce(&Self) -> T,
+        ask: impl FnOnce(&Self, &Fetch<'_>) -> T,
     ) -> Result<(T, Vec<Event>), String> {
         let mut ask = Some(ask);
         let mut got = None;
@@ -3671,7 +3674,16 @@ impl App<'_> {
         let ending = kept_lines(&self.keeps);
         let sent = (self.watch)(parser, q, &ending, &mut || {
             if let Some(ask) = ask.take() {
-                got = Some(ask(self));
+                let held = RefCell::new(Some(draws()));
+                let fetch = |query: Query<'_>, at: Instant| {
+                    drop(held.take());
+                    let rows = (self.fetch)(query, at);
+                    held.replace(Some(draws()));
+                    rows
+                };
+                let got_it = ask(self, &fetch);
+                drop(held);
+                got = Some(got_it);
             }
         });
         got.map(|got| (got, sent))
@@ -4904,6 +4916,8 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    // The warehouse load test names two channels `takes` and `taken`.
+    #[allow(clippy::similar_names)]
     mod loads;
     mod total_row;
     mod zoom_at_end;
