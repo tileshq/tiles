@@ -107,6 +107,39 @@ fn a_card_not_shown_has_its_second_row_band_made_ahead_and_only_the_newest_cards
     }
 }
 
+/// A card no longer among the newest not shown lets its entrance go too:
+/// its pictures sent ahead are freed and its PNGs are not kept.
+#[test]
+fn a_card_past_the_newest_not_shown_lets_its_entrance_go() {
+    let mut art = Cards { size: 10 };
+    let mut sink = Precut::new(3);
+    let mut sent = Vec::new();
+    for card in 1..=4 {
+        sink.prepare(card, &mut art, &mut sent);
+    }
+    let ids = |bytes: &[u8]| -> Vec<String> {
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        text.split("a=t,")
+            .skip(1)
+            .filter_map(|c| c.split(',').find_map(|k| k.strip_prefix("i=")))
+            .map(str::to_string)
+            .collect()
+    };
+    let first = ids(&sent)[..4].to_vec();
+    let mut out = Vec::new();
+    sink.prepare(5, &mut art, &mut out);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    for id in &first {
+        assert!(
+            out.contains(&format!("a=d,d=I,q=2,i={id}\x1b")),
+            "{id} freed"
+        );
+    }
+    let cards: Vec<CardId> = sink.reels.keys().copied().collect();
+    assert_eq!(cards, [2, 3, 4, 5], "the newest");
+    assert!(!sink.reels[&5].lost, "the newest keeps what it sent ahead");
+}
+
 #[test]
 fn a_cards_pictures_made_away_go_with_the_card() {
     let mut art = Cards { size: 10 };
