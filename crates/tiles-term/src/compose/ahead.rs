@@ -428,6 +428,19 @@ fn row_text(grid: &Grid, y: u16, edge: u16) -> String {
         .collect()
 }
 
+/// Whether row `y` left of `edge` reads `[` alone at column `col`.
+fn lone_bracket_at(grid: &Grid, y: u16, edge: u16, col: u16) -> bool {
+    if y >= grid.rows {
+        return false;
+    }
+    let first = grid
+        .row(y)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank());
+    row_text(grid, y, edge).trim() == "[" && first == Some(usize::from(col))
+}
+
 /// Rows an input box takes at most.
 const BOX: u16 = 10;
 
@@ -785,7 +798,11 @@ pub fn make_in(
             return Err(Refuse::Copy);
         }
         let end = b.y + b.count;
-        let half = look.rows.get(usize::from(end)) == Some(&Row::Typing);
+        // The model's stream can stop right after the `[` that opens the
+        // block's next token; `frame.rs` leaves a lone `[` text, as it may
+        // be anything elsewhere, but under the block it is the next row.
+        let half = look.rows.get(usize::from(end)) == Some(&Row::Typing)
+            || lone_bracket_at(grid, end, edge, b.col);
         let has = b.first + b.count;
         Place {
             at: end,
