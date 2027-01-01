@@ -909,20 +909,21 @@ impl BandSink for Precut {
         }
         self.drop_entrance(card, out);
         if !shown {
+            let size = art.size(card).filter(|(_, rows)| *rows >= 2);
+            // The newest card first.
+            if size.is_some() && self.unshown.len() >= MOST_UNSHOWN {
+                let old = self.unshown.remove(0);
+                self.ahead.retain(|(c, _)| *c != old);
+                self.made.remove(&old);
+                self.drop_entrance(old, out);
+            }
             self.send_entrance(card, art, out);
             let step = if moving(art, card, self.steps) > 0 {
                 1
             } else {
                 SETTLED
             };
-            if let Some((_, rows)) = art.size(card).filter(|(_, rows)| *rows >= 2) {
-                // The newest card first.
-                if self.unshown.len() >= MOST_UNSHOWN {
-                    let old = self.unshown.remove(0);
-                    self.ahead.retain(|(c, _)| *c != old);
-                    self.made.remove(&old);
-                    self.drop_entrance(old, out);
-                }
+            if let Some((_, rows)) = size {
                 self.unshown.push(card);
                 self.ahead.push((card, (step, 1, rows - 1)));
             }

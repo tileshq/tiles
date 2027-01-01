@@ -108,6 +108,7 @@ fn a_card_past_the_newest_not_shown_lets_its_entrance_go() {
     }
     let cards: Vec<CardId> = sink.reels.keys().copied().collect();
     assert_eq!(cards, [2, 3, 4, 5], "the newest");
+    assert!(!sink.reels[&5].lost, "the newest keeps what it sent ahead");
 }
 
 #[test]
