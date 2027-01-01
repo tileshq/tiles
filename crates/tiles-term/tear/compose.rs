@@ -88,8 +88,8 @@ const COVER: &[(&str, f64)] = &[
     ("wheeled-over-a-block", 50.0),
     (AT_RETURN, 8.0),
 ];
-/// A trial whose card's place is made from its tool's return, as `tiles run`
-/// makes it (ADR-238).
+/// A trial whose card's place is made from its tool's return (ADR-238);
+/// `tiles run` now waits for the block's first row (ADR-246).
 const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.

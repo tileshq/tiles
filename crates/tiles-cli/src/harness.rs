@@ -221,6 +221,9 @@ pub struct Setup {
     /// Whether `tiles run` keeps the companion window
     /// ([`crate::companion::wanted`]).
     pub companion: bool,
+    /// Whether `TILES_WINDOW` leaves windows on ([`crate::window::on`]), read
+    /// once by `tiles run` and handed to the server ([`plan_env`]).
+    pub window: bool,
 }
 
 /// How one harness is launched.
@@ -279,8 +282,9 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
 /// draws, which covers the companion window (it shows only the session's
 /// own cards, ADR-046), and for a session with no terminal;
 /// `TILES_COMPANION` where that window is open, so a result sends the person
-/// to no `tiles open` window (ADR-201); and where the wrapper plays the
-/// entrance with motion not off, one card's frame count (`TILES_FRAMES`,
+/// to no `tiles open` window (ADR-201); `TILES_WINDOW=off` where windows are
+/// off, which Codex would not pass on by itself; and where the wrapper plays
+/// the entrance with motion not off, one card's frame count (`TILES_FRAMES`,
 /// which makes the server draw them), `TILES_FPS` where the composed screen
 /// plays it at 60 fps (ADR-104) and `TILES_MOTION` under reduce motion.
 fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
@@ -293,6 +297,9 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
     }
     if setup.companion {
         env.push((tiles_mcp::COMPANION_ENV.to_string(), "1".to_string()));
+    }
+    if !setup.window {
+        env.push((tiles_mcp::WINDOW_ENV.to_string(), "off".to_string()));
     }
     if wrap
         && enters(setup)
@@ -816,6 +823,7 @@ mod tests {
             opencode: None,
             motion: Motion::On,
             companion: false,
+            window: true,
         }
     }
 
@@ -1112,6 +1120,66 @@ mod tests {
         ] {
             for h in Harness::ALL {
                 assert_eq!(told(&plan(h, &s, &[])), None, "{case}, {h:?}");
+            }
+        }
+    }
+
+    /// `tiles run` reads `TILES_WINDOW` once and hands the server its answer,
+    /// as it does the companion window's: Codex starts its server with a short
+    /// list of its own variables, so a server that read `TILES_WINDOW` from its
+    /// own environment would count a window that `tiles open` never opens.
+    #[test]
+    fn with_windows_off_every_harness_tells_its_server() {
+        let off = |k: &str| (k == "TILES_WINDOW").then(|| "off".to_string());
+        let none = |_: &str| None;
+        let plain = detected(Terminal::AppleTerminal, None, Route::Text);
+        for (env, told) in [
+            (&off as &dyn Fn(&str) -> Option<String>, Some("off")),
+            (&none, None),
+        ] {
+            let mut s = setup(plain.clone());
+            s.window = crate::window::on(env);
+            for h in Harness::ALL {
+                let p = plan(h, &s, &[]);
+                let arg = |flag: &str| {
+                    let at = p.launch.args.iter().position(|a| a == flag);
+                    p.launch.args[at.unwrap() + 1].clone()
+                };
+                let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+                let given = match h {
+                    Harness::Pi => p
+                        .launch
+                        .env
+                        .iter()
+                        .find(|(k, _)| k == "TILES_WINDOW")
+                        .map(|(_, v)| v.clone()),
+                    Harness::Claude => {
+                        json(&arg("--mcp-config"))["mcpServers"]["tiles"]["env"]["TILES_WINDOW"]
+                            .as_str()
+                            .map(str::to_string)
+                    }
+                    Harness::Codex => {
+                        let env = p
+                            .launch
+                            .args
+                            .iter()
+                            .find(|a| a.starts_with("mcp_servers.tiles.env={"))
+                            .unwrap();
+                        env.contains("TILES_WINDOW=\"off\"")
+                            .then(|| "off".to_string())
+                    }
+                    Harness::OpenCode => {
+                        let config = p
+                            .launch
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT");
+                        json(&config.unwrap().1)["mcp"]["tiles"]["environment"]["TILES_WINDOW"]
+                            .as_str()
+                            .map(str::to_string)
+                    }
+                };
+                assert_eq!(given.as_deref(), told, "{h:?}");
             }
         }
     }
