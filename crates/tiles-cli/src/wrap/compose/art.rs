@@ -22,6 +22,9 @@ pub struct Cards<P> {
     missing: bool,
     /// Cards drawn again for the window: the picture and its columns.
     fitted: HashMap<CardId, (Arc<Vec<u8>>, u16)>,
+    /// Cards a drawing for the window came to nothing for, until one is
+    /// drawn again: their last picture is scaled to their cells.
+    unfit: HashSet<CardId>,
     /// What each card was last drawn for, or is being: its columns and how
     /// many times larger a cell is than at the session's start.
     drawn: HashMap<CardId, (u16, Zoom)>,
@@ -48,6 +51,7 @@ impl<P: Pictures> Cards<P> {
             foreign: HashSet::new(),
             missing: false,
             fitted: HashMap::new(),
+            unfit: HashSet::new(),
             drawn: HashMap::new(),
             made: HashMap::new(),
             now: (1.0, 1.0),
@@ -61,11 +65,27 @@ impl<P: Pictures> Cards<P> {
         self.now = zoom;
     }
 
-    /// Card `id` was drawn again `cols` columns wide, on its own rows.
-    pub fn fit(&mut self, id: &str, png: Vec<u8>, cols: u16) {
+    /// Card `id` was drawn again for the window: `picture`, `cols` columns
+    /// wide on its own rows, or `None` where it cannot be, as a card drawn
+    /// from Omni rows, when its last picture stays. Whether the pipe is told:
+    /// of every picture, and of a card that cannot be drawn again only the
+    /// first time since its last picture, its later failures changing
+    /// nothing shown.
+    #[must_use]
+    pub fn fit(&mut self, id: &str, picture: Option<(Vec<u8>, u16)>) -> bool {
         let card = card_id(id);
-        self.fitted.insert(card, (Arc::new(png), cols));
-        self.told.push(card);
+        let tell = match picture {
+            Some((png, cols)) => {
+                self.fitted.insert(card, (Arc::new(png), cols));
+                self.unfit.remove(&card);
+                true
+            }
+            None => self.unfit.insert(card),
+        };
+        if tell {
+            self.told.push(card);
+        }
+        tell
     }
 
     /// Whether a card of `shown` is not drawn, nor being drawn, for the
@@ -199,6 +219,12 @@ impl<P: Pictures> Art for Cards<P> {
         let own = self.pictures.card(&id)?;
         let cols = self.fitted.get(&card).map_or(own.cols, |f| f.1);
         Some((cols, own.rows))
+    }
+
+    /// Drawn for `cols` columns already, or on its way unless a drawing
+    /// of it for the window came to nothing since the last that came.
+    fn settles_at(&mut self, card: CardId, cols: u16) -> bool {
+        self.fitted.get(&card).is_some_and(|f| f.1 == cols) || !self.unfit.contains(&card)
     }
 
     fn frames(&mut self, card: CardId) -> Option<u16> {
@@ -450,7 +476,7 @@ mod tests {
         assert_eq!(away(&mut cards, u8::MAX, 0, 22), Some(b"settled".to_vec()));
         assert!(cards.png_work(id, 0, 23, 1).is_none(), "past the card");
         let narrow = crate::wrap::pictures::flat_png(40, 44, (10, 20, 30)).unwrap();
-        cards.fit("5fab86", narrow, 40);
+        assert!(cards.fit("5fab86", Some((narrow, 40))));
         let here = cards.png(id, u8::MAX, 1, 21);
         assert!(here.is_some(), "a band of the picture drawn again");
         assert_eq!(away(&mut cards, u8::MAX, 1, 21), here);
@@ -492,7 +518,7 @@ mod tests {
         assert_eq!(cards.ask(&[(id, 40, 22)], one), named);
         assert!(!cards.undrawn(&[(id, 40, 22)], one), "being drawn");
         assert_eq!(cards.ask(&[(id, 40, 22)], one), named, "and not yet there");
-        cards.fit("5fab86", b"narrow".to_vec(), 40);
+        assert!(cards.fit("5fab86", Some((b"narrow".to_vec(), 40))));
         assert_eq!(
             cards.fresh(),
             [id, id],
@@ -504,5 +530,56 @@ mod tests {
         assert_eq!(cards.png(id, u8::MAX, 0, 22), Some(b"narrow".to_vec()));
         assert_eq!(cards.ask(&[(id, 40, 22)], one), [], "drawn for it already");
         assert_eq!(cards.ask(&[(id, 60, 22)], one).len(), 1, "wider again");
+    }
+
+    /// A card narrowed settles at its new width while its drawing for it is
+    /// on its way, or once it came; not once a drawing came to nothing, as
+    /// for a card drawn from Omni rows, until one comes.
+    #[test]
+    fn a_card_that_cannot_be_drawn_again_does_not_settle_at_its_new_width() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        assert_eq!(cards.fresh(), [id]);
+        assert!(cards.settles_at(id, 60), "its own columns");
+        let one = (1.0, 1.0);
+        assert_eq!(cards.ask(&[(id, 40, 22)], one).len(), 1);
+        assert!(cards.settles_at(id, 40), "being drawn for them");
+        assert!(cards.fit("5fab86", None), "told it stays");
+        assert_eq!(cards.fresh(), [id, id], "listed by the fake, and told");
+        assert!(!cards.settles_at(id, 40), "never drawn for them");
+        assert_eq!(cards.size(id), Some((60, 22)), "its last picture's");
+        assert_eq!(cards.ask(&[(id, 30, 22)], one).len(), 1);
+        assert!(
+            !cards.settles_at(id, 30),
+            "nor taken to be once asked again"
+        );
+        assert!(cards.fit("5fab86", Some((b"narrow".to_vec(), 30))));
+        assert!(cards.settles_at(id, 30), "drawn for them");
+        assert_eq!(cards.ask(&[(id, 40, 22)], one).len(), 1);
+        assert!(cards.settles_at(id, 40), "and on its way for others again");
+    }
+
+    /// A window dragged with a card drawn from Omni rows on screen: it is
+    /// asked for at each width and each drawing comes to nothing. Only the
+    /// first is told, so the pipe places it again once and not at each
+    /// width; a picture that comes at last is told, and a failure after it
+    /// once more.
+    #[test]
+    fn a_card_that_never_draws_again_is_told_once_in_a_drag() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        assert_eq!(cards.fresh(), [id]);
+        let one = (1.0, 1.0);
+        let mut told = Vec::new();
+        for cols in [55, 50, 45, 40] {
+            assert_eq!(cards.ask(&[(id, cols, 22)], one).len(), 1, "{cols}");
+            told.push(cards.fit("5fab86", None));
+        }
+        assert_eq!(told, [true, false, false, false]);
+        assert_eq!(cards.fresh(), [id, id], "listed by the fake, told once");
+        assert_eq!(cards.fresh(), [id], "listed by the fake only");
+        assert!(cards.fit("5fab86", Some((b"narrow".to_vec(), 40))));
+        assert!(cards.fit("5fab86", None), "unfit again after a picture");
+        assert!(!cards.fit("5fab86", None));
     }
 }

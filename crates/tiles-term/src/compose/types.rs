@@ -389,6 +389,14 @@ pub trait Art {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>>;
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
+    /// Whether card `card`'s settled picture is, or will be, one drawn for
+    /// `cols` columns: until it comes, a picture of it drawn wider shows at
+    /// its own scale, cut to its cells, where the terminal cuts a placed
+    /// picture to its source rectangle (ADR-250). Here only one already
+    /// drawn for them is; a card never drawn again is scaled into its cells.
+    fn settles_at(&mut self, card: CardId, cols: u16) -> bool {
+        self.size(card).is_some_and(|(own, _)| own == cols)
+    }
     /// Card `card` as lines of text, for a terminal that shows no picture:
     /// its title and where it is, one line wrapped (ADR-244). Empty where
     /// none can be had.
