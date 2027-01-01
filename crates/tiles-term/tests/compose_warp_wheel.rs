@@ -111,9 +111,15 @@ struct Layout {
 /// Warp's pictures as the bytes leave them. Warp keeps the old copy of an
 /// image placed again (ADR-004, ADR-011, ADR-030): a placement adds one,
 /// `d=i` takes none away, and only `d=I` or the image sent again under its
-/// id does.
+/// id does. A terminal that cuts a placed picture to its source rectangle
+/// (Rex, `WezTerm`, VS Code) reads the kitty protocol's placement ids: an
+/// image placed again under a placement id it has moves that placement.
 #[derive(Default)]
 struct Term {
+    /// Placing an image again under a placement id it has moves that one.
+    replaces: bool,
+    /// Each placement's placement id, by image and the order it came in.
+    pids: BTreeMap<(u32, u32), u32>,
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
     /// Each image's placements by the order they came in.
@@ -212,8 +218,26 @@ impl Term {
                 u16::try_from(num("r").unwrap_or(0)).unwrap_or(0),
                 u16::try_from(num("c").unwrap_or(0)).unwrap_or(0),
             );
+            let pid = num("p").unwrap_or(0);
+            if self.replaces && pid != 0 {
+                let again: Vec<u32> = self
+                    .pids
+                    .iter()
+                    .filter(|((i, _), p)| *i == id && **p == pid)
+                    .map(|((_, order), _)| *order)
+                    .collect();
+                for order in again {
+                    if let Some(spots) = self.placed.get_mut(&id) {
+                        spots.remove(&order);
+                    }
+                    self.pids.remove(&(id, order));
+                    self.placed_first.remove(&(id, order));
+                    self.z.remove(&(id, order));
+                }
+            }
             self.count += 1;
             self.placed.entry(id).or_default().insert(self.count, spot);
+            self.pids.insert((id, self.count), pid);
             let y = num("y").unwrap_or(0);
             let first = self.first.get(&id).copied().unwrap_or(0);
             let first = first.saturating_add(u16::try_from(y / 20).unwrap_or(u16::MAX));
@@ -1058,7 +1082,10 @@ fn replay(
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
-        term: Term::default(),
+        term: Term {
+            replaces: rex,
+            ..Term::default()
+        },
         now: Duration::ZERO,
         states: Vec::new(),
         want: BTreeMap::new(),
