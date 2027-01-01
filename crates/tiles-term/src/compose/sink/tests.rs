@@ -999,10 +999,13 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     let two = draw_at(&mut sink, 50, &[band(3, 2)], &mut art);
     assert_eq!(keys(&two, "a"), ["p"], "placed, nothing sent");
     assert_eq!(keys(&two, "i"), [images[1].clone()]);
-    // Frame 1 waits while the entrance still has pictures sent ahead
-    // unplaced: a free now would take them too.
+    // Frame 1 leaves the screen a tick after frame 2 is over it, and its
+    // free waits while the entrance still has pictures sent ahead unplaced:
+    // a free now would take them too.
     let next = draw_at(&mut sink, 100, &[band(3, 2)], &mut art);
-    assert_eq!(next, [0; 0]);
+    assert_eq!(keys(&next, "a"), ["d"]);
+    assert_eq!(keys(&next, "d"), ["i"], "taken off the screen, not freed");
+    assert_eq!(keys(&next, "i"), [images[0].clone()]);
     // Moved mid-entrance: frame 2 was placed, so it goes up with its rows
     // under a new id in the draw that moves its text, and frame 2 goes in
     // that update: never at two places, nor placed again. Frame 1 waits no
@@ -1167,6 +1170,11 @@ impl Kitty {
         Some(png.as_bytes().to_vec())
     }
 
+    /// How many placements stand at `cell`.
+    fn placed_at(&self, cell: (u16, u16)) -> usize {
+        self.placed.iter().filter(|p| p.1 == cell).count()
+    }
+
     /// The ids of the pictures held with no placement.
     fn unplaced(&self) -> Vec<String> {
         let placed = |id: &String| self.placed.iter().any(|p| p.0 == *id);
@@ -1211,6 +1219,79 @@ fn a_cut_pictures_entrance_shows_every_step_where_a_free_takes_pictures_not_plac
         }
     }
     assert_eq!(kitty.placed.len(), 1, "the settled card alone");
+}
+
+/// An entrance's steps are drawn on a clear ground and faded (ADR-030), so
+/// a covered step still placed under the next shows through it. Once the
+/// copy over it has been in the terminal a tick, a covered step leaves the
+/// screen even while its free waits for the pictures sent ahead: at every
+/// draw the card's cell holds the current step and at most one covered
+/// copy, and the settled card alone at the end.
+#[test]
+fn a_cut_pictures_entrance_leaves_no_covered_step_placed_once_its_tick_has_passed() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut kitty = Kitty::default();
+    kitty.read(&prepare(&mut sink, &mut art));
+    let mut ms = 100;
+    for step in 1..=10u8 {
+        let shown = match step {
+            1..=8 => band(3, step),
+            _ => settled(3),
+        };
+        for _ in 0..2 {
+            kitty.read(&draw_at(&mut sink, ms, &[shown], &mut art));
+            let placed = kitty.placed_at((3, 2));
+            assert!(placed <= 2, "step {step} at {ms} ms: {placed} placed");
+            ms += 25;
+        }
+    }
+    assert_eq!(kitty.placed_at((3, 2)), 1, "the settled card alone");
+}
+
+/// The same where each step is a frame heavy enough to be kept until the
+/// copies it replaces may go ([`BandSink::holds`]): the covered copies whose
+/// tick has passed by then ([`BandSink::freed`]) leave the screen before it.
+/// On a terminal whose free frees only the picture it names.
+#[test]
+fn a_kept_entrance_frame_leaves_no_covered_step_placed_once_its_tick_has_passed() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut kitty = Kitty {
+        by_id: true,
+        ..Kitty::default()
+    };
+    kitty.read(&prepare(&mut sink, &mut art));
+    let mut ms = 100;
+    let mut freed = 0;
+    for step in 1..=10u8 {
+        let shown = match step {
+            1..=8 => band(3, step),
+            _ => settled(3),
+        };
+        // A frame made at `ms` and kept, as the pipe keeps a heavy one.
+        let now = Duration::from_millis(ms);
+        sink.at(now);
+        let mut out = Vec::new();
+        sink.expired(&mut out);
+        let mut frame = Vec::new();
+        sink.draw(&[], &[shown], &mut art, &mut frame);
+        let until = sink.holds().filter(|t| *t > now).unwrap_or(now);
+        sink.at(until);
+        let mut gone = Vec::new();
+        sink.freed(&mut gone);
+        freed += usize::from(!gone.is_empty());
+        out.extend(gone);
+        sink.expired(&mut out);
+        out.extend(frame);
+        sink.landed(until);
+        kitty.read(&out);
+        let placed = kitty.placed_at((3, 2));
+        assert!(placed <= 2, "step {step} at {ms} ms: {placed} placed");
+        ms += 40;
+    }
+    assert!(freed > 0, "a kept frame freed a covered copy");
+    assert_eq!(kitty.placed_at((3, 2)), 1, "the settled card alone");
 }
 
 /// Another card's copy forced off mid-entrance frees every picture sent
