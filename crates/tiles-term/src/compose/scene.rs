@@ -1859,8 +1859,9 @@ impl Scene {
     /// it is due no more, taken out, `Some(false)`. In reading order a card
     /// none of whose rows has been on the screen yet waits, `Some(true)`,
     /// until the agent's screen has shown it not working (`said`) for
-    /// [`TURN_IDLE`], when it is due no more, taken out of the cards due and
-    /// the cards expected (ADR-246).
+    /// [`TURN_IDLE`], the view neither `held` nor just wheeled, when it is
+    /// due no more, taken out of the cards due and the cards expected
+    /// (ADR-246).
     fn off_with_its_rows(
         &mut self,
         i: usize,
@@ -1877,11 +1878,14 @@ impl Scene {
         self.dues[i].2 = typed;
         // In reading order no place is made before a row of the block has
         // been on the agent's screen, and the card is due no more once the
-        // agent has shown no sign of working for TURN_IDLE (ADR-246).
+        // agent has shown no sign of working for TURN_IDLE with the view not
+        // held off the conversation's end (ADR-246).
         if self.read_first
             && let Typed::Not(idle) = typed
         {
-            if made_ahead::working(said) {
+            // A held view treats the card as while the agent works, since
+            // the line that shows it working may be off the view.
+            if made_ahead::working(said) || held || follows(self.wheel, now) {
                 self.dues[i].2 = Typed::Not(None);
                 return Some(true);
             }
