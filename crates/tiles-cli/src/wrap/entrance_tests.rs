@@ -1159,11 +1159,11 @@ fn the_judge_fails_an_entrance_wrong_inside_the_card_or_across() {
             frames[k] = frame;
             wrong.push((what, frames));
         };
-        // The values popping in with the settled card: none at 350 ms.
+        // The values popping in with the settled card: none at 250 ms.
         with(
-            "values missing at 350 ms",
-            n - 3,
-            painted_over(&real[n - 3], &parts, &parts.values, None),
+            "values missing at 250 ms",
+            n - 2,
+            painted_over(&real[n - 2], &parts, &parts.values, None),
         );
         // The values in before the marks have grown: at 100 ms.
         with(
@@ -1177,7 +1177,7 @@ fn the_judge_fails_an_entrance_wrong_inside_the_card_or_across() {
             4,
             painted_over(&real[4], &parts, &parts.marks, None),
         );
-        // The marks grown in full at 100 ms, before they start.
+        // The marks grown in full at 100 ms, where they stand about 0.39 grown.
         with(
             "marks grown at 100 ms",
             2,
