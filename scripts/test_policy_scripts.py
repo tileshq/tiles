@@ -1696,8 +1696,8 @@ class ReleaseDryRun(unittest.TestCase):
     # Steps that take the design pack, which needs the release environment's
     # deploy key, and the one the dry run adds.
     RELEASE_ONLY = {
-        "Take design pack 3 from the design-pack job",
-        "Check design pack 3 against its pinned hash (ADR-036)",
+        "Take design pack 4 from the design-pack job",
+        "Check design pack 4 against its pinned hash (ADR-036)",
     }
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     # The note on a nightly's cross-built arm64 leg, which the dry run, a release's, never builds.
@@ -2044,8 +2044,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "package in release": ("  package:\n    needs: [sign, bottle-tag]\n", "  package:\n    needs: [sign, bottle-tag]\n    environment: release\n"),
             # The build job names a secret.
             "build names a secret": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
             ),
             # The installer package is built back in sign, beside the Apple secrets.
             "sign packages": (
@@ -2063,8 +2063,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             ),
             # A build step's env names a secret by the bracket spelling.
             "build step names a secret by brackets": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
             ),
             # The build job's env names a secret, so every step of it gets it.
             "build env names a secret": (
@@ -2113,27 +2113,27 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
-        self.assertEqual(upload["with"]["name"], "design-pack-3")
+        self.assertEqual(upload["with"]["name"], "design-pack-4")
         self.assertEqual(str(upload["with"]["retention-days"]), "1")
         steps = {ReleaseDryRun.label(s): s for s in build["steps"]}
         names = list(steps)
-        take = steps["Take design pack 3 from the design-pack job"]
-        self.assertEqual(take["with"], {"name": "design-pack-3", "path": "${{ runner.temp }}/pack"})
-        check = steps["Check design pack 3 against its pinned hash (ADR-036)"]
-        at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
-        self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
+        take = steps["Take design pack 4 from the design-pack job"]
+        self.assertEqual(take["with"], {"name": "design-pack-4", "path": "${{ runner.temp }}/pack"})
+        check = steps["Check design pack 4 against its pinned hash (ADR-036)"]
+        at = names.index("Check design pack 4 against its pinned hash (ADR-036)")
+        self.assertEqual(names[at - 1], "Take design pack 4 from the design-pack job")
         self.assertLess(at, names.index("Test before shipping"))
         # The check finds the pack where the download puts it; a swapped pack
         # fails the check.
-        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-4.pack")
         for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
             root = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, root)
             (root / "work/scripts").mkdir(parents=True)
             (root / "temp/pack").mkdir(parents=True)
-            (root / "temp/pack/tiles-design-3.pack").write_bytes(pack)
+            (root / "temp/pack/tiles-design-4.pack").write_bytes(pack)
             pin = hashlib.sha256(b"pinned pack").hexdigest()
-            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
             result = subprocess.run(
                 ["sh", "-e", "-c", check["run"]],
                 cwd=root / "work",
@@ -2150,7 +2150,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         the pinned pack at the upload step's path and fails on any other pack. The stub key is not a key."""
         pack_job = yaml_subset(self.WORKFLOW.read_text())["jobs"]["design-pack"]
         steps = {ReleaseDryRun.label(s): s for s in pack_job["steps"]}
-        fetch = steps["Fetch design pack 3 and check it against its pinned hash (ADR-036)"]
+        fetch = steps["Fetch design pack 4 and check it against its pinned hash (ADR-036)"]
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
         for served, ok in ((b"pinned pack", True), (b"another pack", False)):
@@ -2162,7 +2162,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                 (root / "temp").mkdir()
                 (root / "served").write_bytes(served)
                 pin = hashlib.sha256(b"pinned pack").hexdigest()
-                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
                 git = root / "bin/git"
                 git.write_text(
                     "#!/bin/sh\n"
@@ -2170,7 +2170,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                     '[ "$1" = -C ] || exit 2\n'
                     "case $3 in\n"
                     "  fetch) exit 0 ;;\n"
-                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-3.pack ] && exec cat "{root / "served"}" ;;\n'
+                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-4.pack ] && exec cat "{root / "served"}" ;;\n'
                     "esac\n"
                     "exit 2\n"
                 )
@@ -7247,6 +7247,63 @@ class BenchGate(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(bench_gate.report(rows), 0)
         self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+
+    def test_a_head_that_makes_pictures_its_base_made_none_of_fails(self):
+        # A maker's line where the base made no picture has no time to
+        # compare: a head that moves new pictures onto the maker fails.
+        def rounds(outs: list[int], ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3 if out else [0] * 3, "out": out} for out in outs]
+
+        runs = {
+            "base": {"stream/make/a/precut": rounds([0] * 5, 0), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0),
+                     "stream/make/e/kitty": rounds([0] * 5, 0)},
+            "head": {"stream/make/a/precut": rounds([4] * 5, 100), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100),
+                     "stream/make/e/kitty": rounds([3] * 5, 100)},
+        }
+        rows = {r["bench"]: r for r in bench_gate.judge(runs)}
+        self.assertEqual({name: r["verdict"] for name, r in rows.items()}, {
+            "stream/make/a/precut": "slower", "stream/make/b/kitty": "no samples",
+            "stream/make/c/sixel": "ok", "stream/make/d/precut": "no samples",
+            "stream/make/e/kitty": "slower",
+        })
+        self.assertAlmostEqual(rows["stream/make/c/sixel"]["ratio"], 1.05)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(list(rows.values())), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertEqual(lines[0], "2 of 3 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
+        self.assertIn("| stream/make/a/precut | | | | 5/5 made | 0 | 4 | slower; the head makes pictures the base made none of |", lines)
+        self.assertIn("::error::stream/make/a/precut fails: the head makes pictures the base made none of in 5 of 5 rounds (ADR-181)", lines)
+        # The same 0 -> N on a bench that counts bytes, not pictures, is not judged.
+        bytes_runs = {side: {"stream/pipe/a/precut": v["stream/make/a/precut"]} for side, v in runs.items()}
+        self.assertEqual(bench_gate.judge(bytes_runs)[0]["verdict"], "no samples")
+
+    def test_a_precut_maker_line_is_judged_by_its_pictures_not_its_time(self):
+        # A pre-cut maker's line times only the bench's stand-in copy, a few
+        # microseconds: more pictures fail it, a slower time alone does not.
+        def rounds(out: int, ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3, "out": out} for _ in range(3)]
+
+        more = {"base": {"stream/make/o/precut": rounds(7, 4000)}, "head": {"stream/make/o/precut": rounds(15, 4400)}}
+        [row] = bench_gate.judge(more)
+        self.assertEqual((row["verdict"], row["over"], row["rounds"]), ("slower", 3, 3))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| stream/make/o/precut | 0.004 ms | 0.004 ms | 1.100 | 3/3 more pictures | 7 | 15 "
+                      "| slower; the head makes more pictures than the base |", lines)
+        self.assertIn("::error::stream/make/o/precut fails: the head makes more pictures than the base in 3 of 3 rounds (ADR-181)", lines)
+
+        slower = {"base": {"stream/make/o/precut": rounds(6, 4000)}, "head": {"stream/make/o/precut": rounds(6, 4800)}}
+        [row] = bench_gate.judge(slower)
+        self.assertAlmostEqual(row["ratio"], 1.2)
+        self.assertEqual((row["verdict"], row["over"]), ("ok", 0))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 0)
+        # The same 1.2x on a sixel maker's line is judged by its time and fails.
+        sixel = {side: {"stream/make/o/sixel": v["stream/make/o/precut"]} for side, v in slower.items()}
+        self.assertEqual(bench_gate.judge(sixel)[0]["verdict"], "slower")
 
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {

@@ -81,11 +81,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
             let Some((v, rows)) = cell else { continue };
             let x0 = band.at(xi) + sub_w * f(si);
             let hl = series_hl[si] || (x_hl_any && c.is_highlight(label));
-            let (e, col) = if x_hl_any && !c.is_highlight(label) {
-                (Emphasis::Grey, c.pal.grey)
-            } else {
-                colors[si]
-            };
+            let (e, col) = colors[si];
             let yv = y.map(*v);
             let (rect, corners) = if *v >= 0.0 {
                 (
