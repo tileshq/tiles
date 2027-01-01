@@ -6,7 +6,7 @@
 
 ## Context
 
-Until now only macOS's Reduce Motion was read. On Linux the reduced entrance came only from `TILES_MOTION=reduce`, so someone who had asked their desktop for less motion still got the full entrance. Emil Kowalski's animation skills (`emilkowalski/skills` at f5ea3bc734), which the owner asked Tiles' motion to follow, make missing reduced-motion handling a finding.
+Until now only macOS's Reduce Motion was read. On Linux the reduced entrance came only from `TILES_MOTION=reduce`, so someone who had asked their desktop for less motion still got the full entrance. Emil Kowalski's animation skills (`emilkowalski/skills` at f5ea3bc734), which Tiles' motion follows, make missing reduced-motion handling a finding.
 
 Linux desktops say it in two places:
 

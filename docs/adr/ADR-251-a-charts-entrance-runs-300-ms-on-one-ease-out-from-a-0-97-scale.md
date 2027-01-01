@@ -6,13 +6,13 @@
 
 ## Context
 
-The owner asked for Tiles' motion to follow Emil Kowalski's animation skills (`emilkowalski/skills` at f5ea3bc734, `improve-animations` and `emil-design-eng`). A review of the entrance against them found three gaps:
+Tiles' motion follows Emil Kowalski's animation skills (`emilkowalski/skills` at f5ea3bc734, `improve-animations` and `emil-design-eng`). A review of the entrance against them found three gaps:
 
 - **Length.** UI motion stays under 300 ms, and a group finishes in about 300 ms. One card took 450 ms and a board of five or more 650 ms. The last 100 ms moved nothing but the values, and the float was under 1 px after 150 ms.
 - **One curve.** Curves are shared tokens, and hand-typed near-copies of one are a finding. The float and the scale settled on a constant, (0.22, 1, 0.36, 1), within 0.011 of the tokens' strong ease-out, (0.23, 1, 0.32, 1), which the fade and the values already used.
 - **Start scale.** An entrance starts from a scale of 0.9 to 0.97. The card started from 0.985, a quarter of the float's work.
 
-The owner kept the full entrance (the marks grow, then the values fade in) and approved 300 ms.
+The full entrance stays (the marks grow, then the values fade in), now in 300 ms.
 
 ## Decision
 
