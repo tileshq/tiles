@@ -2533,7 +2533,8 @@ mod motion_tests {
     use super::{Inputs, report};
 
     /// The report's motion line in `terminal` (`TERM_PROGRAM`) with
-    /// `TILES_MOTION` at `setting` and macOS's Reduce Motion at `system`.
+    /// `TILES_MOTION` at `setting` and the system's reduced motion at
+    /// `system`.
     fn motion(terminal: &str, setting: Option<&str>, system: Option<bool>) -> String {
         let env = |k: &str| match k {
             "TERM_PROGRAM" => Some(terminal.to_string()),
