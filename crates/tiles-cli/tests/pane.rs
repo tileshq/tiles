@@ -3202,6 +3202,12 @@ fn no_pane_result_tells_the_sessions_omni_from_another() {
 /// cards.
 #[cfg(any(debug_assertions, feature = "nightly"))]
 fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
+    loading_with(name, &[])
+}
+
+/// [`loading`] with `more` in the pane's environment.
+#[cfg(any(debug_assertions, feature = "nightly"))]
+fn loading_with(name: &str, more: &[(&str, &str)]) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3233,17 +3239,15 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
     let mut line = Line::new();
     let address = line.address.clone();
-    let mut pane = Pane::start(
-        name,
-        Path::new("a1b2c3"),
-        &[
-            ("TILES_CACHE_DIR", cards.to_str().unwrap()),
-            ("TILES_TEST_AGENT", &address),
-            ("TILES_OMNI_URL", &url),
-            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
-            ("TILES_OMNI_MODEL_ID", ""),
-        ],
-    );
+    let mut env = vec![
+        ("TILES_CACHE_DIR", cards.to_str().unwrap()),
+        ("TILES_TEST_AGENT", address.as_str()),
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    env.extend_from_slice(more);
+    let mut pane = Pane::start(name, Path::new("a1b2c3"), &env);
     pane.first_frame();
     assert_eq!(line.hear()["say"], "hello");
     assert_eq!(line.hear()["say"], "ready");
@@ -3291,6 +3295,76 @@ fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
         drop(omni);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A library that holds the process it is loaded into for 300 ms as that
+/// process ends, after everything its program frees for the whole process on
+/// the way out was freed.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+const EXIT_HOLD: &str = "\
+#include <time.h>
+__attribute__((destructor)) static void hold(void) {
+    struct timespec wait = {0, 300 * 1000000L};
+    nanosleep(&wait, 0);
+}
+";
+
+/// [`EXIT_HOLD`], built in `dir`. A process ends within microseconds of
+/// freeing what it kept, so a thread that still reads it is seen once in
+/// hundreds of runs; held there, it is seen every time.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+fn exit_hold(dir: &Path) -> PathBuf {
+    let source = dir.join("hold.c");
+    let lib = dir.join("hold.so");
+    std::fs::write(&source, EXIT_HOLD).unwrap();
+    let built = std::process::Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&lib)
+        .arg(&source)
+        .output()
+        .expect("this test builds a library with the C compiler `cc`");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    lib
+}
+
+// The drawing library frees its font reader for the whole process as the
+// process ends. The thread that fetches another card's rows loads its fonts
+// first, and one still loading them then read what was freed: the pane died
+// of a segmentation fault after it had given the screen back.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+#[test]
+fn while_another_card_loads_a_pane_held_as_its_process_ends_still_ends_whole() {
+    let built = std::env::temp_dir().join(format!("tiles-pane-exit-hold-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&built);
+    std::fs::create_dir_all(&built).unwrap();
+    let hold = exit_hold(&built);
+    for way in ["q", "TERM", "HUP"] {
+        let (mut pane, line, omni, dir) = loading_with(
+            &format!("held-{way}"),
+            &[("LD_PRELOAD", hold.to_str().unwrap())],
+        );
+        match way {
+            "q" => pane.send(b"q"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        assert!(status.success(), "{way}: {status:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop((line, omni));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&built);
 }
 
 // The card on screen answers as before, its picks are the agent's to read, and
