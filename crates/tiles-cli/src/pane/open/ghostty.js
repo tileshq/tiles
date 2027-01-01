@@ -1,6 +1,6 @@
 // Ported from zenbu-labs/terminal-browser (pixelgui), commit 690f59f,
 // pixel/packages/pixel/src/terminal/terminals/ghostty-script.ts, cut to
-// listing panes, splitting one and giving one the focus.
+// listing panes, splitting one, giving one the focus and closing one.
 //
 // Copyright 2026 Zenbu Labs, Inc.
 //
@@ -131,16 +131,17 @@ function run(argv) {
     const [id, directory, line, ...variables] = rest;
     const configuration = Descriptor.recordDescriptor;
     configuration.setDescriptorForKeyword(string(directory), code("GScD"));
-    // Typed into the split's own shell, with Return: Ghostty keeps a split
-    // that was given a command open after it ends, whatever GScW says.
-    configuration.setDescriptorForKeyword(string(line + "\n"), code("GScI"));
+    // The split's own command, so no shell starts and no line is typed.
+    // Ghostty keeps such a split open after the command ends, whatever GScW
+    // says, so the pane in it closes it (`close`, below).
+    configuration.setDescriptorForKeyword(string(line), code("GScC"));
     const environment = Descriptor.listDescriptor;
     variables.forEach((variable, i) => environment.insertDescriptorAtIndex(string(variable), i + 1));
     configuration.setDescriptorForKeyword(environment, code("GScE"));
     // Asked before the split as well as after, since splitting may itself
     // bring Ghostty to the front.
     const inFront = frontmost(target);
-    send(target, "Ghst", "Splt", { "----": terminal(id), GSpd: enumCode("GSrt"), GSpS: configuration });
+    const made = send(target, "Ghst", "Splt", { "----": terminal(id), GSpd: enumCode("GSrt"), GSpS: configuration });
     // Fcus brings Ghostty to the front, so it is sent only to one that is.
     if (inFront && frontmost(target)) {
       try {
@@ -149,6 +150,18 @@ function run(argv) {
         // The split is open; only the focus stayed in it.
       }
     }
+    // Which terminal the split is, asked of the one the event returned. A
+    // Ghostty that does not say leaves the split open after its pane.
+    let split = "";
+    try {
+      if (!made.isNil()) split = unwrap(send(target, "core", "getd", { "----": property("ID  ", made) }, 2)) ?? "";
+    } catch (error) {
+      // The split is open; only its id is not known.
+    }
+    return typeof split === "string" && split ? "ok\t" + split : "ok";
+  }
+  if (command === "close") {
+    send(target, "Ghst", "Clos", { "----": terminal(rest[0]) }, 2);
     return "ok";
   }
   throw new Error("unknown command " + command);

@@ -381,7 +381,7 @@ struct Args {
     /// command, so the usage text leaves it out.
     agent: Option<String>,
     /// The pane ends where it has no line, and where `agent` is not given
-    /// [`open::LINE_ENV`] names it: what Ghostty types into a split.
+    /// [`open::LINE_ENV`] names it: the command a Ghostty split is given.
     linked: bool,
 }
 
@@ -4506,19 +4506,49 @@ fn run(
     // only that there was one, and reads why from the chart tool.
     let quotes_rows = Cell::new(false);
     let shown = show(args, sources, started, &link, note, &quotes_rows, displays);
+    end(&link, shown, quotes_rows.get(), &agent::run)
+}
+
+/// Ends the pane as `shown` says it went, in this order. The server is told
+/// first, so it never waits on a terminal. Then a pane that ended well closes
+/// the split it is in where its terminal keeps that open after the pane, as
+/// Ghostty does a split it was given a command for (ADR-224): the server
+/// names such a split over the line, a pane told of none asks nothing, and a
+/// split that does not close is left to Ghostty, which says there that the
+/// process ended until a key is pressed. The screen the pane still holds
+/// goes back last, so a split that closes shows nothing in between. A pane
+/// that failed gave its screen back already, and its split stays, with why.
+fn end<S>(
+    link: &Link,
+    shown: Result<S, String>,
+    quotes_rows: bool,
+    run: &open::Run<'_>,
+) -> Result<(), String> {
     if let Some(agent) = link.borrow().as_ref() {
         agent.say(&match &shown {
-            Ok(()) => wire::Say::Closed,
-            Err(_) if quotes_rows.get() => wire::Say::Failed {
+            Ok(_) => wire::Say::Closed,
+            Err(_) if quotes_rows => wire::Say::Failed {
                 why: NO_ROWS.into(),
             },
             Err(e) => wire::Say::Failed { why: one_line(e) },
         });
     }
-    shown
+    let screen = shown?;
+    // The line is read once more: the server names the split after Ghostty
+    // answered it, which may be after the pane last read.
+    let kept = link.borrow_mut().as_mut().and_then(|agent| {
+        agent.read();
+        agent.kept().cloned()
+    });
+    if let Some(kept) = kept {
+        let _ = open::close(&kept, run);
+    }
+    drop(screen);
+    Ok(())
 }
 
-/// Shows the pane `args` names until it ends. `quotes_rows` is set once an
+/// Shows the pane `args` names until it ends, and returns the screen it
+/// still holds then: [`end`] gives it back. `quotes_rows` is set once an
 /// error may quote a fetched row.
 #[allow(clippy::too_many_lines)] // One start, step by step.
 fn show(
@@ -4529,7 +4559,7 @@ fn show(
     note: Option<String>,
     quotes_rows: &Cell<bool>,
     displays: fn() -> crate::displays::Displays,
-) -> Result<(), String> {
+) -> Result<Option<screen::Screen>, String> {
     // Read before anything slow, to tell whether it changes meanwhile.
     let first_size = screen::size();
     let folder = PathBuf::from(".");
@@ -4547,7 +4577,7 @@ fn show(
     let ask: Option<own::Ask<'_>> = if terminal { Some(&mut ask) } else { None };
     if !input.admitted(&own, ask)? {
         println!("{}", own::NOT_OPENED);
-        return Ok(());
+        return Ok(None);
     }
     let Opened {
         json,
@@ -4733,7 +4763,7 @@ fn show(
         },
     )?;
     let Some(size) = settled.size else {
-        return Ok(());
+        return Ok(Some(screen));
     };
     let cell = start_cell(terminal, probed.cell, screen::window_cell(), look.scale);
     screen::write(modes(probed).as_bytes())?;
@@ -4840,6 +4870,12 @@ fn show(
         } => Some(lost.why.clone()),
         _ => None,
     };
+    let kept = kept_lines(&app.keeps);
+    if lost.is_none() && saving.is_none() && kept.is_empty() {
+        // Nothing to say once the screen is back: [`end`] gives it back,
+        // after it closes the split the pane is in (ADR-224).
+        return Ok(Some(screen));
+    }
     drop(screen);
     // Saved again with what was focused and hidden, once the screen is
     // back, so a failure to write is seen. Cards closed before their rows
@@ -4852,10 +4888,10 @@ fn show(
             println!("{line}");
         }
     }
-    for line in kept_lines(&app.keeps) {
+    for line in kept {
         println!("{line}");
     }
-    lost.map_or(Ok(()), Err)
+    lost.map_or(Ok(None), Err)
 }
 
 /// The lines a pane ends with about the dashboard `--save` wrote: its file,
@@ -5014,6 +5050,7 @@ mod tests {
         Args, TAKES_ONE, USAGE, cell_rows, displays_of, look_of, parse_args, read_call, start_cell,
     };
 
+    mod end;
     mod hidden_colours;
     mod line_focus;
     mod loads;
