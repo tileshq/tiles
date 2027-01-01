@@ -111,6 +111,15 @@ pub fn source_rect(detected: &Detected) -> bool {
     )
 }
 
+/// Whether the terminal moves a placement placed again under the same image
+/// and placement id: Rex does (ADR-248). `WezTerm`, VS Code and a multiplexer
+/// between are unchecked, so they keep sending a card's picture again
+/// (ADR-245).
+#[must_use]
+pub fn places_again(detected: &Detected) -> bool {
+    detected.terminal == Terminal::Rex && detected.multiplexer.is_none()
+}
+
 /// Why the multiplexer between Tiles and the terminal holds the pictures
 /// back, or `None` where none is between or they pass (ADR-236). herdr
 /// passes kitty graphics on, as cut pictures: [`detect`](crate::detect::detect)

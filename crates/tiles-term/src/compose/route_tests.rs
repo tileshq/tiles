@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{CUT, Choice, SIXEL, Sink, ask, pick, route, source_rect};
+use super::{CUT, Choice, SIXEL, Sink, ask, pick, places_again, route, source_rect};
 use crate::compose::facts::{Facts, QUERIES};
 use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
@@ -763,5 +763,20 @@ fn source_rect_is_kept_where_the_terminal_cuts_a_picture_to_it() {
         &[("TERM_PROGRAM", "ghostty")],
     ] {
         assert!(!source_rect(&found(env)), "{env:?}");
+    }
+}
+
+#[test]
+fn places_again_only_on_rex_with_nothing_between() {
+    assert!(places_again(&found(&[("TERM_PROGRAM", "rex")])));
+    for env in [
+        &[("TERM_PROGRAM", "WezTerm")][..],
+        &[("TERM_PROGRAM", "vscode")],
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+        &[("TERM_PROGRAM", "WarpTerminal")],
+        &[("TERM", "xterm-kitty")],
+        &[("TERM_PROGRAM", "ghostty")],
+    ] {
+        assert!(!places_again(&found(env)), "{env:?}");
     }
 }

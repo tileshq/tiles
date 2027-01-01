@@ -111,9 +111,8 @@ struct Layout {
 /// Warp's pictures as the bytes leave them. Warp keeps the old copy of an
 /// image placed again (ADR-004, ADR-011, ADR-030): a placement adds one,
 /// `d=i` takes none away, and only `d=I` or the image sent again under its
-/// id does. A terminal that cuts a placed picture to its source rectangle
-/// (Rex, `WezTerm`, VS Code) reads the kitty protocol's placement ids: an
-/// image placed again under a placement id it has moves that placement.
+/// id does. Rex reads the kitty protocol's placement ids: an image placed
+/// again under a placement id it has moves that placement.
 #[derive(Default)]
 struct Term {
     /// Placing an image again under a placement id it has moves that one.
@@ -1067,6 +1066,7 @@ fn replay(
         })
         .expect("facts");
     facts.source_rect = rex;
+    facts.places_again = rex;
     // The screen the recording starts with, else the wheel's.
     let first = recs.iter().find_map(|(_, r)| match r {
         Rec::Resize { rows, cols } => Some((*rows, *cols)),

@@ -499,12 +499,12 @@ fn sends_a_picture(bytes: &[u8]) -> bool {
         .any(|c| matches!(c.get("a").map(String::as_str), Some("t" | "T")))
 }
 
-/// On a terminal that cuts to a source rectangle, a card's picture goes up
-/// under placement id 1, so that placing it again moves it.
+/// On Rex, a card's picture goes up under placement id 1, so that placing
+/// it again moves it.
 #[test]
-fn on_a_terminal_that_cuts_to_a_source_rect_a_picture_goes_up_as_placement_one() {
+fn on_rex_a_picture_goes_up_as_placement_one() {
     let mut art = PngCards::default();
-    let mut sink = Precut::new(0).crops(true);
+    let mut sink = Precut::new(0).crops(true).places_again(true);
     sink.owing(true);
     let mut out = Vec::new();
     sink.draw(&[], &[band(7)], &mut art, &mut out);
@@ -526,9 +526,9 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_picture_goes_up_as_placement_one()
 /// and no delete that would leave the card blank until a new copy is
 /// decoded. Placing it again moves it, so no copy stays where it was.
 #[test]
-fn on_a_terminal_that_cuts_to_a_source_rect_a_moved_band_places_its_picture_again() {
+fn on_rex_a_moved_band_places_its_picture_again() {
     let mut art = PngCards::default();
-    let mut sink = Precut::new(0).crops(true);
+    let mut sink = Precut::new(0).crops(true).places_again(true);
     sink.owing(true);
     let at = Band {
         row: 0,
@@ -571,15 +571,15 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_moved_band_places_its_picture_agai
 }
 
 /// A frame written whole after a resize opens with the screen's clear,
-/// which takes every placement away but keeps the pictures: on a terminal
-/// that cuts to a source rectangle, each card's picture is placed again
+/// which takes every placement away but keeps the pictures: on Rex, each
+/// card's picture is placed again
 /// under its own ids, laid out for the new width, none sent again, and
 /// every one of them before any picture is freed, since kitty frees
 /// pictures left unplaced at a free.
 #[test]
-fn on_a_terminal_that_cuts_to_a_source_rect_a_reset_places_each_picture_again_first() {
+fn on_rex_a_reset_places_each_picture_again_first() {
     let mut art = PngCards::default();
-    let mut sink = Precut::new(0).crops(true);
+    let mut sink = Precut::new(0).crops(true).places_again(true);
     sink.owing(true);
     let a = Band {
         card_cols: 30,
@@ -654,12 +654,82 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_reset_places_each_picture_again_fi
     }
 }
 
+/// On a terminal that cuts to a source rectangle but is not Rex, `WezTerm`
+/// or VS Code, whether placing a picture again moves its placement is
+/// unchecked: after a resize's clear each card's picture is sent again
+/// under a new id, as before ADR-248, with no placement id and no old
+/// picture placed again.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_but_is_not_rex_a_reset_sends_each_picture_again() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let a = Band {
+        card_cols: 30,
+        cols: 30,
+        ..band(7)
+    };
+    let b = Band {
+        card: 8,
+        row: 14,
+        card_cols: 30,
+        cols: 30,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[a, b], &mut art, &mut out);
+    let old: Vec<u32> = commands(&out)
+        .iter()
+        .filter_map(|c| c.get("i")?.parse().ok())
+        .collect();
+    assert_eq!(old.len(), 2, "{:?}", String::from_utf8_lossy(&out));
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let wide = [
+        Band {
+            card_cols: 40,
+            cols: 40,
+            ..a
+        },
+        Band {
+            card_cols: 40,
+            cols: 40,
+            row: 12,
+            ..b
+        },
+    ];
+    let mut out = b"\x1b[2J".to_vec();
+    sink.reset(&mut out);
+    sink.draw(&[a, b], &wide, &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    let all = commands(&out);
+    let sent: Vec<u32> = all
+        .iter()
+        .filter(|c| c.get("a").map(String::as_str) == Some("T"))
+        .filter_map(|c| c.get("i")?.parse().ok())
+        .collect();
+    assert_eq!(sent.len(), 2, "each band's picture sent again: {text:?}");
+    for image in &sent {
+        assert!(!old.contains(image), "under a new id: {text:?}");
+    }
+    assert!(
+        all.iter().all(|c| !c.contains_key("p")),
+        "no placement id: {text:?}"
+    );
+    for image in &old {
+        assert!(
+            !text.contains(&format!("a=p,q=2,C=1,i={image},")),
+            "picture {image} not placed again: {text:?}"
+        );
+    }
+}
+
 /// A card drawn anew has a new picture: it goes up as one, under a new id,
 /// over the copy it replaces, never placed from the old picture.
 #[test]
-fn on_a_terminal_that_cuts_to_a_source_rect_a_card_drawn_anew_goes_up_anew() {
+fn on_rex_a_card_drawn_anew_goes_up_anew() {
     let mut art = PngCards::default();
-    let mut sink = Precut::new(0).crops(true);
+    let mut sink = Precut::new(0).crops(true).places_again(true);
     sink.owing(true);
     let at = band(7);
     let mut out = Vec::new();
@@ -682,10 +752,9 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_card_drawn_anew_goes_up_anew() {
 /// (ADR-030) is placed again when it moves, as any copy the terminal
 /// holds: no picture sent again.
 #[test]
-fn on_a_terminal_that_cuts_to_a_source_rect_a_card_placed_from_its_entrance_moves_by_placing_it_again()
- {
+fn on_rex_a_card_placed_from_its_entrance_moves_by_placing_it_again() {
     let mut art = PngCards::default();
-    let mut sink = Precut::new(3).crops(true);
+    let mut sink = Precut::new(3).crops(true).places_again(true);
     sink.owing(true);
     let mut out = Vec::new();
     sink.prepare(7, &mut art, &mut out);

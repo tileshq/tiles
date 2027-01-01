@@ -50,11 +50,11 @@
 //!
 //! On a terminal that cuts a placed picture to its source rectangle, as Rex,
 //! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
-//! source rectangle: nothing is made and nothing is owed (ADR-245). A copy of
-//! a card's picture the terminal holds, not drawn anew, is placed again under
-//! its own image and placement id where the frame lays it out, after a
-//! resize's clear too, never sent again (ADR-248). Warp keeps the rules
-//! above.
+//! source rectangle: nothing is made and nothing is owed (ADR-245). On Rex,
+//! the terminal that moves a placement placed again, a copy of a card's
+//! picture the terminal holds, not drawn anew, is placed again under its own
+//! image and placement id where the frame lays it out, after a resize's clear
+//! too, never sent again (ADR-248). Warp keeps the rules above.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -278,6 +278,7 @@ enum Sent {
 }
 
 /// The cut-picture sink.
+#[allow(clippy::struct_excessive_bools)] // Independent facts of the terminal and the frame.
 pub struct Precut {
     ids: Ids,
     /// The stacking order of the next picture, above every one before it.
@@ -307,6 +308,10 @@ pub struct Precut {
     /// The terminal cuts a placed picture to its source rectangle: a band
     /// is its card's whole picture at its step placed with one (ADR-245).
     crops: bool,
+    /// The terminal moves a placement placed again under the same image and
+    /// placement id, as Rex does: a copy it holds is placed again, not sent
+    /// again (ADR-248).
+    again: bool,
     /// The screen was cleared for a frame written whole: every placement
     /// went and every picture stayed, so each copy on screen is placed again
     /// or freed in the next draw (ADR-248).
@@ -360,6 +365,7 @@ impl Precut {
             waiting: Vec::new(),
             split: 1,
             crops: false,
+            again: false,
             cleared: false,
             later: Vec::new(),
             owing: false,
@@ -389,6 +395,21 @@ impl Precut {
     pub fn crops(mut self, on: bool) -> Self {
         self.crops = on;
         self
+    }
+
+    /// The same sink where the terminal moves a placement placed again under
+    /// the same image and placement id, as Rex does: with [`Precut::crops`],
+    /// a copy it holds is placed again where it moves, not sent again
+    /// (ADR-248).
+    #[must_use]
+    pub fn places_again(mut self, on: bool) -> Self {
+        self.again = on;
+        self
+    }
+
+    /// Whether a copy the terminal holds is placed again (ADR-248).
+    fn replaces(&self) -> bool {
+        self.crops && self.again
     }
 
     /// Sends card `card`'s entrance ahead, whole or not at all: half an
@@ -618,7 +639,7 @@ impl Precut {
                 let z = self.z;
                 self.z = z.saturating_add(1);
                 cup(out, band.row, band.col);
-                if self.crops {
+                if self.replaces() {
                     out.extend(kitty::show_png_placed(
                         image, 1, &png, band.cols, band.rows, cut, z,
                     ));
@@ -642,7 +663,7 @@ impl Precut {
         let z = self.z;
         self.z = z.saturating_add(1);
         cup(out, band.row, band.col);
-        if self.crops {
+        if self.replaces() {
             out.extend(kitty::show_png_placed(
                 image, 1, &png, band.cols, band.rows, cut, z,
             ));
@@ -655,10 +676,10 @@ impl Precut {
     }
 
     /// Whether copy `p` holds `band`'s picture, so that it is placed again
-    /// rather than sent again (ADR-248): on a terminal that cuts to a source
-    /// rectangle, its card's whole picture at `band`'s step, not drawn anew.
+    /// rather than sent again (ADR-248): on Rex, its card's whole picture at
+    /// `band`'s step, not drawn anew.
     fn holds_picture_of(&self, p: &Placed, band: &Band) -> bool {
-        self.crops
+        self.replaces()
             && p.image.is_some()
             && p.px.is_some()
             && !p.stale
@@ -685,10 +706,11 @@ impl Precut {
         Some(image)
     }
 
-    /// For each band in `fresh`, places again a copy in `gone` that holds its
-    /// picture, the one at its spot first, else the nearest, and pushes it to
-    /// `self.placed`; a band with no such copy, or one whose copy cannot be
-    /// placed again, stays in the returned list with its copy left in `gone`.
+    /// On Rex, for each band in `fresh`, places again a copy in `gone` that
+    /// holds its picture, the one at its spot first, else the nearest, and
+    /// pushes it to `self.placed`; a band with no such copy, or one whose copy
+    /// cannot be placed again, stays in the returned list with its copy left
+    /// in `gone`.
     fn place_held(
         &mut self,
         fresh: Vec<Band>,
@@ -1262,11 +1284,14 @@ impl BandSink for Precut {
     fn draw(&mut self, _prev: &[Band], next: &[Band], art: &mut dyn Art, out: &mut Vec<u8>) {
         let now = self.now;
         let cleared = std::mem::take(&mut self.cleared);
-        self.trapped = self
-            .doomed
-            .iter()
-            .filter_map(|d| Some((d.image, self.covered(d)?)))
-            .collect();
+        self.trapped = if cleared {
+            Vec::new()
+        } else {
+            self.doomed
+                .iter()
+                .filter_map(|d| Some((d.image, self.covered(d)?)))
+                .collect()
+        };
         // What is on screen comes from this sink's own record: `prev` is
         // another sink's frame after a hand-over or a reset.
         let mut gone = std::mem::take(&mut self.placed);
@@ -1286,7 +1311,7 @@ impl BandSink for Precut {
                 None => fresh.push(*band),
             }
         }
-        if self.crops {
+        if self.replaces() {
             fresh = self.place_held(fresh, &mut gone, out);
         }
         let mut cards: Vec<CardId> = Vec::new();
@@ -1426,14 +1451,13 @@ impl BandSink for Precut {
         self.flush_waiting(out);
     }
 
-    /// Without source rectangles, every band goes up again in the next draw,
-    /// over the copies that may still be there, which go once it has been in
-    /// the terminal a tick, or in that draw where no copy of their card covers
-    /// them. On a terminal that cuts to a source rectangle the screen's clear
-    /// took every placement and kept every picture, so each copy on screen is
-    /// placed again or freed in the next draw (ADR-248).
+    /// Every band goes up again in the next draw, over the copies that may
+    /// still be there, which go once it has been in the terminal a tick, or
+    /// in that draw where no copy of their card covers them. On Rex the
+    /// screen's clear took every placement and kept every picture, so each
+    /// copy on screen is placed again or freed in the next draw (ADR-248).
     fn reset(&mut self, _out: &mut Vec<u8>) {
-        if self.crops {
+        if self.replaces() {
             self.cleared = true;
             return;
         }

@@ -174,6 +174,7 @@ pub fn choose(
         let _ = writeln!(file, "compose: as text, {why}");
     }
     facts.source_rect = tiles_term::compose::route::source_rect(detected);
+    facts.places_again = tiles_term::compose::route::places_again(detected);
     let mut composed = Composed {
         facts,
         sink: choice.sink(),

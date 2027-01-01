@@ -1,12 +1,12 @@
 //! A window widened with a chart on screen, on the cut-picture route of a
-//! terminal that cuts a placed picture to its source rectangle (Rex,
-//! `WezTerm`, VS Code; ADR-245). The widen is replayed from recordings
-//! under `fixtures/compose`, `OpenCode`'s screen drawn again at the new width,
-//! through the pre-cut sink as Tiles runs it, with its thread that makes
-//! pictures. The terminal is read as the kitty graphics protocol describes
-//! it: the screen's clear takes every placement away, a picture shows once
-//! the terminal has decoded it, and the same image and placement placed
-//! again moves it without a flicker.
+//! terminal that cuts a placed picture to its source rectangle (ADR-245), as
+//! Rex takes it: a copy the terminal holds is placed again (ADR-248). The
+//! widen is replayed from recordings under `fixtures/compose`, `OpenCode`'s
+//! screen drawn again at the new width, through the pre-cut sink as Tiles
+//! runs it, with its thread that makes pictures. The terminal is read as
+//! the kitty graphics protocol describes it: the screen's clear takes every
+//! placement away, a picture shows once the terminal has decoded it, and the
+//! same image and placement placed again moves it without a flicker.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -291,6 +291,7 @@ impl Lab {
             })
             .expect("facts");
         facts.source_rect = true;
+        facts.places_again = true;
         let size = recs
             .iter()
             .find_map(|(_, r)| match r {
