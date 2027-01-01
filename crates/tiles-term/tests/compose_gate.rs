@@ -696,15 +696,29 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
     // The agent's top in its last update before the last row.
     let own = j.agent.iter().rev().find(|a| a.0 < last).map(|a| a.1);
-    // The person's wheel held the view off its foot before the last row,
+    // The person's wheel moved the view off its foot before the last row,
     // after the card was first shown: the card takes the view as it
     // stands in its first frame, the screen of that same update with it,
-    // so a wheel up to that screen scrolled nothing under it.
+    // so a wheel up to that screen scrolled nothing under it. A held screen
+    // is moved there where it has the block lower than the screen before,
+    // or level with one not held, whose view the typing moves up; a view
+    // held before and kept, or going higher, scrolled nothing under it.
+    // Both screens show rows of the block, with no resize from the one
+    // before to this one: a view cut off, or laid out again at a new size,
+    // is no wheel. A frame that types m >= 2 rows over the box and wheels
+    // fewer than m rows is not counted as a wheel.
     let shown_at = j.frames.iter().find(|f| f.1.is_some()).map(|f| f.0);
-    let wheeled = j
-        .screens
-        .iter()
-        .any(|s| s.held && s.at < last && shown_at.is_some_and(|f| f < s.at));
+    let wheeled = j.screens.windows(2).any(|w| {
+        let (was, s) = (w[0], w[1]);
+        let (Some(before), Some(now)) = (was.top, s.top) else {
+            return false;
+        };
+        s.held
+            && s.at < last
+            && shown_at.is_some_and(|f| f < s.at)
+            && !j.resized.iter().any(|r| was.at <= *r && *r <= s.at)
+            && (now > before || now == before && !was.held)
+    });
     let class = match top {
         _ if moved.is_some() || left.is_some() => Class::Wrong,
         _ if landed && !gone => Class::Exact,
@@ -713,8 +727,9 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         Some(_) if !gone && along(j, last) => Class::Typed,
         // The person's wheel brought the last row into a scrolled view:
         // the card stood at the agent's own place till then, and the
-        // agent's own update moved it. With no screen held, nothing
-        // scrolled the view: a card a frame behind is wrong.
+        // agent's own update moved it. With no held view the wheel moved
+        // after the card's first frame (`wheeled`), nothing scrolled the
+        // view: a card a frame behind is wrong.
         Some(top) if !gone && wheeled && own == Some(top) => Class::Followed,
         _ => Class::Wrong,
     };
@@ -1645,6 +1660,16 @@ fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
     j.screens[2].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
     assert_eq!(v.class, Class::Wrong, "held at the last row: {v:?}");
+    // The same, the last row's update having the block lower.
+    let mut j = judged(
+        &[(0, 12), (400, 12), (500, 13)],
+        &[(1, Some(12)), (401, Some(12)), (501, Some(13))],
+        &[],
+    );
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.left.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "held lower at the last row: {v:?}");
 }
 
 /// A block judged as in [`judged`], each screen laying its end out at the
@@ -1793,6 +1818,117 @@ fn a_card_left_off_its_rows_after_the_last_row_is_wrong() {
             }
         }
     }
+}
+
+/// The wheel held the view before the card was first shown, and the view
+/// stays held after it, the block going no lower: nothing scrolled the
+/// view under the card. A plan wrong at the last row is wrong. Where the
+/// wheel takes the held view lower after the card's first frame, it
+/// scrolled the view under it: the card at the agent's own place till the
+/// agent's update moved it is followed.
+#[test]
+fn a_view_held_before_the_card_and_kept_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(0, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    j.screens[0].held = true;
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "held and higher: {v:?}");
+    // Held and level: the view stayed put.
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 12, 9), (500, 9, 9)],
+        &[(0, Some(12)), (401, Some(12)), (501, Some(9))],
+    );
+    j.screens[0].held = true;
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "held and level: {v:?}");
+    // Held and lower: the wheel scrolled it.
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 13, 9), (500, 9, 9)],
+        &[(0, Some(12)), (401, Some(13)), (501, Some(9))],
+    );
+    j.screens[0].held = true;
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Followed, "held and lower: {v:?}");
+}
+
+/// The wheel held the view before the card was first shown; a resize then
+/// cut the block off the agent's screen, and the agent's next screen shows
+/// it again, the view still held. Nothing scrolled the view under the
+/// card: a plan wrong at the last row is wrong.
+#[test]
+fn a_held_view_shown_again_after_a_resize_cut_it_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(0, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    j.screens.insert(
+        1,
+        Screen {
+            at: ms(300),
+            top: None,
+            end: None,
+            held: false,
+            last: None,
+        },
+    );
+    j.resized = vec![ms(300)];
+    j.screens[0].held = true;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// The wheel held the view before the card was first shown; a resize then
+/// laid the block out again at the new size, still on the agent's screen,
+/// and the agent's next screen has it lower, the view still held. The
+/// view changed with the size, not under the wheel: a plan wrong at the
+/// last row is wrong.
+#[test]
+fn a_held_view_lower_after_a_resize_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (300, 12, 9), (400, 13, 9), (500, 9, 9)],
+        &[
+            (0, Some(9)),
+            (301, Some(9)),
+            (401, Some(13)),
+            (501, Some(9)),
+        ],
+    );
+    j.resized = vec![ms(300)];
+    j.screens[0].held = true;
+    j.screens[1].held = true;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// The wheel moved the view off its foot on the screen the card was first
+/// shown on, a later one than the block's first: the card takes the view
+/// as it then stands, so nothing scrolled it. A plan wrong at the last row
+/// is wrong.
+#[test]
+fn a_wheel_on_the_screen_the_card_is_first_shown_on_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (100, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(100, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
 /// The card three rows off in some frames, and right in its last before
