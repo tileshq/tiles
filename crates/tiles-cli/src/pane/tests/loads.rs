@@ -550,7 +550,7 @@ fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
 
     const SOON: Duration = Duration::from_secs(30);
     let (asks, asked) = channel::<()>();
-    let (takes, taken) = channel::<()>();
+    let (locked, lock_seen) = channel::<()>();
     let read = Arc::new(AtomicBool::new(false));
     let ending = {
         let read = Arc::clone(&read);
@@ -570,7 +570,7 @@ fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
                     }
                 }
             };
-            takes.send(()).unwrap();
+            locked.send(()).unwrap();
             // Long enough for the card to be read and drawn, were it read
             // without the lock.
             let held_since = Instant::now();
@@ -586,7 +586,7 @@ fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
     let fetch = |query: Query<'_>, _: Instant| match query {
         Query::Warehouse(_) => {
             asks.send(()).unwrap();
-            taken.recv_timeout(SOON).unwrap();
+            lock_seen.recv_timeout(SOON).unwrap();
             Ok(Fetched {
                 origin: "BigQuery".into(),
                 ..Fetched::omni(table())

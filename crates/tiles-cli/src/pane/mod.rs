@@ -4916,8 +4916,6 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
-    // The warehouse load test names two channels `takes` and `taken`.
-    #[allow(clippy::similar_names)]
     mod loads;
     mod total_row;
     mod zoom_at_end;
