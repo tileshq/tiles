@@ -1119,8 +1119,9 @@ pub struct Scene {
     standing: bool,
     /// Until when the agent may be drawing its screen for the window's last
     /// size: [`REDRAW`] after the first look at it. A hold begun before then
-    /// is one the window changed size in ([`Scene::begin`]).
-    redraw: Duration,
+    /// is one the window changed size in ([`Scene::begin`]). `None` before
+    /// the first resize.
+    redraw: Option<Duration>,
     /// Each step writes a whole picture, as on foot: a step later than the
     /// whole entrance is no loop away but a busy host's ([`Scene::keep_pace`]).
     whole_steps: bool,
@@ -1210,7 +1211,7 @@ impl Default for Scene {
             settles: false,
             keyed: false,
             standing: false,
-            redraw: Duration::ZERO,
+            redraw: None,
             whole_steps: false,
             suspended: false,
             up: 0,
@@ -1863,7 +1864,8 @@ impl Scene {
         let boxed = (top, grid.rows, grid.cols);
         let mark = made_ahead::view_mark(grid, edge);
         self.view_marks |= mark == Some(true);
-        let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
+        let drawing =
+            matches!(self.sized, Some(Sized::Told)) || self.redraw.is_some_and(|r| now < r);
         let back = !self.ahead_wheeled
             || self.at_end.as_ref().is_none_or(|end| {
                 top.is_some_and(|top| made_ahead::shows_at(grid, edge, top, end))
@@ -2015,7 +2017,7 @@ impl Scene {
         self.size = Some((grid.rows, grid.cols));
         if matches!(self.sized, Some(Sized::Told)) {
             self.sized = Some(Sized::Until(now + REDRAW));
-            self.redraw = now + REDRAW;
+            self.redraw = Some(now + REDRAW);
         }
         self.track(look);
         self.copies(look);
@@ -3694,7 +3696,7 @@ impl Scene {
             } else {
                 g.typed
             };
-            let sized = now < self.redraw;
+            let sized = self.redraw.is_some_and(|r| now < r);
             if sized {
                 // Begun while the agent may still be drawing for a new size:
                 // the last look's screen may be the old one, cut and grown
@@ -3866,7 +3868,7 @@ impl Scene {
             Drawing::Done
                 if grid.alternate
                     || !roomless
-                    || !(still.resized || still.began < redraw + MOST)
+                    || !(still.resized || redraw.is_some_and(|r| still.began < r + MOST))
                     || kept() == Some(boxed(grid, g.to, edge)) =>
             {
                 return;
