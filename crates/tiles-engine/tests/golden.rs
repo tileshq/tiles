@@ -263,6 +263,44 @@ fn a_column_card_with_a_too_wide_middle_name_matches_its_baselines() {
     }
 }
 
+/// Six months of six-figure dollar values with a target at 280 px, the
+/// narrowest card, where every value is wider than its column (M7), in
+/// every theme, at scale 1.
+#[test]
+fn a_narrow_column_card_of_dollar_values_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let rows: Vec<serde_json::Value> = [
+        ("Jan", 412_345),
+        ("Feb", 420_264),
+        ("Mar", 444_021),
+        ("Apr", 412_345),
+        ("May", 444_021),
+        ("Jun", 491_535),
+    ]
+    .iter()
+    .map(|(m, r)| serde_json::json!({"month": m, "revenue": r}))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "column", "title": "Monthly revenue", "unit": "usd",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "month", "y": "revenue"}, "data": {"rows": rows},
+        "target": {"value": 987_654.32}
+    });
+    let intent = tiles_intent::parse(&json.to_string()).expect("the card should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 280.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the card should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("column-dollars-280-{}", theme.name()), &png);
+    }
+}
+
 /// The gallery bump at 432 px, where its end names take the card's room past
 /// the lines' ends (M18), in every theme, at scale 1.
 #[test]
