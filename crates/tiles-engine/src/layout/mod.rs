@@ -2842,18 +2842,26 @@ fn day_of(w: &str) -> Option<u32> {
 }
 
 /// Whether `title`, opening with the month word "may", "march" or "mar",
-/// uses it as the common word: the modal "May we suggest" or "May the best
-/// plan win", or the verb "March forward" or "Mar the record", by the
-/// subject, determiner or adverb after it as a whole word with only space
-/// between. Any punctuation after the first word, as in "May: the busiest
-/// month" or "March, the record month", or a compound such as "May all-time
-/// high" or "March on-time deliveries", means the month. No other word is.
+/// uses it as the common word: the modal "May we suggest", "May the best
+/// plan win" or "May there be growth", or the verb "March forward",
+/// "Mar the record" or "March to a record", by the subject, determiner or
+/// adverb after it as a whole word with only space between. "March to"
+/// counts only where a determiner or possessive follows it ("March to a
+/// record", "March to the top"), so "March to June", "March to Q2" and
+/// "March to year-end" still mean the month. Any punctuation after the
+/// first word, as in "May: the busiest month" or "March, the record month",
+/// or a compound such as "May all-time high" or "March on-time
+/// deliveries", means the month. No other word is.
 fn first_word_common(title: &str) -> bool {
-    const AFTER_MAY: [&str; 17] = [
+    const AFTER_MAY: [&str; 24] = [
         "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
-        "your", "all", "each", "every", "some",
+        "your", "all", "each", "every", "some", "there", "their", "his", "her", "its", "my", "no",
     ];
     const AFTER_MARCH: [&str; 6] = ["forward", "onward", "onwards", "the", "our", "your"];
+    const AFTER_MARCH_TO: [&str; 14] = [
+        "a", "an", "the", "our", "your", "their", "its", "my", "his", "her", "this", "that",
+        "these", "those",
+    ];
     fn word(s: &str) -> &str {
         s.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
     }
@@ -2868,6 +2876,15 @@ fn first_word_common(title: &str) -> bool {
     let next = next.as_str();
     match first.to_lowercase().as_str() {
         "may" => AFTER_MAY.contains(&next),
+        "march" | "mar" if next == "to" => {
+            let after_to = title[first.len()..]
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or("")
+                .trim_end_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase();
+            AFTER_MARCH_TO.contains(&after_to.as_str())
+        }
         "march" | "mar" => AFTER_MARCH.contains(&next),
         _ => false,
     }
