@@ -4796,7 +4796,7 @@ class CiPlan(unittest.TestCase):
 
     def test_every_fuzz_target_has_its_inputs_and_the_security_readers_are_targets(self):
         self.assertEqual(sorted(ci_plan.FUZZ_TARGETS), self.ALL_TARGETS)
-        self.assertEqual(len(self.ALL_TARGETS), 11)
+        self.assertEqual(len(self.ALL_TARGETS), 12)
         self.assertEqual(sorted(ci_plan.FUZZ_ALWAYS), self.SECURITY)
 
     def test_a_pull_request_that_reaches_no_fuzzed_reader_runs_only_the_security_readers(self):
@@ -4810,7 +4810,7 @@ class CiPlan(unittest.TestCase):
             with self.subTest(changed):
                 targets, line = ci_plan.fuzz_plan("pull_request", changed)
                 self.assertEqual(targets, self.SECURITY)
-                self.assertIn("7 targets skip", line)
+                self.assertIn("8 targets skip", line)
 
     def test_a_pull_request_that_reaches_a_fuzzed_reader_runs_its_target(self):
         cases = {
@@ -4912,10 +4912,10 @@ class CiPlan(unittest.TestCase):
     def test_writes_the_fuzz_targets_for_the_job(self):
         line, _ = self.run_plan({"docs/a.md": "a\n"})
         self.assertEqual(self.fuzz_written, " ".join(self.SECURITY))
-        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request; 7 targets skip.", line)
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request; 8 targets skip.", line)
         line, _ = self.run_plan({"crates/tiles-cli/src/pane/wire.rs": "\n"})
         self.assertEqual(self.fuzz_written, " ".join(sorted(self.SECURITY + ["pane_line"])))
-        self.assertIn("pane_line for crates/tiles-cli/src/pane/wire.rs; 6 targets skip.", line)
+        self.assertIn("pane_line for crates/tiles-cli/src/pane/wire.rs; 7 targets skip.", line)
         for event in ("push", "schedule"):
             with self.subTest(event):
                 self.run_plan({"docs/a.md": "a\n"}, event=event, BEFORE="0" * 40)
@@ -5072,7 +5072,7 @@ class CiBudget(unittest.TestCase):
     def test_reads_the_plans_targets_and_counts_every_target_when_it_names_none(self):
         jobs = [self.job("fuzz", "00:00", "13:30"), self.job("policy", "00:00", "00:22")]
         every = len(list((HERE.parent / "fuzz/fuzz_targets").glob("*.rs")))
-        self.assertEqual(every, 11)
+        self.assertEqual(every, 12)
         for planned, warned in (
             ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 362 s budget"),
             ("", None),

@@ -407,6 +407,18 @@ pub fn call_asks(json: &str) -> Result<Asks, IntentError> {
     Ok(asks)
 }
 
+/// The dashboard title and the cards of call `json` in the order drawn,
+/// read as the chart tool reads it and asking no source anything.
+///
+/// # Errors
+///
+/// The call breaks a rule.
+pub fn call_requests(json: &str) -> Result<(Option<String>, Vec<Request>), IntentError> {
+    let asked = request::requests(json)?;
+    let cards = asked.rows.into_iter().flatten().map(|(_, r)| r).collect();
+    Ok((asked.heading.map(|h| h.title), cards))
+}
+
 impl Call {
     /// Reads a call as the chart tool does, fetching the rows of each card
     /// that names an Omni topic or a warehouse query through `fetch`.
