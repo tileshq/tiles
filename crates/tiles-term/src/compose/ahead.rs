@@ -1025,7 +1025,8 @@ fn token_begun(line: &str) -> bool {
 /// The agent's rows and `place`'s in the order they will stand. The room:
 /// the blank rows under the place up to what moves with the block, one kept
 /// over that; the blank rows past it, one kept over the next line; then the
-/// blank rows at the screen's foot; then the conversation moved up.
+/// blank rows at the screen's foot, save `OpenCode`'s own, which are no room;
+/// then the conversation moved up.
 fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     // A half-typed row is one of the rows to come.
     let need = u16::try_from(place.rows.len())
@@ -1059,7 +1060,16 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
             .rev()
             .take_while(|y| blank(grid, *y, edge))
             .count();
-        (first.saturating_sub(1), u16::try_from(n).unwrap_or(0))
+        let opencode =
+            opencode_top(grid, edge).is_some() || opencode_ask(grid, usize::from(edge)).is_some();
+        (
+            first.saturating_sub(1),
+            if opencode {
+                0
+            } else {
+                u16::try_from(n).unwrap_or(0)
+            },
+        )
     };
     let used_gap = need.min(before_tail);
     let used_a = (need - used_gap).min(room_a);
