@@ -1920,6 +1920,149 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
     );
 }
 
+/// Every pane tooltip draws its last line, the click hint, whole, never
+/// cut with an ellipsis: the tooltip is as wide as its widest line, so a
+/// hint that is that line must fit it exactly, wherever the tooltip goes.
+/// Every mark on every dashboard card and on a flow and a bar-line card,
+/// alone and among others, at every width from 280 to 720 px by 8, with
+/// the pointer at the left, middle and right of the mark, and the hint the
+/// pane shows: naming the mark's own name and two longer names, and the
+/// one that clears a highlight.
+#[test]
+#[allow(clippy::cast_precision_loss)] // Pixel sizes and hit maps.
+fn every_pane_tooltip_draws_its_last_line_whole() {
+    let e = engine();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pane/dashboard.json");
+    let board: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut cards: Vec<_> = board["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.as_array().unwrap().iter().cloned())
+        .collect();
+    cards.extend([fixture("flow"), fixture("bar-line")]);
+    let aligns = [
+        tiles_engine::Align::default(),
+        tiles_engine::Align {
+            among: true,
+            ..tiles_engine::Align::default()
+        },
+    ];
+    let scale = 2.0;
+    let mut hovers = 0;
+    let mut cut = Vec::new();
+    for card in &cards {
+        let intent = tiles_intent::parse(&card.to_string()).unwrap();
+        let widths = (280..=720).step_by(8).map(|w| w as f32).chain([357.0]);
+        for (width, align) in widths.flat_map(|w| aligns.map(|a| (w, a))) {
+            let opts = Options {
+                width,
+                theme: dark(),
+                cell_height: Some(12.5),
+            };
+            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let hits = hit_map(&s, scale);
+            for hit in hits.iter().filter(|h| h.row.is_some()) {
+                // The name the tooltip's first line gives the mark.
+                let first = hit.tip.lines().next().unwrap_or("");
+                let name = match first.split_once(": ") {
+                    Some((_, v)) if !v.is_empty() => v,
+                    Some((k, _)) => k,
+                    None => first,
+                };
+                let mut feet = [name, "Northern Ireland", "United Kingdom"]
+                    .map(|n| format!("click to highlight {n}"))
+                    .to_vec();
+                feet.push("click again to clear".to_string());
+                let (from, to) = (hit.left as f32 / scale, hit.right as f32 / scale);
+                for pointer in [from, f32::midpoint(from, to), to - 0.5] {
+                    for hint in &feet {
+                        let cue = tiles_engine::pane::Cue {
+                            pointer_x: Some(pointer),
+                            hint: Some(hint.as_str()),
+                            focused: false,
+                        };
+                        let tip = e.hover(&s, hit, scale, cue).tip;
+                        hovers += 1;
+                        let last = tip.scene.items.iter().filter_map(Item::text).next_back();
+                        if last != Some(hint.as_str()) {
+                            cut.push(format!(
+                                "{} at {width}{} at x {pointer}: {last:?}",
+                                card["form"].as_str().unwrap(),
+                                if align.among { " among others" } else { "" },
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(hovers > 10_000, "the sweep hovers every mark: {hovers}");
+    assert!(
+        cut.is_empty(),
+        "{} of {hovers} tooltips do not draw their last line whole, first:\n{}",
+        cut.len(),
+        cut[..cut.len().min(12)].join("\n")
+    );
+}
+
+/// A tooltip's last line draws whole at every width it can have, not only
+/// the fixtures' names: hints naming longer and longer values, one letter
+/// at a time, several values of different letters and scripts so their widths land
+/// all over, past the 256 and 512 px a padded width can round across, on a
+/// card wide enough to hold each, with the pointer at the left, middle and
+/// right of the mark.
+#[test]
+#[allow(clippy::cast_precision_loss)] // Pixel sizes and hit maps.
+fn a_tooltip_draws_its_last_line_whole_at_every_width() {
+    let e = engine();
+    let intent = tiles_intent::parse(&fixture("bar").to_string()).unwrap();
+    let opts = Options {
+        width: 720.0,
+        theme: dark(),
+        cell_height: Some(12.5),
+    };
+    let s = e.scene(&intent, &opts).unwrap();
+    let scale = 2.0;
+    let map = hit_map(&s, scale);
+    let hit = map.iter().find(|h| h.row.is_some()).unwrap();
+    let (from, to) = (hit.left as f32 / scale, hit.right as f32 / scale);
+    let names = [
+        "Payment links paid by card in Germany, Austria and the Netherlands, then refunded",
+        "Wholesale orders shipped overnight from Rotterdam to Lyon, Milano, Zürich and Kraków",
+        "Subscriptions renewed quarterly across Queensland, Victoria, Tasmania and New South Wales",
+        "Invoices overdue by more than ninety days, grouped by sales region and account manager",
+        "Mobile app sessions longer than fifteen minutes on weekday mornings, iOS and Android",
+        "jjjjjjjjjj iiiiiiiiii llllllllll ffffffffff tttttttttt rrrrrrrrrr jjjjjjjjjj iiiiiiiiii llllllllll",
+        "WWWWWWWWWW MMMMMMMMMM QQQQQQQQQQ OOOOOOOOOO GGGGGGGGGG",
+        "東京 大阪 名古屋 札幌 福岡 서울 부산 🇳🇱 🇩🇪 😀 Αθήνα Москва 東京 大阪 名古屋",
+    ];
+    let mut cut = Vec::new();
+    let feet = names.iter().flat_map(|name| {
+        name.char_indices()
+            .skip(1)
+            .map(|(i, _)| &name[..i])
+            .chain([*name])
+            .map(|n| format!("click to highlight {n}"))
+    });
+    for foot in feet {
+        for pointer in [from, f32::midpoint(from, to), to - 0.5] {
+            let cue = tiles_engine::pane::Cue {
+                pointer_x: Some(pointer),
+                hint: Some(&foot),
+                focused: false,
+            };
+            let tip = e.hover(&s, hit, scale, cue).tip;
+            let last = tip.scene.items.iter().filter_map(Item::text).next_back();
+            if last != Some(foot.as_str()) {
+                cut.push(format!("{foot:?} at x {pointer}: {last:?}"));
+            }
+        }
+    }
+    assert!(cut.is_empty(), "cut last lines:\n{}", cut.join("\n"));
+}
+
 /// A tooltip wider than its card's inside, a long name's on a narrow card,
 /// cannot stay inside the border across: there it keeps the tile's bound,
 /// as before, its left at the tile's edge and its right no further than the
