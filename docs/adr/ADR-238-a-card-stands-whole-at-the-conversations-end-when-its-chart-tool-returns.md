@@ -44,7 +44,7 @@ The card is placed from its tool's return, not from its block.
 
 ## Amendment 2027-01-01: OpenCode's padding row under its status line is no room
 
-On the owner's recordings on a Mac, 1 Jan 2027: on OpenCode, as a card arrived, the input box and status line went down a row for 1.6 to 2.6 s. The room rule of **Room** above took OpenCode's blank padding row under its status line at the screen's foot for room.
+In sessions of OpenCode recorded on a Mac on 1 Jan 2027, as a card arrived, the input box and status line went down a row for 1.6 to 2.6 s: the rule of **Room** above took OpenCode's blank padding row under its status line, at the screen's foot, for room.
 
 - **OpenCode's foot.** OpenCode stands its box, its status line and a padding row under them, or its ask to allow a tool on the box's rows, on the screen's last rows; the blank rows there are its own and never room: the card takes the blank rows under its place, then moves the conversation up, and the box, the status line and the padding row stay on their rows (`ahead::order`).
 - **Unchanged.** On Claude Code, Codex and Pi, whose box follows the text on the main screen, the blank rows at the screen's foot are room as before.
