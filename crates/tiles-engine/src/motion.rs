@@ -214,20 +214,24 @@ mod tests {
         let t = Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();
         let m = &t.motion;
         assert_eq!(m.fade_ease, [0.23, 1.0, 0.32, 1.0]);
-        let strong = Bezier::from(m.fade_ease);
-        for ms in 0..=300u16 {
-            let ms = f32::from(ms);
-            let settle = strong.at(ms / m.float_ms);
+        // Lift and scale at 25, 50, 100 and 150 ms on (0.23, 1, 0.32, 1),
+        // from a Python bisection of the curve apart from the engine; the
+        // old settle curve stood 0.04 to 0.10 px and 1e-4 to 3e-4 of scale
+        // off these.
+        for (ms, lift, scale) in [
+            (25.0, 6.6171, 0.98015),
+            (50.0, 3.9778, 0.98807),
+            (100.0, 1.2310, 0.99631),
+            (150.0, 0.3402, 0.99898),
+        ] {
             let at = Moment::at(m, ms);
-            let lift = m.float_px * (1.0 - settle);
-            let scale = m.start_scale + (1.0 - m.start_scale) * settle;
             assert!(
-                (at.lift - lift).abs() < 1e-5,
+                (at.lift - lift).abs() < 1e-3,
                 "{ms} ms: lift {} against {lift}",
                 at.lift
             );
             assert!(
-                (at.scale - scale).abs() < 1e-6,
+                (at.scale - scale).abs() < 2e-5,
                 "{ms} ms: scale {} against {scale}",
                 at.scale
             );

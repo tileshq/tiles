@@ -19,7 +19,7 @@ The owner kept the full entrance (the marks grow, then the values fade in) and a
 - **The tokens** (`motion` in `tokens.json`): `duration_ms` 300, `fade_ms` 300, `float_ms` 300, `float_px` 10, `start_scale` 0.97, `marks_start_ms` 70, `marks_end_ms` 270, `labels_start_ms` 200, `labels_end_ms` 300. The fade already fit in 300 ms and keeps its length, so the first frame a 50 ms route shows is as far faded in as before. The float is cut to the new length. The marks' and the values' spans are two thirds of what they were, so they keep their order: the marks have grown more than nine tenths before the values begin.
 - **One curve.** The float and the scale settle on the tokens' `fade_ease`. The engine keeps no settle constant. The marks keep their own grow curve: changing it would change how they look, and that was not asked.
 - **A board.** Cards start 50 ms apart as before, on whole frames. The last starts at most 100 ms after the first, where it was 200 ms. Two cards start at 0 and 50 ms, three or more within 0 to 100 ms.
-- Reduce motion's 150 ms fade, the frame spacing, the 60 fps split ([ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)) and the hover stay as they are.
+- Reduce motion's 150 ms fade, the frame spacing and the 60 fps split ([ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)) stay as they are.
 
 ## Consequences
 

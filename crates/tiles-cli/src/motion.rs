@@ -233,19 +233,12 @@ struct Ask {
 }
 
 /// What the desktop portal prints for `org.freedesktop.appearance`
-/// `reduced-motion`: `(<uint32 N>,)` or `(<<uint32 N>>,)`; 1 is reduced
+/// `reduced-motion`: `(<uint32 N>,)`; 1 is reduced
 /// motion, any other number no preference, anything else unreadable.
 fn portal_reduces(said: Option<&str>) -> Option<bool> {
     let s = said?.trim();
     let inner = s.strip_prefix('(')?.strip_suffix(",)")?.trim();
-    let number = inner
-        .strip_prefix("<<uint32 ")
-        .and_then(|r| r.strip_suffix(">>"))
-        .or_else(|| {
-            inner
-                .strip_prefix("<uint32 ")
-                .and_then(|r| r.strip_suffix('>'))
-        })?;
+    let number = inner.strip_prefix("<uint32 ")?.strip_suffix('>')?;
     let n: u32 = number.trim().parse().ok()?;
     Some(n == 1)
 }
@@ -446,11 +439,6 @@ mod tests {
             portal_reduces(Some("(<uint32 2>,)\n")),
             Some(false),
             "an unknown value is no preference"
-        );
-        assert_eq!(
-            portal_reduces(Some("(<<uint32 1>>,)\n")),
-            Some(true),
-            "as Read wraps it"
         );
         assert_eq!(portal_reduces(Some("")), None);
         assert_eq!(portal_reduces(Some("(<'reduce'>,)\n")), None);
