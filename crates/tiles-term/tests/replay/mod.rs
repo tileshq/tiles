@@ -280,7 +280,7 @@ pub fn replay(path: &str, which: Sink, facts: &Facts, panel: Option<(u16, u16)>)
 }
 
 /// [`replay`] with an entrance of `frames` engine frames 50 ms apart, the
-/// blank first and the settled last included: main's 10, reduce motion's 4.
+/// blank first and the settled last included: main's 7, reduce motion's 4.
 pub fn replay_frames(
     path: &str,
     which: Sink,

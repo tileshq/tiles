@@ -232,7 +232,7 @@ fn a_late_step_is_skipped_to() {
     run.draw(&[band(3, 1)]);
     run.draw(&[band(3, 9)]);
     assert_eq!(run.term.veils()[0].4, alpha(9));
-    // The engine's ten frames, 9 the settled one: the same steps, sooner.
+    // Ten frames, 9 the settled one: the same steps, sooner.
     run.draw(&[Band {
         steps: 9,
         ..band(3, 6)
