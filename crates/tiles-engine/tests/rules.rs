@@ -10311,6 +10311,106 @@ fn k1_a_title_names_a_date_period_by_its_month_or_quarter() {
     );
 }
 
+/// K1: a title names a bare month name by its month's other spelling, full
+/// or three-letter, read as a month word is for a date period, where it is
+/// the card's only label of that month: "Refunds nearly doubled in
+/// November" names `Nov`.
+#[test]
+fn k1_a_title_names_a_bare_month_by_its_other_spelling() {
+    let short = ["Oct", "Nov", "Dec"];
+    let long = ["October", "November", "December"];
+    for (labels, title, highlight) in [
+        // The gallery's twelve-month column card.
+        (&short[..], "Refunds nearly doubled in November", "Nov"),
+        (&short[..], "Refunds nearly doubled in november", "Nov"),
+        (&long[..], "Refunds peaked in Nov", "November"),
+        (
+            &["OCT", "NOV", "DEC"][..],
+            "November was the worst month",
+            "NOV",
+        ),
+        (
+            &["February", "March", "April"][..],
+            "Signups peaked in Mar",
+            "March",
+        ),
+        (&["Feb", "Mar", "Apr"][..], "March set a record", "Mar"),
+        // As written, as before.
+        (&short[..], "Refunds peaked in Nov", "Nov"),
+        (&long[..], "November was the worst month", "November"),
+    ] {
+        let kept = periods_kept(labels, title, &[highlight]);
+        assert_eq!(kept, [highlight], "K1 {title:?}");
+    }
+    for (labels, title, highlight) in [
+        // Another month, or no month at all.
+        (&short[..], "December was quiet", "Nov"),
+        (&short[..], "Q4 refunds by month", "Nov"),
+        // A word that only starts with the month's name.
+        (&short[..], "Novembers are busy", "Nov"),
+        // "March" and "mar" as the common words.
+        (
+            &["Feb", "Mar", "Apr"][..],
+            "March forward: monthly revenue",
+            "Mar",
+        ),
+        (
+            &["February", "March", "April"][..],
+            "Costs mar the quarter",
+            "March",
+        ),
+        // A label that is more than a month's name, or not one.
+        (
+            &["Nov 2025", "Dec 2025"][..],
+            "November was the worst month",
+            "Nov 2025",
+        ),
+        (&["Sept", "Oct"][..], "September led", "Sept"),
+    ] {
+        let kept = periods_kept(labels, title, &[highlight]);
+        assert!(kept.is_empty(), "K1 {title:?} {highlight}: {kept:?}");
+    }
+}
+
+/// K1: where two of a card's labels write the same month, the other
+/// spelling tells neither apart, so each is still named only as written.
+#[test]
+fn k1_a_second_label_of_the_month_keeps_each_to_its_own_spelling() {
+    let labels = ["Nov", "November", "Dec"];
+    let full = "November was the worst month";
+    let short = "Nov was the worst month";
+    let kept = periods_kept(&labels, full, &["Nov"]);
+    assert!(kept.is_empty(), "K1 {full:?}: {kept:?}");
+    assert_eq!(periods_kept(&labels, full, &["November"]), ["November"]);
+    assert_eq!(periods_kept(&labels, short, &["Nov"]), ["Nov"], "K1");
+    let kept = periods_kept(&labels, short, &["November"]);
+    assert!(kept.is_empty(), "K1 {short:?}: {kept:?}");
+    // Both sent, the one the title writes stays.
+    let both = periods_kept(&labels, full, &["Nov", "November"]);
+    assert_eq!(both, ["November"], "K1");
+}
+
+/// K1: the three fixtures whose title spells out the month their highlight
+/// writes in three letters come through the chart tool's correction pass
+/// as they were sent: the highlight, the note, and nothing said about
+/// either.
+#[test]
+fn k1_the_fixtures_that_spell_their_month_out_keep_their_highlight() {
+    for (json, month) in [
+        (include_str!("intents/gallery/column-highlight.json"), "Nov"),
+        (include_str!("intents/area.json"), "Jun"),
+        (include_str!("intents/area-labelled.json"), "Jun"),
+    ] {
+        let sent = tiles_intent::parse(json).unwrap();
+        assert_eq!(sent.highlight, [month], "{}", sent.title);
+        let mut mended = sent.clone();
+        engine().mend(&mut mended);
+        assert_eq!(mended.highlight, [month], "K1 {}", sent.title);
+        assert_eq!(mended.note, sent.note, "K1 {}", sent.title);
+        assert_eq!(mended.notes, sent.notes, "K1 {}", sent.title);
+    }
+}
+
 /// K1: a month or quarter the card holds several periods of is the scope of
 /// an overview, not one of them: "Daily signups in July" names no single
 /// day, and a title that holds a year names only that year's month.

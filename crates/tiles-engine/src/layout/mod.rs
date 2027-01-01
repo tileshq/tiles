@@ -2642,6 +2642,7 @@ fn unnamed_highlight(
     let named = |label: &str, sent: &[String]| {
         title_names(&title, label)
             || period_named(&title, label, &labels)
+            || month_named(&title, label, &labels)
             || sent.iter().any(|s| title_names(&title, s))
     };
     let line = intent
@@ -2672,6 +2673,21 @@ fn unnamed_highlight(
         });
     intent.notes.extend(notes);
     unnamed
+}
+
+/// Whether `title` names the bare month name `label` (`Nov`, `November`)
+/// by that month's other spelling, full or three-letter, read as
+/// [`title_months`] reads a month word, where `label` is the card's only
+/// label of that month: "Refunds doubled in November" names `Nov`.
+fn month_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
+    month_name(label.trim()).is_some_and(|m| {
+        let alone = labels
+            .iter()
+            .filter(|l| month_name(l.trim()) == Some(m))
+            .count()
+            == 1;
+        alone && title_months(title).contains(&m)
+    })
 }
 
 /// The day of a day period `YYYY-MM-DD`, as [`period`] reads it.

@@ -3271,6 +3271,7 @@ fn serve(
 mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
+    mod card_marks;
     mod hidden_colours;
     mod total_row;
     mod zoom_at_end;
