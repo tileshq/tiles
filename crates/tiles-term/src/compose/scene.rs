@@ -1499,7 +1499,7 @@ impl Scene {
                 if self.dues.len() >= REMEMBERED {
                     self.dues.pop_front();
                 }
-                self.dues.push_back((card, None, Typed::Not(None)));
+                self.dues.push_back((card, None, Typed::Not));
             }
         }
     }
@@ -1574,7 +1574,7 @@ impl Scene {
         let look = read.look();
         self.learn(grid, &look);
         let held = wheeled || grid.up > 0 || said.iter().any(|s| s.scrolled);
-        let goes_on = made_ahead::goes_on(grid, edge, made_ahead::box_row(grid, edge), &said);
+        let turn_over = !made_ahead::working(&said) && made_ahead::box_back(grid, edge);
         // The grids made in turn, the last made so far; and its rows.
         let mut chain: Vec<MadeRead> = Vec::new();
         let mut made_look = None;
@@ -1595,7 +1595,7 @@ impl Scene {
                 .blocks
                 .iter()
                 .any(|b| b.card.is_some_and(|c| c.id == due.card));
-            match self.off_with_its_rows(i, on, held, goes_on, now) {
+            match self.off_with_its_rows(i, on, held, turn_over, now) {
                 Some(true) => {
                     i += 1;
                     continue;
@@ -1824,17 +1824,16 @@ impl Scene {
     /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
     /// it is due no more, taken out, `Some(false)`. In reading order a card
     /// none of whose rows has been on the screen yet waits, `Some(true)`,
-    /// until the agent's screen has shown its turn not going on (`goes_on`:
-    /// neither working nor asking the person to allow a tool) for
-    /// [`TURN_IDLE`], the view neither `held` nor just wheeled, when it is
-    /// due no more, taken out of the cards due and the cards expected
-    /// (ADR-246).
+    /// until the agent's turn is over (`turn_over`: no sign of work and its
+    /// input box back, empty), the view neither `held` nor just wheeled.
+    /// Then it is due no more, taken out of the cards due and the cards
+    /// expected (ADR-246).
     fn off_with_its_rows(
         &mut self,
         i: usize,
         on: bool,
         held: bool,
-        goes_on: bool,
+        turn_over: bool,
         now: Duration,
     ) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
@@ -1845,26 +1844,20 @@ impl Scene {
         self.dues[i].2 = typed;
         // In reading order no place is made before a row of the block has
         // been on the agent's screen, and the card is due no more once the
-        // agent has shown no sign of working or asking for TURN_IDLE with the
-        // view not held off the conversation's end (ADR-246).
+        // agent's turn is over and the view is not held off the
+        // conversation's end (ADR-246).
         if self.read_first
-            && let Typed::Not(idle) = typed
+            && let Typed::Not = typed
         {
             // A held view treats the card as while the agent works, since
             // the line that shows it working may be off the view.
-            if goes_on || held || follows(self.wheel, now) {
-                self.dues[i].2 = Typed::Not(None);
+            if !turn_over || held || follows(self.wheel, now) {
                 return Some(true);
             }
-            let since = idle.unwrap_or(now);
-            if now >= since + TURN_IDLE {
-                let card = self.dues[i].0;
-                self.dues.remove(i);
-                self.expected.retain(|c| *c != card);
-                return Some(false);
-            }
-            self.dues[i].2 = Typed::Not(Some(since));
-            return Some(true);
+            let card = self.dues[i].0;
+            self.dues.remove(i);
+            self.expected.retain(|c| *c != card);
+            return Some(false);
         }
         let Typed::Off(since) = typed else {
             return None;
@@ -4107,9 +4100,8 @@ type DueCard = (CardId, Option<(Anchor, Duration)>, Typed);
 /// Whether the rows of a due card's block have been on the agent's screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Typed {
-    /// Not yet, and since when the agent's screen has shown it not working
-    /// (ADR-246).
-    Not(Option<Duration>),
+    /// Not yet.
+    Not,
     /// They are now.
     On,
     /// They were, and none has been since then.
