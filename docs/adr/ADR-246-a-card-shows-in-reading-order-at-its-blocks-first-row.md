@@ -1,14 +1,14 @@
 # ADR-246: A card shows in reading order, at its block's first row
 
-- Status: Accepted (main's decision of 31 Dec 2026, the owner's preferred option for fault F5); amends [ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md)'s "When" and "Before the block"
+- Status: Accepted (31 Dec 2026, the preferred option for fault F5); amends [ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md)'s "When" and "Before the block"
 - Date: 2026-12-31
 - Decision: In `tiles run`, a due card's place is made on the frame where a row of its block is first on the agent's screen, not at its tool's return. The card shows whole there, with the rows still to come laid ahead, after the words above its block and before the words under it.
 
 ## Context
 
-[ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md) shows a card whole at the conversation's end as soon as its chart tool returns. The model then writes the words that go above its block. With `OpenCode` they always come after the tool's return. On OpenCode 2.6.6 with its free model, in 4 charts of 5, the model wrote no words before the tool call. So the place made at the return is a guess, and the card moves each time a line lands over it. The owner saw it move down 2 rows, then 1, in Rex, and asked for reading order: the words first, then the chart, then the words under it.
+[ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md) shows a card whole at the conversation's end as soon as its chart tool returns. The model then writes the words that go above its block. With `OpenCode` they always come after the tool's return. On OpenCode 2.6.6 with its free model, in 4 charts of 5, the model wrote no words before the tool call. So the place made at the return is a guess, and the card moves each time a line lands over it. In Rex it moved down 2 rows, then 1. Reading order is wanted instead: the words first, then the chart, then the words under it.
 
-Measured on real OpenCode in kitty (fm-home `data/tiles-card-reading-order/feasibility.md`): a block's first row is typed 13-125 ms after the last word above it. That row is the first sure sign that those words are in place. It comes 3.0-12.9 s after the tool returns (5 free-model charts), which is the model's time to its first token plus its words.
+Measured on real OpenCode in kitty: a block's first row is typed 13-125 ms after the last word above it. That row is the first sure sign that those words are in place. It comes 3.0-12.9 s after the tool returns (5 free-model charts), which is the model's time to its first token plus its words.
 
 ## Decision
 
