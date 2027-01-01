@@ -141,15 +141,16 @@ fn timed(iters: u64, replay: &mut impl FnMut() -> usize) -> (usize, Duration, (D
 /// which only [`bench_apart`] has a line for.
 #[must_use = "the bench's line is written already; the measure is for tests"]
 pub fn bench(settings: &Settings, name: &str, replay: impl FnMut() -> usize) -> Measured {
-    let (measured, kept) = bench_apart(settings, name, "", replay);
-    assert!(kept.is_none(), "{name} kept work apart with no line for it");
+    let (measured, kept) = measure(settings, name, replay);
+    assert!(kept.out == 0, "{name} kept work apart with no line for it");
     measured
 }
 
-/// Runs the bench `name` as [`bench`] does, and when `replay` kept work
-/// [`apart`], writes that work's line too, as the bench `apart_name`: its
-/// samples' time per replay and, for bytes, the pieces of it one replay
-/// did. Returns both.
+/// Runs the bench `name` as [`bench`] does, and writes the line of the work
+/// `replay` kept [`apart`] too, as the bench `apart_name`: its samples' time
+/// per replay and, for bytes, the pieces of it one replay did, none when it
+/// kept nothing apart, so a base and its head both have the line. Returns
+/// both.
 ///
 /// # Panics
 ///
@@ -158,8 +159,26 @@ pub fn bench_apart(
     settings: &Settings,
     name: &str,
     apart_name: &str,
+    replay: impl FnMut() -> usize,
+) -> (Measured, Measured) {
+    let (measured, mut kept) = measure(settings, name, replay);
+    kept.name = apart_name.to_string();
+    let mut stdout = std::io::stdout().lock();
+    if settings.timed {
+        writeln!(stdout, "{}", kept.json()).expect("stdout");
+    } else {
+        writeln!(stdout, "bench {apart_name}: ok, {} pieces", kept.out).expect("stdout");
+    }
+    (measured, kept)
+}
+
+/// Runs the bench `name` and writes its line: what it measured, and the
+/// work it kept [`apart`], unnamed.
+fn measure(
+    settings: &Settings,
+    name: &str,
     mut replay: impl FnMut() -> usize,
-) -> (Measured, Option<Measured>) {
+) -> (Measured, Measured) {
     let (out, once, (kept_once, pieces)) = timed(1, &mut replay);
     let pieces = usize::try_from(pieces).unwrap_or(usize::MAX);
     let mut stdout = std::io::stdout().lock();
@@ -171,15 +190,12 @@ pub fn bench_apart(
             out,
             ns: vec![nanos(once)],
         };
-        let kept = (pieces > 0).then(|| {
-            writeln!(stdout, "bench {apart_name}: ok, {pieces} pieces").expect("stdout");
-            Measured {
-                name: apart_name.to_string(),
-                iters: 1,
-                out: pieces,
-                ns: vec![nanos(kept_once)],
-            }
-        });
+        let kept = Measured {
+            name: String::new(),
+            iters: 1,
+            out: pieces,
+            ns: vec![nanos(kept_once)],
+        };
         return (measured, kept);
     }
     // A sample lasts the time it always did, the work kept apart with it.
@@ -202,15 +218,12 @@ pub fn bench_apart(
         ns,
     };
     writeln!(stdout, "{}", measured.json()).expect("stdout");
-    let kept = (pieces > 0).then(|| Measured {
-        name: apart_name.to_string(),
+    let kept = Measured {
+        name: String::new(),
         iters,
         out: pieces,
         ns: kept_ns,
-    });
-    if let Some(kept) = &kept {
-        writeln!(stdout, "{}", kept.json()).expect("stdout");
-    }
+    };
     (measured, kept)
 }
 
@@ -280,7 +293,6 @@ mod tests {
             apart(|| ());
             5
         });
-        let kept = kept.expect("the work kept apart");
         assert_eq!(
             (kept.name.as_str(), kept.out, kept.iters),
             ("stream/make/x/sixel", 2, own.iters)
@@ -289,8 +301,13 @@ mod tests {
         // The sleep is on the kept line only.
         assert!(kept.ns.iter().all(|ns| *ns >= 3_000_000), "{kept:?}");
         assert!(own.ns.iter().all(|ns| *ns < 3_000_000), "{own:?}");
-        let (_, none) = bench_apart(&s, "stream/pipe/x/kitty", "stream/make/x/kitty", || 5);
-        assert!(none.is_none(), "no line where nothing was kept apart");
+        let (own, none) = bench_apart(&s, "stream/pipe/x/kitty", "stream/make/x/kitty", || 5);
+        assert_eq!(
+            (none.name.as_str(), none.out, none.iters),
+            ("stream/make/x/kitty", 0, own.iters),
+            "a line, of no pieces, where nothing was kept apart"
+        );
+        assert!(none.ns.iter().all(|ns| *ns == 0), "{none:?}");
     }
 
     #[test]

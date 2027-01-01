@@ -7248,6 +7248,34 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(bench_gate.report(rows), 0)
         self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
 
+    def test_a_head_that_makes_pictures_its_base_made_none_of_fails(self):
+        # A maker's line where the base made no picture has no time to
+        # compare: a head that moves new pictures onto the maker fails.
+        def rounds(outs: list[int], ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3 if out else [0] * 3, "out": out} for out in outs]
+
+        runs = {
+            "base": {"stream/make/a/precut": rounds([0] * 5, 0), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0)},
+            "head": {"stream/make/a/precut": rounds([4] * 5, 100), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100)},
+        }
+        rows = {r["bench"]: r for r in bench_gate.judge(runs)}
+        self.assertEqual({name: r["verdict"] for name, r in rows.items()}, {
+            "stream/make/a/precut": "slower", "stream/make/b/kitty": "no samples",
+            "stream/make/c/sixel": "ok", "stream/make/d/precut": "no samples",
+        })
+        self.assertAlmostEqual(rows["stream/make/c/sixel"]["ratio"], 1.05)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(list(rows.values())), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertEqual(lines[0], "1 of 2 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
+        self.assertIn("| stream/make/a/precut | | | | 5/5 made | 0 | 4 | slower; the head makes pictures the base made none of |", lines)
+        self.assertIn("::error::stream/make/a/precut fails: the head makes pictures the base made none of in 5 of 5 rounds (ADR-181)", lines)
+        # The same 0 -> N on a bench that counts bytes, not pictures, is not judged.
+        bytes_runs = {side: {"stream/pipe/a/precut": v["stream/make/a/precut"]} for side, v in runs.items()}
+        self.assertEqual(bench_gate.judge(bytes_runs)[0]["verdict"], "no samples")
+
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {
             "base": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [100], "out": 7}]},
