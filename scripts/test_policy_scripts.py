@@ -7848,7 +7848,7 @@ def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:
 
 
 class HarnessWatch(unittest.TestCase):
-    """scripts/harness-watch.py opens one issue for each newer harness release (ADR-131)."""
+    """scripts/harness-watch.py opens one issue for each newer harness release and closes it once proved (ADR-131)."""
 
     PROVED = {"Pi": ["1.7.0", "1.8.0"], "Claude": ["2.1.337"], "Codex": ["0.166.0", "0.172.0"], "OpenCode/Public": ["1.19.6"], "OpenCode/Launcher": ["2.0.32"]}
     SAME = {
@@ -8027,7 +8027,39 @@ class HarnessWatch(unittest.TestCase):
         opencode, _ = self.planned(**{"opencode-ai": npm("1.20.0")})
         self.assertIn("shares its major version with a proved release", opencode[0]["body"])
 
-    def test_the_whole_run_reads_every_page_and_posts_only_the_new_issue(self):
+    def test_closes_each_open_issue_of_a_release_at_or_below_the_newest_proved(self):
+        mark = harness_watch.marker
+        issues = [
+            {"number": 5, "state": "open", "title": "Claude Code 2.1.337 is out; Tiles was proved on 2.1.336",
+             "body": "text\n" + mark("@anthropic-ai/claude-code", "2.1.337")},
+            {"number": 6, "state": "open", "title": "Claude Code 2.1.335 is out; Tiles was proved on 2.1.334",
+             "body": mark("@anthropic-ai/claude-code", "2.1.335")},
+            {"number": 7, "state": "open", "title": "Claude Code 2.1.338 is out", "body": mark("@anthropic-ai/claude-code", "2.1.338")},
+            {"number": 8, "state": "closed", "title": "already closed", "body": mark("@anthropic-ai/claude-code", "2.1.336")},
+            {"number": 9, "state": "open", "title": "a pull request", "pull_request": {},
+             "body": mark("@anthropic-ai/claude-code", "2.1.330")},
+            {"number": 10, "state": "open", "title": "unrelated", "body": None},
+            {"number": 11, "state": "open", "title": "another package", "body": mark("@example/tool", "0.0.1")},
+            {"number": 12, "state": "open", "title": "Codex 0.170.0 is out", "body": mark("@openai/codex", "0.170.0")},
+            {"number": 13, "state": "open", "title": "Codex 0.173.0 is out", "body": mark("@openai/codex", "0.173.0")},
+        ]
+        closing, lines = harness_watch.settled(self.PROVED, issues)
+        self.assertEqual([c["number"] for c in closing], [5, 6, 12])
+        by = {c["number"]: c for c in closing}
+        self.assertEqual(by[5]["title"], issues[0]["title"])
+        self.assertEqual(by[5]["state_reason"], "completed")
+        self.assertIn("Tiles is proved on Claude Code 2.1.337 now", by[5]["comment"])
+        self.assertEqual(by[6]["state_reason"], "not_planned")
+        self.assertIn("Tiles is proved on Claude Code 2.1.337, a later release than 2.1.335", by[6]["comment"])
+        self.assertEqual(by[12]["state_reason"], "not_planned")
+        self.assertIn("Codex 0.172.0", by[12]["comment"])
+        for close in closing:
+            self.assertIn("`crates/tiles-cli/src/proved.rs`", close["comment"])
+            self.assertIn("(ADR-131)", close["comment"])
+        self.assertIn("Claude Code: closing #5, 2.1.337 is proved", lines)
+        self.assertIn("Claude Code: closing #6, 2.1.335 is below the proved 2.1.337", lines)
+
+    def test_the_whole_run_reads_every_page_opens_the_new_issue_and_closes_the_proved_one(self):
         import http.server
         import threading
         import urllib.parse
@@ -8040,12 +8072,17 @@ class HarnessWatch(unittest.TestCase):
         newer_codex = ".".join([codex[0], str(int(codex[1]) + 2), "0"])
         docs["@anthropic-ai/claude-code"] = npm(rows["Claude"][-1], newer_claude)
         docs["@openai/codex"] = npm(rows["Codex"][-1], newer_codex, newer_codex + "-linux-x64")
-        # The Claude Code release already has an issue, on the second page.
+        # The Claude Code release already has an issue, on the second page, and
+        # the proved Codex release's issue is still open there.
+        proved_codex = harness_watch.marker("@openai/codex", rows["Codex"][-1])
         pages = [
             [{"number": n, "body": "unrelated"} for n in range(100)],
-            [{"number": 100, "state": "closed", "body": harness_watch.marker("@anthropic-ai/claude-code", newer_claude)}],
+            [
+                {"number": 100, "state": "closed", "body": harness_watch.marker("@anthropic-ai/claude-code", newer_claude)},
+                {"number": 102, "state": "open", "title": "Codex proved release", "body": proved_codex},
+            ],
         ]
-        posted, seen = [], []
+        posted, patched, seen = [], [], []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -8081,6 +8118,11 @@ class HarnessWatch(unittest.TestCase):
                 posted.append((self.path, self.headers.get("Authorization"), body))
                 self.reply({"html_url": "https://example.test/issues/101"})
 
+            def do_PATCH(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                patched.append((self.path, self.headers.get("Authorization"), body))
+                self.reply({"html_url": "https://example.test/issues/102"})
+
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -8095,19 +8137,29 @@ class HarnessWatch(unittest.TestCase):
             script = str(HERE / "harness-watch.py")
             dry = subprocess.run([sys.executable, script, "--dry-run"], env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertEqual(posted, [])
+            self.assertEqual((posted, patched), ([], []))
             self.assertIn(f"Would open: Codex {newer_codex} is out", dry.stdout)
             self.assertIn(f"Claude Code: @anthropic-ai/claude-code {newer_claude} already has an issue", dry.stdout)
+            self.assertIn("Would close #102: Codex proved release", dry.stdout)
             result = subprocess.run([sys.executable, script], env=env, capture_output=True, text=True, timeout=60)
         finally:
             server.shutdown()
             server.server_close()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(posted), 1, result.stdout)
+        self.assertEqual(len(posted), 2, result.stdout)
         path, auth, body = posted[0]
         self.assertEqual((path, auth), ("/api/repos/example/tiles/issues", "Bearer token-for-the-test"))
         self.assertEqual(body["title"], f"Codex {newer_codex} is out; Tiles was proved on {rows['Codex'][-1]}")
         self.assertIn(f"Opened https://example.test/issues/101: Codex {newer_codex}", result.stdout)
+        # The proved release's open issue gets a comment, then is closed: nothing else is closed.
+        path, auth, body = posted[1]
+        self.assertEqual((path, auth), ("/api/repos/example/tiles/issues/102/comments", "Bearer token-for-the-test"))
+        self.assertIn(f"Tiles is proved on Codex {rows['Codex'][-1]} now", body["body"])
+        self.assertEqual(
+            patched,
+            [("/api/repos/example/tiles/issues/102", "Bearer token-for-the-test", {"state": "closed", "state_reason": "completed"})],
+        )
+        self.assertIn("Closed https://example.test/issues/102: Codex proved release", result.stdout)
         npm_gets = [(p, accept, auth) for p, accept, auth in seen if p.startswith("/npm/")]
         self.assertIn(("/npm/@openai%2Fcodex", harness_watch.ABBREVIATED, None), npm_gets, "metadata only, no token sent to npm")
         self.assertTrue(all(accept == harness_watch.ABBREVIATED and auth is None for _, accept, auth in npm_gets))
@@ -8118,6 +8170,9 @@ class HarnessWatch(unittest.TestCase):
         result = subprocess.run([sys.executable, str(HERE / "harness-watch.py")], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
         self.assertIn("GITHUB_TOKEN is not set", result.stderr)
+        usage = subprocess.run([sys.executable, str(HERE / "harness-watch.py"), "--open"], env=env, capture_output=True, text=True)
+        self.assertEqual(usage.returncode, 2)
+        self.assertTrue(usage.stderr.startswith("Usage: python3 scripts/harness-watch.py [--dry-run]"), usage.stderr)
 
 
 def sandbox_ready() -> bool:
