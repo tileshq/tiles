@@ -107,7 +107,7 @@ HV-OC-GH is the one row where hover is on and the agent asked for the mouse itse
 
 ## Copy and Download on a card
 
-These rows check the buttons on a card in the chat ([ADR-245](adr/ADR-245-a-card-in-the-chat-shows-copy-and-download-buttons-in-its-top-right-cells-while-the-pointer-is-over-it-and-a-click-there-runs-tiles-copy-or-tiles-save-for-it.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run them in Ghostty, with the same trace, design pack and chat as the rows above, in BT-CC-GH (Claude Code's default layout), BT-CX-GH (Codex), BT-OC-GH (OpenCode) and BT-PI-GH (Pi). Ask for the signups chart.
+These rows check the buttons on a card in the chat ([ADR-247](adr/ADR-247-a-card-in-the-chat-shows-copy-and-download-buttons-in-its-top-right-cells-while-the-pointer-is-over-it-and-a-click-there-runs-tiles-copy-or-tiles-save-for-it.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run them in Ghostty, with the same trace, design pack and chat as the rows above, in BT-CC-GH (Claude Code's default layout), BT-CX-GH (Codex), BT-OC-GH (OpenCode) and BT-PI-GH (Pi). Ask for the signups chart.
 
 1. Move the pointer onto the card, then off it onto the chat text, then back.
 2. Click Download. Then click it again.

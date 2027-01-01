@@ -608,7 +608,7 @@ impl Pipe {
     }
 
     /// Shows the Copy and Download `buttons` over their card from the next
-    /// frame, or takes those shown away (ADR-245): written in that frame's
+    /// frame, or takes those shown away (ADR-247): written in that frame's
     /// own update, after the bubble, and gone in the write of any frame
     /// that no longer shows their band. Nothing for a sink that places no
     /// bubble.
@@ -622,7 +622,7 @@ impl Pipe {
     }
 
     /// The buttons on screen now, each with the screen cell (column, row) of
-    /// its left edge: where a press is kept from the agent (ADR-245).
+    /// its left edge: where a press is kept from the agent (ADR-247).
     #[must_use]
     pub fn buttons_at(&self) -> Vec<(super::buttons::Button, u16, u16)> {
         self.encoder

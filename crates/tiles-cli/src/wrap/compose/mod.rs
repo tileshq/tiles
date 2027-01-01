@@ -813,7 +813,7 @@ pub fn run(
             }
         }
         let now = started.elapsed();
-        // A press is kept only on the buttons the terminal shows (ADR-245).
+        // A press is kept only on the buttons the terminal shows (ADR-247).
         input.buttons(&screen.pipe.buttons_at());
         let bytes = input.take(&[], &mut screen.pipe, now);
         let mut show = Some((

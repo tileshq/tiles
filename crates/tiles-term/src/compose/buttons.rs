@@ -1,4 +1,4 @@
-//! The Copy and Download buttons over a card in the chat (ADR-245): two
+//! The Copy and Download buttons over a card in the chat (ADR-247): two
 //! small pictures in the card's top-right cells, shown while the pointer is
 //! over the card, where the hover bubble shows ([`super::bubble`], ADR-173).
 //!

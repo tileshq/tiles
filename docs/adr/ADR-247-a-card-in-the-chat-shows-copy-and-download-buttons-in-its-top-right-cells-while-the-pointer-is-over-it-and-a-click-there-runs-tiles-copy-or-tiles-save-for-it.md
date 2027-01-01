@@ -1,4 +1,4 @@
-# ADR-245: A card in the chat shows Copy and Download buttons in its top-right cells while the pointer is over it, and a click there runs `tiles copy` or `tiles save` for it
+# ADR-247: A card in the chat shows Copy and Download buttons in its top-right cells while the pointer is over it, and a click there runs `tiles copy` or `tiles save` for it
 
 - Status: Accepted (SAI-358, the owner's first post-launch build, 1 January 2027); amends [ADR-173](ADR-173-a-card-in-the-chat-shows-the-value-under-a-resting-pointer-as-one-bubble-inside-its-own-cells.md), whose "no report, key or click is kept from the agent" now has one exception: a left press on a card's button; amends [ADR-217](ADR-217-a-card-is-copied-or-saved-as-its-png-by-a-command-the-model-runs-when-asked-or-a-button-in-its-window.md)'s "buttons on cards in the terminal come later"
 - Date: 2027-01-01

@@ -400,7 +400,7 @@ fn on_macos_the_png_goes_on_the_pasteboard_as_public_png() {
 
 #[test]
 fn a_cards_button_takes_the_card_as_the_command_does_and_is_the_persons_own() {
-    // The Copy and Download buttons on a card in the chat (ADR-245) run
+    // The Copy and Download buttons on a card in the chat (ADR-247) run
     // `take`, the same finding and acting `tiles copy <id>` and
     // `tiles save <id>` run after their id and session checks.
     let dir = scratch("take");

@@ -1,4 +1,4 @@
-//! The pictures of a card's Copy and Download buttons (ADR-245), drawn
+//! The pictures of a card's Copy and Download buttons (ADR-247), drawn
 //! here in code, at the terminal's cell, for
 //! [`tiles_term::compose::buttons`] to place.
 

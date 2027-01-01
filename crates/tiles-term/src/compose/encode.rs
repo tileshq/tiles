@@ -316,7 +316,7 @@ pub struct Encoder {
     shown: Option<Shown>,
     /// The hover bubble, written in each frame's update (ADR-173).
     layer: Layer,
-    /// The Copy and Download buttons over a card, written after the bubble (ADR-245).
+    /// The Copy and Download buttons over a card, written after the bubble (ADR-247).
     buttons: super::buttons::Layer,
 }
 

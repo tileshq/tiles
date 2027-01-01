@@ -118,7 +118,7 @@ pub fn off_because(
     }
 }
 
-/// The buttons a card in the chat offers here (ADR-245): Copy where the
+/// The buttons a card in the chat offers here (ADR-247): Copy where the
 /// system clipboard takes a picture ([`crate::picture::System`], macOS),
 /// and Download everywhere, left to right.
 #[must_use]
@@ -142,7 +142,7 @@ enum Ask {
     },
     /// The bubble for card `id`'s cell (`col`, `row`).
     Bubble(Asked),
-    /// Copy or save card `id`, its button pressed (ADR-245).
+    /// Copy or save card `id`, its button pressed (ADR-247).
     Act {
         /// The card.
         card: CardId,
@@ -193,7 +193,7 @@ pub enum Done {
         /// The pieces and the tip.
         shown: Option<(Target, Vec<Piece>, String)>,
     },
-    /// A button's action done (ADR-245).
+    /// A button's action done (ADR-247).
     Acted {
         /// The card.
         card: CardId,
@@ -368,7 +368,7 @@ struct Standing {
     serial: u64,
 }
 
-/// The card the buttons show over, and how each shows (ADR-245).
+/// The card the buttons show over, and how each shows (ADR-247).
 #[derive(Debug, Clone, PartialEq)]
 struct Over {
     card: CardId,
@@ -401,7 +401,7 @@ pub struct Hover {
     unheard: Option<&'static str>,
     /// Why cards stayed still under the pointer, each traced once.
     still: std::collections::HashSet<(CardId, String)>,
-    /// The buttons a card offers, left to right (ADR-245).
+    /// The buttons a card offers, left to right (ADR-247).
     offered: Vec<Button>,
     /// The card the buttons show over.
     over: Option<Over>,
@@ -527,7 +527,7 @@ impl Hover {
     }
 
     /// Lays the buttons out for the card under the pointer, or takes them
-    /// away when none shows there (ADR-245).
+    /// away when none shows there (ADR-247).
     fn show(&mut self, pipe: &mut Pipe, band: Option<Band>) {
         let laid = band.and_then(|b| {
             if b.step < b.steps
@@ -576,7 +576,7 @@ impl Hover {
         self.place(pipe);
     }
 
-    /// Hands the buttons shown over the card to the frame (ADR-245).
+    /// Hands the buttons shown over the card to the frame (ADR-247).
     fn place(&self, pipe: &mut Pipe) {
         let (Some(o), Some(cell)) = (&self.over, pipe.router.facts.cell_px) else {
             return;

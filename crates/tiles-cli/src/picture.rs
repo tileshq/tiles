@@ -314,7 +314,7 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
 /// PNG is gone, in `unknown` for a card saved with no theme), copied or
 /// saved ([`act`]): what `tiles copy <id>` and `tiles save <id>` do after
 /// their id and session checks, and what a card's Copy and Download
-/// buttons in the chat run (ADR-245), which are the person's own, as their
+/// buttons in the chat run (ADR-247), which are the person's own, as their
 /// command in their own terminal is. The one line to tell.
 ///
 /// # Errors

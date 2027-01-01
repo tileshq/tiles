@@ -73,7 +73,7 @@ enum Pointer {
     /// goes.
     Away,
     /// A whole left press with no modifier on a card's button, kept from
-    /// the agent with its drag and release (ADR-245).
+    /// the agent with its drag and release (ADR-247).
     Click(Button),
 }
 
@@ -207,7 +207,7 @@ pub struct Input {
     pointer: Vec<Pointer>,
     /// The cell the pointer last moved onto, since the loop last asked.
     pointed: Option<(u16, u16)>,
-    /// The card buttons shown: each, and the screen cell (column, row) of its left edge (ADR-245).
+    /// The card buttons shown: each, and the screen cell (column, row) of its left edge (ADR-247).
     buttons: Vec<(Button, u16, u16)>,
     /// A left press on a button was kept: its drag and release are kept too.
     kept: bool,
@@ -268,12 +268,12 @@ impl Input {
     /// (column, row) of its left edge, [`tiles_term::compose::buttons::WIDTH`]
     /// columns wide; none where the slice is empty. A whole left press with
     /// no modifier on one is kept from the agent, with its drag and release,
-    /// and told by [`Input::clicked`] (ADR-245).
+    /// and told by [`Input::clicked`] (ADR-247).
     pub fn buttons(&mut self, at: &[(Button, u16, u16)]) {
         self.buttons = at.to_vec();
     }
 
-    /// The button pressed since the last call, if any (ADR-245).
+    /// The button pressed since the last call, if any (ADR-247).
     pub fn clicked(&mut self) -> Option<Button> {
         self.clicked.take()
     }
@@ -2096,7 +2096,7 @@ mod tests {
         // Today the agent is answered the colours from the session's start.
     }
     /// The Copy and Download buttons of a card at screen row 10: Copy over
-    /// columns 30-31, Download over 32-33, from 0 (ADR-245).
+    /// columns 30-31, Download over 32-33, from 0 (ADR-247).
     const BUTTONS: [(Button, u16, u16); 2] = [(Button::Copy, 30, 10), (Button::Save, 32, 10)];
 
     /// What the pointer did in `bytes`, read whole under `view` with
