@@ -1750,6 +1750,88 @@ mod tests {
         assert_eq!(listed, 43);
     }
 
+    // A folder time with a part of a second, the wall clock set back 0.5 s
+    // after it settled: the time can recur while the wall clock reads from it
+    // to 100 ms past it.
+    #[test]
+    fn a_sub_second_folder_time_is_listed_after_a_set_back() {
+        let ms = Duration::from_millis;
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000) + ms(250);
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        let mut look = |t: u64, back: u64| {
+            gate.clock(at + ms(t) - ms(back), start + ms(t));
+            gate.due(Some(at), start + ms(t))
+        };
+        assert!(look(0, 0), "started");
+        assert!(look(100, 0), "last under the wait");
+        assert!(!look(150, 0), "settled");
+        assert!(!look(200, 500), "wall before at");
+        assert!(look(500, 500), "wall at at");
+        assert!(look(550, 500));
+        assert!(look(600, 500), "first past");
+        assert!(!look(650, 500), "trusted again");
+    }
+
+    // The wall clock is taken as set back only when it fell behind the steady
+    // clock by more than 10 ms between two looks: by 10 ms it costs no
+    // listing, by a nanosecond more it lists the settled folder.
+    #[test]
+    fn only_a_wall_clock_set_back_by_over_10_ms_is_taken_as_set_back() {
+        let ms = Duration::from_millis;
+        let ns = Duration::from_nanos;
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000) + ms(250);
+        let listed = |back: Duration| {
+            let start = Instant::now();
+            let mut gate = Gate::default();
+            let mut look = |t: Duration, by: Duration| {
+                gate.clock(at + t - by, start + t);
+                gate.due(Some(at), start + t)
+            };
+            assert!(look(ms(0), ns(0)), "started");
+            assert!(look(ms(100), ns(0)), "last under the wait");
+            // Set back to within the 100 ms past `at`, where a set back lists.
+            look(ms(105), back)
+        };
+        for back in [ns(0), ns(1), ms(9), ms(10)] {
+            assert!(!listed(back), "{back:?} back");
+        }
+        for back in [ms(10) + ns(1), ms(11), ms(50), ms(105)] {
+            assert!(listed(back), "{back:?} back");
+        }
+    }
+
+    // After a set back, the folder is listed while the wall clock reads from
+    // its time to just under that time settled (100 ms past a time with a
+    // part of a second, 2.1 s past a whole second), and at the first look
+    // past that: to the nanosecond, at both ends.
+    #[test]
+    fn a_set_back_lists_from_the_folder_time_until_it_settled() {
+        let ms = Duration::from_millis;
+        let ns = Duration::from_nanos;
+        let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        for (at, settled) in [(second + ms(250), ms(100)), (second, ms(2100))] {
+            let start = Instant::now();
+            let mut gate = Gate::default();
+            let mut look = |t: Duration, wall: SystemTime| {
+                gate.clock(wall, start + t);
+                gate.due(Some(at), start + t)
+            };
+            assert!(look(ms(0), at), "started");
+            assert!(look(settled, at + settled), "last under the wait");
+            // 10 ms on, the wall clock is set back to just before `at`, then
+            // both clocks move on together.
+            let t = settled + ms(10);
+            let before = at - ns(1);
+            assert!(!look(t, before), "{settled:?}: wall before at");
+            let mut on = |by: Duration| look(t + by, before + by);
+            assert!(on(ns(1)), "{settled:?}: wall at at");
+            assert!(on(settled), "{settled:?}: last in the window");
+            assert!(on(settled + ns(1)), "{settled:?}: first past");
+            assert!(!on(settled + ns(2)), "{settled:?}: trusted again");
+        }
+    }
+
     /// The current second, as a file system that keeps whole ones stamps it.
     fn this_second() -> SystemTime {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
