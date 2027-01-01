@@ -233,6 +233,16 @@ impl Pane {
         self.wait_from(status, b"\x1b[?2026l")
     }
 
+    /// Waits, from byte `from`, until a pane whose call names a source has
+    /// drawn its cards in place of the waiting ones (ADR-220), and answers
+    /// the question that update ends with, which fences the input meant
+    /// for the waiting cards. Returns where the update ends.
+    fn cards_in_place(&mut self, from: usize) -> usize {
+        let end = self.wait_from(from, b"\x1b[?2026l\x1b[c");
+        self.send(b"\x1b[?62;22c");
+        end
+    }
+
     fn send(&mut self, bytes: &[u8]) {
         self.pty.write_all(bytes).unwrap();
     }
@@ -362,17 +372,31 @@ impl Dashboard {
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        Self::read(json, &refuse, view)
+        Self::read(json, &refuse, view, None)
     }
 
-    /// [`Dashboard::of`] with the rows `fetch` gives.
-    fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>) -> Self {
-        Self::read(json, fetch, Some(ROWS - 1))
+    /// [`Dashboard::of`] with the rows `fetch` gives, under the note the
+    /// pane writes for fetched rows (ADR-220): `from`, where they came
+    /// from, and the time it asked, here a stand-in as long as any.
+    fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>, from: &str) -> Self {
+        let note = format!("{from} · asked at 00:00");
+        Self::read(json, fetch, Some(ROWS - 1), Some(note))
     }
 
-    fn read(json: &str, fetch: &tiles_mcp::card::Fetch<'_>, view: Option<u16>) -> Self {
+    fn read(
+        json: &str,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        view: Option<u16>,
+        note: Option<String>,
+    ) -> Self {
         let painter = tiles_mcp::card::EnginePainter::new().unwrap();
-        let call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
+        let mut call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
+        if let (Some(note), Some(heading)) = (note, call.heading.as_mut()) {
+            heading.note = Some(match heading.note.take() {
+                Some(written) => format!("{written} · {note}"),
+                None => note,
+            });
+        }
         let look = tiles_mcp::card::Look {
             theme: tiles_engine::Theme::default(),
             term_cols: COLS,
@@ -3431,6 +3455,555 @@ fn while_another_card_loads_the_one_on_screen_answers() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// How long a pane may take to draw its first frame while its rows are
+/// still being asked for: far under the time the stand-in's Omni is left
+/// unanswered, and far over a loaded machine's start.
+#[cfg(debug_assertions)]
+const FRAME_WITHIN: Duration = Duration::from_secs(20);
+
+/// A pane a person started on a call whose one card's rows are Omni's,
+/// which never answers: the pane, the Omni and the folder of its call.
+#[cfg(debug_assertions)]
+fn first_load(name: &str) -> (Pane, std::net::TcpListener, PathBuf) {
+    first_load_with(name, &[])
+}
+
+/// [`first_load`] with `more` in the pane's environment.
+#[cfg(debug_assertions)]
+fn first_load_with(name: &str, more: &[(&str, &str)]) -> (Pane, std::net::TcpListener, PathBuf) {
+    let (omni, url, dir) = omni_call(name);
+    let mut env = vec![
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    env.extend_from_slice(more);
+    let mut pane = Pane::start(name, &dir.join("call.json"), &env);
+    pane.yes();
+    (pane, omni, dir)
+}
+
+/// A folder for test `name` that holds `call.json`, a call whose one card's
+/// rows are Omni's: an Omni that never answers, its address and the folder.
+#[cfg(debug_assertions)]
+fn omni_call(name: &str) -> (std::net::TcpListener, String, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Revenue by region",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "o.region", "y": "o.revenue" },
+        "data": { "omni": { "topic": "orders", "fields": ["o.region", "o.revenue"] } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    // Connections wait in its backlog.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    (omni, url, dir)
+}
+
+impl Pane {
+    /// Answers yes to the question a call file that names Omni or a
+    /// warehouse is opened with (ADR-198), which is asked in the shell,
+    /// before the screen is taken.
+    #[cfg(debug_assertions)]
+    fn yes(&mut self) {
+        self.wait_for(b"Open it and ask for these rows? [y/N] ");
+        self.send(b"y\r");
+    }
+
+    /// Whether `needle` arrives within `limit`, answering the probe on the
+    /// way: for what a pane that waits for its rows may never write.
+    #[cfg(debug_assertions)]
+    fn sees_within(&mut self, needle: &[u8], limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut answered = has(&self.seen, b"\x1b[c");
+        while !has(&self.seen, needle) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            if let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(100)) {
+                self.seen.extend_from_slice(&chunk);
+            }
+            if !answered && has(&self.seen, b"\x1b[c") {
+                self.pty.write_all(PROBE_REPLY).unwrap();
+                answered = true;
+            }
+        }
+        true
+    }
+}
+
+// The pane takes the screen and draws its frame before any row is here: the
+// card says it waits for its rows, the status line says so too, and the pane
+// reads its keys.
+#[cfg(debug_assertions)]
+#[test]
+fn the_first_frame_comes_before_the_rows() {
+    let (mut pane, omni, dir) = first_load("frame-first");
+    assert!(
+        pane.sees_within(b" close", FRAME_WITHIN),
+        "no frame while Omni had not answered:\n{}",
+        pane.trace()
+    );
+    pane.first_frame();
+    let said = status_line(&pane.seen);
+    assert!(said.contains("loading the rows…"), "{said:?}");
+    // The frame is on the screen before the pane has written that it sent
+    // it, and that it asks for the rows.
+    pane.wait_trace(" load ", 1);
+    let trace = pane.trace();
+    let first = updates(&trace, "first");
+    assert_eq!(first.len(), 1, "{trace}");
+    assert!(first[0].contains(" cards=1"), "one waiting card: {trace}");
+    assert!(trace.contains(" load "), "the rows are asked for: {trace}");
+    assert!(!trace.contains(" loaded "), "no row is here: {trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A first card that loads takes none of the ways out from the user.
+#[cfg(debug_assertions)]
+#[test]
+fn q_during_a_load_ends_at_once() {
+    for way in ["q", "control-c", "INT", "TERM", "HUP"] {
+        let (mut pane, omni, dir) = first_load(&format!("first-{way}"));
+        assert!(
+            pane.sees_within(b" close", FRAME_WITHIN),
+            "{way}: no frame while Omni had not answered:\n{}",
+            pane.trace()
+        );
+        pane.first_frame();
+        let asked = Instant::now();
+        match way {
+            "q" => pane.send(b"q"),
+            "control-c" => pane.send(b"\x03"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        let waited = asked.elapsed();
+        assert!(status.success(), "{way}: {status:?}");
+        assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop(omni);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// The drawing library frees its font reader for the whole process as the
+// process ends. The thread that asks for a first card's rows loads its fonts
+// before it asks, here 100 ms after the pane was closed, and one that did so
+// as the process ended read what was freed: the pane died of a segmentation
+// fault after it had given the screen back.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+#[test]
+fn a_first_load_in_a_pane_held_as_its_process_ends_still_ends_whole() {
+    let built = std::env::temp_dir().join(format!("tiles-pane-first-hold-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&built);
+    std::fs::create_dir_all(&built).unwrap();
+    let hold = exit_hold(&built);
+    for way in ["q", "TERM", "HUP"] {
+        let (mut pane, omni, dir) = first_load_with(
+            &format!("held-first-{way}"),
+            &[
+                ("LD_PRELOAD", hold.to_str().unwrap()),
+                ("TILES_TEST_ROWS_WAIT", "100"),
+            ],
+        );
+        assert!(
+            pane.sees_within(b" close", FRAME_WITHIN),
+            "{way}: no frame while Omni had not answered:\n{}",
+            pane.trace()
+        );
+        pane.first_frame();
+        match way {
+            "q" => pane.send(b"q"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        assert!(status.success(), "{way}: {status:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop(omni);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&built);
+}
+
+/// A pane a person started on a call whose one card's rows are a
+/// warehouse's, which answers `wait` milliseconds after it is asked
+/// (`TILES_TEST_WAREHOUSE_WAIT`): the pane and the folder of its call.
+#[cfg(debug_assertions)]
+fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
+    warehouse_load_with(name, &[("TILES_TEST_WAREHOUSE_WAIT", wait)])
+}
+
+/// [`warehouse_load`] with the environment `env`.
+#[cfg(debug_assertions)]
+fn warehouse_load_with(name: &str, env: &[(&str, &str)]) -> (Pane, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let mut pane = Pane::start(name, &file, env);
+    pane.yes();
+    (pane, dir)
+}
+
+// ADR-220: a warehouse is asked on the pane's own thread, and the pane is
+// closed all the same while it is: `q`, Control-C, Control-D and each signal
+// that ends a pane end this one at once, with the screen given back, and not
+// only once the warehouse answered, here six seconds later. A `q` typed
+// after the Escape key is a `q` there too, and so is one typed after the
+// Escape key closed the keys a `?` showed during the wait.
+#[cfg(debug_assertions)]
+#[test]
+fn q_during_a_warehouse_load_ends_at_once() {
+    let ways = [
+        "q",
+        "control-c",
+        "control-d",
+        "escape, q",
+        "keys, escape, q",
+        "INT",
+        "TERM",
+        "HUP",
+        "QUIT",
+    ];
+    for way in ways {
+        let name = format!("warehouse-{}", way.replace(", ", "-"));
+        let (mut pane, dir) = warehouse_load(&name, "6000");
+        assert!(
+            pane.sees_within(b" close", FRAME_WITHIN),
+            "{way}: no frame while the warehouse had not answered:\n{}",
+            pane.trace()
+        );
+        pane.first_frame();
+        pane.wait_trace_alive(" load what=first", 1);
+        let asked = Instant::now();
+        match way {
+            "q" => pane.send(b"q"),
+            "control-c" => pane.send(b"\x03"),
+            "control-d" => pane.send(b"\x04"),
+            "escape, q" => {
+                pane.send(b"\x1b");
+                std::thread::sleep(Duration::from_millis(300));
+                pane.send(b"q");
+            }
+            "keys, escape, q" => {
+                pane.send(b"?");
+                std::thread::sleep(Duration::from_millis(100));
+                pane.send(b"\x1b");
+                std::thread::sleep(Duration::from_millis(300));
+                pane.send(b"q");
+            }
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        let waited = asked.elapsed();
+        assert!(status.success(), "{way}: {status:?}");
+        assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
+        let (_, out, trace) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        assert!(
+            !trace.contains(" loaded "),
+            "{way}: no row was here: {trace}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ADR-220: the thread that ends a pane during a warehouse wait takes the
+// drawing library's lock first, which the pane's own thread holds while it
+// reads the warehouse's answer, so a pane closed then ends once that read is
+// done and not in the middle of it. Here the read is held two seconds
+// (`TILES_TEST_READ_WAIT`) and `q` typed during it ends the pane after it,
+// with the screen given back.
+#[cfg(debug_assertions)]
+#[test]
+fn q_while_a_warehouse_answer_is_read_ends_after_the_read() {
+    let (mut pane, dir) = warehouse_load_with(
+        "warehouse-read",
+        &[
+            ("TILES_TEST_WAREHOUSE_WAIT", "200"),
+            ("TILES_TEST_READ_WAIT", "2000"),
+        ],
+    );
+    pane.first_frame();
+    pane.wait_trace_alive(" read wait=2000", 1);
+    let typed = Instant::now();
+    pane.send(b"q");
+    let status = pane.exit();
+    let waited = typed.elapsed();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        waited >= Duration::from_millis(1000),
+        "ended while the answer was read: {waited:?}"
+    );
+    let (_, out, _) = pane.finish();
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-220: what the terminal sends while a warehouse is asked is read then
+// and acted on once it answered: here a key that closes nothing and a focus
+// report, 300 ms into a wait of 900 ms. The pane stays, the card takes its
+// waiting card's place in one update, and `q` closes it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_slow_warehouse_card_takes_the_place_of_its_waiting_card() {
+    let (mut pane, dir) = warehouse_load("warehouse-load", "900");
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    pane.wait_trace_alive(" load what=first", 1);
+    std::thread::sleep(Duration::from_millis(300));
+    pane.send(b"s\x1b[O");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(!said.contains("loading"), "{said:?}");
+    let trace = pane.trace();
+    let at = |what: &str| {
+        trace
+            .find(what)
+            .unwrap_or_else(|| panic!("no {what:?} in:\n{trace}"))
+    };
+    // The key and the report were read while the warehouse was asked, and
+    // acted on before its card was drawn.
+    let order = [
+        at("kind=first bytes="),
+        at(" load what=first"),
+        at(" held events=2"),
+        at(" loaded what=first ok=yes"),
+        at("kind=show bytes="),
+    ];
+    assert!(order.is_sorted(), "{order:?}:\n{trace}");
+    assert_eq!(updates(&trace, "show").len(), 1, "{trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-220: a card whose rows come from a file waits on screen while they
+// are read, here held back 700 ms, and is drawn in its waiting card's place
+// in one update once they are: the frame, the asking, the rows and the card,
+// in that order.
+#[cfg(debug_assertions)]
+#[test]
+fn a_slowed_file_card_takes_the_place_of_its_waiting_card() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-file-loads-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rows = serde_json::json!([
+        { "region": "North", "revenue": 4 },
+        { "region": "South", "revenue": 3 },
+        { "region": "West", "revenue": 2 },
+    ]);
+    std::fs::write(dir.join("rows.json"), rows.to_string()).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "The north leads revenue",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "region", "y": "revenue" },
+        "data": { "file": { "path": "rows.json" } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let mut pane = Pane::start_in(
+        "file-load",
+        &file,
+        &[("TILES_TEST_ROWS_WAIT", "700")],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(!said.contains("loading"), "{said:?}");
+    let trace = pane.trace();
+    let at = |what: &str| {
+        trace
+            .find(what)
+            .unwrap_or_else(|| panic!("no {what:?} in:\n{trace}"))
+    };
+    let order = [
+        at("kind=first bytes="),
+        at(" load what=first"),
+        at(" loaded what=first ok=yes"),
+        at("kind=show bytes="),
+    ];
+    assert!(order.is_sorted(), "{order:?}:\n{trace}");
+    assert_eq!(updates(&trace, "show").len(), 1, "{trace}");
+    let waited: f64 = trace[order[2]..]
+        .split("ms=")
+        .nth(1)
+        .and_then(|ms| ms.lines().next())
+        .and_then(|ms| ms.trim().parse().ok())
+        .unwrap();
+    assert!(waited >= 700.0, "the rows came after {waited} ms:\n{trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-220: a call that breaks a rule is one line in the shell and takes no
+// screen, though one of its cards reads its rows from a source: here the
+// card that holds its rows names a column they do not have.
+#[test]
+fn a_call_whose_own_rows_break_a_rule_takes_no_screen() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-own-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rows = serde_json::json!([
+        { "region": "North", "revenue": 4 },
+        { "region": "South", "revenue": 3 },
+    ]);
+    std::fs::write(dir.join("rows.json"), rows.to_string()).unwrap();
+    let card = |title: &str, x: &str, data: serde_json::Value| {
+        serde_json::json!({
+            "v": 1, "form": "bar", "title": title,
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": x, "y": "revenue" },
+            "data": data,
+        })
+    };
+    let mut call = card(
+        "The north leads in the file",
+        "region",
+        serde_json::json!({ "file": { "path": "rows.json" } }),
+    );
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    call["row"] = serde_json::json!([card(
+        "The north leads in the call",
+        "city",
+        serde_json::json!({ "rows": rows }),
+    )]);
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let pane = Pane::start_in("own-rows-rule", &file, &[], (ROWS, COLS), Some(&dir));
+    let (status, out, _) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!status.success(), "{status:?}");
+    assert!(!has(&out, b"\x1b[?1049h"), "no screen is taken");
+    let text = String::from_utf8_lossy(&out);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "{text:?}");
+    assert!(
+        lines[0].contains("fields.x") && lines[0].contains("city"),
+        "{text:?}"
+    );
+}
+
+// ADR-220: a call refused before any source is asked asks none: its first
+// card reads an Omni that never answers, and the line about its second,
+// whose rows name no column `city`, comes at once, with no screen taken.
+#[test]
+fn a_refused_call_asks_no_source() {
+    let dir = std::env::temp_dir().join(format!(
+        "tiles-pane-refused-call-dir-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let card = |title: &str, x: &str, data: serde_json::Value| {
+        serde_json::json!({
+            "v": 1, "form": "bar", "title": title,
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": x, "y": "o.revenue" },
+            "data": data,
+        })
+    };
+    let mut call = card(
+        "The north leads in Omni",
+        "o.region",
+        serde_json::json!({ "omni": { "topic": "orders", "fields": ["o.region", "o.revenue"] } }),
+    );
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    call["row"] = serde_json::json!([card(
+        "The north leads in the call",
+        "city",
+        serde_json::json!({ "rows": [
+            { "o.region": "North", "o.revenue": 4 },
+            { "o.region": "South", "o.revenue": 3 },
+        ] }),
+    )]);
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    // Connections wait in its backlog.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    let mut pane = Pane::start(
+        "refused-call",
+        &file,
+        &[
+            ("TILES_OMNI_URL", &url),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            ("TILES_OMNI_MODEL_ID", ""),
+        ],
+    );
+    let started = Instant::now();
+    let status = pane.exit();
+    let waited = started.elapsed();
+    let (_, out, _) = pane.finish();
+    omni.set_nonblocking(true).unwrap();
+    let asked = omni.accept().map(|_| ());
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!status.success(), "{status:?}");
+    assert!(
+        asked
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
+        "Omni was asked: {asked:?}"
+    );
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    assert!(!has(&out, b"\x1b[?1049h"), "no screen is taken");
+    let text = String::from_utf8_lossy(&out);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "{text:?}");
+    assert!(
+        lines[0].contains("fields.x") && lines[0].contains("city"),
+        "{text:?}"
+    );
+}
+
 // What the terminal sent before the pane left is not the shell's to read.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
@@ -5066,7 +5639,7 @@ fn no_fetched_label_reaches_terminal_text() {
         }
         _ => Err("files only".to_string()),
     };
-    let board = Dashboard::fetched(&json, &read);
+    let board = Dashboard::fetched(&json, &read, "3 files");
     let bar = first_mark(&board, "bar");
     let (_, stacked) = board.card("stacked-bar");
     let legend = board
@@ -5080,7 +5653,9 @@ fn no_fetched_label_reaches_terminal_text() {
         i32::midpoint(entry.top, entry.bottom),
     );
     let mut pane = Pane::start_in("fetched", &path, &[], (ROWS, COLS), Some(&dir));
+    // The rows come from files: the waiting cards first, then the cards.
     let first = pane.first_frame();
+    let first = pane.cards_in_place(first);
     pane.send(&report(35, bar.0, bar.1, 'M'));
     pane.wait_from(first, b"\x1b[?2026l");
     pane.send(&[report(0, bar.0, bar.1, 'M'), report(0, bar.0, bar.1, 'm')].concat());
@@ -5174,6 +5749,235 @@ fn a_saved_dashboard_reopens_to_the_same_cards() {
         reopened.rsplit(' ').next(),
         "the same cards: {first} against {reopened}"
     );
+}
+
+// ADR-198 with ADR-220: `--save` on a call whose rows are asked for writes
+// its file before the screen is taken, while no card is drawn yet, and the
+// dashboard opens again from that file with nothing asked first, its card
+// waiting for its rows as the call's did.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_is_saved_before_its_rows_are_here() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-waits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    std::fs::write(dir.join("call.json"), call.to_string()).unwrap();
+    let file = dir.join("board.tiles");
+    // What this machine saved is noted in one place for both panes.
+    let state = dir.join("state");
+    let env = [
+        ("TILES_TEST_WAREHOUSE_WAIT", "900"),
+        ("TILES_STATE_DIR", state.to_str().unwrap()),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with("saved-waiting", &args, &env, (ROWS, COLS), Some(&dir));
+    pane.yes();
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    // The warehouse has not answered, and the file is there.
+    assert!(!pane.trace().contains(" loaded "), "{}", pane.trace());
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 1);
+    pane.cards_in_place(frame);
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+
+    let mut again = Pane::start_with(
+        "saved-waiting-again",
+        &["board.tiles".as_ref()],
+        &env,
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let frame = again.first_frame();
+    let waiting = status_line(&again.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    again.cards_in_place(frame);
+    again.send(b"q");
+    let (status, out, trace) = again.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !has(&out, b"Open it and ask"),
+        "its own file is opened unasked"
+    );
+    // Its card took the waiting card's place.
+    let shown = updates(&trace, "show");
+    assert!(shown[0].contains(" cards=1"), "{trace}");
+}
+
+// ADR-198 with ADR-220: a dashboard file that saved a pick opens with its
+// cards waiting, and the pick is made on its card when the rows of the card
+// beside it arrive; a `--save` of it holds the pick before the screen is
+// taken, while no card is drawn, and still as the pane ends.
+#[cfg(debug_assertions)]
+#[test]
+fn a_saved_pick_is_made_once_the_rows_are_here() {
+    use tiles_intent::document::{Document, PlacedView};
+
+    let dir = std::env::temp_dir().join(format!("tiles-pane-pick-waits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // A card that asks a warehouse, and beside it one that holds its rows,
+    // on which a pick is saved: a label of fetched rows is in no file.
+    let call = serde_json::json!({
+        "v": 1, "dashboard": { "title": "Orders and revenue" },
+        "form": "bar", "title": "Orders from the warehouse",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+        "row": [{
+            "form": "bar", "title": "The north leads revenue",
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": "region", "y": "revenue" },
+            "data": { "rows": [
+                { "region": "North", "revenue": 4 },
+                { "region": "South", "revenue": 3 },
+                { "region": "West", "revenue": 2 },
+            ] },
+        }],
+    });
+    let picked = Some((1, "region".to_string(), "South".to_string()));
+    let mut doc =
+        Document::from_call(&call.to_string(), "0123456789abcdef0123456789abcdef").unwrap();
+    doc.set_view(&PlacedView {
+        focus: picked.clone(),
+        ..PlacedView::default()
+    });
+    assert_eq!(doc.placed_view().focus, picked);
+    std::fs::write(dir.join("board.tiles"), doc.to_json()).unwrap();
+    let copy = dir.join("copy.tiles");
+    let held = |file: &Path| {
+        let text = std::fs::read_to_string(file).unwrap();
+        Document::read(&text).unwrap().placed_view().focus
+    };
+    let args = ["board.tiles".as_ref(), "--save".as_ref(), copy.as_os_str()];
+    let env = [("TILES_TEST_WAREHOUSE_WAIT", "900")];
+    let mut pane = Pane::start_with("saved-pick", &args, &env, (ROWS, COLS), Some(&dir));
+    // Another machine's file, as far as this one knows.
+    pane.yes();
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    assert!(!waiting.contains("highlighted"), "{waiting:?}");
+    assert_eq!(held(&copy), picked, "saved before the rows are here");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(said.contains("1 value highlighted"), "{said:?}");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        updates(&trace, "show")[0].contains(" cards=3"),
+        "the heading and both cards in one update: {trace}"
+    );
+    assert_eq!(held(&copy), picked);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// The same of a pane closed before its rows came: the file written before
+// the screen stands, and the pane names it as it ends.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_closed_before_its_rows_names_the_file_it_saved() {
+    let (omni, url, dir) = omni_call("unsaved");
+    let file = dir.join("board.tiles");
+    let env = [
+        ("TILES_OMNI_URL", url.as_str()),
+        ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+        ("TILES_OMNI_MODEL_ID", ""),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with("saved-unloaded", &args, &env, (ROWS, COLS), Some(&dir));
+    pane.yes();
+    assert!(
+        pane.sees_within(b" close", FRAME_WITHIN),
+        "no frame while Omni had not answered:\n{}",
+        pane.trace()
+    );
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(!trace.contains(" loaded "), "no row was here: {trace}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 1);
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// The same of a pane closed while a warehouse holds its own thread: the
+// process ends there, and still names the file `--save` wrote before the
+// screen, and what it holds, once the screen is given back.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_closed_during_a_warehouse_load_names_the_file_it_saved() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-closed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    std::fs::write(dir.join("call.json"), call.to_string()).unwrap();
+    let file = dir.join("board.tiles");
+    let state = dir.join("state");
+    let env = [
+        ("TILES_TEST_WAREHOUSE_WAIT", "6000"),
+        ("TILES_STATE_DIR", state.to_str().unwrap()),
+    ];
+    let args = ["call.json".as_ref(), "--save".as_ref(), file.as_os_str()];
+    let mut pane = Pane::start_with(
+        "saved-closed-waiting",
+        &args,
+        &env,
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    pane.yes();
+    pane.first_frame();
+    pane.wait_trace_alive(" load what=first", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    let text = std::fs::read_to_string(&file);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !trace.contains(" loaded "),
+        "the warehouse answered: {trace}"
+    );
+    let leave = out.windows(LEAVE.len()).position(|w| w == LEAVE).unwrap();
+    let after = String::from_utf8_lossy(&out[leave + LEAVE.len()..]).into_owned();
+    let named = format!("tiles pane: saved the dashboard to {}", file.display());
+    assert!(after.contains(&named), "{after:?}");
+    assert!(
+        after.contains("(its warehouse query, no rows)"),
+        "{after:?}"
+    );
+    let doc = tiles_intent::document::Document::read(&text.unwrap()).unwrap();
+    assert_eq!(doc.cards.len(), 1);
 }
 
 // ADR-198: a card that reads a file names a path, so a dashboard holding

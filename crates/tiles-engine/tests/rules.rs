@@ -1500,6 +1500,76 @@ fn a_filler_in_the_panes_chip_is_never_drawn() {
     }
 }
 
+// ADR-220: a card that waits for its rows, or was left without them, is a
+// card's box with its title and one sentence under it. Both read on the
+// card at 4.5:1 or better in every theme, stay inside the box whole at
+// every width, and the card ends on whole cells, no shorter than asked.
+#[test]
+fn a_waiting_card_reads_on_its_card_whole_in_every_theme() {
+    use tiles_engine::pane::Wait;
+    let e = engine();
+    let title = "Payments by region and method, second quarter 2026 (EUR)";
+    let loading = "Asking Omni's payments topic for its rows…";
+    let failed = "omni: the query was refused: no field named payments.amount_eur in the \
+                  payments topic; ask for one of its fields";
+    let cell = 19.0;
+    for &theme in Theme::all() {
+        let pal = e.tokens().palette(theme);
+        for width in [240.0, 480.0, 900.0] {
+            for min_height in [0.0, 8.0 * cell] {
+                let opts = Options {
+                    width,
+                    theme,
+                    cell_height: Some(cell),
+                };
+                for (wait, says) in [
+                    (Wait::Loading(loading), loading),
+                    (Wait::Failed(failed), failed),
+                ] {
+                    let at = format!("{says:?} at {width} in {}", theme.name());
+                    let s = e.pane_waiting(title, wait, min_height, &opts);
+                    assert!(s.boxed, "{at}: it is a card");
+                    assert!(s.height >= min_height, "{at}: {} tall", s.height);
+                    let cells = s.height / cell;
+                    assert!((cells - cells.round()).abs() < 1e-3, "{at}: {cells} cells");
+                    assert!((s.width - width).abs() < 1e-3, "{at}: {} wide", s.width);
+                    let written = |part: Part| {
+                        let lines: Vec<&str> = s.part(part).filter_map(Item::text).collect();
+                        lines.join(" ")
+                    };
+                    assert_eq!(written(Part::Title), title, "{at}");
+                    assert_eq!(written(Part::Subtitle), says, "{at}");
+                    for text in s.items.iter().filter(|i| i.text().is_some()) {
+                        let ratio = pal.card.contrast(text.color);
+                        assert!(
+                            ratio >= 4.5,
+                            "{at}: {:?} reads {ratio:.1}:1 on the card",
+                            text.text()
+                        );
+                        let b = text_box(&e, text);
+                        assert!(
+                            b.left >= s.card.left
+                                && b.right <= s.card.right
+                                && b.top >= s.card.top
+                                && b.bottom <= s.card.bottom,
+                            "{at}: {:?} leaves the card",
+                            text.text()
+                        );
+                    }
+                    // What it waits for is quieter than why it failed.
+                    let says_ink = s.part(Part::Subtitle).next().map(|i| i.emphasis);
+                    let want = if says == loading {
+                        Emphasis::Muted
+                    } else {
+                        Emphasis::Ink
+                    };
+                    assert_eq!(says_ink, Some(want), "{at}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_pane_heading_keeps_its_title_whole_and_a_focus_adds_no_reflow() {
     let e = engine();

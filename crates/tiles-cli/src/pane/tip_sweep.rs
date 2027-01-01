@@ -56,6 +56,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         card: String::new(),
         before: None,
         loading: None,
+        drilling: None,
         opening: false,
         leaving: false,
         fence: None,
@@ -63,6 +64,10 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         // No agent and nothing written: the sweep reads each update's bytes.
         tty: &screen::Held,
         load: no_load(),
+        rows: &super::no_rows,
+        watch: &super::unwatched,
+        clock: &super::at_914,
+        by_agent: false,
         quotes_rows: Box::leak(Box::new(Cell::new(false))),
         omni: Box::leak(Box::new(RefCell::new(None))),
         order: wire::Order::default(),

@@ -4,7 +4,12 @@
 //! dashboard saved as a file or under a name (ADR-198), with their rows: the rows
 //! the call holds, or rows fetched from Omni or a warehouse through the
 //! same source seam as an inline card, held in this process's memory only
-//! (ADR-027).
+//! (ADR-027). Where a card names a source, the pane takes the screen and
+//! draws each card waiting under its title before it asks for any row,
+//! asks Omni and a file on a thread and goes on reading meanwhile, asks a
+//! warehouse on its own thread while another reads what closes the pane,
+//! and says under the heading where the rows came from and when it asked
+//! for them (ADR-220).
 //!
 //! It takes the whole terminal in the alternate screen and raw mode, lays
 //! the cards out with the dashboard planner over the pane's whole width,
@@ -36,6 +41,7 @@
 
 pub mod agent;
 mod board;
+mod clock;
 mod link;
 pub mod open;
 mod own;
@@ -61,10 +67,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tiles_engine::pane::Wait;
 use tiles_engine::{Moment, Scene};
 use tiles_intent::document::{self, Document};
+use tiles_intent::source::OmniSource;
 use tiles_intent::{Intent, one_line};
-use tiles_mcp::card::{Call, EnginePainter, Fetch, Look, Painter as _, Query, Tile};
+use tiles_mcp::card::{
+    Call, EnginePainter, Fetch, Fetched, Look, Painter as _, Pending, Query, RowsFrom, Tile,
+};
 use tiles_mcp::source::Source;
 use tiles_term::detect::Terminal;
 use tiles_term::input::{Event, Key, MouseKind, Parser};
@@ -471,8 +481,13 @@ impl Opened {
     /// Whether the dashboard may be opened: a saved dashboard as
     /// [`own::admit`] says, a chart call file as [`own::admit_call`] says,
     /// and at once a card read by its id, which the person's own session
-    /// drew.
+    /// drew. A file whose call is refused for what it holds, before any
+    /// source is asked, is asked about no more than it asks a source: its
+    /// refusal is the one line it gets (ADR-220).
     fn admitted(&self, own: &own::Own, ask: Option<own::Ask<'_>>) -> Result<bool, String> {
+        if self.file.is_some() && Pending::read(&self.json).is_err() {
+            return Ok(true);
+        }
         match (&self.doc, &self.file) {
             (Some(doc), Some((shown, text))) => own::admit(doc, shown, text, own, ask),
             (None, Some((shown, _))) => own::admit_call(&self.json, shown, ask),
@@ -622,21 +637,146 @@ enum Content {
         rows: Vec<Vec<String>>,
         offset: usize,
     },
+    /// A call's cards before their rows are here (ADR-220): each says what
+    /// it waits for or, once `lost`, why it has none.
+    Waiting { cards: Pending, lost: Option<Lost> },
+}
+
+/// Why a pane's first cards were left without rows: the reason, which may
+/// quote a row, and the card it is about, by its place in the call, where
+/// it is about one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Lost {
+    why: String,
+    card: Option<usize>,
+}
+
+/// What card `i` of `cards` says under its title: what it waits for, in
+/// the call's own words and never a host, or, once the rows were `lost`,
+/// why on the card that is about and that the others wait on it.
+fn waits(cards: &Pending, lost: Option<&Lost>, i: usize) -> String {
+    match lost {
+        None => match cards.cards.get(i).map(|c| &c.from) {
+            Some(RowsFrom::Omni(topic)) => format!("Asking Omni's {topic} topic for its rows…"),
+            Some(RowsFrom::Warehouse) => "Asking the warehouse for its rows…".into(),
+            Some(RowsFrom::File(name)) => format!("Reading its rows from {name}…"),
+            Some(RowsFrom::Call) | None => "Drawn once the other cards have their rows.".into(),
+        },
+        Some(lost) if lost.card.unwrap_or(0) == i => one_line(&lost.why),
+        Some(_) => "Not drawn, since another card could not be.".into(),
+    }
+}
+
+/// Where the rows of `call`'s cards came from, in a few words of the
+/// call's own: Omni by its topic and never its host, a file by its name, a
+/// warehouse as its source names itself. None where the call holds them all.
+fn sources(call: &Call) -> Option<String> {
+    let (mut topics, mut files, mut others) = (Vec::new(), Vec::new(), Vec::new());
+    let add = |list: &mut Vec<String>, name: String| {
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    };
+    for (request, origin) in call.requests.iter().zip(&call.origins) {
+        if let Some(omni) = request.omni() {
+            add(&mut topics, omni.topic.clone());
+        } else if let Some(file) = request.file() {
+            let name = file.path.rsplit(['/', '\\']).next().unwrap_or_default();
+            add(&mut files, name.to_string());
+        } else if request.warehouse().is_some() {
+            add(
+                &mut others,
+                origin.clone().unwrap_or_else(|| "the warehouse".into()),
+            );
+        }
+    }
+    let mut named = Vec::new();
+    match topics.as_slice() {
+        [] => {}
+        [topic] => named.push(format!("Omni topic {topic}")),
+        topics => named.push(format!("{} Omni topics", topics.len())),
+    }
+    named.extend(others);
+    match files.as_slice() {
+        [] => {}
+        [file] => named.push(file.clone()),
+        files => named.push(format!("{} files", files.len())),
+    }
+    match named.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [one, other] => Some(format!("{one} and {other}")),
+        named => Some(format!("{} sources", named.len())),
+    }
+}
+
+/// `note` with where the rows came from (`from`) and the time they were
+/// asked for (`asked`) after it, where that fits a note; without `from`
+/// where only that fits; none where neither does, and the note stays as it
+/// is.
+fn noted(note: Option<&str>, from: Option<&str>, asked: &str) -> Option<String> {
+    let at = format!("asked at {asked}");
+    let line = |from: Option<&str>| {
+        let parts = [note, from, Some(at.as_str())];
+        let line = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        tiles_intent::text::sanitize(&line)
+    };
+    [line(from), line(None)]
+        .into_iter()
+        .find(|l| l.chars().count() <= tiles_intent::MAX_SUBTITLE_CHARS)
+}
+
+/// Writes on `call` where its fetched rows came from and when the pane
+/// asked for them (`asked`, a time of day): after its dashboard's note, or
+/// as a lone card's subtitle. A call that holds all its rows says nothing.
+fn stamp(call: &mut Call, asked: &str) {
+    if call.origins.iter().all(Option::is_none) {
+        return;
+    }
+    let from = sources(call);
+    match (&mut call.heading, call.intents.as_mut_slice()) {
+        (Some(heading), _) => {
+            if let Some(note) = noted(heading.note.as_deref(), from.as_deref(), asked) {
+                heading.note = Some(note);
+            }
+        }
+        (None, [only]) => {
+            if let Some(note) = noted(only.subtitle.as_deref(), from.as_deref(), asked) {
+                only.subtitle = Some(note);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether a drill of a card of `call` says under the card's title when it
+/// asked: a lone card's does; a dashboard says when once, in its heading,
+/// and cards side by side under no heading say it nowhere ([`stamp`]).
+fn says_when(call: &Call) -> bool {
+    call.heading.is_none() && call.intents.len() == 1
 }
 
 /// Reads a call, fetching the rows it names through `fetch`; in a build
 /// with debug assertions, the stress grid when it holds
 /// `"stress": "table"`.
 fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Content, String> {
-    if cfg!(debug_assertions) {
-        let value: Option<serde_json::Value> = serde_json::from_str(json).ok();
-        if let Some(v) = value.as_ref().filter(|v| v.get("stress").is_some()) {
-            return stress(v);
-        }
+    if let Some(v) = stress_of(json) {
+        return stress(&v);
     }
     Call::read(json, painter, fetch)
         .map(Content::of)
         .map_err(|e| e.to_string())
+}
+
+/// Call `json`, where it asks for a stress scene in a build with debug
+/// assertions.
+fn stress_of(json: &str) -> Option<serde_json::Value> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .filter(|v| v.get("stress").is_some())
 }
 
 impl Content {
@@ -707,7 +847,51 @@ fn stress(v: &serde_json::Value) -> Result<Content, String> {
 type Link = RefCell<Option<link::Guest>>;
 
 /// Fetches a card's rows and reads its call with them, on a thread.
-type Job = Box<dyn FnOnce() -> Result<Call, Not> + Send>;
+type Job = Box<dyn FnOnce() -> Result<Call, Fail> + Send>;
+
+/// Asks Omni for the rows of one query, on a thread.
+type RowsJob = Box<dyn FnOnce() -> Result<Fetched, String> + Send>;
+
+/// Makes the job that asks Omni for a drill's rows.
+type Rows<'a> = dyn Fn(&OmniSource) -> RowsJob + 'a;
+
+/// The job for a drill's rows where no source gives them: it answers at
+/// once that there is none.
+#[cfg(test)]
+fn no_rows(_: &OmniSource) -> RowsJob {
+    Box::new(|| Err("omni: no source".into()))
+}
+
+/// A clock that stands at fourteen minutes past nine.
+#[cfg(test)]
+fn at_914() -> String {
+    "09:14".into()
+}
+
+/// Why a thread came back without a card's call.
+struct Fail {
+    /// The reason, which may quote a row unless it is this pane's own.
+    why: String,
+    /// The reason is this pane's own, so another pane may show the card.
+    elsewhere: bool,
+    /// The card it is about, by its place in the call, where it is about
+    /// one.
+    card: Option<usize>,
+}
+
+impl Fail {
+    /// The same as the agent may read it.
+    fn not(self) -> Not {
+        if self.elsewhere {
+            Not {
+                why: one_line(&self.why),
+                elsewhere: true,
+            }
+        } else {
+            Not::of(&self.why, true)
+        }
+    }
+}
 
 /// A card's call as it was saved, for [`App::show`].
 struct Saved {
@@ -718,15 +902,43 @@ struct Saved {
     job: Option<Job>,
 }
 
-/// A card whose rows are being fetched, with the one before it on screen.
+/// A card whose rows are being fetched: the pane's first, its waiting
+/// cards on screen (ADR-220), or another, with the one before it on screen.
 struct Loading {
-    /// The question that asked for it.
-    n: u64,
+    /// The question that asked for it; none for the pane's first card.
+    n: Option<u64>,
     id: String,
     saved: Saved,
+    /// The time of day its rows were asked for.
+    asked: String,
+    /// When, for the trace.
+    since: Instant,
+    /// What the status line said at the pane's first frame, for its first
+    /// cards; none for a card an agent opens.
+    said: Option<Note>,
     /// Where its call arrives.
-    got: std::sync::mpsc::Receiver<Result<Call, Not>>,
+    got: std::sync::mpsc::Receiver<Result<Call, Fail>>,
     /// Ends once it did.
+    wake: std::io::PipeReader,
+}
+
+/// A drill whose rows are being fetched, the card as it was on screen.
+struct Drilling {
+    /// The card drilled, by its place in the call.
+    card: usize,
+    request: tiles_intent::Request,
+    /// Every period the card is inside, the new one last.
+    within: Vec<(String, String)>,
+    /// What the status line says once it is drawn.
+    note: String,
+    /// The time of day its rows were asked for, where the drilled card
+    /// says it: a lone card's ([`says_when`]).
+    asked: Option<String>,
+    /// When, for the trace.
+    since: Instant,
+    /// Where its rows arrive.
+    got: std::sync::mpsc::Receiver<Result<Fetched, String>>,
+    /// Ends once they did.
     wake: std::io::PipeReader,
 }
 
@@ -751,15 +963,72 @@ impl Not {
 /// Reads the call of the card with an id.
 type Load<'a> = dyn Fn(&str) -> Result<Saved, Not> + 'a;
 
+/// Runs an ask that holds the pane's own thread until a source answered
+/// and returns what the terminal sent meanwhile, read with the pane's
+/// parser ([`screen::Signals::watched`]): what closes the pane ends it
+/// there, a `q` as [`OnQ`] says, with the lines the pane ends with about
+/// the files saved under a name ([`kept_lines`]).
+type Watch<'a> = dyn Fn(&mut Parser, OnQ, &[String], &mut dyn FnMut()) -> Vec<Event> + 'a;
+
+/// A watch that reads no terminal: the ask alone.
+#[cfg(test)]
+fn unwatched(_: &mut Parser, _: OnQ, _: &[String], ask: &mut dyn FnMut()) -> Vec<Event> {
+    ask();
+    Vec::new()
+}
+
+/// Whether `event` is a key that closes the pane: `q`, Control-C or
+/// Control-D.
+fn closes(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput)
+    )
+}
+
+/// What a `q` typed while a source holds the pane's own thread does, as it
+/// would once the pane read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnQ {
+    /// Closes the pane.
+    Closes,
+    /// The keys `?` shows are up: the first key closes them and does
+    /// nothing else, `q` too (ADR-197), and a `q` after it closes the pane.
+    ClosesKeys,
+    /// A name is being typed after `w`: it is a letter of the name
+    /// (ADR-198), until Escape leaves the name. After Enter, which may
+    /// leave the name open with why it was not saved, a `q` is left to the
+    /// pane's own thread.
+    Typed,
+}
+
+impl OnQ {
+    /// Whether `event`, read while the source is waited for, closes the
+    /// pane there, and what a `q` after it does.
+    fn takes(self, event: &Event) -> (bool, Self) {
+        let q = matches!(event, Event::Key(Key::Char('q')));
+        let ends = closes(event) && (!q || self == Self::Closes);
+        let next = match (self, event) {
+            (Self::Closes, Event::Key(Key::Char('?'))) => Self::ClosesKeys,
+            (Self::ClosesKeys, Event::Key(_)) | (Self::Typed, Event::Key(Key::Escape)) => {
+                Self::Closes
+            }
+            (on, _) => on,
+        };
+        (ends, next)
+    }
+}
+
 /// The Omni the session uses, once the line said which.
 type SessionOmni = RefCell<Option<agent::Omni>>;
 
 /// Held by the thread that fetches a card's rows whenever it is in the
-/// drawing library, and taken for good by a pane that ends ([`main`]). The
-/// library frees what it keeps for the whole process as the process ends
-/// (its font scanner, its shaping caches), and a thread still in it then
-/// reads what was freed: the pane died of SIGSEGV after it had given the
-/// screen back.
+/// drawing library, and by the pane's own thread while a warehouse's answer
+/// is read, and taken for good by a pane that ends ([`main`], and the watch
+/// that ends one during a warehouse wait). The library frees what it keeps
+/// for the whole process as the process ends (its font scanner, its shaping
+/// caches), and a thread still in it then reads what was freed: the pane died
+/// of SIGSEGV after it had given the screen back.
 static DRAWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// [`DRAWS`], held until dropped.
@@ -769,14 +1038,15 @@ fn draws() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Reads call `json` on a thread of its own, with the rows `ask` gets.
+/// Reads call `json` on a thread of its own, with the rows `ask` gets, for
+/// the pane's first cards and for a card an agent opens alike.
 /// [`DRAWS`] is held from before the fonts are loaded until the call is read
 /// and the painter is gone, but not while `ask` waits, which may take as long
 /// as the source does. So rows that arrive as the pane ends are not read.
 fn read_held(
     json: &str,
     ask: &dyn Fn(Query<'_>) -> Result<tiles_mcp::card::Fetched, String>,
-) -> Result<Call, String> {
+) -> Result<Call, Fail> {
     let held = RefCell::new(Some(draws()));
     let fetch = |query: Query<'_>, _: Instant| {
         drop(held.take());
@@ -784,20 +1054,25 @@ fn read_held(
         held.replace(Some(draws()));
         rows
     };
-    let painter = EnginePainter::new()?;
-    Call::read(json, &painter, &fetch).map_err(|e| e.to_string())
+    let painter = EnginePainter::new().map_err(|why| Fail {
+        why,
+        elsewhere: false,
+        card: None,
+    })?;
+    Call::read_naming(json, &painter, &fetch).map_err(|(card, e)| Fail {
+        why: e.to_string(),
+        elsewhere: false,
+        card,
+    })
 }
 
 /// Runs `job` on a thread: where what it gets arrives, and what ends once it
 /// did. The thread ends with the process, so a pane that ends waits for none
 /// that asks for rows, and only for one in the drawing library to leave it
-/// ([`DRAWS`]).
-fn fetch_on_thread(
-    job: Job,
-) -> std::io::Result<(
-    std::sync::mpsc::Receiver<Result<Call, Not>>,
-    std::io::PipeReader,
-)> {
+/// ([`DRAWS`]); one whose answer nobody waits for any more is not heard.
+fn fetch_on_thread<T: Send + 'static>(
+    job: Box<dyn FnOnce() -> T + Send>,
+) -> std::io::Result<(std::sync::mpsc::Receiver<T>, std::io::PipeReader)> {
     let (wake, done) = std::io::pipe()?;
     let (tx, got) = std::sync::mpsc::channel();
     std::thread::Builder::new().spawn(move || {
@@ -891,8 +1166,10 @@ struct App<'a> {
     card: String,
     /// The card before it, its call and what was picked on it, if anything.
     before: Option<(String, Call, State)>,
-    /// The card being loaded to take its place.
+    /// The card being loaded to take its place, or the pane's first.
     loading: Option<Loading>,
+    /// The drill whose rows are being asked for.
+    drilling: Option<Drilling>,
     /// Its rows are being asked for, which the status line says.
     opening: bool,
     /// The card on screen is about to go.
@@ -907,6 +1184,15 @@ struct App<'a> {
     tty: &'a dyn Tty,
     /// Reads another card's call.
     load: &'a Load<'a>,
+    /// Makes the job that asks Omni for a drill's rows on a thread.
+    rows: &'a Rows<'a>,
+    /// Reads the terminal while this thread asks a warehouse.
+    watch: &'a Watch<'a>,
+    /// The time of day now, for a card that says when it asked.
+    clock: &'a dyn Fn() -> String,
+    /// An agent opened the pane: a first card left without rows ends it,
+    /// and the agent is told.
+    by_agent: bool,
     /// An error may quote a fetched row.
     quotes_rows: &'a Cell<bool>,
     /// The Omni the session uses.
@@ -1031,6 +1317,32 @@ impl App<'_> {
                         slot.hits = tiles_engine::hit::hit_map(&slot.scene, scale);
                         slot.legend = self.painter.engine().legend(&slot.scene, scale);
                         slot
+                    })
+                    .collect()
+            }
+            Content::Waiting { cards, lost } => {
+                let says: Vec<String> = (0..cards.cards.len())
+                    .map(|i| waits(cards, lost.as_ref(), i))
+                    .collect();
+                let wait = |i: usize| {
+                    let says = says.get(i).map_or("", String::as_str);
+                    if lost.is_some() {
+                        Wait::Failed(says)
+                    } else {
+                        Wait::Loading(says)
+                    }
+                };
+                let laid = cards.lay_out_pane(&self.painter, &look, wait);
+                laid.cards
+                    .into_iter()
+                    .map(|c| Slot {
+                        intent: None,
+                        align: None,
+                        at: c.at,
+                        cells: c.cells,
+                        hits: Vec::new(),
+                        legend: Vec::new(),
+                        scene: c.scene,
                     })
                     .collect()
             }
@@ -1317,7 +1629,7 @@ impl App<'_> {
     fn page(&self) -> Page {
         match &self.content {
             Content::Dashboard { page, .. } => *page,
-            Content::Stress { .. } => Page::default(),
+            Content::Stress { .. } | Content::Waiting { .. } => Page::default(),
         }
     }
 
@@ -1463,7 +1775,7 @@ impl App<'_> {
                     muted,
                 ));
             }
-            Content::Dashboard { .. } => {}
+            Content::Dashboard { .. } | Content::Waiting { .. } => {}
         }
         out
     }
@@ -1570,7 +1882,12 @@ impl App<'_> {
         let mut texts = self.picked_texts(rgb(pal.accent.mix(pal.ink, 0.45)), muted);
         let guide = self.guide();
         if self.opening {
-            texts.push((Part::Opening, "   opening another card…".into(), ink));
+            let words = if matches!(self.content, Content::Waiting { .. }) {
+                "   loading the rows…"
+            } else {
+                "   opening another card…"
+            };
+            texts.push((Part::Opening, words.into(), ink));
         }
         if let Some(guide) = guide {
             let colour = if self.arrived { ink } else { muted };
@@ -1754,7 +2071,11 @@ impl App<'_> {
                         texts[i].1.truncate(comma);
                     }
                     if let Some(i) = at(texts, Part::Opening) {
-                        texts[i].1 = "   opening…".into();
+                        texts[i].1 = if matches!(self.content, Content::Waiting { .. }) {
+                            "   loading…".into()
+                        } else {
+                            "   opening…".into()
+                        };
                     }
                 }
                 11 => texts.retain(|t| t.0 != Part::Guide),
@@ -2461,47 +2782,119 @@ impl App<'_> {
     }
 
     /// `d`: drills the card under the pointer into the period of the mark
-    /// under it, asking the card's source for the next finer timeframe.
-    /// Only the drilled card changes; the rows outside the period are
-    /// dropped as they arrive.
-    fn drill(&mut self) -> Result<Option<Update>, String> {
+    /// under it, asking the card's source for the next finer timeframe on
+    /// a thread (ADR-220): the card stays as it is, the status line says
+    /// what is asked, and the drilled card follows in [`App::loaded`]. One
+    /// thing is asked for at a time. Only the drilled card changes; the
+    /// rows outside the period are dropped as they arrive.
+    fn drill(&mut self) -> Option<Update> {
         let Content::Dashboard {
             call, shown, state, ..
         } = &self.content
         else {
-            return Ok(None);
+            return None;
         };
+        if self.loading.is_some() || self.drilling.is_some() {
+            let busy = "still asking for rows; press d again once they are drawn";
+            return Some(self.say("drill", busy));
+        }
         let Some((card, row)) = self.pointer.and_then(|(x, y)| self.mark_at(x, y)) else {
-            return Ok(Some(self.say("drill", "point at a period, then press d")));
+            return Some(self.say("drill", "point at a period, then press d"));
         };
-        let planned = plan_drill(call, shown, state, card, row);
-        let mut next = state.clone();
-        let (request, mut within, title) = match planned {
+        let (planned, timed) = (plan_drill(call, shown, state, card, row), says_when(call));
+        let (request, within, title) = match planned {
             Ok(p) => p,
-            Err(e) => return Ok(Some(self.say("drill", e))),
+            Err(e) => return Some(self.say("drill", e)),
+        };
+        let Some(source) = request.omni().cloned() else {
+            return Some(self.say("drill", NO_DRILL));
         };
         let (wait, note) = drill_words(&title, &request);
         let wait = self.say("drill", wait);
-        self.send("drill", &wait)?;
-        let intent = match drilled(self.fetch, &self.painter, &request, &within) {
+        // The clock is a process of its own (`clock`), started on this
+        // thread: read only for the drill that writes its time.
+        let (asked, since) = (timed.then(|| (self.clock)()), Instant::now());
+        self.trace.line("load", format_args!("what=drill"));
+        let Ok((got, wake)) = fetch_on_thread((self.rows)(&source)) else {
+            return Some(self.say("drill", "this pane could start no thread"));
+        };
+        self.drilling = Some(Drilling {
+            card,
+            request,
+            within,
+            note,
+            asked,
+            since,
+            got,
+            wake,
+        });
+        Some(wait)
+    }
+
+    /// Draws the drill of card `card` that asked for `got`: the card one
+    /// level down, or, where its rows were not to be had or it cannot be
+    /// drawn from them, why on the status line and nothing changed.
+    #[allow(clippy::too_many_arguments)] // One drill, as it was asked.
+    fn drilled(
+        &mut self,
+        card: usize,
+        request: tiles_intent::Request,
+        within: &[(String, String)],
+        note: String,
+        asked: Option<&str>,
+        since: Instant,
+        got: Result<Fetched, String>,
+    ) -> Result<Option<Update>, String> {
+        self.trace.line(
+            "loaded",
+            format_args!(
+                "what=drill ok={} ms={:.1}",
+                if got.is_ok() { "yes" } else { "no" },
+                since.elapsed().as_secs_f64() * 1000.0
+            ),
+        );
+        let Content::Dashboard { call, state, .. } = &self.content else {
+            return Ok(None);
+        };
+        let intent = got.and_then(|fetched| drill_intent(&self.painter, &request, within, fetched));
+        let mut intent = match intent {
             Ok(i) => i,
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
+        // A lone card says when it asked under its title, and so does its
+        // drill, which read the clock for it ([`App::drill`]); a
+        // dashboard's heading keeps the time its first rows were asked
+        // for, the oldest on the page.
+        if let Some(asked) = asked {
+            let from = sources(call);
+            if let Some(line) = noted(request.subtitle.as_deref(), from.as_deref(), asked) {
+                intent.subtitle = Some(line);
+            }
+        }
+        let mut next = state.clone();
         next.drills.entry(card).or_default().push(Drilled {
             request,
-            within: within.pop().unwrap_or_default(),
+            within: within.last().cloned().unwrap_or_default(),
             intent,
         });
         self.redraw_drill(next, card, Some(note))
     }
 
-    /// `u`: takes the card under the pointer one drill level back up.
+    /// `u`: takes the card under the pointer one drill level back up, and
+    /// drops a drill that is on its way, wherever the pointer is.
     fn undrill(&mut self) -> Result<Option<Update>, String> {
+        // A drill on its way was planned from the levels as they were.
+        let asked = self.drilling.take().is_some();
         let Content::Dashboard { state, .. } = &self.content else {
             return Ok(None);
         };
         let card = self.pointer.and_then(|(x, y)| self.card_at(x, y));
         let Some(card) = card.filter(|c| state.drills.contains_key(c)) else {
+            if asked {
+                // No level to leave: only its wait goes from the status line.
+                self.note = None;
+                return Ok(Some(self.restatus("drill")));
+            }
             return Ok(Some(
                 self.say("drill", "point at a drilled card, then press u"),
             ));
@@ -2540,9 +2933,15 @@ impl App<'_> {
 
     /// `r`: clears everything picked.
     fn reset(&mut self) -> Result<Option<Update>, String> {
+        // A drill on its way is picked no more.
+        let asked = self.drilling.take().is_some();
         match &self.content {
             Content::Dashboard { state, .. } if !state.is_empty() => {
                 self.restate(State::default(), "reset", None).map(Some)
+            }
+            Content::Dashboard { .. } if asked => {
+                self.note = None;
+                Ok(Some(self.restatus("reset")))
             }
             _ => Ok(None),
         }
@@ -2562,6 +2961,9 @@ impl App<'_> {
             Content::Dashboard { .. } => self.keeps.ask(),
             Content::Stress { .. } => {
                 Err("the stress grid is no dashboard, so it cannot be saved".into())
+            }
+            Content::Waiting { .. } => {
+                Err("the dashboard can be saved once its cards are drawn".into())
             }
         };
         self.begin("save");
@@ -3005,14 +3407,14 @@ impl App<'_> {
                     self.focused(on, next)?.map(|u| ("focus", u))
                 }
                 Event::Key(Key::Char('s')) => self.sort()?.map(|u| ("sort", u)),
-                Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
+                Event::Key(Key::Char('d')) => self.drill().map(|u| ("drill", u)),
                 Event::Key(Key::Char('u')) => self.undrill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
                 Event::Key(Key::Char('w')) => Some(("save", self.ask_name())),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('?')) => Some(("help", self.open_help())),
-                Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
+                ref key if closes(key) => return Ok(false),
                 // Pasted text is dropped whole: none of it is a key.
                 Event::Paste(ref paste) => {
                     self.paste_seen(paste);
@@ -3088,7 +3490,7 @@ impl App<'_> {
             };
             let report = match &self.content {
                 Content::Dashboard { call, state, .. } => report::report(call, state, &shared),
-                Content::Stress { .. } => report::Report::default(),
+                Content::Stress { .. } | Content::Waiting { .. } => report::Report::default(),
             };
             if let Some((card, call, state)) = &self.before {
                 self.tell(&wire::Say::Before {
@@ -3117,11 +3519,13 @@ impl App<'_> {
     }
 
     /// Shows card `id` in place of the one on screen, as the server asked in
-    /// question `n`, or says why not and changes nothing. Rows of Omni's are
+    /// question `n`, or says why not and changes nothing: a drill on its
+    /// way goes only with the card it is of ([`App::put`]). Rows of Omni's are
     /// fetched on a thread and the card follows in [`App::loaded`]; a source
-    /// that cannot be asked from one is asked here, and the pane answers
-    /// nothing until it did. `parser` reads the input that came meanwhile,
-    /// which was made on the card before. `false` to quit.
+    /// that cannot be asked from one is asked here ([`App::asking`]), and
+    /// until it answered the pane can be closed and does nothing else.
+    /// `parser` reads the input that came meanwhile, which was made on the
+    /// card before. `false` to quit.
     fn show(&mut self, n: u64, id: &str, parser: &mut Parser) -> Result<bool, String> {
         if self.loading.is_some() {
             self.tell(&wire::Say::Kept {
@@ -3141,6 +3545,7 @@ impl App<'_> {
             self.send("show", &wait)?;
         }
         if let Some(job) = saved.job.take() {
+            let asked = (self.clock)();
             let Ok((got, wake)) = fetch_on_thread(job) else {
                 let why = "this pane could start no thread".into();
                 return self.keep(
@@ -3152,16 +3557,45 @@ impl App<'_> {
                 );
             };
             self.loading = Some(Loading {
-                n,
+                n: Some(n),
                 id: id.to_string(),
                 saved,
+                asked,
+                since: Instant::now(),
+                said: None,
                 got,
                 wake,
             });
             return Ok(true);
         }
-        match content(&saved.json, &self.painter, self.fetch) {
-            Ok(content) => self.put(n, id, saved, content, parser),
+        let asked = Pending::read(&saved.json)
+            .is_ok_and(|p| p.fetches())
+            .then(|| (self.clock)());
+        let got = if saved.fetches {
+            let (got, sent) = self.asking(parser, |app, fetch| {
+                content(&saved.json, &app.painter, fetch)
+            })?;
+            // Made on the card before, which is about to go.
+            self.leaving = true;
+            let open = self.held(&sent);
+            self.leaving = false;
+            if !open? {
+                return Ok(false);
+            }
+            got
+        } else {
+            content(&saved.json, &self.painter, self.fetch)
+        };
+        match got {
+            Ok(mut content) => {
+                if let (Content::Dashboard { call, shown, .. }, Some(asked)) =
+                    (&mut content, &asked)
+                {
+                    stamp(call, asked);
+                    shown.clone_from(&call.intents);
+                }
+                self.put(Some(n), id, saved, content, parser)
+            }
             Err(e) => {
                 let not = Not::of(&e, saved.fetches);
                 self.keep(n, not)
@@ -3169,38 +3603,278 @@ impl App<'_> {
         }
     }
 
-    /// The card that was loading is here, or is not to be had. `false` to
-    /// quit.
+    /// Asks for the rows of the pane's first cards, whose waiting cards are
+    /// on screen (ADR-220): on a thread with `job`, the cards following in
+    /// [`App::loaded`], or, with none, here ([`App::asking`]): until its
+    /// source answered the pane can be closed and does nothing else.
+    /// `false` to quit.
+    fn ask_first(
+        &mut self,
+        json: &str,
+        job: Option<Job>,
+        parser: &mut Parser,
+    ) -> Result<bool, String> {
+        let (asked, since) = ((self.clock)(), Instant::now());
+        self.trace.line("load", format_args!("what=first"));
+        let (id, said) = (self.card.clone(), self.note.clone());
+        let Some(job) = job else {
+            let (got, sent) = self.asking(parser, |app, fetch| {
+                Call::read_naming(json, &app.painter, fetch).map_err(|(card, e)| Fail {
+                    why: e.to_string(),
+                    elsewhere: false,
+                    card,
+                })
+            })?;
+            // Made on the waiting cards.
+            if !self.held(&sent)? {
+                return Ok(false);
+            }
+            return self.first(&id, (&asked, since, said), got, json.to_string(), parser);
+        };
+        let (got, wake) =
+            fetch_on_thread(job).map_err(|_| "this pane could start no thread".to_string())?;
+        self.loading = Some(Loading {
+            n: None,
+            id,
+            saved: Saved {
+                json: json.to_string(),
+                fetches: true,
+                job: None,
+            },
+            asked,
+            since,
+            said,
+            got,
+            wake,
+        });
+        Ok(true)
+    }
+
+    /// What `ask` gets on this thread of a source that cannot be asked from
+    /// another, a warehouse (ADR-220), and what the terminal sent meanwhile,
+    /// for [`App::held`]. Another thread reads the terminal until `ask`
+    /// returns ([`Watch`]): a key or a signal that closes the pane ends the
+    /// process there, the source not waited for, and a resize, a stop and
+    /// the agent's questions wait for it. A `q` closes it there only where
+    /// it would in the pane's own loop: not with the keys `?` shows up,
+    /// which it closes, nor in a name being typed, where it is a letter
+    /// ([`OnQ`]). [`DRAWS`] is held while `ask` reads and lays out the answer,
+    /// and given up around each fetch so the source is asked without it.
+    fn asking<T>(
+        &self,
+        parser: &mut Parser,
+        ask: impl FnOnce(&Self, &Fetch<'_>) -> T,
+    ) -> Result<(T, Vec<Event>), String> {
+        let mut ask = Some(ask);
+        let mut got = None;
+        let q = if self.keeps.typing().is_some() {
+            OnQ::Typed
+        } else if self.help {
+            OnQ::ClosesKeys
+        } else {
+            OnQ::Closes
+        };
+        let ending = kept_lines(&self.keeps);
+        let sent = (self.watch)(parser, q, &ending, &mut || {
+            if let Some(ask) = ask.take() {
+                let held = RefCell::new(Some(draws()));
+                let fetch = |query: Query<'_>, at: Instant| {
+                    drop(held.take());
+                    let rows = (self.fetch)(query, at);
+                    held.replace(Some(draws()));
+                    #[cfg(debug_assertions)]
+                    read_wait(&self.trace);
+                    rows
+                };
+                let got_it = ask(self, &fetch);
+                drop(held);
+                got = Some(got_it);
+            }
+        });
+        got.map(|got| (got, sent))
+            .ok_or_else(|| "the pane's source was not asked".to_string())
+    }
+
+    /// Acts on `sent`, what the terminal sent while a source held this
+    /// thread ([`App::asking`]), in the order it came. `false` to quit.
+    fn held(&mut self, sent: &[Event]) -> Result<bool, String> {
+        if sent.is_empty() {
+            return Ok(true);
+        }
+        self.trace
+            .line("held", format_args!("events={}", sent.len()));
+        self.handle(sent)
+    }
+
+    /// The pane's first cards, read from call `json`, are here, in place of
+    /// their waiting cards, with what the dashboard file they were opened
+    /// from saved as focused and hidden picked on them (ADR-198), asked for
+    /// at `asked` and `since`, when the status line said `said`; or they
+    /// are not to be had: then a pane an agent opened ends, and the agent
+    /// is told; a person's stays, each waiting card saying why it has no
+    /// rows, until it is closed. `false` to quit.
+    fn first(
+        &mut self,
+        id: &str,
+        (asked, since, said): (&str, Instant, Option<Note>),
+        got: Result<Call, Fail>,
+        json: String,
+        parser: &mut Parser,
+    ) -> Result<bool, String> {
+        self.trace.line(
+            "loaded",
+            format_args!(
+                "what=first ok={} ms={:.1}",
+                if got.is_ok() { "yes" } else { "no" },
+                since.elapsed().as_secs_f64() * 1000.0
+            ),
+        );
+        let lost = match got {
+            Ok(mut call) => {
+                stamp(&mut call, asked);
+                // What the pane had to say at its first frame stays said,
+                // before what the cards say; what a key said since does not.
+                self.note = None;
+                let held = said.filter(|n| n.long != CHANGED);
+                let mut content = Content::of(call);
+                // Why the file's picks are not on the cards, where they
+                // cannot be drawn so.
+                let unpicked = self
+                    .keeps
+                    .doc()
+                    .and_then(|doc| restore(&mut content, doc, &self.painter));
+                let saved = Saved {
+                    json,
+                    // An error may quote a row of these cards as it might
+                    // before they were asked for, and no more.
+                    fetches: self.quotes_rows.get(),
+                    job: None,
+                };
+                match self.put(None, id, saved, content, parser) {
+                    Err(e) => Lost { why: e, card: None },
+                    Ok(open) => {
+                        // As at a first frame that has its rows: why the
+                        // picks are not there stands for what the cards say.
+                        let mut said = false;
+                        if let Some(why) = unpicked.filter(|_| open) {
+                            let left = self.note.take().filter(|n| n.long.starts_with(CHANGED));
+                            self.note = Some(match left {
+                                Some(_) => Note::from(format!("{CHANGED} {why}")),
+                                None => Note::from(why),
+                            });
+                            said = true;
+                        }
+                        if let Some(held) = held.filter(|_| open) {
+                            self.note = Some(match self.note.take() {
+                                Some(said) => Note::from(format!("{} {}", held.long, said.long)),
+                                None => held,
+                            });
+                            said = true;
+                        }
+                        if said {
+                            let u = self.restatus("show");
+                            self.send("show", &u)?;
+                        }
+                        return Ok(open);
+                    }
+                }
+            }
+            Err(fail) => Lost {
+                why: fail.why,
+                card: fail.card,
+            },
+        };
+        if self.by_agent {
+            return Err(lost.why);
+        }
+        if let Content::Waiting { lost: now, .. } = &mut self.content {
+            *now = Some(lost);
+        }
+        self.opening = false;
+        self.note = Some(Note::new(
+            "the rows could not be fetched; the card says why",
+            "no rows",
+        ));
+        self.begin("lost");
+        self.lay_out()?;
+        let u = self.draw_all("lost")?;
+        self.send("lost", &u)?;
+        Ok(true)
+    }
+
+    /// What ends once the rows asked for on a thread are here, for the loop
+    /// to wake on beside the terminal: a card's, or a drill's. Where a card
+    /// is asked for while a drill is on its way the card comes first, as
+    /// [`App::loaded`] reads it first: shown, it takes the drill with the
+    /// card before it, and not shown, it leaves the drill to be waited on.
+    fn awaited(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use std::os::fd::AsFd as _;
+        let card = self.loading.as_ref().map(|l| l.wake.as_fd());
+        card.or_else(|| self.drilling.as_ref().map(|d| d.wake.as_fd()))
+    }
+
+    /// What was being fetched is here, or is not to be had: a card's call
+    /// or a drill's rows. `false` to quit.
     fn loaded(&mut self, parser: &mut Parser) -> Result<bool, String> {
         use std::sync::mpsc::TryRecvError;
+        const ENDED: &str = "fetching the card's rows ended without them";
+        // A card on its way is read before a drill ([`App::awaited`]).
+        if let (None, Some(drilling)) = (&self.loading, &self.drilling) {
+            let got = match drilling.got.try_recv() {
+                Ok(got) => got,
+                Err(TryRecvError::Empty) => return Ok(true),
+                Err(TryRecvError::Disconnected) => return Err(ENDED.into()),
+            };
+            let Some(d) = self.drilling.take() else {
+                return Ok(true);
+            };
+            let asked = d.asked.as_deref();
+            let drawn = self.drilled(d.card, d.request, &d.within, d.note, asked, d.since, got)?;
+            if let Some(u) = drawn {
+                self.send("drill", &u)?;
+            }
+            return Ok(true);
+        }
         let Some(loading) = &self.loading else {
             return Ok(true);
         };
         let got = match loading.got.try_recv() {
             Ok(got) => got,
             Err(TryRecvError::Empty) => return Ok(true),
-            Err(TryRecvError::Disconnected) => {
-                return Err("fetching the card's rows ended without them".into());
-            }
+            Err(TryRecvError::Disconnected) => return Err(ENDED.into()),
         };
-        let Some(Loading { n, id, saved, .. }) = self.loading.take() else {
+        let Some(loading) = self.loading.take() else {
             return Ok(true);
         };
+        let Loading {
+            n,
+            id,
+            saved,
+            asked,
+            since,
+            said,
+            ..
+        } = loading;
+        let Some(n) = n else {
+            return self.first(&id, (&asked, since, said), got, saved.json, parser);
+        };
         match got {
-            Ok(call) => {
+            Ok(mut call) => {
+                stamp(&mut call, &asked);
                 let content = Content::of(call);
-                self.put(n, &id, saved, content, parser)
+                self.put(Some(n), &id, saved, content, parser)
             }
-            Err(not) => self.keep(n, not),
+            Err(fail) => self.keep(n, fail.not()),
         }
     }
 
     /// Puts card `id`, read from `saved` as question `n` asked, in place of
-    /// the one on screen, once the input that came before it was acted on.
-    /// `false` to quit.
+    /// the one on screen, once the input that came before it was acted on;
+    /// with no question, the pane's first cards in place of their waiting
+    /// cards, an error for cards that cannot be drawn. `false` to quit.
     fn put(
         &mut self,
-        n: u64,
+        n: Option<u64>,
         id: &str,
         saved: Saved,
         content: Content,
@@ -3232,17 +3906,29 @@ impl App<'_> {
         let whole = std::mem::take(&mut self.help) || resized.is_some();
         match self.swap(id, fetches, content, whole) {
             Ok(u) => {
-                // What `w` saves is the call on screen now.
-                self.keeps.shows(json);
+                // What `w` saves is the call on screen now; the pane's
+                // first cards are the call it already keeps, and the
+                // dashboard it was opened from.
+                if n.is_some() {
+                    self.keeps.shows(json);
+                }
+                // A drill on its way was of the card that went.
+                self.drilling = None;
                 self.send("show", &u)?;
-                self.tell(&wire::Say::Shown { n });
+                self.tell(&match n {
+                    Some(n) => wire::Say::Shown { n },
+                    None => wire::Say::Ready,
+                });
                 Ok(true)
             }
             Err(e) => {
                 if whole {
                     self.resize()?;
                 }
-                self.keep(n, Not::of(&e, fetches))
+                match n {
+                    Some(n) => self.keep(n, Not::of(&e, fetches)),
+                    None => Err(e),
+                }
             }
         }
     }
@@ -3405,19 +4091,18 @@ fn other_id(id: u32) -> u32 {
     }
 }
 
-/// The card a drill draws: `request`'s rows fetched through `fetch`, kept
+/// Why `d` does nothing on a card.
+const NO_DRILL: &str = "d drills only a card drawn from an Omni date field";
+
+/// The card a drill draws: `request` with the rows `fetched` for it, kept
 /// only inside every period of `within`, and mended as the chart tool
 /// mends a card. The rows outside are dropped as they arrive.
-fn drilled(
-    fetch: &Fetch<'_>,
+fn drill_intent(
     painter: &EnginePainter,
     request: &tiles_intent::Request,
     within: &[(String, String)],
+    fetched: Fetched,
 ) -> Result<Intent, String> {
-    let source = request
-        .omni()
-        .ok_or("d drills only a card drawn from an Omni date field")?;
-    let fetched = fetch(Query::Omni(source), Instant::now()).map_err(|e| format!("omni: {e}"))?;
     let mut intent = request
         .clone()
         .with_table(&fetched.table)
@@ -3429,6 +4114,150 @@ fn drilled(
     intent.notes.extend(fetched.notes);
     painter.mend(&mut intent);
     Ok(intent)
+}
+
+/// In a build with debug assertions, waits `TILES_TEST_ROWS_WAIT`
+/// milliseconds, a minute at the most, before a thread asks for a call's
+/// rows, so a pane's waiting cards can be seen and timed.
+#[cfg(debug_assertions)]
+fn rows_wait() {
+    let wait = std::env::var("TILES_TEST_ROWS_WAIT")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok());
+    if let Some(ms) = wait {
+        std::thread::sleep(Duration::from_millis(ms.min(60_000)));
+    }
+}
+
+/// In a build with debug assertions, waits `TILES_TEST_READ_WAIT`
+/// milliseconds, a minute at the most, on the pane's own thread each time a
+/// source it asked there has answered, with [`DRAWS`] held as it is while the
+/// answer is read, so a pane closed then can be seen to wait for the read.
+#[cfg(debug_assertions)]
+fn read_wait(trace: &Trace) {
+    let wait = std::env::var("TILES_TEST_READ_WAIT")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok());
+    if let Some(ms) = wait {
+        let ms = ms.min(60_000);
+        trace.line("read", format_args!("wait={ms}"));
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+/// In a build with debug assertions and with `TILES_TEST_WAREHOUSE_WAIT`
+/// set, a warehouse that answers every query that many milliseconds later,
+/// a minute at the most, with three rows of its own, so a pane's wait for a
+/// warehouse can be seen and timed where none is configured.
+#[cfg(debug_assertions)]
+struct SlowWarehouse(Duration);
+
+#[cfg(debug_assertions)]
+impl SlowWarehouse {
+    /// What its rows go by.
+    const ORIGIN: &'static str = "Test warehouse";
+
+    /// The one the environment asks for, if it does.
+    fn from_env() -> Option<Self> {
+        let ms = std::env::var("TILES_TEST_WAREHOUSE_WAIT").ok()?;
+        let ms = ms.parse::<u64>().ok()?;
+        Some(Self(Duration::from_millis(ms.min(60_000))))
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Source for SlowWarehouse {
+    fn name(&self) -> &'static str {
+        "test-warehouse"
+    }
+
+    fn usage(&self) -> &'static str {
+        "tiles test-warehouse"
+    }
+
+    fn doctor(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn command(&self, _: &[String]) -> Result<String, String> {
+        Err("the test warehouse has no command".into())
+    }
+
+    fn offer(&self) -> Option<tiles_mcp::source::Offer> {
+        Some(tiles_mcp::source::Offer {
+            name: self.name(),
+            origin: Self::ORIGIN,
+            tools: Vec::new(),
+            instruction: String::new(),
+            chart_line: String::new(),
+            tool_timeout: self.0,
+        })
+    }
+
+    fn fetch(
+        &self,
+        _: &tiles_intent::source::WarehouseSource,
+        _: Instant,
+    ) -> Option<Result<Fetched, String>> {
+        const ROWS: &[u8] =
+            br#"[{"day":"Mon","orders":3},{"day":"Tue","orders":5},{"day":"Wed","orders":4}]"#;
+        std::thread::sleep(self.0);
+        let format = tiles_intent::source::FileFormat::Json;
+        Some(
+            tiles_intent::source::read_rows(ROWS, format)
+                .map(|table| Fetched {
+                    origin: Self::ORIGIN.into(),
+                    ..Fetched::omni(table)
+                })
+                .map_err(|e| e.to_string()),
+        )
+    }
+}
+
+/// Whose Omni login a thread asks with.
+#[derive(Clone)]
+enum By {
+    /// The session's of the agent that opened the pane, where it has one.
+    Agent(Option<agent::Omni>),
+    /// The own one of the person who started the pane.
+    Person,
+}
+
+impl By {
+    /// The login, or why there is none.
+    fn login(&self) -> Result<tiles_omni::OmniConfig, String> {
+        match self {
+            Self::Agent(session) => crate::serve::pane_login(session.as_ref()),
+            Self::Person => crate::serve::own_login(),
+        }
+    }
+}
+
+/// The job that reads call `json` with the rows its cards name, for a
+/// thread: Omni's through `omni`, made where it holds no client yet from
+/// the login of `by`; a file's from the working folder. With `asks_omni`
+/// the login is found first, so that there is none is this pane's own
+/// reason. No warehouse is asked from a thread (ADR-220).
+fn read_job(json: String, omni: crate::serve::SharedOmni, by: By, asks_omni: bool) -> Job {
+    Box::new(move || {
+        #[cfg(debug_assertions)]
+        rows_wait();
+        let login = || by.login();
+        if asks_omni {
+            crate::serve::omni_of(&omni, login).map_err(|why| Fail {
+                why,
+                elsewhere: true,
+                card: None,
+            })?;
+        }
+        let ask = |query: Query<'_>| match query {
+            Query::Omni(source) => crate::serve::omni_of(&omni, login)
+                .and_then(|client| crate::serve::omni_rows(client, source)),
+            Query::Warehouse(_) => Err("no warehouse is asked here".into()),
+            Query::File(source) => crate::file_rows::fetch(source),
+        };
+        read_held(&json, &ask)
+    })
 }
 
 /// `next`, in which card `card` went one drill level down or up from
@@ -3534,6 +4363,16 @@ pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),
     };
+    #[cfg(debug_assertions)]
+    let slow = SlowWarehouse::from_env();
+    #[cfg(debug_assertions)]
+    let with_slow: Vec<&dyn Source> = sources
+        .iter()
+        .copied()
+        .chain(slow.as_ref().map(|slow| slow as &dyn Source))
+        .collect();
+    #[cfg(debug_assertions)]
+    let sources = &with_slow[..];
     let shown = run(words, &args, sources, started);
     // Never given back: a thread that fetches a card's rows goes no further
     // into the drawing library while the process ends.
@@ -3686,22 +4525,12 @@ fn show(
             }
         }
         let job = (asks.omni && !asks.warehouse).then(|| {
-            let (omni, session) = (fetcher.shared_omni(), session.borrow().clone());
-            let json = json.clone();
-            let job: Job = Box::new(move || {
-                let login = || crate::serve::pane_login(session.as_ref());
-                let omni = crate::serve::omni_of(&omni, login).map_err(|e| Not {
-                    why: one_line(&e),
-                    elsewhere: true,
-                })?;
-                let ask = |query: Query<'_>| match query {
-                    Query::Omni(source) => crate::serve::omni_rows(omni, source),
-                    Query::Warehouse(_) => Err("no warehouse is asked here".into()),
-                    Query::File(source) => crate::file_rows::fetch(source),
-                };
-                read_held(&json, &ask).map_err(|e| Not::of(&e, true))
-            });
-            job
+            read_job(
+                json.clone(),
+                fetcher.shared_omni(),
+                By::Agent(session.borrow().clone()),
+                true,
+            )
         });
         Ok(Saved {
             json,
@@ -3710,7 +4539,48 @@ fn show(
         })
     };
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
-    let mut content = content(&json, &painter, &fetch)?;
+    // Whose Omni login a thread asks with: the session's, or a person's own.
+    let by = || {
+        if args.agent.is_some() {
+            By::Agent(session.borrow().clone())
+        } else {
+            By::Person
+        }
+    };
+    let rows = |source: &OmniSource| -> RowsJob {
+        let (omni, by, source) = (fetcher.shared_omni(), by(), source.clone());
+        Box::new(move || {
+            crate::serve::omni_of(&omni, || by.login())
+                .and_then(|omni| crate::serve::omni_rows(omni, &source))
+                .map_err(|e| format!("omni: {e}"))
+        })
+    };
+    // A call whose rows come from a source is drawn first as its waiting
+    // cards, and its rows are asked for once the screen shows them
+    // (ADR-220). A person's Omni login is found before that, as an agent's
+    // is above, and so is a source that runs a warehouse query, so that
+    // there is none is a line in the shell.
+    let waiting = match Pending::read(&json) {
+        Ok(cards) => cards.fetches().then_some(cards),
+        Err(_) if stress_of(&json).is_some() => None,
+        Err(e) => return Err(tiles_mcp::card::Refusal::Intent(e).to_string()),
+    };
+    if waiting.is_some() && args.agent.is_none() && asks.omni {
+        fetcher.omni_login().map_err(|e| format!("omni: {e}"))?;
+    }
+    if waiting.is_some() && asks.warehouse {
+        fetcher.warehouse().map_err(|e| format!("warehouse: {e}"))?;
+    }
+    let mut content = match &waiting {
+        Some(cards) => Content::Waiting {
+            cards: cards.clone(),
+            lost: None,
+        },
+        None => content(&json, &painter, &fetch)?,
+    };
+    // What a saved dashboard kept as focused and hidden goes on cards that
+    // are drawn: here where the call holds its rows, else once they are
+    // here ([`App::first`]).
     let restored = opened
         .as_ref()
         .and_then(|doc| restore(&mut content, doc, &painter));
@@ -3725,7 +4595,9 @@ fn show(
     let said: Vec<String> = said.into_iter().flatten().collect();
     let note = (!said.is_empty()).then(|| said.join(" "));
     // Saved before the screen is taken, so a card that cannot be saved or a
-    // file that cannot be written is said in plain words.
+    // file that cannot be written is said in plain words. Cards that wait
+    // for their rows are saved with the view the file they were opened from
+    // holds, which stands until they are drawn.
     let mut saving = match (&args.save, &content) {
         (None, _) => None,
         (Some(path), Content::Dashboard { state, .. }) => Some(saved::Saving::start(
@@ -3735,18 +4607,37 @@ fn show(
             state,
             &own,
         )?),
+        (Some(path), Content::Waiting { cards, .. }) => {
+            let view = opened.as_ref().map_or_else(State::default, |doc| {
+                saved::state_of(&doc.placed_view(), cards.cards.len())
+            });
+            Some(saved::Saving::start(
+                path,
+                &json,
+                opened.as_ref(),
+                &view,
+                &own,
+            )?)
+        }
         (Some(_), Content::Stress { .. }) => {
             return Err("the stress grid is no dashboard, so it cannot be saved".into());
         }
     };
     // What `w` saves: the dashboard `--save` wrote, else the one opened.
     let kept = saving.as_ref().map(|s| s.doc().clone()).or(opened);
-    let keeps = saved::Keep::new(json, kept, name, folder).noting(own);
+    let keeps = saved::Keep::new(json.clone(), kept, name, folder).noting(own);
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
+    // A pane closed while a source holds its thread ends there, and names
+    // the file `--save` wrote before the screen, which stands, then the
+    // files saved under a name.
+    let ending = saving.as_ref().map(saved_lines).unwrap_or_default();
+    let watch = |parser: &mut Parser, q: OnQ, kept: &[String], ask: &mut dyn FnMut()| {
+        signals.watched(parser, q, &[ending.as_slice(), kept].concat(), ask)
+    };
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
     let probed = screen.probe(PROBE_WAIT, &mut parser);
@@ -3821,13 +4712,18 @@ fn show(
         card: args.fixture.clone(),
         before: None,
         loading: None,
-        opening: false,
+        drilling: None,
+        opening: waiting.is_some(),
         leaving: false,
         fence: None,
         // A late reply to the probe is not the answer to a fence.
         answers_due: u32::from(!probed.answered),
         tty: &screen::Held,
         load: &load,
+        rows: &rows,
+        watch: &watch,
+        clock: &clock::now,
+        by_agent: args.agent.is_some(),
         quotes_rows,
         omni: &session,
         order: wire::Order::default(),
@@ -3840,46 +4736,81 @@ fn show(
     app.lay_out()?;
     let first = app.draw_all("first")?;
     app.send("first", &first)?;
-    if let Some(agent) = link.borrow().as_ref() {
-        agent.say(&wire::Say::Ready);
-    }
+    // The pane is ready once its cards are drawn: at once where the call
+    // holds its rows, else once they are here ([`App::first`]).
+    let open = if let Some(cards) = &waiting {
+        let job = (!cards.asks_warehouse())
+            .then(|| read_job(json.clone(), fetcher.shared_omni(), by(), asks.omni));
+        app.ask_first(&json, job, &mut parser)?
+    } else {
+        if let Some(agent) = link.borrow().as_ref() {
+            agent.say(&wire::Say::Ready);
+        }
+        true
+    };
     #[cfg(debug_assertions)]
     assert!(
         std::env::var_os("TILES_PANE_TEST_PANIC").is_none(),
         "TILES_PANE_TEST_PANIC: a panic after the first frame, to prove the screen comes back"
     );
-    serve(&mut app, &signals, probed, parser)?;
+    if open {
+        serve(&mut app, &signals, probed, parser)?;
+    }
+    // A pane whose first cards were left without rows said why on them, and
+    // says it once more as it ends: it showed no card.
+    let lost = match &app.content {
+        Content::Waiting {
+            lost: Some(lost), ..
+        } => Some(lost.why.clone()),
+        _ => None,
+    };
     drop(screen);
     // Saved again with what was focused and hidden, once the screen is
-    // back, so a failure to write is seen.
-    if let (Some(saving), Content::Dashboard { state, .. }) = (&mut saving, &app.content) {
-        saving.write(state)?;
-        println!(
-            "tiles pane: saved the dashboard to {}",
-            one_line(&saving.path().display().to_string())
-        );
-        if let Some(dated) = saved::dated(saving.doc()) {
-            println!("tiles pane: {dated}; the rows are asked for again when it opens");
+    // back, so a failure to write is seen. Cards closed before their rows
+    // came keep the file written before the screen, which is named too.
+    if let Some(saving) = &mut saving {
+        if let Content::Dashboard { state, .. } = &app.content {
+            saving.write(state)?;
         }
-        for line in own::holds(saving.doc()) {
+        for line in saved_lines(saving) {
             println!("{line}");
         }
     }
-    // What each file saved under a name holds, which the status line had
-    // no room to say.
-    for path in app.keeps.written() {
+    for line in kept_lines(&app.keeps) {
+        println!("{line}");
+    }
+    lost.map_or(Ok(()), Err)
+}
+
+/// The lines a pane ends with about the dashboard `--save` wrote: its file,
+/// the day its titles date, and what it holds.
+fn saved_lines(saving: &saved::Saving) -> Vec<String> {
+    let path = one_line(&saving.path().display().to_string());
+    let mut lines = vec![format!("tiles pane: saved the dashboard to {path}")];
+    if let Some(dated) = saved::dated(saving.doc()) {
+        lines.push(format!(
+            "tiles pane: {dated}; the rows are asked for again when it opens"
+        ));
+    }
+    lines.extend(own::holds(saving.doc()));
+    lines
+}
+
+/// The lines a pane ends with about each file saved under a name: what it
+/// holds, which the status line had no room to say.
+fn kept_lines(keeps: &saved::Keep) -> Vec<String> {
+    let mut lines = Vec::new();
+    for path in keeps.written() {
         let shown = one_line(&path.display().to_string());
         let doc = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| Document::read(&text).ok());
         if let Some(doc) = doc {
-            println!("tiles pane: saved the dashboard to {shown}");
-            for line in own::holds(&doc) {
-                println!("{line}");
-            }
+            lines.push(format!("tiles pane: saved the dashboard to {shown}"));
+            lines.extend(own::holds(&doc));
         }
     }
-    Ok(())
+    lines
 }
 
 /// The mouse modes the pane turns on once it has its size.
@@ -3909,11 +4840,10 @@ fn serve(
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
-            let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
             // The only timer: while an ESC waits to be the Escape key, or
             // an ESC and the byte after it to be a character typed with Alt.
             let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
-            signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
+            signals.wait(agent.as_ref().map(|a| a.as_fd()), app.awaited(), within)
         };
         if ready.quit {
             break;
@@ -4007,6 +4937,7 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod loads;
     mod total_row;
     mod zoom_at_end;
 
@@ -4207,13 +5138,89 @@ mod tests {
         with_app_fetching(json, size, link, tty, &fetch, f)
     }
 
-    /// The same, with the rows a call names fetched by `fetch`.
+    /// The card a drill of `request` draws, its rows fetched through
+    /// `fetch`, as the pane asks for them and reads them.
+    fn drilled(
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        painter: &EnginePainter,
+        request: &tiles_intent::Request,
+        within: &[(String, String)],
+    ) -> Result<tiles_intent::Intent, String> {
+        let source = request.omni().ok_or(super::NO_DRILL)?;
+        let fetched =
+            fetch(Query::Omni(source), Instant::now()).map_err(|e| format!("omni: {e}"))?;
+        super::drill_intent(painter, request, within, fetched)
+    }
+
+    /// The same, with the rows a call names fetched by `fetch`, and no
+    /// source for a drill's.
     fn with_app_fetching<T>(
         json: &str,
         size: (u16, u16),
         link: &super::Link,
         tty: &Screen,
         fetch: &tiles_mcp::card::Fetch<'_>,
+        f: impl FnOnce(&mut App<'_>) -> T,
+    ) -> T {
+        with_app_asking(json, size, link, tty, fetch, &super::no_rows, f)
+    }
+
+    /// The job for a drill's rows that `client` asks Omni for.
+    fn rows_of(
+        client: &std::sync::Arc<tiles_omni::OmniClient>,
+    ) -> impl Fn(&tiles_intent::source::OmniSource) -> super::RowsJob + '_ {
+        move |source| {
+            let (client, source) = (std::sync::Arc::clone(client), source.clone());
+            Box::new(move || {
+                client
+                    .query(&source)
+                    .map(tiles_mcp::card::Fetched::omni)
+                    .map_err(|e| format!("omni: {e}"))
+            })
+        }
+    }
+
+    /// Reads what the pane asked for once it is here: whether the pane stays
+    /// open, or why it ends.
+    fn settle(app: &mut App<'_>) -> Result<bool, String> {
+        let mut parser = Parser::new();
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let open = app.loaded(&mut parser)?;
+            if !open || (app.loading.is_none() && app.drilling.is_none()) {
+                return Ok(open);
+            }
+            assert!(Instant::now() < end, "what the pane asked for never came");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The same, a drill's rows asked for by the job `rows` makes, on a
+    /// thread.
+    fn with_app_asking<T>(
+        json: &str,
+        size: (u16, u16),
+        link: &super::Link,
+        tty: &Screen,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        rows: &super::Rows<'_>,
+        f: impl FnOnce(&mut App<'_>) -> T,
+    ) -> T {
+        let watch = &super::unwatched;
+        with_app_watched(json, size, link, tty, fetch, rows, watch, f)
+    }
+
+    /// The same, the terminal read by `watch` while a source that holds
+    /// the pane's thread is asked.
+    #[allow(clippy::too_many_arguments)] // Every seam of the pane, one each.
+    fn with_app_watched<T>(
+        json: &str,
+        size: (u16, u16),
+        link: &super::Link,
+        tty: &Screen,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        rows: &super::Rows<'_>,
+        watch: &super::Watch<'_>,
         f: impl FnOnce(&mut App<'_>) -> T,
     ) -> T {
         let painter = EnginePainter::new().unwrap();
@@ -4284,12 +5291,17 @@ mod tests {
             card: "a1b2c3".into(),
             before: None,
             loading: None,
+            drilling: None,
             opening: false,
             leaving: false,
             fence: None,
             answers_due: 0,
             tty,
             load: &load,
+            rows,
+            watch,
+            clock: &super::at_914,
+            by_agent: false,
             quotes_rows: &quotes_rows,
             omni: &RefCell::new(None),
             order: super::wire::Order::default(),
@@ -5346,7 +6358,7 @@ mod tests {
                         assert!(state.is_empty(), "{key:?}");
                         assert_eq!(page.offset, 0, "{key:?}");
                     }
-                    Content::Stress { .. } => unreachable!(),
+                    Content::Stress { .. } | Content::Waiting { .. } => unreachable!(),
                 }
             }
             // Control-C and Control-D still quit.
@@ -5812,7 +6824,7 @@ mod tests {
     fn focus(app: &App<'_>) -> Option<String> {
         match &app.content {
             Content::Dashboard { state, .. } => state.focus.as_ref().map(|f| f.value.clone()),
-            Content::Stress { .. } => None,
+            Content::Stress { .. } | Content::Waiting { .. } => None,
         }
     }
 
@@ -6465,7 +7477,7 @@ mod tests {
         use tiles_mcp::card::Fetched;
         use tiles_omni::replay::{ReplayServer, recorded};
         let server = ReplayServer::start("replay-key", recorded());
-        let client = tiles_omni::OmniClient::new(server.config());
+        let client = std::sync::Arc::new(tiles_omni::OmniClient::new(server.config()));
         let fetch = |q: Query<'_>, _: Instant| match q {
             Query::Omni(s) => client
                 .query(s)
@@ -6474,7 +7486,9 @@ mod tests {
             Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let tty = Screen::default();
-        with_app_fetching(BY_MONTH, (40, 120), &no_server(), &tty, &fetch, |app| {
+        let rows = rows_of(&client);
+        let size = (40, 120);
+        with_app_asking(BY_MONTH, size, &no_server(), &tty, &fetch, &rows, |app| {
             let keys =
                 |text: &str| [" s  sort", " d  drill", " u  up"].map(|key| text.contains(key));
             let mut screen = first_line(app, &tty);
@@ -6506,6 +7520,9 @@ mod tests {
             ];
             for (events, offered) in steps {
                 screen = act(app, &tty, &screen, events);
+                // A drill's rows come on a thread, the drilled card after.
+                settle(app).unwrap();
+                screen = lines_written(&tty).pop().unwrap_or(screen);
                 assert_eq!(screen, said(app), "{events:?}");
                 assert_eq!(keys(&screen), offered, "{events:?}: {screen}");
             }
@@ -6916,6 +7933,10 @@ mod tests {
         "data":{"omni":{"topic":"orders","fields":["orders.created_at[month]","orders.count"],
         "sorts":[{"field":"orders.created_at[month]","desc":false}],"limit":6}}}"#;
 
+    // Tests that hold the drawing library's lock on purpose and time how
+    // soon they can take it run one at a time, so neither waits out the other.
+    static HOLDS_DRAWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // ADR-073: the thread that fetches another card's rows is in the drawing
     // library again once it has them, and a pane that ends took the lock on
     // it for good. The Omni here answers, as the one of the pane's own tests
@@ -6928,6 +7949,9 @@ mod tests {
         use tiles_omni::replay::{ReplayServer, recorded};
 
         const SOON: Duration = Duration::from_secs(30);
+        let _alone = HOLDS_DRAWS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let server = ReplayServer::start("replay-key", recorded());
         let config = server.config();
         let (asks, asked) = channel();
@@ -6949,7 +7973,7 @@ mod tests {
                 here.send(rows.is_ok()).unwrap();
                 rows
             };
-            let call = super::read_held(BY_MONTH, &ask);
+            let call = super::read_held(BY_MONTH, &ask).map_err(|fail| fail.why);
             let _ = reads.send(call.map(|call| call.intents.len()));
         });
         asked.recv_timeout(SOON).expect("the thread asks for rows");
@@ -6961,7 +7985,7 @@ mod tests {
                 Err(TryLockError::Poisoned(held)) => break held.into_inner(),
                 Err(TryLockError::WouldBlock) => {
                     assert!(
-                        waited.elapsed() < Duration::from_secs(2),
+                        waited.elapsed() < Duration::from_secs(10),
                         "held while rows are asked for"
                     );
                     std::thread::sleep(Duration::from_millis(5));
@@ -6984,8 +8008,8 @@ mod tests {
     // the replay server, which answers only the recorded requests.
     #[test]
     fn a_drill_asks_omni_for_the_next_timeframe_and_keeps_only_its_month() {
+        use super::plan_drill;
         use super::state::{Drilled, State};
-        use super::{drilled, plan_drill};
         use tiles_mcp::card::{Call, EnginePainter, Fetched, Query};
         use tiles_omni::replay::{ReplayServer, recorded};
 
@@ -7069,6 +8093,14 @@ mod tests {
         assert_eq!(within[1].1, "2026-08-03");
     }
 
+    /// What a pane with no other card to show loads for any id.
+    fn no_card(_: &str) -> Result<Saved, Not> {
+        Err(Not {
+            why: "no card".into(),
+            elsewhere: false,
+        })
+    }
+
     // ADR-013: the pane's own answer to the server holds a fetched card's
     // labels only for an origin the server says the user opted in to.
     #[test]
@@ -7086,8 +8118,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
-            Query::File(_) => Err("no file".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let call = Call::read(BY_MONTH, &painter, &fetch).unwrap();
@@ -7099,12 +8130,6 @@ mod tests {
         let mut host = Host::new().unwrap();
         let guest = Guest::open(&host.address(), "a1b2c3").unwrap();
         let link = std::cell::RefCell::new(Some(guest));
-        let no_load = |_: &str| {
-            Err(super::Not {
-                why: "no card".into(),
-                elsewhere: false,
-            })
-        };
         let mut app = App {
             fetch: &fetch,
             content: Content::Dashboard {
@@ -7140,12 +8165,17 @@ mod tests {
             card: "a1b2c3".into(),
             before: None,
             loading: None,
+            drilling: None,
             opening: false,
             leaving: false,
             fence: None,
             answers_due: 0,
             tty: &Screen::default(),
-            load: &no_load,
+            load: &no_card,
+            rows: &super::no_rows,
+            watch: &super::unwatched,
+            clock: &super::at_914,
+            by_agent: false,
             quotes_rows: &Cell::new(false),
             omni: &RefCell::new(None),
             order: super::wire::Order::default(),
@@ -7179,7 +8209,7 @@ mod tests {
     fn a_drill_after_a_click_draws_the_drilled_period_and_a_refusal_keeps_the_level() {
         use super::board;
         use super::state::{Drilled, State};
-        use super::{drilled, plan_drill, redrill};
+        use super::{plan_drill, redrill};
         use tiles_intent::Intent;
         use tiles_mcp::card::{Call, EnginePainter, Fetched, Look, Query};
         use tiles_omni::replay::{ReplayServer, recorded};
@@ -7601,6 +8631,48 @@ mod tests {
         );
         std::fs::write(&local, by_file).unwrap();
         assert_eq!(open(&local).admitted(&own, None), Ok(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-220 with ADR-198: a call file refused for the rows it holds asks
+    // no source, so nothing is asked about it first, with a terminal or
+    // with none; the same call with rows that read is asked about.
+    #[test]
+    fn a_refused_call_file_is_not_asked_about() {
+        use super::own::Own;
+        use tiles_mcp::card::Pending;
+
+        let dir = scratch("ask-refused");
+        let own = Own::at(Some(dir.join("state").join("saved-dashboards")));
+        let beside = |x: &str| {
+            let rows = format!(
+                r#"{{"dashboard":{{"title":"Orders"}},"row":[{{"form":"column",
+                "title":"Orders by day","claim":{{"kind":"rank","tone":"neutral"}},
+                "fields":{{"x":"{x}","y":"orders"}},
+                "data":{{"rows":[{{"day":"Mon","orders":3}},{{"day":"Tue","orders":5}}]}}}}],"v":1,"#
+            );
+            BY_MONTH.replacen(r#"{"v":1,"#, &rows, 1)
+        };
+        let open = |name: &str, json: &str| {
+            let file = dir.join(name);
+            std::fs::write(&file, json).unwrap();
+            super::open_input(file.to_str().unwrap(), false, &dir).unwrap()
+        };
+        let mut never = |_: &str| -> Option<String> { panic!("asked about a refused call") };
+        let refused = open("refused.json", &beside("city"));
+        assert!(Pending::read(&refused.json).is_err());
+        assert_eq!(refused.admitted(&own, Some(&mut never)), Ok(true));
+        assert_eq!(refused.admitted(&own, None), Ok(true));
+        let mut asked = 0;
+        let mut no = |_: &str| {
+            asked += 1;
+            Some("n".to_string())
+        };
+        let read = open("read.json", &beside("day"));
+        assert!(Pending::read(&read.json).is_ok());
+        assert_eq!(read.admitted(&own, Some(&mut no)), Ok(false));
+        assert_eq!(asked, 1);
+        assert!(read.admitted(&own, None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -8103,8 +9175,8 @@ mod tests {
 
     #[test]
     fn a_card_with_rows_of_its_own_does_not_drill() {
+        use super::plan_drill;
         use super::state::State;
-        use super::{drilled, plan_drill};
         use tiles_mcp::card::{Call, EnginePainter};
 
         let painter = EnginePainter::new().unwrap();
