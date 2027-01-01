@@ -61,8 +61,8 @@ pub struct Composed {
     sink: Sink,
     /// What is known of the cell's size.
     cell: CellSize,
-    /// Whether a card stands where its block will from its tool's return
-    /// (ADR-238).
+    /// Whether a card stands whole where its block will, its rows laid ahead
+    /// of the typed ones (ADR-238), from the block's first row (ADR-246).
     ahead: bool,
     /// The harness stops at a second Escape only, as `OpenCode`.
     twice: bool,
@@ -219,7 +219,7 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whether cards stand where their blocks will from their tools' return
+/// Whether cards stand whole where their blocks will, their rows laid ahead
 /// (ADR-238), as `TILES_COMPOSE_EARLY` says: 0 holds every block to its
 /// last row instead, to enter whole there, as before; anything else, unset
 /// too, is the default. A block whose place can not be made ahead is held
