@@ -233,14 +233,15 @@ struct Ask {
 }
 
 /// What the desktop portal prints for `org.freedesktop.appearance`
-/// `reduced-motion`: `(<uint32 N>,)`; 1 is reduced
-/// motion, any other number no preference, anything else unreadable.
+/// `reduced-motion`: `(<uint32 N>,)`; 1 is reduced motion. Any other number
+/// is no preference and, like anything else, leaves the answer to the next
+/// read.
 fn portal_reduces(said: Option<&str>) -> Option<bool> {
     let s = said?.trim();
     let inner = s.strip_prefix('(')?.strip_suffix(",)")?.trim();
     let number = inner.strip_prefix("<uint32 ")?.strip_suffix('>')?;
     let n: u32 = number.trim().parse().ok()?;
-    Some(n == 1)
+    (n == 1).then_some(true)
 }
 
 /// What `gsettings get org.gnome.desktop.interface enable-animations` prints:
@@ -429,15 +430,15 @@ mod tests {
     }
 
     /// The desktop portal's `org.freedesktop.appearance reduced-motion`, as
-    /// `gdbus call` prints it: 1 is reduced motion, any other number no
-    /// preference; anything else is unreadable.
+    /// `gdbus call` prints it: 1 is reduced motion; any other number is no
+    /// preference, which decides nothing, and anything else is unreadable.
     #[test]
     fn the_portal_says_reduced_motion_with_a_1() {
         assert_eq!(portal_reduces(Some("(<uint32 1>,)\n")), Some(true));
-        assert_eq!(portal_reduces(Some("(<uint32 0>,)\n")), Some(false));
+        assert_eq!(portal_reduces(Some("(<uint32 0>,)\n")), None);
         assert_eq!(
             portal_reduces(Some("(<uint32 2>,)\n")),
-            Some(false),
+            None,
             "an unknown value is no preference"
         );
         assert_eq!(portal_reduces(Some("")), None);
@@ -457,8 +458,8 @@ mod tests {
         assert_eq!(animations_reduce(None), None);
     }
 
-    /// The portal is asked first and its answer stands; only where it
-    /// cannot answer is GNOME's own setting read.
+    /// The portal is asked first and its reduced motion stands; where it
+    /// says no preference or cannot answer, GNOME's own setting is read.
     #[test]
     fn the_desktop_is_read_from_the_portal_then_gnome() {
         let read = |name: &str, gdbus: &str, gsettings: &str| {
@@ -478,9 +479,17 @@ mod tests {
             (Some(true), false)
         );
         assert_eq!(
-            read("portal-0", "echo '(<uint32 0>,)'", "echo false"),
-            (Some(false), false),
-            "the portal's no preference stands"
+            read("portal-0-gnome-off", "echo '(<uint32 0>,)'", "echo false"),
+            (Some(true), true),
+            "the portal's no preference leaves GNOME's animations off to reduce"
+        );
+        assert_eq!(
+            read("portal-0-gnome-on", "echo '(<uint32 0>,)'", "echo true"),
+            (Some(false), true)
+        );
+        assert_eq!(
+            read("portal-0-no-gnome", "echo '(<uint32 0>,)'", "exit 1"),
+            (None, true)
         );
         assert_eq!(
             read(

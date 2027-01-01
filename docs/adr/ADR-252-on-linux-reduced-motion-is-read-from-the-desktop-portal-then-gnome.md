@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-182](ADR-182-reduce-motion-is-read-on-a-thread-and-waited-for-at-most-a-second.md)
 - Date: 2027-01-01
-- Decision: Where `TILES_MOTION` is unset, `tiles run` on Linux asks the desktop portal for `org.freedesktop.appearance` `reduced-motion` with `gdbus`, and only where the portal cannot answer reads GNOME's `org.gnome.desktop.interface` `enable-animations` with `gsettings`; a portal 1 or an animations `false` plays the reduced entrance, and both reads share ADR-182's thread and one-second deadline
+- Decision: Where `TILES_MOTION` is unset, `tiles run` on Linux asks the desktop portal for `org.freedesktop.appearance` `reduced-motion` with `gdbus`, and where the portal says no preference or cannot answer reads GNOME's `org.gnome.desktop.interface` `enable-animations` with `gsettings`; a portal 1 or an animations `false` plays the reduced entrance, and both reads share ADR-182's thread and one-second deadline
 
 ## Context
 
@@ -16,14 +16,14 @@ Linux desktops say it in two places:
 ## Decision
 
 - **Where.** On Linux only. macOS reads `defaults` as before. Other systems read nothing.
-- **In order.** `gdbus call --session` to `org.freedesktop.portal.Desktop`, method `org.freedesktop.portal.Settings.ReadOne`, asking `org.freedesktop.appearance` `reduced-motion`. It prints `(<uint32 N>,)`: N 1 reduces motion, any other number does not. Where `gdbus` fails, is missing, or prints anything else, `gsettings get org.gnome.desktop.interface enable-animations` is read: `false` reduces motion, `true` does not, anything else is unreadable. A portal answer stands: its no-preference is not overruled by the GNOME key.
+- **In order.** `gdbus call --session` to `org.freedesktop.portal.Desktop`, method `org.freedesktop.portal.Settings.ReadOne`, asking `org.freedesktop.appearance` `reduced-motion`. It prints `(<uint32 N>,)`: N 1 reduces motion, and GNOME's switch is not read. Any other number is no preference, not motion on, so GNOME's switch is read next, as it is where `gdbus` fails, is missing, or prints anything else: `gsettings get org.gnome.desktop.interface enable-animations` prints `false` to reduce motion, `true` not to, and anything else is unreadable.
 - **How long.** Both run on ADR-182's thread, one after the other, within its one-second deadline from the read's start. A program still running at the deadline is killed by its process id, and none is started after it. Past the deadline the setting is unreadable, and unreadable means on.
 - **Nothing new is installed or fetched.** `gdbus` and `gsettings` ship together with GLib on Linux desktops and are found on `PATH`. No library is linked, and the reads stay on the machine's own session bus and settings.
 - `tiles doctor` names the source `the desktop's reduced motion`; on macOS it stays `macOS Reduce Motion`.
 
 ## Consequences
 
-- On GNOME, KDE Plasma and other desktops whose portal has the key, the desktop's reduced-motion switch plays the reduced entrance (a 150 ms fade, nothing moving). On older GNOME, turning animations off does. `TILES_MOTION` still wins over both.
+- On GNOME, KDE Plasma and other desktops whose portal has the key, the desktop's reduced-motion switch plays the reduced entrance (a 150 ms fade, nothing moving). On GNOME, turning animations off does too, whether the portal says no preference or has no key. `TILES_MOTION` still wins over both.
 - Over SSH, in a container or anywhere with no session bus, `gdbus` fails at once. `gsettings` then reads that user's GNOME key where one is set; where none is, it reads its default, `true`, and the entrance is on, as before.
 - A desktop with neither (no portal key, no GNOME settings) cannot be read; `TILES_MOTION=reduce` remains the way to ask.
 - Tests: `motion::tests` in `tiles-cli` runs stand-in `gdbus` and `gsettings` for each answer, the order and the shared deadline, and checks that a Linux launch starts the read.
