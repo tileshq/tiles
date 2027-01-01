@@ -5910,6 +5910,100 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
     }
 }
 
+/// The column card with a target (`column-target.json`), laid out at 300
+/// and 360 px wide, at its own height and at every shorter height it is
+/// asked for: no value meets another value, a tick label or another column,
+/// and two values on one line keep at least 2 px apart; the target's rule
+/// crosses no value; and the target's text meets no other text and is
+/// `Target 95%` whole, its label cut with the value whole, or the value
+/// alone, as ADR-165 orders it, whole where the card is wide (M7, M26).
+#[test]
+fn m7_a_narrow_column_card_with_a_target_keeps_its_values_apart_at_every_height() {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&fixture("column-target").to_string()).unwrap();
+    e.mend(&mut intent);
+    let n = intent.table.rows.len();
+    let check = |s: &Scene, what: &str| {
+        assert_values_clear(&e, s, n, what);
+        let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(&e, t)).collect();
+        for (i, a) in values.iter().enumerate() {
+            for b in &values[i + 1..] {
+                let apart = (b.left - a.right).max(a.left - b.right);
+                let one_line = a.top < b.bottom && b.top < a.bottom;
+                assert!(
+                    !one_line || apart >= 2.0,
+                    "{what}: values {a:?} and {b:?} are {apart} px apart"
+                );
+            }
+        }
+        for rule in s.part(Part::Guide) {
+            let Shape::Dashed { points, .. } = &rule.shape else {
+                continue;
+            };
+            let (x0, y) = points[0];
+            let x1 = points[points.len() - 1].0;
+            for v in &values {
+                assert!(
+                    !(v.top <= y && y <= v.bottom && x0 < v.right && v.left < x1),
+                    "{what}: the target's rule from {x0} to {x1} at {y} crosses the value {v:?}"
+                );
+            }
+        }
+        let texts: Vec<&Item> = s.items.iter().filter(|i| i.text().is_some()).collect();
+        let target: Vec<&Item> = s.part(Part::Legend).collect();
+        assert_eq!(target.len(), 1, "{what}: one target text");
+        let name = target[0].text().unwrap();
+        let cut = name
+            .strip_suffix("… 95%")
+            .is_some_and(|l| !l.is_empty() && "Target".starts_with(l));
+        assert!(
+            name == "Target 95%" || name == "95%" || cut,
+            "{what}: the target reads {name:?}"
+        );
+        let tb = text_box(&e, target[0]);
+        for t in texts.iter().filter(|t| !std::ptr::eq(**t, target[0])) {
+            assert!(
+                !overlaps(&tb, &text_box(&e, t)),
+                "{what}: the target's {name:?} meets {:?}",
+                t.text()
+            );
+        }
+        name.to_string()
+    };
+    for width in [300.0, 360.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let own = e.scene(&intent, &opts).unwrap();
+        check(&own, &format!("column-target at {width} px, own height"));
+        let mut h = 200.0;
+        while h < own.height {
+            let s = e
+                .scene_aligned(
+                    &intent,
+                    &opts,
+                    Align {
+                        height: Some(h),
+                        ..Align::default()
+                    },
+                )
+                .unwrap();
+            check(&s, &format!("column-target at {width} px, {h} px asked"));
+            h += 1.0;
+        }
+    }
+    // Where the card is wide, the target's name is whole and every value is
+    // written.
+    let opts = Options {
+        width: 440.0,
+        ..Options::default()
+    };
+    let s = e.scene(&intent, &opts).unwrap();
+    assert_eq!(check(&s, "column-target at 440 px"), "Target 95%");
+    assert_eq!(s.part(Part::Value).count(), n, "column-target at 440 px");
+}
+
 /// Six months of dollar `values`, the months `named` named by `title`, with
 /// the wide target where `target` holds.
 fn named_months(values: [i64; 6], named: &[&str], title: &str, target: bool) -> serde_json::Value {
