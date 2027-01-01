@@ -928,7 +928,8 @@ fn tip_text(
         2.0,
         swatch,
     ));
-    let text_w = tip_box.width() - 2.0 * TIP_PAD.0;
+    // The width the tooltip was sized with: the placed box's can round short.
+    let text_w = laid.w - 2.0 * TIP_PAD.0;
     items.push(text(
         fit(
             fonts,
