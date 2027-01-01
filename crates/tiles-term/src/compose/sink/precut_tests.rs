@@ -654,11 +654,11 @@ fn on_rex_a_reset_places_each_picture_again_first() {
     }
 }
 
-/// On a terminal that cuts to a source rectangle but is not Rex, `WezTerm`
-/// or VS Code, whether placing a picture again moves its placement is
-/// unchecked: after a resize's clear each card's picture is sent again
-/// under a new id, as before ADR-248, with no placement id and no old
-/// picture placed again.
+/// On a terminal that cuts to a source rectangle but is not Rex, as
+/// `WezTerm` and VS Code, whether placing a picture again moves its
+/// placement is unchecked: after a resize's clear each card's picture is
+/// sent again under a new id, as before ADR-248, with no placement id and
+/// no old picture placed again.
 #[test]
 fn on_a_terminal_that_cuts_to_a_source_rect_but_is_not_rex_a_reset_sends_each_picture_again() {
     let mut art = PngCards::default();
