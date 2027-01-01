@@ -144,21 +144,44 @@ impl<'a> Prepared<'a> {
     fn chrome(&self, canvas: &skia_safe::Canvas, tile: Rect) {
         let t = &self.tokens.card;
         let pal = self.tokens.palette(self.scene.theme);
+        let pane = self.scene.pane;
+        let radius = if pane {
+            crate::pane::PANE_CARD_RADIUS
+        } else {
+            t.radius
+        };
+        let pane_shadow = Shadow {
+            dy: crate::pane::PANE_SHADOW_DY,
+            blur: crate::pane::PANE_SHADOW_BLUR,
+            alpha: crate::pane::PANE_SHADOW_ALPHA,
+        };
+        let shadows: &[Shadow] = if !pane {
+            &pal.shadows
+        } else if pal.card.is_light() {
+            std::slice::from_ref(&pane_shadow)
+        } else {
+            &[]
+        };
+        let edge = if pane && pal.card.is_light() {
+            pal.line.mix(pal.ink, crate::pane::PANE_CARD_EDGE_MIX)
+        } else {
+            pal.line
+        };
         let snap = Snap::of(canvas);
         let card = snap.map_or(self.scene.card, |s| s.rect(self.scene.card));
         let border = snap.map_or(t.border, |s| s.width(t.border, false));
-        let outer = RRect::new_rect_xy(card, t.radius, t.radius);
+        let outer = RRect::new_rect_xy(card, radius, radius);
         let px = snap.map_or((1.0, 1.0), |s| (1.0 / s.sx, 1.0 / s.sy));
-        let fade = Fade::of(card, tile, &pal.shadows, px);
+        let fade = Fade::of(card, tile, shadows, px);
         let layer = fade
             .any()
             .then(|| canvas.save_layer(&SaveLayerRec::default().bounds(&tile)));
-        for s in &pal.shadows {
+        for s in shadows {
             let mut p = paint(Rgba::black(s.alpha));
             // A CSS blur radius is twice the Gaussian sigma.
             p.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, s.blur / 2.0, true));
             canvas.draw_rrect(
-                RRect::new_rect_xy(card.with_offset((0.0, s.dy)), t.radius, t.radius),
+                RRect::new_rect_xy(card.with_offset((0.0, s.dy)), radius, radius),
                 &p,
             );
         }
@@ -166,9 +189,9 @@ impl<'a> Prepared<'a> {
             fade.draw(canvas, card, tile, px);
             canvas.restore_to_count(n);
         }
-        canvas.draw_rrect(outer, &paint(pal.line));
+        canvas.draw_rrect(outer, &paint(edge));
         let inner = card.with_inset((border, border));
-        let r = t.radius - border;
+        let r = radius - border;
         canvas.draw_rrect(RRect::new_rect_xy(inner, r, r), &paint(pal.card));
     }
 

@@ -250,6 +250,11 @@ pub struct Align {
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
+    /// A card on the interactive pane's page (ADR-204): it takes the pane's
+    /// own grid, padding, corner radius, title type and drawn frame rather
+    /// than the design tokens' card measures. A card in a chat leaves it
+    /// false and keeps the tokens' own.
+    pub pane: bool,
 }
 
 impl Default for Options {

@@ -6033,7 +6033,11 @@ fn a_dashboard_saved_with_w_opens_again_by_its_name() {
         Some(&dir),
     );
     let first_frame = pane.first_frame();
-    assert!(has(&pane.seen, b" w \x1b"), "the status line offers w");
+    let line = status_line(&pane.seen);
+    assert!(
+        line.contains("\u{258f}w\u{2595} save"),
+        "the status line offers w: {line:?}"
+    );
     pane.send(b"w");
     let asked = pane.wait_from(first_frame, b"save as ");
     // `q` in a name is a letter, and the pane goes on.

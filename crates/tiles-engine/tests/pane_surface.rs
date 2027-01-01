@@ -8,6 +8,8 @@
 //! margin, a round corner, two shadows and semibold titles), so they hold
 //! whatever the build's own tokens are, and on the build's own tokens.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// The measures are whole CSS pixels, so they are compared exactly.
+#![allow(clippy::float_cmp_const)]
 
 use std::path::PathBuf;
 
@@ -29,6 +31,8 @@ const BOTTOM: f32 = 8.0;
 const PADDING: f32 = 12.0;
 /// A pane card's corner radius in CSS pixels.
 const RADIUS: f32 = 10.0;
+/// How many house-like engines the tests have made, so each has its own folder.
+static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn light() -> Theme {
     Theme::from_name("light").expect("the build carries a light theme")
@@ -60,7 +64,9 @@ fn house_like() -> Engine {
             { "dy": 1, "blur": 2, "alpha": small }
         ]);
     }
-    let dir = std::env::temp_dir().join(format!("tiles-pane-surface-{}", std::process::id()));
+    // Tests run on threads of one process: each engine gets its own folder.
+    let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tiles-pane-surface-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("tokens.json"), tokens.to_string()).unwrap();
     let e = Engine::with_assets(Some(&dir)).expect("the made-up tokens should load");

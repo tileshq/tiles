@@ -300,13 +300,7 @@ fn a_failed_fetch_says_why_on_its_card() {
             panic!("the waiting cards stay");
         };
         let why = format!("omni: {WHY}");
-        assert_eq!(
-            lost.as_ref(),
-            Some(&Lost {
-                why: why.clone(),
-                card: Some(1)
-            })
-        );
+        assert_eq!(lost.as_ref(), Some(&Lost { why, card: Some(1) }));
         assert!(!app.opening && app.loading.is_none());
         let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
         assert!(said[1].contains("Orders by day"), "{said:?}");

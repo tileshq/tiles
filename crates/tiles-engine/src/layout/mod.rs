@@ -363,6 +363,10 @@ pub(crate) fn scene(
     align: crate::Align,
     all: Option<&Intent>,
 ) -> Result<Scene, IntentError> {
+    // A pane card stands on the pane's own measures (ADR-204), whatever
+    // the design tokens say; a chat card keeps the tokens'.
+    let tokens = crate::pane::card_tokens(tokens, align.pane);
+    let tokens = tokens.as_ref();
     // A plot shortened for a pane's page (ADR-204): the same layout on a
     // shorter plot, so its ticks and marks are set for that height.
     if align.shorter > 0.0 {
@@ -592,6 +596,7 @@ pub(crate) fn scene(
         height,
         card: Rect::from_ltrb(card_left, card_top, card_left + card_width, card_bottom),
         boxed: true,
+        pane: align.pane,
         plot: ctx.plot,
         y_axis: ctx.y_axis,
         fit,
@@ -885,6 +890,18 @@ fn heading_style() -> Style {
     }
 }
 
+/// The style of the interactive pane's heading and kept title (ADR-117,
+/// ADR-204), its own type above the pane's cards.
+fn pane_heading_style() -> Style {
+    Style {
+        tracking_em: crate::pane::PANE_HEADING_TRACKING_EM,
+        ..Style::new(
+            crate::pane::PANE_HEADING_SIZE,
+            crate::pane::PANE_HEADING_WEIGHT,
+        )
+    }
+}
+
 /// The share of its sizes a dashboard heading keeps, in hundredths: its
 /// text's (letters, lines and gaps) and its bar's (the margins and padding
 /// above and below its text). A short heading keeps less ([`short_heading`]).
@@ -1015,6 +1032,7 @@ fn heading(
         height,
         card: Rect::from_ltrb(t.card.margin_x, top, opts.width - t.card.margin_x, bottom),
         boxed: true,
+        pane: false,
         plot: Rect::from_xywh(left, bottom, width, 0.0),
         y_axis: false,
         fit: None,
@@ -1071,18 +1089,19 @@ pub(crate) struct HeadingRoom {
 /// the pane's cells, so the title stands clear of the window's edge
 /// (ADR-204), or the card's top margin where that is more or no cell is
 /// given.
-pub(crate) fn heading_air(tokens: &Tokens, opts: &Options) -> f32 {
+pub(crate) fn heading_air(opts: &Options) -> f32 {
+    let margin = crate::pane::PANE_CARD_MARGIN_TOP;
     opts.cell_height
         .filter(|c| *c > 0.0)
-        .map_or(tokens.card.margin_top, |c| c.max(tokens.card.margin_top))
+        .map_or(margin, |c| c.max(margin))
 }
 
 /// The interactive pane's heading, text with no box on the page colour the
 /// pane fills its window with (ADR-070, ADR-204): a row of air
-/// ([`heading_air`]), the title in the theme's ink wrapped at
-/// `room.title_width` CSS pixels, and the note directly under it at the
-/// full width. Its height is the same whether the note is drawn or not,
-/// and never less than `room.foot` under the title.
+/// ([`heading_air`]), the title in the pane's own type in the theme's ink
+/// wrapped at `room.title_width` CSS pixels, and the note in its own type
+/// directly under it at the full width. Its height is the same whether the
+/// note is drawn or not, and never less than `room.foot` under the title.
 pub(crate) fn heading_in(
     tokens: &Tokens,
     fonts: &Fonts,
@@ -1093,13 +1112,13 @@ pub(crate) fn heading_in(
 ) -> Scene {
     let t = tokens;
     let pal = t.palette(opts.theme);
-    let left = t.card.margin_x + t.card.border;
+    let left = crate::pane::PANE_CARD_MARGIN_X;
     let width = opts.width - 2.0 * left;
-    let size = HEADING_SIZE;
-    let line = HEADING_LINE;
-    let title_style = heading_style().running_as(title);
+    let size = crate::pane::PANE_HEADING_SIZE;
+    let line = crate::pane::PANE_HEADING_LINE;
+    let title_style = pane_heading_style().running_as(title);
     let mut items = Vec::new();
-    let top = heading_air(tokens, opts);
+    let top = heading_air(opts);
     let mut y = top;
     for text in fonts.wrap_balanced(title, title_style, room.title_width) {
         let baseline = y + fonts.baseline_in_line(size, line);
@@ -1116,13 +1135,15 @@ pub(crate) fn heading_in(
         y += line;
     }
     let under_title = y;
-    let note_style = Style::new(t.text.subtitle_size, 400).running_as(note.unwrap_or(""));
+    let note_style = Style::new(crate::pane::PANE_NOTE_SIZE, crate::pane::PANE_NOTE_WEIGHT)
+        .running_as(note.unwrap_or(""));
     let note_lines = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     if !note_lines.is_empty() {
         y += t.text.subtitle_gap;
     }
     for text in note_lines {
-        let baseline = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
+        let baseline =
+            y + fonts.baseline_in_line(crate::pane::PANE_NOTE_SIZE, crate::pane::PANE_NOTE_LINE);
         if room.note {
             items.push(text_item(
                 Part::Subtitle,
@@ -1135,7 +1156,7 @@ pub(crate) fn heading_in(
                 pal.muted,
             ));
         }
-        y += t.text.subtitle_line;
+        y += crate::pane::PANE_NOTE_LINE;
     }
     let y = y.max(under_title + room.foot);
     let mut height = (y + HEADING_GAP).ceil();
@@ -1149,6 +1170,7 @@ pub(crate) fn heading_in(
         height,
         card: Rect::from_xywh(left, top, width, y - top),
         boxed: false,
+        pane: true,
         plot: Rect::from_xywh(left, y, width, 0.0),
         y_axis: false,
         fit: None,
@@ -1162,30 +1184,32 @@ pub(crate) fn heading_in(
 /// longer than the width, on whole cells, its line in the middle of them.
 pub(crate) fn heading_kept(tokens: &Tokens, fonts: &Fonts, title: &str, opts: &Options) -> Scene {
     let pal = tokens.palette(opts.theme);
-    let left = tokens.card.margin_x + tokens.card.border;
+    let left = crate::pane::PANE_CARD_MARGIN_X;
     let width = opts.width - 2.0 * left;
-    let style = heading_style().running_as(title);
+    let style = pane_heading_style().running_as(title);
     let first = fonts
         .wrap_balanced(title, style, f32::MAX)
         .into_iter()
         .next()
         .unwrap_or_default();
     let text = crate::pane::fit(fonts, &first, style, width);
-    let mut height = HEADING_LINE;
+    let line = crate::pane::PANE_HEADING_LINE;
+    let mut height = line;
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         height = (height / cell - 0.01).ceil() * cell;
     }
     // The line stands in the middle of its cells, on a whole pixel.
-    let top = ((height - HEADING_LINE) / 2.0).floor().max(0.0);
-    let baseline = top + fonts.baseline_in_line(HEADING_SIZE, HEADING_LINE);
+    let top = ((height - line) / 2.0).floor().max(0.0);
+    let baseline = top + fonts.baseline_in_line(crate::pane::PANE_HEADING_SIZE, line);
     Scene {
         form: "heading".into(),
         theme: opts.theme,
         width: opts.width,
         height,
-        card: Rect::from_xywh(left, top, width, HEADING_LINE),
+        card: Rect::from_xywh(left, top, width, line),
         boxed: false,
-        plot: Rect::from_xywh(left, top + HEADING_LINE, width, 0.0),
+        pane: true,
+        plot: Rect::from_xywh(left, top + line, width, 0.0),
         y_axis: false,
         fit: None,
         items: vec![text_item(
