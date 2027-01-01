@@ -3723,8 +3723,8 @@ impl Scene {
     /// A hold the window was resized under goes on from what it laid out,
     /// on the main screen, while the agent's box stands on the row it
     /// showed it on: the agent's screen is its old one, and its box, pinned
-    /// under the block's rows, did not move with them. After a width change, only while the rows
-    /// over the block read as they did: no new wrap.
+    /// under the block's rows, did not move with them. After a width change,
+    /// only while the rows over the block read as they did: no new wrap.
     fn kept_at_resize(
         &mut self,
         grid: &Grid,
