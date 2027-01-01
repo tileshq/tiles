@@ -7930,6 +7930,10 @@ mod tests {
         "data":{"omni":{"topic":"orders","fields":["orders.created_at[month]","orders.count"],
         "sorts":[{"field":"orders.created_at[month]","desc":false}],"limit":6}}}"#;
 
+    // Tests that hold the drawing library's lock on purpose and time how
+    // soon they can take it run one at a time, so neither waits out the other.
+    static HOLDS_DRAWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // ADR-073: the thread that fetches another card's rows is in the drawing
     // library again once it has them, and a pane that ends took the lock on
     // it for good. The Omni here answers, as the one of the pane's own tests
@@ -7937,6 +7941,9 @@ mod tests {
     #[test]
     fn a_thread_whose_rows_arrive_as_the_pane_ends_goes_no_further_with_them() {
         use std::sync::TryLockError;
+        let _alone = HOLDS_DRAWS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use std::sync::mpsc::{RecvTimeoutError, channel};
         use tiles_mcp::card::Fetched;
         use tiles_omni::replay::{ReplayServer, recorded};
@@ -7975,7 +7982,7 @@ mod tests {
                 Err(TryLockError::Poisoned(held)) => break held.into_inner(),
                 Err(TryLockError::WouldBlock) => {
                     assert!(
-                        waited.elapsed() < Duration::from_secs(2),
+                        waited.elapsed() < Duration::from_secs(10),
                         "held while rows are asked for"
                     );
                     std::thread::sleep(Duration::from_millis(5));

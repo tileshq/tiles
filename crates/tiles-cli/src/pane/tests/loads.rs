@@ -548,6 +548,10 @@ fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
     use std::sync::TryLockError;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    let _alone = super::HOLDS_DRAWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
     const SOON: Duration = Duration::from_secs(30);
     let (asks, asked) = channel::<()>();
     let (locked, lock_seen) = channel::<()>();
@@ -563,7 +567,7 @@ fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
                     Err(TryLockError::Poisoned(held)) => break held.into_inner(),
                     Err(TryLockError::WouldBlock) => {
                         assert!(
-                            waited.elapsed() < Duration::from_secs(2),
+                            waited.elapsed() < Duration::from_secs(10),
                             "held while the warehouse is asked"
                         );
                         std::thread::sleep(Duration::from_millis(5));
