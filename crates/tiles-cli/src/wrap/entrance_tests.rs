@@ -1,8 +1,8 @@
 //! What each frame of the entrance shows, read from its pixels: main's
 //! entrance (ADR-030, variant C), frame for frame. The card fades in over
-//! 300 ms on the strong ease-out and floats up 10 px from a 0.985 scale
-//! over 400 ms on the settle curve, its marks growing from 100 to 400 ms
-//! and its values fading in from 300 to 450 ms; under reduce motion it only
+//! 300 ms on the strong ease-out and floats up 10 px from a 0.97 scale
+//! over 300 ms on the same curve, its marks growing from 70 to 270 ms and
+//! its values fading in from 200 to 300 ms (ADR-251); under reduce motion it only
 //! fades in, over 150 ms. Engine frame `k` is that entrance `k x 50 ms` in
 //! (`k x 50 / split` at 60 fps, ADR-104); the last is the settled card.
 //! Main's moments are this file's own: ADR-030's numbers (the tokens,
@@ -44,7 +44,7 @@ use crate::wrap::pictures::decode;
 pub(crate) const CHART: &str = r#"{"claim":{"kind":"change","tone":"bad"},"data":{"rows":[{"signups":412,"week":"W1"},{"signups":431,"week":"W2"},{"signups":298,"week":"W3"},{"signups":447,"week":"W4"},{"signups":463,"week":"W5"},{"signups":489,"week":"W6"}]},"fields":{"x":"week","y":"signups"},"form":"column","highlight":["W3"],"title":"Signups dipped in W3","v":1}"#;
 
 /// How far a frame's measured card may stand from main's moment: an
-/// opacity to 0.03; a scale on either axis to 0.004 (a quarter of the 0.015
+/// opacity to 0.03; a scale on either axis to 0.004 (an eighth of the 0.03
 /// the card grows by), or to what moves the card's edge on that axis half a
 /// pixel of the frame if that is more ([`scale_within`]); a float on either
 /// axis to half a pixel of the frame (the engine places the card on whole
@@ -74,8 +74,9 @@ fn scale_within(spread: f64) -> f64 {
     (0.5 / (spread * 3f64.sqrt())).max(SCALE)
 }
 
-/// The engine's motion tokens, checked to be ADR-030's variant C first, so
-/// the judge's reference is main's entrance and not whatever the tokens say.
+/// The engine's motion tokens, checked to be ADR-030's variant C as ADR-251
+/// fits it into 300 ms first, so the judge's reference is main's entrance
+/// and not whatever the tokens say.
 fn tokens() -> Tokens {
     let tokens = Tokens::from_json(&tiles_engine::embedded_tokens().unwrap()).unwrap();
     let m = &tokens.motion;
@@ -97,33 +98,32 @@ fn tokens() -> Tokens {
         c,
         (
             50.0,
-            450.0,
+            300.0,
             300.0,
             [0.23, 1.0, 0.32, 1.0],
-            400.0,
+            300.0,
             10.0,
-            0.985,
-            (100.0, 400.0),
-            (300.0, 450.0),
+            0.97,
+            (70.0, 270.0),
+            (200.0, 300.0),
             [0.23, 1.0, 0.32, 1.0],
             150.0,
             [0.0, 0.0, 0.58, 1.0],
         ),
-        "the motion tokens are ADR-030's variant C"
+        "the motion tokens are ADR-030's variant C in 300 ms (ADR-251)"
     );
     tokens
 }
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` timing function, solved as main
 /// solves it: x by 40 halvings, in f32. The judge's own copy of main's
-/// curves (`motion.rs` at 5ddd705e), so a curve changed in the engine is
+/// grow curve (`motion.rs` at 5ddd705e); the float and the scale settle on
+/// the tokens' fade curve (ADR-251). So a curve changed in the engine is
 /// judged, not followed.
 #[derive(Debug, Clone, Copy)]
 struct Curve(f32, f32, f32, f32);
 
 impl Curve {
-    /// Main's settle curve, the float's and the scale's.
-    const SETTLE: Curve = Curve(0.22, 1.0, 0.36, 1.0);
     /// Main's grow curve, the marks'.
     const GROW: Curve = Curve(0.33, 1.0, 0.68, 1.0);
 
@@ -197,7 +197,7 @@ fn moment(entrance: Entrance, m: &MotionTokens, ms: f32) -> Moment {
             ..SETTLED
         };
     }
-    let settle = Curve::SETTLE.at(ms / m.float_ms);
+    let settle = Curve::from(m.fade_ease).at(ms / m.float_ms);
     Moment {
         opacity: Curve::from(m.fade_ease).at(ms / m.fade_ms),
         lift: m.float_px * (1.0 - settle),
@@ -215,7 +215,7 @@ pub(crate) fn mains(entrance: Entrance, split: u8) -> Vec<Moment> {
     let tokens = tokens();
     let m = &tokens.motion;
     let split = split.max(1);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 9 or 3.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 6 or 3.
     let steps = (duration(entrance, m) / m.frame_ms).ceil() as usize;
     let moving = steps * usize::from(split);
     let mut out: Vec<Moment> = (0..moving)
@@ -975,8 +975,8 @@ fn the_judge_fails_an_entrance_out_of_order() {
         let mut unsettled = real.clone();
         unsettled[n - 1] = real[n - 3].clone();
         wrong.push(("the last frame not the settled card", unsettled));
-        // The settled card shown early, at main's 350 ms (at 400 ms main's
-        // frame is the settled card to within 0.7% of its values' fade).
+        // The settled card shown early, at main's 200 ms, before the
+        // values have begun to fade in.
         let mut snapped = real.clone();
         snapped[n - 3] = real[n - 1].clone();
         wrong.push(("the settled card shown early", snapped));
@@ -989,22 +989,20 @@ fn the_judge_fails_an_entrance_out_of_order() {
     }
 }
 
-/// Main's moments are ADR-030's numbers on main's own curves, as computed
+/// Main's moments are ADR-030's numbers as ADR-251 fits them into 300 ms,
+/// on main's own curves, as computed
 /// apart from this file and from the engine (a Python bisection of the
 /// same curves); and the engine's own entrance is them.
 #[test]
 fn mains_moments_are_adr_030_on_mains_curves() {
     // Every 50 ms: opacity, float, scale, marks grown, values faded in.
-    let every_50: [[f32; 5]; 10] = [
-        [0.0, 10.0, 0.985, 0.0, 0.0],
-        [0.6022, 5.1821, 0.9922, 0.0, 0.0],
-        [0.8769, 2.3514, 0.9965, 0.0, 0.0],
-        [0.9660, 0.9927, 0.9985, 0.4218, 0.0],
-        [0.9928, 0.3862, 0.9994, 0.7018, 0.0],
-        [0.9993, 0.1287, 0.9998, 0.8722, 0.0],
-        [1.0, 0.0311, 1.0, 0.9612, 0.0],
-        [1.0, 0.0032, 1.0, 0.9950, 0.8769],
-        [1.0, 0.0, 1.0, 1.0, 0.9928],
+    let every_50: [[f32; 5]; 7] = [
+        [0.0, 10.0, 0.97, 0.0, 0.0],
+        [0.6022, 3.9778, 0.9881, 0.0, 0.0],
+        [0.8769, 1.2310, 0.9963, 0.3866, 0.0],
+        [0.9660, 0.3402, 0.9990, 0.7814, 0.0],
+        [0.9928, 0.0721, 0.9998, 0.9552, 0.0],
+        [0.9993, 0.0069, 1.0, 0.9989, 0.9660],
         [1.0, 0.0, 1.0, 1.0, 1.0],
     ];
     let numbers = |m: &Moment| [m.opacity, m.lift, m.scale, m.grow, m.fade];
@@ -1013,7 +1011,7 @@ fn mains_moments_are_adr_030_on_mains_curves() {
     let full = mains(Entrance::Full, 1);
     assert_eq!(
         full.len(),
-        10,
+        7,
         "one frame per 50 ms step begun, and the settled card"
     );
     for (k, (got, want)) in full.iter().zip(every_50).enumerate() {
@@ -1021,16 +1019,19 @@ fn mains_moments_are_adr_030_on_mains_curves() {
     }
     // At 60 fps, three frames to each of main's: every third is main's.
     let fine = mains(Entrance::Full, 3);
-    assert_eq!(fine.len(), 28);
-    for k in 0..9 {
+    assert_eq!(fine.len(), 19);
+    for k in 0..6 {
         assert_eq!(fine[3 * k], full[k], "{} ms", k * 50);
     }
-    assert!(near(numbers(&fine[1]), [0.2319, 8.1896, 0.9877, 0.0, 0.0]));
+    assert!(near(numbers(&fine[1]), [0.2319, 7.6807, 0.9770, 0.0, 0.0]));
     assert!(near(
         numbers(&fine[7]),
-        [0.9186, 1.7763, 0.9973, 0.1586, 0.0]
+        [0.9186, 0.8142, 0.9976, 0.5488, 0.0]
     ));
-    assert!(near(numbers(&fine[19]), [1.0, 0.0169, 1.0, 0.9773, 0.4362]));
+    assert!(near(
+        numbers(&fine[13]),
+        [0.9962, 0.0379, 0.9999, 0.9799, 0.6022]
+    ));
     // Reduce motion: the settled card fading in over 150 ms on ease-out.
     let reduced = |split: u8, opacities: &[f32]| {
         let got = mains(Entrance::Reduced, split);
@@ -1158,11 +1159,11 @@ fn the_judge_fails_an_entrance_wrong_inside_the_card_or_across() {
             frames[k] = frame;
             wrong.push((what, frames));
         };
-        // The values popping in with the settled card: none at 350 ms.
+        // The values popping in with the settled card: none at 250 ms.
         with(
-            "values missing at 350 ms",
-            n - 3,
-            painted_over(&real[n - 3], &parts, &parts.values, None),
+            "values missing at 250 ms",
+            n - 2,
+            painted_over(&real[n - 2], &parts, &parts.values, None),
         );
         // The values in before the marks have grown: at 100 ms.
         with(
@@ -1176,7 +1177,7 @@ fn the_judge_fails_an_entrance_wrong_inside_the_card_or_across() {
             4,
             painted_over(&real[4], &parts, &parts.marks, None),
         );
-        // The marks grown in full at 100 ms, before they start.
+        // The marks grown in full at 100 ms, where they stand about 0.39 grown.
         with(
             "marks grown at 100 ms",
             2,

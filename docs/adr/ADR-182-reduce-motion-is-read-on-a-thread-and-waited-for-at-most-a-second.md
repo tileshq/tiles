@@ -1,6 +1,6 @@
 # ADR-182: macOS's Reduce Motion is read on a thread of its own as `tiles run` starts, and waited for at most one second
 
-- Status: Accepted; amends [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)
+- Status: Accepted; amends [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md); amended by [ADR-252](ADR-252-on-linux-reduced-motion-is-read-from-the-desktop-portal-then-gnome.md): on Linux the desktop's setting is read the same way
 - Date: 2026-12-23
 - Decision: `tiles run` starts `defaults read com.apple.universalaccess reduceMotion` on a thread of its own as it starts, unless `TILES_MOTION` already chooses the setting, and waits for its answer only where the setting is first needed, at most one second from the read's start; past that the setting is on and `defaults` is killed by its own process id; `tiles doctor` and `tiles check` read it the same way
 

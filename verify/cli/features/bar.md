@@ -7,7 +7,7 @@
 - `bar-light` draws the fixture in the light theme.
 - `bar-dark` draws it in the dark theme with the same geometry.
 - `bar-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `bar-frames` writes the 10-frame entrance ending on the settled card.
+- `bar-frames` writes the 7-frame entrance ending on the settled card.
 - `bar-ranking` covers ranking sort.
 - `bar-highlight` covers highlight.
 - `bar-thousands` covers thousands separators.
@@ -30,7 +30,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. Six horizontal bars ranked largest first: Northwind, Globex, Acme, Umbrella, Initech, Hooli, labels on the left. Northwind's bar is blue and its value 412,500 is in ink; the other five each take their own category colour in the order the call lists them, not the ranked order (Acme the theme's second slot, Globex the third, Initech the fourth, Umbrella the fifth, Hooli the sixth), none grey and none the accent, with muted values (ADR-240). Values sit 4 px past each bar end at regular weight.
 - **Dark card.** Run the same with name `bar-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `bar-obsidian` and `--theme obsidian`. The transcript names `bar form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 - **Long names.** Follow `render-long-labels` in `cli-render.md` with name `bar-long-labels`. The two look-alike names end `…Search` and `…Social` (start kept); in the `render-long-window` variant they start `…Search - all devices` and `…Social - all devices` and end in `…`. A lone long name ends in `…`, and no bar runs left of its label.
 
 ## Gotchas

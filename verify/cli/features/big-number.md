@@ -7,7 +7,7 @@
 - `big-number-light` draws the fixture in the light theme.
 - `big-number-dark` draws it in the dark theme with the same geometry.
 - `big-number-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `big-number-frames` writes the 10-frame entrance ending on the settled card.
+- `big-number-frames` writes the 7-frame entrance ending on the settled card.
 - `big-number-headline` covers headline value.
 - `big-number-start` covers the sparkline's start label: the first period, or `12 months ago` for `YYYY-MM` rows a year apart, counted from the first period to the last.
 - `big-number-target` covers the target line and its progress bar, drawn only when the intent has a `target`.
@@ -34,7 +34,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. A large 4.82M (34 px) at the top left, `96% of the 5M target` under it and a 6 px rounded grey track under that, filled 96% in blue. Under the bar a blue sparkline with a light fill rises from `Q1 25` (written in grey under its first point) to a dot at Q3 26, stopping short of the card's right edge where the track above it ends too. No change line and no axis. Without a `target`, the card is the gallery's big number: the number over the sparkline, no target line and no bar.
 - **Dark card.** Run the same with name `big-number-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `big-number-obsidian` and `--theme obsidian`. The transcript names `big-number form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `big-number-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `big-number-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 - **Highlight ignored.** Add `"highlight": ["Q3 26"]` to the fixture and render it with name `big-number-highlight-ignored`. Exit 0, and `card.png` is byte for byte the light card. Through the MCP server the result text adds `Form big-number has no category to colour, so Tiles ignored highlight.`
 - **Thousands.** Change the fixture's `arr` values to 249000 and 262000 (two rows) with `"unit": "usd"`, name `big-number-thousands`. Exit 0; the card reads $262K, with no change line. With 999600 as the last value it reads $1M, not $1,000K.
 - **Count.** Run `verify/cli/scripts/drive.sh <run> big-number-count render crates/tiles-engine/tests/intents/big-number-count.json -o '$OUT/card.png' --theme light`. Exit 0; the card reads 1,284 over a sparkline that starts at `11 months ago`, with no K and no change line. With 9999 as the last value it reads 9,999, and with 10000 it reads 10K.

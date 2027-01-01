@@ -7,7 +7,7 @@
 - `dot-plot-light` draws the fixture in the light theme.
 - `dot-plot-dark` draws it in the dark theme with the same geometry.
 - `dot-plot-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `dot-plot-frames` writes the 10-frame entrance ending on the settled card.
+- `dot-plot-frames` writes the 7-frame entrance ending on the settled card.
 - `dot-plot-zero` covers dots set from zero.
 - `dot-plot-tone` covers tone bad.
 
@@ -28,7 +28,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. Five ranked dots on faint tracks, each track broken round its row's value so no line runs through the text, APAC first with a red dot and its value 5.6 in ink at regular weight; the others grey with muted values. The dots are set from zero: North America's 2.4 sits a little over half as far along as LATAM's 3.8.
 - **Dark card.** Run the same with name `dot-plot-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `dot-plot-obsidian` and `--theme obsidian`. The transcript names `dot-plot form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `dot-plot-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `dot-plot-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 
 ## Gotchas
 

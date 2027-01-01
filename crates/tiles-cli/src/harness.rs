@@ -915,7 +915,7 @@ mod tests {
         );
         assert_eq!(
             a[5],
-            "mcp_servers.tiles.env={TILES_DRAW=\"block\",TILES_COLS=\"100\",TILES_SESSION=\"0000000000000abc\",TILES_FRAMES=\"10\",TILES_RUN_OMNI=\"0\",TILES_HARNESS=\"codex\"}"
+            "mcp_servers.tiles.env={TILES_DRAW=\"block\",TILES_COLS=\"100\",TILES_SESSION=\"0000000000000abc\",TILES_FRAMES=\"7\",TILES_RUN_OMNI=\"0\",TILES_HARNESS=\"codex\"}"
         );
         assert!(a[9].starts_with("developer_instructions=\"This terminal session runs with Tiles"));
         assert_eq!(a[a.len() - 2..], ["--model".to_string(), "o4".into()]);
@@ -1334,7 +1334,7 @@ mod tests {
         let frames = |p: &super::Plan| var(p, "TILES_FRAMES");
         let kitty = detected(Terminal::Kitty, None, Route::KittyPlaceholders);
         let p = plan(Harness::OpenCode, &setup(kitty.clone()), &[]);
-        assert_eq!(frames(&p).as_deref(), Some("10"), "450 ms, 50 ms apart");
+        assert_eq!(frames(&p).as_deref(), Some("7"), "300 ms, 50 ms apart");
         let (_, config) = p
             .launch
             .env
@@ -1342,20 +1342,20 @@ mod tests {
             .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
             .unwrap();
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
-        assert_eq!(config["mcp"]["tiles"]["environment"]["TILES_FRAMES"], "10");
+        assert_eq!(config["mcp"]["tiles"]["environment"]["TILES_FRAMES"], "7");
         assert_eq!(
             config["mcp"]["tiles"]["environment"]["TILES_SESSION"],
             "0000000000000abc"
         );
         assert_eq!(
             frames(&plan(Harness::Codex, &setup(kitty.clone()), &[])).as_deref(),
-            Some("10")
+            Some("7")
         );
         // Every harness is composed: Claude Code and Pi too.
         for h in [Harness::Claude, Harness::Pi] {
             assert_eq!(
                 frames(&plan(h, &setup(kitty.clone()), &[])).as_deref(),
-                Some("10")
+                Some("7")
             );
         }
         // Ghostty plays it by a picture a frame; a session drawn as text,
@@ -1363,7 +1363,7 @@ mod tests {
         let ghostty = detected(Terminal::Ghostty, None, Route::KittyPlaceholders);
         assert_eq!(
             frames(&plan(Harness::OpenCode, &setup(ghostty), &[])).as_deref(),
-            Some("10")
+            Some("7")
         );
         let herdr = detected(Terminal::Kitty, Some(Multiplexer::Herdr), Route::Text);
         assert_eq!(frames(&plan(Harness::OpenCode, &setup(herdr), &[])), None);
@@ -1381,7 +1381,7 @@ mod tests {
                     .contains(&("TILES_SESSION".into(), "0000000000000abc".into())),
                 "{h:?}: the wrapper draws only its own session's cards on every route"
             );
-            assert_eq!(frames(&p).as_deref(), Some("10"), "{h:?} in Warp");
+            assert_eq!(frames(&p).as_deref(), Some("7"), "{h:?} in Warp");
             assert_eq!(var(&p, "TILES_MOTION"), None);
         }
         // On the text route the composed screen draws each card as text, and

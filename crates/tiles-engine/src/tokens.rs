@@ -260,7 +260,8 @@ pub struct MotionTokens {
     pub frame_ms: f32,
     pub duration_ms: f32,
     pub fade_ms: f32,
-    /// The fade's `cubic-bezier`, also the reduced entrance's.
+    /// The fade's `cubic-bezier`, which the float and the scale settle on
+    /// too (ADR-251).
     pub fade_ease: [f32; 4],
     pub float_ms: f32,
     pub float_px: f32,

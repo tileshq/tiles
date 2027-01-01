@@ -275,12 +275,13 @@ pub fn facts_of(path: &str) -> Facts {
 
 /// The log at `path` through the pipe on `which`, with `facts`, in a
 /// harness with `panel` (`OpenCode`'s side panel, as a session names it).
+/// Its entrance is 10 frames, a count picked for the replay, not main's 7.
 pub fn replay(path: &str, which: Sink, facts: &Facts, panel: Option<(u16, u16)>) -> Seen {
     replay_frames(path, which, facts, panel, 10)
 }
 
 /// [`replay`] with an entrance of `frames` engine frames 50 ms apart, the
-/// blank first and the settled last included: main's 10, reduce motion's 4.
+/// blank first and the settled last included: main's 7, reduce motion's 4.
 pub fn replay_frames(
     path: &str,
     which: Sink,
