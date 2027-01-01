@@ -664,6 +664,97 @@ fn once_a_bubble_is_up_the_next_mark_swaps_in_at_once() {
     assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
 }
 
+/// A bubble goes on a cell with no mark, and the pointer stays there for a
+/// rest: the swap ends, and the next mark waits for its own rest.
+#[test]
+fn a_rest_on_no_mark_after_a_bubble_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 5, 2, || t1);
+    let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    assert!(asked(&rx).is_empty(), "a rest on no mark raises nothing");
+    let t2 = t1 + 4 * super::REST;
+    hover.pointer(&mut pipe, 4, 2, || t2);
+    assert!(asked(&rx).is_empty(), "the next mark waits");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+    hover.rest(&pipe, t2 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked after its own rest");
+}
+
+/// A bubble goes on a cell with no mark and the pointer moves on across
+/// another before a rest ends, as the loop drives it: the next mark still
+/// swaps in at once.
+#[test]
+fn a_gap_crossed_without_a_rest_keeps_the_swap() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let step = super::REST - std::time::Duration::from_millis(10);
+    let mut t = t0 + super::REST;
+    for col in [5, 6] {
+        t += step;
+        hover.pointer(&mut pipe, col, 2, || t);
+        let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+        hover.done(&mut pipe, answer_to(&gap, None));
+        let _ = frames(&mut pipe, &mut deck, &mut now);
+        hover.told(pipe.hover_told());
+        hover.rest(&pipe, t + step);
+        assert!(asked(&rx).is_empty());
+    }
+    t += step;
+    hover.pointer(&mut pipe, 7, 2, || t);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
+    assert_eq!(hover.due(), None);
+}
+
+/// A bubble goes on a cell with no mark, then a frame moves the card: the
+/// mark the pointer then comes onto waits for its own rest.
+#[test]
+fn a_frame_that_moves_the_card_after_a_gap_leaves_the_next_mark_to_rest() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 5, 2, || t0 + super::REST);
+    let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    let before = *pipe.shown().unwrap().bands.first().unwrap();
+    pipe.feed(b"more\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\n", now);
+    let _ = frames(&mut pipe, &mut deck, &mut now);
+    hover.told(pipe.hover_told());
+    let after = *pipe.shown().unwrap().bands.first().unwrap();
+    assert_ne!(after.row, before.row, "the card moved");
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 4, after.row, || t1);
+    assert!(asked(&rx).is_empty(), "the mark waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked after its own rest");
+}
+
 /// Once a bubble is up, the next mark swaps in at once however many cells
 /// with no mark the pointer crosses on its way, each answered before the
 /// next report.

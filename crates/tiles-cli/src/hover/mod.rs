@@ -396,8 +396,8 @@ pub struct Hover {
     /// asked away then.
     last: Option<(CardId, Band, u16, u16, u64)>,
     /// The cell the pointer came onto and when, while it rests for a first
-    /// bubble (ADR-254): the cell's tuple as [`Self::last`] holds it, the
-    /// start of the rest and the card's id.
+    /// bubble or on no mark after one (ADR-254): the cell's tuple as
+    /// [`Self::last`] holds it, the start of the rest and the card's id.
     resting: Option<(CardId, Band, u16, u16, u64, Instant, String)>,
     /// The pipe's count of bubbles asked away at which a bubble last rose
     /// (ADR-254).
@@ -768,7 +768,7 @@ impl Hover {
             self.away(pipe);
             return;
         };
-        if self.warm == Some(pipe.hover_epoch()) {
+        if self.warm == Some(pipe.hover_epoch()) && self.last.is_some_and(|l| l.1 == band) {
             self.resting = None;
             self.last = Some(here);
             self.seq += 1;
@@ -791,6 +791,7 @@ impl Hover {
         } else {
             self.seq += 1;
             self.last = None;
+            self.warm = None;
             self.resting = Some((band.card, band, c, r, epoch, at(), id));
         }
     }
@@ -803,9 +804,10 @@ impl Hover {
             .map(|(_, _, _, _, _, start, _)| *start + REST)
     }
 
-    /// The rest under way has ended: ask its cell's bubble, unless a key,
-    /// press, wheel, focus change or resize asked it away meanwhile or the
-    /// last frame no longer shows its band (ADR-254).
+    /// The rest under way has ended: ask its cell's bubble, unless it rested
+    /// on no mark after a bubble, a key, press, wheel, focus change or
+    /// resize asked it away meanwhile or the last frame no longer shows its
+    /// band (ADR-254). Either way the next mark waits for its own rest.
     pub fn rest(&mut self, pipe: &Pipe, now: Instant) {
         let Some((_, _, _, _, _, start, _)) = &self.resting else {
             return;
@@ -816,9 +818,12 @@ impl Hover {
         let Some((card, band, col, row, epoch, _, id)) = self.resting.take() else {
             return;
         };
-        // Asked away meanwhile, or its card moved: the rest ends with
-        // nothing shown.
-        if pipe.hover_epoch() != epoch || !pipe.shown().is_some_and(|f| f.bands.contains(&band)) {
+        // On no mark after a bubble, asked away meanwhile, or its card
+        // moved: the rest ends with nothing shown.
+        if self.warm.take() == Some(epoch)
+            || pipe.hover_epoch() != epoch
+            || !pipe.shown().is_some_and(|f| f.bands.contains(&band))
+        {
             return;
         }
         self.last = Some((card, band, col, row, epoch));
@@ -912,19 +917,18 @@ impl Hover {
                     return;
                 }
                 let Some((target, pieces, tip)) = shown else {
-                    if self.warm == Some(asked.epoch)
-                        && self.standing.is_some_and(|s| s.epoch == asked.epoch)
-                    {
+                    if self.warm != Some(asked.epoch) {
+                        return;
+                    }
+                    if self.standing.is_some_and(|s| s.epoch == asked.epoch) {
                         self.away(pipe);
                         self.warm = Some(pipe.hover_epoch());
-                        self.last = Some((
-                            asked.card,
-                            asked.band,
-                            asked.col,
-                            asked.row,
-                            pipe.hover_epoch(),
-                        ));
                     }
+                    let epoch = pipe.hover_epoch();
+                    self.last = Some((asked.card, asked.band, asked.col, asked.row, epoch));
+                    self.resting = Some((
+                        asked.card, asked.band, asked.col, asked.row, epoch, asked.at, asked.id,
+                    ));
                     return;
                 };
                 let standing = Standing {
