@@ -139,10 +139,11 @@ struct Scales {
 }
 
 /// The period a change chip's change is against: category `f` written as
-/// the axis writes it, short, or as given where every category writes a
-/// period ([`super::written_period`]). `None` where the categories are names,
-/// not periods: a change from the first to the last is no change over time
-/// there (ADR-250).
+/// the axis writes it, short, for dates and `YYYY-MM` months, or as given
+/// where every category is a month's name, a four-digit year (in order) or
+/// a quarter ([`quarter`]). `None` for any other categories, names or
+/// numbers alike: a change from the first to the last is no change over
+/// time there (ADR-250).
 fn chip_period(xs: &[String], f: usize) -> Option<String> {
     #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
     let all: Vec<(String, f32)> = xs
@@ -174,10 +175,31 @@ fn chip_period(xs: &[String], f: usize) -> Option<String> {
             })
         })
         .or_else(|| {
-            xs.iter()
-                .all(|x| super::written_period(x))
-                .then(|| xs[f].clone())
+            let years: Option<Vec<u32>> = xs.iter().map(|x| year(x)).collect();
+            let periods = years.is_some_and(|y| y.windows(2).all(|w| w[0] < w[1]))
+                || xs.iter().all(|x| quarter(x))
+                || xs.iter().all(|x| super::month_name(x).is_some());
+            periods.then(|| xs[f].clone())
         })
+}
+
+/// A four-digit year from 1900 to 2100.
+fn year(label: &str) -> Option<u32> {
+    if label.len() != 4 || !label.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    label.parse().ok().filter(|y| (1900..=2100).contains(y))
+}
+
+/// Whether `label` is a quarter, `Q1` to `Q4`, alone or with a four-digit
+/// year before or after it: `Q1`, `Q1 2025`, `2025 Q1`.
+fn quarter(label: &str) -> bool {
+    let q = |w: &str| matches!(w, "Q1" | "Q2" | "Q3" | "Q4");
+    match label.split_whitespace().collect::<Vec<_>>()[..] {
+        [a] => q(a),
+        [a, b] => (q(a) && year(b).is_some()) || (year(a).is_some() && q(b)),
+        _ => false,
+    }
 }
 
 /// Grouped columns from zero with their values over them (compact when full

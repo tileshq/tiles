@@ -4703,33 +4703,74 @@ fn a_focus_keeps_a_bad_bar_lines_change_chip_and_its_plot_in_place() {
     );
 }
 
-/// A bad bar-line whose x holds categories, not periods, writes no change
-/// chip (ADR-250): the gap from its first category to its last is no change
-/// over time, so "+3.0 pts vs North" would misread it.
-#[test]
-fn a_bad_bar_line_over_categories_writes_no_change_chip() {
-    let v = serde_json::json!({
+/// A bad bar-line whose line the highlight names, over the categories `xs`,
+/// its line falling from 24.0% to 27.0% across them.
+fn bad_bar_line_over(xs: &[&str]) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            #[allow(clippy::cast_precision_loss)] // A handful of rows.
+            let rate = 24.0 + i as f64 * 3.0 / (xs.len() - 1) as f64;
+            serde_json::json!({ "group": x, "deals": 100 + 10 * i, "win rate": rate })
+        })
+        .collect();
+    serde_json::json!({
         "v": 1,
         "form": "bar-line",
-        "title": "Win rate trails in the West while deals hold up",
+        "title": "Win rate moved while deals held up",
         "claim": { "kind": "comparison", "tone": "bad" },
-        "fields": { "x": "region", "y": "deals", "line": "win rate" },
+        "fields": { "x": "group", "y": "deals", "line": "win rate" },
         "line_unit": "percent",
         "highlight": ["win rate"],
-        "data": { "rows": [
-            { "region": "North", "deals": 120, "win rate": 24.0 },
-            { "region": "South", "deals": 98, "win rate": 22.5 },
-            { "region": "East", "deals": 134, "win rate": 25.5 },
-            { "region": "West", "deals": 110, "win rate": 27.0 }
-        ] }
-    });
-    for (s, _) in in_every_theme(&v) {
-        assert!(
-            change_chip(&s).is_none(),
-            "{}: a bar-line over regions writes no change chip, not {:?}",
-            s.theme.name(),
-            change_chip(&s).and_then(|(i, _)| i.text())
-        );
+        "data": { "rows": rows }
+    })
+}
+
+/// A bad bar-line whose x holds categories, not periods, writes no change
+/// chip (ADR-250): the gap from its first category to its last is no change
+/// over time, so "+3.0 pts vs North" or "+3.0 pts vs 18-24" would misread
+/// it. Regions, age bands, numeric bins and store numbers are all names.
+#[test]
+fn a_bad_bar_line_over_categories_writes_no_change_chip() {
+    for xs in [
+        ["North", "South", "East", "West"],
+        ["18-24", "25-34", "35-44", "45-54"],
+        ["0-25", "25-50", "50-75", "75-100"],
+        ["101", "102", "103", "104"],
+    ] {
+        for (s, _) in in_every_theme(&bad_bar_line_over(&xs)) {
+            assert!(
+                change_chip(&s).is_none(),
+                "{}: a bar-line over {xs:?} writes no change chip, not {:?}",
+                s.theme.name(),
+                change_chip(&s).and_then(|(i, _)| i.text())
+            );
+        }
+    }
+}
+
+/// A bad bar-line over years or quarters writes its change chip against the
+/// first period as given (ADR-250): `vs 2022`, `vs Q1 2025`, `vs Q1`.
+#[test]
+fn a_bad_bar_line_over_years_or_quarters_writes_its_change_chip() {
+    for (xs, want) in [
+        (["2022", "2023", "2024", "2025"], "2022"),
+        (["Q1 2025", "Q2 2025", "Q3 2025", "Q4 2025"], "Q1 2025"),
+        (["Q1", "Q2", "Q3", "Q4"], "Q1"),
+    ] {
+        for (s, _) in in_every_theme(&bad_bar_line_over(&xs)) {
+            let against = change_chip(&s)
+                .and_then(|(i, _)| i.text())
+                .and_then(|t| t.split_once(" vs "))
+                .map(|(_, p)| p);
+            assert_eq!(
+                against,
+                Some(want),
+                "{}: a bar-line over {xs:?} writes its change against the first period",
+                s.theme.name()
+            );
+        }
     }
 }
 
@@ -4742,16 +4783,16 @@ fn a_bad_bar_lines_change_chip_stays_inside_the_card_on_a_narrow_card() {
     let v = serde_json::json!({
         "v": 1,
         "form": "bar-line",
-        "title": "Trial rate fell over three half-years as trials grew",
-        "subtitle": "Trials as columns, trial rate as the line",
+        "title": "Response time fell over the autumn as requests grew",
+        "subtitle": "Requests as columns, response time as the line",
         "claim": { "kind": "trend", "tone": "bad" },
-        "fields": { "x": "half", "y": "trials", "line": "trial rate" },
-        "line_unit": "percent",
-        "highlight": ["trial rate"],
+        "fields": { "x": "month", "y": "requests", "line": "response time" },
+        "line_unit": "ms",
+        "highlight": ["response time"],
         "data": { "rows": [
-            { "half": "September 2025 - February 2026", "trials": 120, "trial rate": 98.76 },
-            { "half": "March 2026 - August 2026", "trials": 130, "trial rate": 54.32 },
-            { "half": "September 2026 - February 2027", "trials": 150, "trial rate": 1.23 }
+            { "month": "September", "requests": 120, "response time": 987_654_321_098_765.4 },
+            { "month": "October", "requests": 130, "response time": 5.0 },
+            { "month": "November", "requests": 150, "response time": 1.25 }
         ] }
     });
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
@@ -4765,17 +4806,22 @@ fn a_bad_bar_lines_change_chip_stays_inside_the_card_on_a_narrow_card() {
         let s = e.scene(&intent, &opts).unwrap();
         let (chip, plate) = change_chip(&s).unwrap_or_else(|| {
             panic!(
-                "{}: a bad named line over half-years writes a change chip",
+                "{}: a bad named line over months writes a change chip",
                 theme.name()
             )
         });
+        let text = chip.text().unwrap();
+        assert!(
+            text.ends_with('\u{2026}'),
+            "{}: the chip {text:?} is too long for a narrow card and is cut",
+            theme.name()
+        );
         let (left, right) = (s.card.left + inset, s.card.right - inset);
         let chip_box = text_box(&e, chip);
         assert!(
             chip_box.left >= left - 0.5 && chip_box.right <= right + 0.5,
-            "{}: the chip {:?} at {chip_box:?} stays inside the card's padding, {left} to {right}",
-            theme.name(),
-            chip.text()
+            "{}: the chip {text:?} at {chip_box:?} stays inside the card's padding, {left} to {right}",
+            theme.name()
         );
         if let Some(plate) = plate {
             let b = plate.bounds();
