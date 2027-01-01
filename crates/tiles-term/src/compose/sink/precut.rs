@@ -233,9 +233,27 @@ fn whole_rows(band: &Band) -> bool {
 struct Reel {
     images: Vec<u32>,
     used: Vec<bool>,
-    /// The settled card, sent ahead with them, and whether it was placed:
-    /// the frame that ends the entrance places it, and sends nothing.
-    settled: Option<(u32, bool)>,
+    /// Each frame's PNG, kept to send it again if a free takes it unplaced.
+    pngs: Vec<Vec<u8>>,
+    /// The settled card, sent ahead with them, whether it was placed, and
+    /// its PNG: the frame that ends the entrance places it, and sends none.
+    settled: Option<(u32, bool, Vec<u8>)>,
+    /// A free took the pictures sent ahead and not placed.
+    lost: bool,
+}
+
+impl Reel {
+    /// Whether a picture sent ahead here is still unplaced.
+    fn waiting(&self) -> bool {
+        self.used.iter().any(|used| !*used)
+            || self.settled.as_ref().is_some_and(|(_, used, _)| !*used)
+    }
+}
+
+/// A picture sent ahead, now placed or lost with its PNG to send again.
+enum Sent {
+    Ahead(u32),
+    Lost(Vec<u8>),
 }
 
 /// The cut-picture sink.
@@ -260,6 +278,9 @@ pub struct Precut {
     /// each, as the terminal stood, will have been in it a tick: a frame kept
     /// until then deletes them first ([`BandSink::freed`]).
     trapped: Vec<(u32, Duration)>,
+    /// Pictures to free once no reel holds a picture sent ahead unplaced:
+    /// covered copies and unplaced entrance frames, which show nowhere.
+    waiting: Vec<u32>,
     /// Engine frames drawn to each of main's (ADR-104).
     split: u8,
     /// The terminal cuts a placed picture to its source rectangle: a band
@@ -311,6 +332,7 @@ impl Precut {
             steps,
             reels: BTreeMap::new(),
             trapped: Vec::new(),
+            waiting: Vec::new(),
             split: 1,
             crops: false,
             later: Vec::new(),
@@ -374,7 +396,7 @@ impl Precut {
         let settled = picture(art, card, SETTLED, 0, rows).map(|png| {
             let image = self.ids.take();
             out.extend(kitty::transmit_png(image, &png));
-            (image, false)
+            (image, false, png)
         });
         let used = vec![false; images.len()];
         self.reels.insert(
@@ -382,20 +404,66 @@ impl Precut {
             Reel {
                 images,
                 used,
+                pngs,
                 settled,
+                lost: false,
             },
         );
     }
 
-    /// Deletes card `card`'s entrance frames not placed: those placed go
-    /// with their placements.
+    /// Whether any reel still holds a picture sent ahead and not placed: a
+    /// lost reel holds none, since it sends each again as it is placed.
+    fn reel_waiting(&self) -> bool {
+        self.reels.values().any(|r| !r.lost && r.waiting())
+    }
+
+    /// Frees card `card`'s entrance frames not placed: those placed go
+    /// with their placements. While another reel waits, its frames wait too.
     fn drop_entrance(&mut self, card: CardId, out: &mut Vec<u8>) {
-        if let Some(reel) = self.reels.remove(&card) {
-            let settled = reel.settled.iter().map(|(image, used)| (image, used));
-            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
-                if !used {
-                    out.extend(kitty::delete(*image));
-                }
+        let Some(reel) = self.reels.remove(&card) else {
+            return;
+        };
+        let settled = reel.settled.iter().map(|(image, used, _)| (image, used));
+        let mut unused = Vec::new();
+        for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
+            if !used {
+                unused.push(*image);
+            }
+        }
+        if self.reel_waiting() {
+            self.waiting.extend(unused);
+        } else {
+            for image in unused {
+                out.extend(kitty::delete(image));
+            }
+        }
+    }
+
+    /// Whether pictures wait to be freed and none sent ahead waits now.
+    fn freeable(&self) -> bool {
+        !self.waiting.is_empty() && !self.reel_waiting()
+    }
+
+    /// Frees the pictures waiting once no reel holds one sent ahead unplaced.
+    fn flush_waiting(&mut self, out: &mut Vec<u8>) {
+        if self.reel_waiting() {
+            return;
+        }
+        for image in self.waiting.drain(..) {
+            out.extend(kitty::delete(image));
+        }
+    }
+
+    /// Frees `image` now, and every picture waiting with it: a free takes
+    /// every unplaced picture, so reels still waiting lose theirs.
+    fn free_now(&mut self, image: u32, out: &mut Vec<u8>) {
+        out.extend(kitty::delete(image));
+        for waiting in self.waiting.drain(..) {
+            out.extend(kitty::delete(waiting));
+        }
+        for reel in self.reels.values_mut() {
+            if reel.waiting() {
+                reel.lost = true;
             }
         }
     }
@@ -403,20 +471,33 @@ impl Precut {
     /// The entrance frame sent ahead that `band` shows, or the settled card
     /// sent with them, once: only over the whole card, and never placed
     /// before.
-    fn sent_ahead(&mut self, band: &Band) -> Option<u32> {
+    fn sent_ahead(&mut self, band: &Band) -> Option<Sent> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
         let reel = self.reels.get_mut(&band.card).filter(|_| whole)?;
+        let lost = reel.lost;
         let Some(frame) = frame_of(band) else {
-            let (image, used) = reel.settled.as_mut().filter(|(_, used)| !*used)?;
+            let (image, used, png) = reel.settled.as_mut()?;
+            if *used {
+                return None;
+            }
             *used = true;
-            return Some(*image);
+            return Some(if lost {
+                Sent::Lost(png.clone())
+            } else {
+                Sent::Ahead(*image)
+            });
         };
         let at = usize::from(frame.checked_sub(1)?);
         if *reel.used.get(at)? {
             return None;
         }
         reel.used[at] = true;
-        reel.images.get(at).copied()
+        let image = *reel.images.get(at)?;
+        Some(if lost {
+            Sent::Lost(reel.pngs.get(at)?.clone())
+        } else {
+            Sent::Ahead(image)
+        })
     }
 
     /// `band`'s picture as PNG: its entrance step's, else the settled
@@ -457,12 +538,26 @@ impl Precut {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
-        if let Some(image) = self.sent_ahead(band) {
-            let z = self.z;
-            self.z = z.saturating_add(1);
-            cup(out, band.row, band.col);
-            out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
-            return Some(image);
+        match self.sent_ahead(band) {
+            Some(Sent::Ahead(image)) => {
+                let z = self.z;
+                self.z = z.saturating_add(1);
+                cup(out, band.row, band.col);
+                out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
+                return Some(image);
+            }
+            Some(Sent::Lost(png)) => {
+                let cut = crop(band, &png);
+                let image = self.ids.take();
+                let z = self.z;
+                self.z = z.saturating_add(1);
+                cup(out, band.row, band.col);
+                out.extend(kitty::show_png_over(
+                    image, &png, band.cols, band.rows, cut, z,
+                ));
+                return Some(image);
+            }
+            None => {}
         }
         let png = self.png(band, art)?;
         let cut = if self.crops {
@@ -517,7 +612,7 @@ impl Precut {
                     if was.at(&band) {
                         self.doomed.extend(Doomed::of(&was));
                     } else if let Some(old) = was.image {
-                        out.extend(kitty::delete(old));
+                        self.free_now(old, out);
                     }
                     self.placed.push(Placed::new(band, image, now));
                 }
@@ -563,7 +658,7 @@ impl Precut {
                     Some(at) => {
                         let was = gone.remove(at);
                         if let Some(image) = was.image {
-                            out.extend(kitty::delete(image));
+                            self.free_now(image, out);
                         }
                         Placed::owed(band, now)
                     }
@@ -961,13 +1056,25 @@ impl BandSink for Precut {
             let newest = there.filter(|e| shown(e.up)).max_by_key(|e| e.up);
             keep.push(newest.map_or(d.image, |e| e.image));
         }
+        let waiting = self.reel_waiting();
+        let mut gone = Vec::new();
         self.doomed.retain(|d| {
             let stays = keep.contains(&d.image);
             if !stays {
-                out.extend(kitty::delete(d.image));
+                gone.push(d.image);
             }
             stays
         });
+        for image in gone {
+            if waiting {
+                self.waiting.push(image);
+            } else {
+                out.extend(kitty::delete(image));
+            }
+        }
+        // Before a frame, not in the one that ends the entrance: a slow
+        // terminal would show that frame late by its deletes.
+        self.flush_waiting(out);
     }
 
     /// The copies placed since the last frame were in the terminal by
@@ -1024,16 +1131,20 @@ impl BandSink for Precut {
         // draw's update, after what replaces it was placed. Never before the
         // frame: the card would show nowhere while the terminal reads it.
         let placed = &self.placed;
+        let mut leave = Vec::new();
         self.doomed.retain(|d| {
             let stays = placed.iter().any(|p| p.covers(d));
             if !stays {
-                out.extend(kitty::delete(d.image));
+                leave.push(d.image);
             }
             stays
         });
+        for image in leave {
+            self.free_now(image, out);
+        }
         // A copy with nothing in its place has nothing to wait for.
         for image in gone.iter().filter_map(|p| p.image) {
-            out.extend(kitty::delete(image));
+            self.free_now(image, out);
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         // A cut no band on screen shows goes.
@@ -1072,10 +1183,10 @@ impl BandSink for Precut {
         });
     }
 
-    /// A replaced picture waits for its delete, or a card drawn anew to go
-    /// up.
+    /// A replaced picture waits for its delete, a picture kept for an
+    /// entrance may be freed, or a card drawn anew to go up.
     fn pending(&self) -> bool {
-        !self.doomed.is_empty() || self.placed.iter().any(|p| p.stale)
+        !self.doomed.is_empty() || self.freeable() || self.placed.iter().any(|p| p.stale)
     }
 
     /// A card drawn anew at the tick; a replaced picture once the copy over
@@ -1098,7 +1209,7 @@ impl BandSink for Precut {
                 .min()
                 .unwrap_or(tick)
         });
-        drawn
+        (drawn || self.freeable())
             .then_some(tick)
             .into_iter()
             .chain(doomed)
@@ -1126,9 +1237,15 @@ impl BandSink for Precut {
             .map(|t| t.0)
             .collect();
         self.doomed.retain(|d| !freed.contains(&d.image));
+        let waiting = self.reel_waiting();
         for image in freed {
-            out.extend(kitty::delete(image));
+            if waiting {
+                self.waiting.push(image);
+            } else {
+                out.extend(kitty::delete(image));
+            }
         }
+        self.flush_waiting(out);
     }
 
     /// Every band goes up again in the next draw, over the copies that may
@@ -1145,9 +1262,16 @@ impl BandSink for Precut {
             out.extend(kitty::delete(image));
         }
         self.cuts.clear();
-        let cards: Vec<CardId> = self.reels.keys().copied().collect();
-        for card in cards {
-            self.drop_entrance(card, out);
+        for (_, reel) in std::mem::take(&mut self.reels) {
+            let settled = reel.settled.iter().map(|(image, used, _)| (image, used));
+            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
+                if !used {
+                    out.extend(kitty::delete(*image));
+                }
+            }
+        }
+        for image in self.waiting.drain(..) {
+            out.extend(kitty::delete(image));
         }
         self.made.clear();
         self.ahead.clear();
