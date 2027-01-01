@@ -13,7 +13,10 @@ The push to main skips the heavy jobs only when the GitHub API shows all of:
      event, completed with success, and every one of its jobs but this gate
      and the macOS leg and the jobs that run only on a push succeeded (none
      cancelled or skipped). Main runs the macOS leg whatever this gate says
-     (ADR-239), so the pull request's may have skipped.
+     (ADR-239), so the pull request's may have skipped. The frame model
+     passes when it succeeded or skipped: main runs it whatever this gate
+     says (ADR-026, amended 2026-12-31), so a pull request's plan-skipped
+     frame model does not count.
 
 Anything else, an API error or a missing field included, means run every
 job. The script always exits 0 and writes `skip=true` or `skip=false` to
@@ -43,6 +46,9 @@ PUSH_ONLY_JOBS = {"dispatch a nightly", "mark a failed nightly"}
 
 # The macOS leg, by its `name:`: main runs it whatever this gate says (ADR-239).
 MACOS_JOB = "lint and test (macOS)"
+# The frame model, by its `name:`: main runs it whatever this gate says, so
+# the pull request's may have skipped (ADR-026, amended 2026-12-31).
+FRAME_MODEL_JOB = "frame model"
 
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -121,8 +127,9 @@ def proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
     require(listed["total_count"] == len(listed["jobs"]), f"run {run['html_url']} has more jobs than one page lists")
     require(bool(jobs), f"run {run['html_url']} lists no jobs")
     for job in jobs:
+        passed = ("success", "skipped") if job["name"] == FRAME_MODEL_JOB else ("success",)
         require(
-            job["status"] == "completed" and job["conclusion"] == "success",
+            job["status"] == "completed" and job["conclusion"] in passed,
             f"job {job['name']} of {run['html_url']} is {job['status']} with conclusion {job['conclusion']}",
         )
 
