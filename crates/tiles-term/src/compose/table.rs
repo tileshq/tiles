@@ -177,6 +177,10 @@ pub trait Host {
     fn terminal(&mut self, bytes: &[u8]);
     /// A synchronized update began (`true`) or ended.
     fn update(&mut self, on: bool);
+    /// The agent placed its cursor at `row` and `col`, counted from 1 as the
+    /// sequence has them, a missing or 0 parameter read as 1, by
+    /// `CSI row;col H` or `CSI row;col f`. Told before the sequence is drawn.
+    fn placed(&mut self, _row: u16, _col: u16) {}
 }
 
 /// What one sequence leads to.
@@ -782,12 +786,15 @@ impl Router {
             (0, 0, b'@' | b'P' | b'X' | b'L' | b'M' | b'S') => {
                 Decision::draw(counted(&p, end, host.now().size))
             }
+            (0, 0, b'H' | b'f') => {
+                host.placed(first.max(1), second.unwrap_or(1).max(1));
+                Decision::draw(built(0, &p, b'H'))
+            }
             (0, 0, b'A'..=b'H' | b'J' | b'K' | b'd' | b'r') | (b'?', 0, b'J' | b'K') => {
                 Decision::draw(built(private, &p, end))
             }
             // More parameters make it a mouse highlight.
             (0, 0, b'T') if p.len() <= 1 => Decision::draw(counted(&p, b'T', host.now().size)),
-            (0, 0, b'f') => Decision::draw(built(0, &p, b'H')),
             (0, 0, b'`') => Decision::draw(built(0, &p, b'G')),
             (0, 0, b'a') => Decision::draw(built(0, &p, b'C')),
             (0, 0, b'e') => Decision::draw(built(0, &p, b'B')),

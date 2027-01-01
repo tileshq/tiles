@@ -1896,21 +1896,22 @@ fn a_conversation_drawn_again_shows_its_cards_settled() {
 }
 
 /// On the main screen and on the alternate screen, where a held screen is
-/// made again from the agent's redraw only when its box moves
-/// ([`Scene::redrawn`]): no row here moves it.
+/// made again from the agent's redraw only when its box moves, or after a
+/// width alone when its lines over the box are wrapped anew
+/// ([`Scene::redrawn`]): no row here moves it, and none is wider than the
+/// window.
 #[test]
 fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for said in [4, 80] {
-            let what = format!("alternate {alternate}, said {said}");
+            let what = format!("alternate {alternate}, narrow {narrow}, said {said}");
             let l = Layout { said, ..FULL };
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
             assert_eq!(lab.scene.notes(), ["hold: resized"], "{what}");
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held && first.bands.is_empty(), "{what}");
@@ -1929,12 +1930,23 @@ fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
     }
 }
 
+/// The window 36 rows high, or 50 columns wide as high as it was, and the
+/// layout the agent draws for it.
+fn resize_to(lab: &mut Lab, l: Layout, narrow: bool) -> Layout {
+    if narrow {
+        (lab.cols, lab.edge) = (50, 50);
+        return l;
+    }
+    lab.rows = 36;
+    Layout { rows: 36, ..l }
+}
+
 /// The same with a row over the agent's box that turns by itself: Pi's
 /// working line, a blank row and its editor under it; a status line under
 /// the conversation; a clock pinned at the top; `OpenCode`'s own. The agent
 /// draws for the new size at once and then only types its block, so every
 /// held frame keeps the conversation's lines from the top, as the first did,
-/// on either screen.
+/// on either screen, after fewer rows or fewer columns.
 #[test]
 fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
     let ticks = |row: &str| row.contains("spin ") || turns(row);
@@ -1956,15 +1968,14 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
             },
         ),
     ];
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for (name, l) in layouts {
-            let name = format!("{name}, alternate {alternate}");
+            let name = format!("{name}, alternate {alternate}, narrow {narrow}");
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held, "{name}: held");
@@ -10166,6 +10177,18 @@ impl Redrawn {
         self.look();
     }
 
+    /// The window is each of `cols` wide in turn, as high as it was, and
+    /// says so each time, as in a drag: it is looked at only at the last.
+    fn drag(&mut self, cols: &[u16]) {
+        self.advance(0);
+        for &cols in cols {
+            self.cols = cols;
+            self.fit();
+            self.scene.resized();
+        }
+        self.look();
+    }
+
     /// The agent draws its screen for the window's size, `chars` more
     /// characters of its reply typed in the same screen.
     fn redraw(&mut self, chars: usize) {
@@ -10675,27 +10698,68 @@ fn a_hold_of_a_block_that_took_the_blank_rows_shows_the_agent_s_redraw() {
 /// on shows, over the box, only lines the agent's new screen has, in its
 /// order, not the old screen's lines it pushed off.
 #[test]
-#[ignore = "a width alone moves no box, so the held screen is not made again from the new wrap; follow-up"]
 fn a_hold_after_a_narrower_window_shows_the_agent_s_new_wrap() {
-    const LONG: &str = "  The numbers for the whole quarter are in the chart";
-    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
-    said.extend([LONG.to_owned(), LONG.to_owned()]);
-    let said: Vec<&str> = said.iter().map(String::as_str).collect();
-    let mut s = Redrawn::with(16, &said, When::Never);
+    let mut s = wrapped();
     s.type_on(0, 1);
     s.type_on(0, 1);
     s.type_on(0, 2);
     assert!(s.shots.last().unwrap().held, "the block begun is held");
     s.narrow(40);
+    new_wrap(s, "58 to 40 columns");
+}
+
+/// The same with the window dragged through 50 columns to 40 before the
+/// scene looks: the hold knows the width it had before the first.
+#[test]
+fn a_hold_after_a_window_dragged_narrower_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    s.drag(&[50, 40]);
+    new_wrap(s, "58 to 50 to 40 columns, one look");
+}
+
+/// The same with the window narrowed before the block is begun, and the
+/// block begun on the agent's screen for 58 columns, before it draws for
+/// 40: a hold begun so soon after a resize is one the window's width
+/// changed in (docs/invisible-screen.md).
+#[test]
+fn a_hold_begun_after_a_narrower_window_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.narrow(40);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    new_wrap(s, "58 to 40 columns, then the block");
+}
+
+const HELD_LONG: &str = "  The numbers for the whole quarter are in the chart";
+
+/// `OpenCode`'s screen 16 rows by 58, its conversation filling the view and
+/// ending in two lines of 52 columns, no early cards.
+fn wrapped() -> Redrawn {
+    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
+    said.extend([HELD_LONG.to_owned(), HELD_LONG.to_owned()]);
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    Redrawn::with(16, &said, When::Never)
+}
+
+/// The agent draws its screen for 40 columns, its long lines wrapped over
+/// two rows each, and types on: every frame from that redraw on shows, over
+/// the box, only lines the agent's new screen has, in its order.
+fn new_wrap(mut s: Redrawn, what: &str) {
     s.redraw(0);
     let from = s.shots.len() - 1;
     assert_eq!(
         s.shots[from].drawn[7..9],
-        [&LONG[..40], &LONG[40..]].map(str::trim_end)
+        [&HELD_LONG[..40], &HELD_LONG[40..]].map(str::trim_end)
     );
     s.type_on(40, 1);
     s.type_on(4000, 1);
-    s.as_drawn(from, "58 to 40 columns");
+    s.as_drawn(from, what);
     for f in &s.shots[from..] {
         let foot = f.shown.0.unwrap_or(f.text.len());
         let mut agent = f.drawn.iter();
