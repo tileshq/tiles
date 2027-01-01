@@ -536,6 +536,77 @@ fn a_warehouse_is_asked_on_the_pane_thread() {
     });
 }
 
+// ADR-220: a pane that ends while a warehouse holds its own thread ends on
+// the thread that watches the terminal, which takes the drawing library's
+// lock ([`super::super::DRAWS`]) before the process ends, as every pane that
+// ends does. The pane's thread gives the lock up only while the warehouse
+// is asked, and goes back into the library with its rows only once it has
+// the lock again: here the lock is taken while the warehouse is asked, as a
+// pane that ends takes it, and the card is not read until it is given back.
+#[test]
+fn a_warehouse_answer_is_read_only_with_the_drawing_lock() {
+    use std::sync::TryLockError;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const SOON: Duration = Duration::from_secs(30);
+    let (asks, asked) = channel::<()>();
+    let (takes, taken) = channel::<()>();
+    let read = Arc::new(AtomicBool::new(false));
+    let ending = {
+        let read = Arc::clone(&read);
+        std::thread::spawn(move || {
+            asked.recv_timeout(SOON).expect("the warehouse is asked");
+            let waited = Instant::now();
+            let held = loop {
+                match super::super::DRAWS.try_lock() {
+                    Ok(held) => break held,
+                    Err(TryLockError::Poisoned(held)) => break held.into_inner(),
+                    Err(TryLockError::WouldBlock) => {
+                        assert!(
+                            waited.elapsed() < Duration::from_secs(2),
+                            "held while the warehouse is asked"
+                        );
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            };
+            takes.send(()).unwrap();
+            // Long enough for the card to be read and drawn, were it read
+            // without the lock.
+            let held_since = Instant::now();
+            while !read.load(Ordering::SeqCst) && held_since.elapsed() < Duration::from_millis(1500)
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let early = read.load(Ordering::SeqCst);
+            drop(held);
+            early
+        })
+    };
+    let fetch = |query: Query<'_>, _: Instant| match query {
+        Query::Warehouse(_) => {
+            asks.send(()).unwrap();
+            taken.recv_timeout(SOON).unwrap();
+            Ok(Fetched {
+                origin: "BigQuery".into(),
+                ..Fetched::omni(table())
+            })
+        }
+        Query::Omni(_) | Query::File(_) => Err("no such source here".to_string()),
+    };
+    let json = bars_from(r#""warehouse":{"sql":"SELECT day, orders FROM orders_by_day"}"#);
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &fetch, |app| {
+        assert!(app.ask_first(&json, None, &mut Parser::new()).unwrap());
+        read.store(true, Ordering::SeqCst);
+        assert!(matches!(app.content, Content::Dashboard { .. }));
+    });
+    assert!(
+        !ending.join().unwrap(),
+        "the card was read while a pane that ends held the lock"
+    );
+}
+
 // ADR-220: the warehouse a test build stands in for none
 // (`TILES_TEST_WAREHOUSE_WAIT`) answers three rows under its own name, so
 // the card a person times the wait with says `Test warehouse · asked at`

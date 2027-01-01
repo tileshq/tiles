@@ -3674,7 +3674,8 @@ fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
 // closed all the same while it is: `q`, Control-C, Control-D and each signal
 // that ends a pane end this one at once, with the screen given back, and not
 // only once the warehouse answered, here six seconds later. A `q` typed
-// after the Escape key is a `q` there too.
+// after the Escape key is a `q` there too, and so is one typed after the
+// Escape key closed the keys a `?` showed during the wait.
 #[cfg(debug_assertions)]
 #[test]
 fn q_during_a_warehouse_load_ends_at_once() {
@@ -3683,6 +3684,7 @@ fn q_during_a_warehouse_load_ends_at_once() {
         "control-c",
         "control-d",
         "escape, q",
+        "keys, escape, q",
         "INT",
         "TERM",
         "HUP",
@@ -3704,6 +3706,13 @@ fn q_during_a_warehouse_load_ends_at_once() {
             "control-c" => pane.send(b"\x03"),
             "control-d" => pane.send(b"\x04"),
             "escape, q" => {
+                pane.send(b"\x1b");
+                std::thread::sleep(Duration::from_millis(300));
+                pane.send(b"q");
+            }
+            "keys, escape, q" => {
+                pane.send(b"?");
+                std::thread::sleep(Duration::from_millis(100));
                 pane.send(b"\x1b");
                 std::thread::sleep(Duration::from_millis(300));
                 pane.send(b"q");
