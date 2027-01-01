@@ -33,10 +33,13 @@
 //! picks is placed over the whole card once; a frame placed once is never
 //! placed again, so a card moved or clipped mid-entrance goes up with its
 //! frame's rows under a new id in the draw that moves it, its frame gone in
-//! that update, and the settled card ends it. A covered copy leaves the
-//! screen at its tick, and its free waits while an entrance has a picture
-//! sent ahead unplaced, since kitty frees every unplaced picture with a
-//! free: its data is freed once nothing sent ahead waits. A free forced
+//! that update, and the settled card ends it. A covered copy's free waits
+//! while an entrance has a picture sent ahead unplaced, since kitty frees
+//! every unplaced picture with a free: its data is freed once nothing sent
+//! ahead waits. Meanwhile it is taken off the screen at its tick (`d=i`),
+//! which leaves it on a terminal that honours that; Warp takes no placement
+//! away with `d=i` (ADR-237), so there covered steps stay under the current
+//! step until the entrance ends. A free forced
 //! mid-entrance loses the reel, which sends each later frame and the settled
 //! card again as it is placed (ADR-122).
 //!
@@ -1088,7 +1091,9 @@ impl BandSink for Precut {
     /// picture, 33 to 100 ms (ADR-044), and a slow terminal takes a frame in
     /// well after it was made. Until then the newest replaced copy there
     /// that was in a tick stays, and those under it go. They go before the
-    /// frame, so a slow terminal reads them first.
+    /// frame, so a slow terminal reads them first; one whose free waits for
+    /// an entrance only leaves the screen (`d=i`), which Warp ignores
+    /// (ADR-237).
     fn expired(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
         let shown = |up: Duration| up.saturating_add(TICK) <= now;
@@ -1283,6 +1288,8 @@ impl BandSink for Precut {
     }
 
     /// Those pictures, as the terminal still stands before the kept frame.
+    /// One whose free waits for an entrance is only taken off the screen
+    /// (`d=i`), which Warp ignores (ADR-237): there it stays until then.
     fn freed(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
         let freed: Vec<u32> = self

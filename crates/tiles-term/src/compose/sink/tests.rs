@@ -1082,11 +1082,12 @@ fn leaving_mid_entrance_deletes_every_frame_sent_ahead() {
 /// it does not hold shows nothing, a picture sent again under its id loses
 /// its placements, and a free (`d=I`) frees every other picture with no
 /// placement with it ([`kitty::delete`]), as kitty 0.32.2 does, unless
-/// `by_id`.
+/// `by_id`; a `d=i` takes the picture's placements away and keeps it.
 #[derive(Default)]
 struct Kitty {
     /// A free frees only the picture it names, as a terminal on the same
-    /// route may (Warp, Rex): nothing else goes with it.
+    /// route may (Warp, Rex): nothing else goes with it. And `d=i` takes no
+    /// placement away, as Warp's does not (ADR-237).
     by_id: bool,
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
@@ -1146,6 +1147,7 @@ impl Kitty {
                 self.placed.push((id, self.at, z));
             }
             "p" => {}
+            "d" if self.by_id && key("d").as_deref() == Some("i") => {}
             "d" => {
                 self.placed.retain(|p| p.0 != id);
                 if key("d").as_deref() == Some("I") && self.by_id {
@@ -1224,9 +1226,9 @@ fn a_cut_pictures_entrance_shows_every_step_where_a_free_takes_pictures_not_plac
 /// An entrance's steps are drawn on a clear ground and faded (ADR-030), so
 /// a covered step still placed under the next shows through it. Once the
 /// copy over it has been in the terminal a tick, a covered step leaves the
-/// screen even while its free waits for the pictures sent ahead: at every
-/// draw the card's cell holds the current step and at most one covered
-/// copy, and the settled card alone at the end.
+/// screen (`d=i`) even while its free waits for the pictures sent ahead:
+/// on kitty, at every draw the card's cell holds the current step and at
+/// most one covered copy, and the settled card alone at the end.
 #[test]
 fn a_cut_pictures_entrance_leaves_no_covered_step_placed_once_its_tick_has_passed() {
     let mut sink = Precut::new(STEPS);
@@ -1251,17 +1253,20 @@ fn a_cut_pictures_entrance_leaves_no_covered_step_placed_once_its_tick_has_passe
 
 /// The same where each step is a frame heavy enough to be kept until the
 /// copies it replaces may go ([`BandSink::holds`]): the covered copies whose
-/// tick has passed by then ([`BandSink::freed`]) leave the screen before it.
-/// On a terminal whose free frees only the picture it names.
+/// tick has passed by then ([`BandSink::freed`]) are taken off the screen
+/// before it (`d=i`), not freed. On Warp, whose free frees only the picture
+/// it names and whose `d=i` takes no placement away (ADR-237), every covered
+/// step stays under the current one until the entrance ends, and the
+/// settled card alone after.
 #[test]
-fn a_kept_entrance_frame_leaves_no_covered_step_placed_once_its_tick_has_passed() {
+fn a_kept_entrance_frame_takes_covered_steps_off_the_screen_but_warp_keeps_them() {
     let mut sink = Precut::new(STEPS);
     let mut art = Fake::default();
-    let mut kitty = Kitty {
+    let mut warp = Kitty {
         by_id: true,
         ..Kitty::default()
     };
-    kitty.read(&prepare(&mut sink, &mut art));
+    warp.read(&prepare(&mut sink, &mut art));
     let mut ms = 100;
     let mut freed = 0;
     for step in 1..=10u8 {
@@ -1280,18 +1285,36 @@ fn a_kept_entrance_frame_leaves_no_covered_step_placed_once_its_tick_has_passed(
         sink.at(until);
         let mut gone = Vec::new();
         sink.freed(&mut gone);
-        freed += usize::from(!gone.is_empty());
+        if step <= 8 && !gone.is_empty() {
+            freed += 1;
+            assert!(
+                keys(&gone, "d").iter().all(|d| d == "i"),
+                "step {step}: taken off the screen, not freed"
+            );
+        }
         out.extend(gone);
         sink.expired(&mut out);
         out.extend(frame);
         sink.landed(until);
-        kitty.read(&out);
-        let placed = kitty.placed_at((3, 2));
-        assert!(placed <= 2, "step {step} at {ms} ms: {placed} placed");
+        warp.read(&out);
+        if step <= 8 {
+            let at = format!("step {step} at {ms} ms");
+            assert_eq!(
+                warp.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(format!("f{step}r0n4").as_bytes()))),
+                "{at}"
+            );
+            let placed = warp.placed_at((3, 2));
+            assert_eq!(placed, usize::from(step), "{at}: covered steps stay");
+        }
         ms += 40;
     }
-    assert!(freed > 0, "a kept frame freed a covered copy");
-    assert_eq!(kitty.placed_at((3, 2)), 1, "the settled card alone");
+    assert!(freed > 0, "a kept frame took a covered copy off");
+    assert_eq!(
+        warp.shows((3, 2)).map(String::from_utf8),
+        Some(Ok(crate::b64::encode(b"f255r0n4")))
+    );
+    assert_eq!(warp.placed_at((3, 2)), 1, "the settled card alone");
 }
 
 /// Another card's copy forced off mid-entrance frees every picture sent
