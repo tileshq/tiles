@@ -120,8 +120,10 @@ impl EnginePainter {
             .row_layout(
                 row,
                 look,
-                among,
-                0.0,
+                Set {
+                    among,
+                    ..Set::default()
+                },
                 &super::compare::shared(&[row.to_vec()]).concat(),
             )?
             .into_iter()
@@ -134,16 +136,20 @@ impl EnginePainter {
     /// each as tall as the tallest. A card among others (`among`) has no
     /// default subtitle, and a scorecard among them is compact. Each card
     /// comes with the [`tiles_engine::Align`] it was laid out with, so it
-    /// can be laid out again the same way. `shorter` is the CSS pixels
-    /// each plot is shorter by ([`tiles_engine::Align::shorter`]).
+    /// can be laid out again the same way. `set` is how the line is set.
     fn row_layout(
         &self,
         row: &[Tile<'_>],
         look: &Look,
-        among: bool,
-        shorter: f32,
+        set: Set,
         shared: &[super::compare::Shared],
     ) -> Result<Line, Refusal> {
+        let Set {
+            among,
+            dense,
+            shorter,
+            height,
+        } = set;
         let compact: Vec<bool> = row
             .iter()
             .map(|t| {
@@ -154,17 +160,39 @@ impl EnginePainter {
                         .is_ok_and(tiles_engine::Form::is_scorecard)
             })
             .collect();
-        let under = row
+        // What a change is against stands under it in every tile of a row
+        // where one tile is too narrow: for it beside the change on a
+        // pane's page (ADR-221), for a card that stands alone elsewhere.
+        let narrow = |t: &Tile<'_>| {
+            let least = if dense {
+                self.engine
+                    .tile_width_beside(t.intent, &tiles_engine::Options::default())
+                    .unwrap_or(tiles_engine::MIN_WIDTH)
+            } else {
+                tiles_engine::MIN_WIDTH
+            };
+            look.width_css(t.cols) < least
+        };
+        let under = row.iter().zip(&compact).any(|(t, c)| *c && narrow(t));
+        // A plot's card takes the height asked; a table or a scorecard
+        // beside it is only as tall as the line.
+        let asked = |t: &Tile<'_>| {
+            height.filter(|_| {
+                self.engine
+                    .form(&t.intent.form)
+                    .is_ok_and(tiles_engine::Form::has_plot)
+            })
+        };
+        let mut align: Vec<tiles_engine::Align> = row
             .iter()
             .zip(&compact)
-            .any(|(t, c)| *c && look.width_css(t.cols) < tiles_engine::MIN_WIDTH);
-        let mut align: Vec<tiles_engine::Align> = compact
-            .iter()
-            .map(|compact| tiles_engine::Align {
+            .map(|(t, compact)| tiles_engine::Align {
                 compact: *compact,
                 under,
                 among,
+                dense,
                 shorter,
+                height: asked(t),
                 ..tiles_engine::Align::default()
             })
             .collect();
@@ -223,9 +251,27 @@ impl EnginePainter {
 /// A line's cards laid out, each with what it shows and how it lined up.
 type Line = Vec<(tiles_engine::Scene, Face, tiles_engine::Align)>;
 
-/// The fewest rows a pane keeps of a plot it shortens to fit its page
-/// (ADR-204).
+/// The fewest rows a pane keeps of a plot it shortens to fit its page:
+/// of a card that stands alone (ADR-204), and of one on a page of several
+/// (ADR-221).
 const PLOT_ROWS: f32 = 6.0;
+const DENSE_PLOT_ROWS: f32 = 4.0;
+
+/// How a line of cards is set.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Set {
+    /// One of several cards: no default subtitle, a scorecard compact.
+    among: bool,
+    /// On a pane's page of several cards, on its closer measures
+    /// ([`tiles_engine::Align::dense`]).
+    dense: bool,
+    /// The CSS pixels each plot is shorter by
+    /// ([`tiles_engine::Align::shorter`]).
+    shorter: f32,
+    /// The height each plot's card is asked to stand at
+    /// ([`tiles_engine::Align::height`]).
+    height: Option<f32>,
+}
 
 /// What a call's cards are laid out on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,8 +366,9 @@ impl EnginePainter {
 
     /// [`EnginePainter::lay_out`] for the interactive pane, its heading
     /// laid out as the pane draws it, with room for a focused value's chip
-    /// (ADR-070). A page within a quarter of fitting `view` rows has its
-    /// plots shortened until it fits ([`EnginePainter::fit_page`], ADR-204).
+    /// (ADR-070). A page of several cards is set dense (ADR-221), and a
+    /// page too tall for `view` rows has its plots shortened until it fits
+    /// where they have the rows to give ([`EnginePainter::fit_page`]).
     ///
     /// # Errors
     ///
@@ -337,18 +384,22 @@ impl EnginePainter {
     }
 
     /// Shortens the plots of `lines` so a pane's page fits `view` rows,
-    /// where it is over by a quarter of them at the most and its plots
-    /// have the rows to give (ADR-204): a row at a time off the tallest
-    /// line that has one, so the lines end as even as they can; every
-    /// plot of a line by the same, none under [`PLOT_ROWS`] rows, and no
-    /// text smaller. A page further from fitting, or one its plots cannot
-    /// bring to fit, is left whole and scrolls. `above` is the rows over
-    /// the first line.
+    /// where its plots have the rows to give: a row at a time off the
+    /// tallest line that has one, so the lines end as even as they can;
+    /// every plot of a line by the same, and no text smaller. A page of
+    /// several cards is fitted however far it is over, no plot under
+    /// [`DENSE_PLOT_ROWS`] rows, and each of its shortened lines then
+    /// stands at its whole rows, its plots taking what the rows leave
+    /// (ADR-211, ADR-221). A card that stands alone is only shortened,
+    /// where it is over by a quarter of the view at the most, its plot
+    /// never under [`PLOT_ROWS`] rows (ADR-204). A page its plots cannot
+    /// bring to fit is left whole and scrolls. `above` is the rows over the
+    /// first line.
     fn fit_page(
         &self,
         rows: &[Vec<Tile<'_>>],
         lines: &mut [Line],
-        (look, among): (&Look, bool),
+        (look, set): (&Look, Set),
         (above, view): (u16, u16),
         shared: &[Vec<super::compare::Shared>],
     ) {
@@ -362,16 +413,31 @@ impl EnginePainter {
         let now: Vec<u16> = lines.iter().map(rows_of).collect();
         let total = now.iter().fold(above, |a, r| a.saturating_add(*r));
         let over = total.saturating_sub(view);
-        let most = self.engine.plot_height() - (PLOT_ROWS * cell).max(tiles_engine::MIN_PLOT);
-        if over == 0 || over > view / 4 || most <= 0.0 {
+        let (floor, far) = if set.dense {
+            (
+                (DENSE_PLOT_ROWS * cell).max(tiles_engine::DENSE_PLOT),
+                false,
+            )
+        } else {
+            (
+                (PLOT_ROWS * cell).max(tiles_engine::MIN_PLOT),
+                over > view / 4,
+            )
+        };
+        let most = self.engine.plot_height() - floor;
+        if over == 0 || far || most <= 0.0 {
             return;
         }
-        let lay = |i: usize, shorter: f32| {
+        let lay = |i: usize, shorter: f32, height: Option<f32>| {
+            let set = Set {
+                shorter,
+                height,
+                ..set
+            };
             self.row_layout(
                 &rows[i],
                 look,
-                among,
-                shorter,
+                set,
                 shared.get(i).map_or(&[], Vec::as_slice),
             )
             .ok()
@@ -386,10 +452,12 @@ impl EnginePainter {
         // The fewest rows each line can take: with its plots at their
         // shortest.
         let least: Vec<u16> = (0..rows.len())
-            .map(|i| match plots(&rows[i]).then(|| lay(i, most)).flatten() {
-                Some(line) => rows_of(&line).min(now[i]),
-                None => now[i],
-            })
+            .map(
+                |i| match plots(&rows[i]).then(|| lay(i, most, None)).flatten() {
+                    Some(line) => rows_of(&line).min(now[i]),
+                    None => now[i],
+                },
+            )
             .collect();
         let mut want = now.clone();
         for _ in 0..over {
@@ -403,11 +471,27 @@ impl EnginePainter {
         }
         let mut fitted = Vec::new();
         for i in (0..rows.len()).filter(|&i| want[i] < now[i]) {
-            let shorter = (f32::from(now[i] - want[i]) * cell).min(most);
-            match lay(i, shorter) {
-                Some(line) if rows_of(&line) <= want[i] => fitted.push((i, line)),
-                _ => return,
-            }
+            // A plot shorter by the rows to lose can leave its card a row
+            // over, where the card had rounded up to its cells by less: a
+            // line of a page of several is then laid out a row shorter.
+            let mut shorter = (f32::from(now[i] - want[i]) * cell).min(most);
+            let line = loop {
+                match lay(i, shorter, None) {
+                    Some(line) if rows_of(&line) <= want[i] => break line,
+                    Some(_) if set.dense && shorter < most => {
+                        shorter = (shorter + cell).min(most);
+                    }
+                    _ => return,
+                }
+            };
+            // A line of a page of several at its whole rows: its plots take
+            // what they leave.
+            let exact = set
+                .dense
+                .then(|| lay(i, shorter, Some(f32::from(want[i]) * cell)))
+                .flatten()
+                .filter(|exact| rows_of(exact) == want[i]);
+            fitted.push((i, exact.unwrap_or(line)));
         }
         for (i, line) in fitted {
             lines[i] = line;
@@ -420,7 +504,7 @@ impl EnginePainter {
         &self,
         rows: &[Vec<Tile<'_>>],
         look: &Look,
-        among: bool,
+        set: Set,
     ) -> Result<Vec<Vec<super::compare::Shared>>, Refusal> {
         use super::compare;
         if !look.beside {
@@ -433,7 +517,7 @@ impl EnginePainter {
         for pass in 0..2 {
             let mut plots = Vec::new();
             for (row, shared) in rows.iter().zip(&shared) {
-                for (scene, _, _) in self.row_layout(row, look, among, 0.0, shared)? {
+                for (scene, _, _) in self.row_layout(row, look, set, shared)? {
                     let long = if pass == 0 {
                         f32::MAX
                     } else {
@@ -459,6 +543,12 @@ impl EnginePainter {
         let mut cards = Vec::new();
         let mut sizes = Vec::new();
         let among = rows.iter().map(Vec::len).sum::<usize>() > 1;
+        // A pane's page of several cards is set dense (ADR-221).
+        let set = Set {
+            among,
+            dense: among && matches!(on, On::Pane { .. }),
+            ..Set::default()
+        };
         let cell_rows = |height: f32| cell_rows(height, cell.1);
         if let Some(h) = heading {
             let cols = rows
@@ -486,20 +576,19 @@ impl EnginePainter {
             sizes.push(vec![(cols, cell_rows(scene.height))]);
             cards.push((scene, None, None));
         }
-        let shared = self.shared(rows, look, among)?;
+        let shared = self.shared(rows, look, set)?;
         let mut lines = Vec::with_capacity(rows.len());
         for (i, row) in rows.iter().enumerate() {
             lines.push(self.row_layout(
                 row,
                 look,
-                among,
-                0.0,
+                set,
                 shared.get(i).map_or(&[], Vec::as_slice),
             )?);
         }
         if let On::Pane { view: Some(view) } = on {
             let above = sizes.iter().flatten().map(|(_, r)| *r).sum();
-            self.fit_page(rows, &mut lines, (look, among), (above, view), &shared);
+            self.fit_page(rows, &mut lines, (look, set), (above, view), &shared);
         }
         for (row, laid) in rows.iter().zip(lines) {
             let mut size = Vec::new();
