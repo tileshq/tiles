@@ -66,13 +66,13 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// old size, a second time under it or where the old size had it, and a
 /// frame the clock alone brings at the hold's end moves it to where the agent
 /// has it. Only on held frames, from a size change after the block began (or
-/// a screen drawn for another size) until that hold is over.
-/// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
-/// The mask ends at the first frame that is not held, which Tiles' own
-/// scroll makes, so composed-screen seed 11 (a resize in a hold, Tiles' view
-/// scrolled up and back, `OpenCode`'s box 22 to 23 at 130 ms) still fails
-/// `shell-line-stays`, as on main; its token is in the test
-/// `composed_screen_seed_11_still_moves_the_box`.
+/// a screen drawn for another size) until that hold is over. Still open where
+/// Pi's window is shrunk a row while it types a block and Pi then draws its
+/// screen for the new size, under a full conversation (Pi's box at the foot
+/// of a full view, left to the old rule with Claude Code's) or with the card
+/// placed at its tool's return: the box shows twice.
+/// Tokens: `tpbt1_VFBCVAEBBRPyO6zcpWQGAAAkAAcAAwAAAwABAgAABAAEIQACBAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwACEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAIDAIwJlSMAAyEAAAIABAAABQMAAQMBAgMEAQAAAAcABAEDAAESAAEDAIwIsQkAAwAABAMAAgMCAgAABgcAAQDZBAABAAABAPDM4LY` (composed-screen seed 11, full view)
+/// and `tpbt1_VFBCVAEBVUVrlrRHjl8JAAAkAAcAAwABAwABAgAABAABIQAABAACAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAASAAADAACtAgADAAAEAwACAwICAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgABAwC8BbEJAAMAAAQDAAIDAgIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgAAIQAAAgAEAAAFAwABAwECAwQBAAAGBwABANkEAAEAAAEAqL3EFQ` (seed 1, at its tool's return).
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1690,17 +1690,17 @@ mod tests {
         assert!(s.card_shown(), "the card shows");
     }
 
-    /// Known bug [`HELD_AFTER_RESIZE`], still open at composed-screen seed
-    /// 11: `OpenCode`'s card shown ahead of a 22-row block, the window grown
-    /// a row, a row typed, Tiles' own view scrolled up while the agent types
-    /// and draws its screen for the new size, then back. A frame the clock
-    /// alone brings moves the box a row (22 to 23 at 130 ms), off the frames
-    /// the mask covers, as on main. The shrunk token's resize is seen by a
-    /// look alone; the same steps with it reported in words fail the same
-    /// way. Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
-    /// A fix makes the last look pass: then this test asks it to.
+    /// `OpenCode`'s card shown ahead of a 22-row block, the window grown a
+    /// row while the agent is on its old screen, a row typed there, Tiles'
+    /// own view scrolled up while the agent types the block whole and draws
+    /// its screen for the new size, then back: the layout kept at the resize
+    /// is the card's last, and the settle that follows shows the agent's box
+    /// where the agent has it, so the clock that ends it moves no box. For
+    /// a resize seen by a look alone and one reported in words alike.
+    /// Composed-screen seed 11: the box moved 22 to 23 at 130 ms.
+    /// Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
     #[test]
-    fn composed_screen_seed_11_still_moves_the_box() {
+    fn a_kept_layout_past_a_redraw_in_tiles_scroll_moves_no_box_at_the_settle() {
         let typed = |chars| ScreenAction::Type { ms: 0, chars };
         let scroll = |up| ScreenAction::Scroll { ms: 0, up };
         for word in [false, true] {
@@ -1732,13 +1732,204 @@ mod tests {
                 typed(4),
                 ScreenAction::Redraw { ms: 0 },
                 scroll(0),
+                ScreenAction::Word { ms: 130 },
             ]);
-            let mut s = trial(&steps);
-            assert_eq!(
-                failed(s.act(&ScreenAction::Word { ms: 130 })),
-                (false, "shell-line-stays".into()),
-                "word {word}: the box moved with nothing but the clock on, unmasked"
+            let s = trial(&steps);
+            assert!(
+                s.notes.contains(&"settle: resized"),
+                "word {word}: {:?}",
+                s.notes
             );
+        }
+    }
+
+    /// Pi's box at the foot of its main screen, a block begun, the window
+    /// a row shorter, then Pi's screen drawn for it: the hold lays the box
+    /// out where Pi has it, once. The tear model masked this as
+    /// [`HELD_AFTER_RESIZE`]: the box laid out a row up from the old size,
+    /// and again under it.
+    #[test]
+    fn a_shrink_in_a_hold_lays_a_box_at_the_foot_out_once() {
+        let s = trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 24,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 4 },
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 23,
+                cols: 58,
+                word: true,
+            },
+            ScreenAction::Redraw { ms: 0 },
+        ]);
+        let shot = s.shot.as_ref().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+    }
+
+    /// Pi's box at the foot, a block begun, the window a row shorter, a row
+    /// typed on Pi's old screen [`REDRAW`] after it, then Pi's screen drawn
+    /// for the new size: the hold lays the box out where Pi has it, once,
+    /// and its stall moves no box. The tear model masked this as
+    /// [`HELD_AFTER_RESIZE`]: the row on the old screen ended the window in
+    /// which the hold takes the agent's drawing, and the box showed laid out
+    /// from the old size until the hold ended.
+    #[test]
+    fn a_redraw_after_a_row_on_the_old_screen_lays_a_box_at_the_foot_out_once() {
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 17,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 1 },
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 16,
+                cols: 58,
+                word: true,
+            },
+            ScreenAction::Type { ms: 500, chars: 3 },
+            ScreenAction::Redraw { ms: 0 },
+        ]);
+        let shot = s.shot.clone().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+        s.act(&ScreenAction::Type { ms: 4000, chars: 1 })
+            .expect("the stall moves no box");
+    }
+
+    /// `OpenCode`'s box at the foot, its block's fence open, the window
+    /// shrunk past the box and grown back part of the way, the agent still
+    /// on its old screen, then the block's first row and its stall: the hold
+    /// stands on the agent's screen as it is when the hold begins, its box
+    /// where the agent has it, so the stall moves no box. The tear model
+    /// masked this as [`HELD_AFTER_RESIZE`]: the hold stood on the last
+    /// look's screen, the box rows the shrink cut blank there, and showed
+    /// the box two rows up until its stall.
+    #[test]
+    fn a_hold_begun_after_a_shrink_and_a_grow_lays_the_box_out_once() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |rows| ScreenAction::Resize {
+            ms: 0,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 40,
+                intro: 0,
+                rows: 20,
+                cols: 58,
+            },
+            typed(0, 3),
+            resize(16),
+            resize(18),
+            typed(0, 1),
+        ]);
+        let shot = s.shot.clone().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+        s.act(&typed(4000, 60)).expect("the stall moves no box");
+    }
+
+    /// Pi's box pinned to the foot of its main screen, its card shown
+    /// ahead and its block typed six rows into the blank rows over the box,
+    /// the window grown twice while Pi never draws its screen for the new
+    /// size: the hold goes on from what it laid out, the box where Pi has
+    /// it, and the clock that ends the hold moves no box. Masked before as
+    /// a shape of [`HELD_AFTER_RESIZE`]: the hold made its snapshot
+    /// again from Pi's screen without the block's rows, and laid the box
+    /// out six rows up.
+    #[test]
+    fn a_hold_across_two_grows_pi_never_draws_for_keeps_its_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 1,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 2),
+            typed(0, 19),
+            resize(111, 17),
+            typed(482, 60),
+            typed(271, 4),
+            ScreenAction::Word { ms: 416 },
+            typed(58, 23),
+            resize(82, 19),
+            ScreenAction::Word { ms: 2580 },
+        ]);
+    }
+
+    /// `OpenCode`'s card placed at its tool's return, its block begun, the
+    /// window shrunk then grown taller than it was, a zero wheel, and a row
+    /// typed long after: the hold that stalls ends with the box where it
+    /// showed it, whether the agent's box drawn for the new size stands at
+    /// the foot or, the window grown past the conversation, follows the
+    /// text. Composed-screen seed 1: the box moved 19 to 21 at 5000 ms,
+    /// grown to 25 rows and to 29.
+    #[test]
+    fn two_resizes_in_a_hold_then_its_stall_move_no_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        for grown in 17..=40 {
+            let mut s = Screen::new();
+            let acts = [
+                ScreenAction::Start {
+                    layout: 0,
+                    when: 2,
+                    n: 6,
+                    said: 10,
+                    intro: 1,
+                    rows: 19,
+                    cols: 58,
+                },
+                ScreenAction::Word { ms: 1000 },
+                typed(0, 4),
+                typed(0, 6),
+                typed(0, 14),
+                typed(699, 1),
+                resize(0, 16),
+                resize(692, grown),
+                ScreenAction::Word { ms: 1275 },
+                ScreenAction::Wheel { ms: 76, by: 0 },
+                typed(1258, 1),
+            ];
+            for a in &acts {
+                let r = s.act(a);
+                assert!(r.is_ok(), "grown to {grown} rows: {a:?}: {:?}", r.err());
+            }
         }
     }
 

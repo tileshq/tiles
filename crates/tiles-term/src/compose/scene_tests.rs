@@ -10989,3 +10989,56 @@ fn a_row_past_the_cards_last_is_blank() {
     // Its token's cells keep the page's colour.
     assert!(out.row(2).iter().all(|c| c.text.is_blank()));
 }
+
+/// Pi's box at the foot of a 20-row screen under a short conversation, its
+/// editor two rows tall, a block typed into the blank rows over it and held,
+/// the window never resized. Pi's editor then goes back to one row, moving
+/// the box a row down, and back to two. A session that begins the hold in its
+/// first [`MOST`] and one that begins it 10 s in hold the same frames, the box
+/// where the hold laid it out at its start: with no resize, the late redraw
+/// that lays the box out anew from Pi's screen is none (it was taken within
+/// `MOST` of the session's start, as if a resize had come at 0 s).
+#[test]
+fn a_hold_with_no_resize_lays_no_box_out_anew_early_in_a_session() {
+    let rule = "─".repeat(58);
+    // Pi's screen with `typed` rows of the block, its editor `tall` or not.
+    let draw = |typed: usize, tall: bool| {
+        let mut s: Vec<String> = (1..=3).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=typed).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        let mut foot = vec![rule.as_str(), "", rule.as_str(), "~/work", "0.1%"];
+        if tall {
+            foot.insert(1, "more");
+        }
+        s.resize(20 - foot.len(), String::new());
+        s.extend(foot.into_iter().map(String::from));
+        s
+    };
+    let steps = [
+        (0, true),
+        (1, true),
+        (2, true),
+        (2, false),
+        (3, false),
+        (4, true),
+        (4, false),
+    ];
+    let frames = |start: u32| {
+        let mut lab = Lab::new(20, 58);
+        lab.card_rows = 6;
+        lab.cursor = (16, true);
+        (0..)
+            .zip(steps)
+            .map(|(k, (typed, tall))| {
+                let s = lab.at((start + 100 * k) * MS, &draw(typed, tall));
+                (s.held, s.text)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (early, late) = (frames(0), frames(10_000));
+    let laid = draw(0, true);
+    for (k, (held, text)) in early.iter().enumerate().skip(1) {
+        assert!(held, "frame {k} held");
+        assert_eq!(text[3..], laid[3..], "frame {k}: {text:#?}");
+    }
+    assert_eq!(early, late);
+}
