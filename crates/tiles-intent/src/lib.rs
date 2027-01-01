@@ -57,7 +57,7 @@ pub const MAX_Y_MEASURES: usize = 12;
 pub const LIST_ROLES: &[(&str, usize)] = &[("columns", 4), ("trend", 24)];
 /// Most measures colour tells apart on a card: the shortest categorical
 /// list of any theme, which the engine checks against its palettes.
-pub const MEASURES_TOLD_APART: usize = 5;
+pub const MEASURES_TOLD_APART: usize = 6;
 /// Longest title, in characters (ADR-003).
 pub const MAX_TITLE_CHARS: usize = 90;
 /// Longest subtitle, in characters (ADR-003).

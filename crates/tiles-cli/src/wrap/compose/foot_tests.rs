@@ -173,6 +173,7 @@ fn server_env(
         opencode: None,
         motion,
         companion: false,
+        window: true,
         split: 1,
     };
     let plan = harness::plan(Harness::OpenCode, &setup, &[]).unwrap();

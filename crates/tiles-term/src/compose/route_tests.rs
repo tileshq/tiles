@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{CUT, Choice, SIXEL, Sink, ask, pick, route};
+use super::{CUT, Choice, SIXEL, Sink, ask, pick, route, source_rect};
 use crate::compose::facts::{Facts, QUERIES};
 use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
@@ -744,5 +744,24 @@ fn a_multiplexer_that_carries_kitty_graphics_holds_them_back_only_where_they_can
         let d = found_with(&pane(outer), answers);
         let got = route("opencode", &d, &Facts::from_replies(answers));
         assert_eq!(got, Choice::Text(why), "{outer:?}: {d}");
+    }
+}
+
+#[test]
+fn source_rect_is_kept_where_the_terminal_cuts_a_picture_to_it() {
+    for env in [
+        &[("TERM_PROGRAM", "rex")][..],
+        &[("TERM_PROGRAM", "WezTerm")],
+        &[("TERM_PROGRAM", "vscode")],
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+    ] {
+        assert!(source_rect(&found(env)), "{env:?}");
+    }
+    for env in [
+        &[("TERM_PROGRAM", "WarpTerminal")][..],
+        &[("TERM", "xterm-kitty")],
+        &[("TERM_PROGRAM", "ghostty")],
+    ] {
+        assert!(!source_rect(&found(env)), "{env:?}");
     }
 }
