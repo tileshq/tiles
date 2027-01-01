@@ -1849,8 +1849,10 @@ mod tests {
     /// `OpenCode`'s card placed at its tool's return, its block begun, the
     /// window shrunk then grown taller than it was, a zero wheel, and a row
     /// typed long after: the hold that stalls ends with the box where it
-    /// showed it. Composed-screen seed 1: the box moved 19 to 21 at
-    /// 5000 ms.
+    /// showed it, whether the agent's box drawn for the new size stands at
+    /// the foot or, the window grown past the conversation, follows the
+    /// text. Composed-screen seed 1: the box moved 19 to 21 at 5000 ms,
+    /// grown to 25 rows and to 29.
     #[test]
     fn two_resizes_in_a_hold_then_its_stall_move_no_box() {
         let typed = |ms, chars| ScreenAction::Type { ms, chars };
@@ -1860,27 +1862,34 @@ mod tests {
             cols: 58,
             word: true,
         };
-        trial(&[
-            ScreenAction::Start {
-                layout: 0,
-                when: 2,
-                n: 6,
-                said: 10,
-                intro: 1,
-                rows: 19,
-                cols: 58,
-            },
-            ScreenAction::Word { ms: 1000 },
-            typed(0, 4),
-            typed(0, 6),
-            typed(0, 14),
-            typed(699, 1),
-            resize(0, 16),
-            resize(692, 25),
-            ScreenAction::Word { ms: 1275 },
-            ScreenAction::Wheel { ms: 76, by: 0 },
-            typed(1258, 1),
-        ]);
+        for grown in 17..=40 {
+            let mut s = Screen::new();
+            let acts = [
+                ScreenAction::Start {
+                    layout: 0,
+                    when: 2,
+                    n: 6,
+                    said: 10,
+                    intro: 1,
+                    rows: 19,
+                    cols: 58,
+                },
+                ScreenAction::Word { ms: 1000 },
+                typed(0, 4),
+                typed(0, 6),
+                typed(0, 14),
+                typed(699, 1),
+                resize(0, 16),
+                resize(692, grown),
+                ScreenAction::Word { ms: 1275 },
+                ScreenAction::Wheel { ms: 76, by: 0 },
+                typed(1258, 1),
+            ];
+            for a in &acts {
+                let r = s.act(a);
+                assert!(r.is_ok(), "grown to {grown} rows: {a:?}: {:?}", r.err());
+            }
+        }
     }
 
     /// A block that takes no row after its card's first frame, the card in

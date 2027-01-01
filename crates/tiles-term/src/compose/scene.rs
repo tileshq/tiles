@@ -3864,14 +3864,23 @@ impl Scene {
         // the block is laid out anew as on the alternate screen: `OpenCode`'s,
         // or one with a blank row over its gap (Pi's under a short
         // conversation). Not one at the foot of a full view, as Claude
-        // Code's, whose box follows the text.
+        // Code's, whose box follows the text. `OpenCode`'s box under a
+        // conversation shorter than the screen stands over more blank rows
+        // than a region reads at the foot: apart from the block all the same.
         let foot = !alternate
-            && region::region(grid).is_ok_and(|r| {
-                let over = r.foot - r.gap;
-                r.foot > g.to
-                    && (r.shape == region::Shape::OpenCode
-                        || over > g.to && blank(&grid.row(over - 1)[..edge]))
-            });
+            && match region::region(grid) {
+                Ok(r) => {
+                    let over = r.foot - r.gap;
+                    r.foot > g.to
+                        && (r.shape == region::Shape::OpenCode
+                            || over > g.to && blank(&grid.row(over - 1)[..edge]))
+                }
+                Err(region::Refuse::Loose) => {
+                    region::shape(grid) == Some(region::Shape::OpenCode)
+                        && region::input(grid).is_some_and(|(top, _)| top > g.to)
+                }
+                Err(_) => false,
+            };
         if !alternate && !foot {
             return;
         }
