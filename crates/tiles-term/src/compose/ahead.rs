@@ -147,8 +147,7 @@ pub struct Drawn {
 /// under it.
 #[must_use]
 pub fn lay_of(grid: &Grid, foot: u16, shape: Shape, end: u16) -> Lay {
-    let claude =
-        (foot..grid.rows).any(|y| grid.row(y).first().is_some_and(|c| c.text.as_str() == "❯"));
+    let claude = claude_code(grid, foot);
     match shape {
         Shape::OpenCode => Lay {
             col: text_col(grid, end).max(2),
@@ -171,6 +170,12 @@ pub fn lay_of(grid: &Grid, foot: u16, shape: Shape, end: u16) -> Lay {
             under: 1,
         },
     }
+}
+
+/// Whether the screen is Claude Code's, its prompt `❯` as the first cell of
+/// a row from its input box's first row `top` down to the screen's last.
+fn claude_code(grid: &Grid, top: u16) -> bool {
+    (top..grid.rows).any(|y| grid.row(y).first().is_some_and(|c| c.text.as_str() == "❯"))
 }
 
 /// The column of row `y`'s text after its bar or bullet.
@@ -1025,8 +1030,8 @@ fn token_begun(line: &str) -> bool {
 /// The agent's rows and `place`'s in the order they will stand. The room:
 /// the blank rows under the place up to what moves with the block, one kept
 /// over that; the blank rows past it, one kept over the next line; then the
-/// blank rows at the screen's foot, save `OpenCode`'s own, which are no room;
-/// then the conversation moved up.
+/// blank rows at the screen's foot, save `OpenCode`'s own and Claude Code's
+/// last row, which are no room; then the conversation moved up.
 fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     // A half-typed row is one of the rows to come.
     let need = u16::try_from(place.rows.len())
@@ -1062,12 +1067,14 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
             .count();
         let opencode =
             opencode_top(grid, edge).is_some() || opencode_ask(grid, usize::from(edge)).is_some();
+        let claude = box_of(grid, edge).is_some_and(|top| claude_code(grid, top));
         (
             first.saturating_sub(1),
             if opencode {
                 0
             } else {
-                u16::try_from(n).unwrap_or(0)
+                let n = u16::try_from(n).unwrap_or(0);
+                if claude { n.saturating_sub(1) } else { n }
             },
         )
     };
