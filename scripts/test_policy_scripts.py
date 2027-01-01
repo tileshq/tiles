@@ -2213,8 +2213,7 @@ class NightlyChannel(unittest.TestCase):
         ("release build", "success"),
         ("add-ons", "success"),
         ("secrets", "success"),
-        ("fuzz (intent)", "success"),
-        ("fuzz (block)", "success"),
+        ("fuzz", "success"),
         ("model tests", "success"),
         ("proofs", "success"),
         ("no network", "success"),
@@ -2273,11 +2272,11 @@ class NightlyChannel(unittest.TestCase):
             "the Linux tests still running": dict(head_jobs=self.jobs_with(**{"test (Linux)": "in_progress"})),
             "the Linux tests red": dict(head_jobs=self.jobs_with(**{"test (Linux)": "failure"})),
             "lint cancelled": dict(head_jobs=self.jobs_with(**{"lint (Linux)": "cancelled"})),
-            "one fuzz leg red": dict(head_jobs=self.jobs_with(**{"fuzz (block)": "failure"})),
-            "one fuzz leg queued": dict(head_jobs=self.jobs_with(**{"fuzz (intent)": "queued"})),
+            "fuzz red": dict(head_jobs=self.jobs_with(fuzz="failure")),
+            "fuzz queued": dict(head_jobs=self.jobs_with(fuzz="queued")),
             # A job is listed only once the jobs it needs finished.
             "no network not listed yet": dict(head_jobs=self.jobs_with(**{"no network": None})),
-            "no fuzz leg listed": dict(head_jobs=self.jobs_with(**{"fuzz (intent)": None, "fuzz (block)": None})),
+            "no fuzz job listed": dict(head_jobs=self.jobs_with(fuzz=None)),
             "the macOS tests already failed": dict(head_jobs=self.jobs_with(**{"lint and test (macOS)": "failure"})),
             "the frame model still running": dict(head_jobs=self.jobs_with(**{"frame model": "in_progress"})),
             "the frame model failed": dict(head_jobs=self.jobs_with(**{"frame model": "failure"})),
@@ -2312,7 +2311,7 @@ class NightlyChannel(unittest.TestCase):
             (name, "skipped")
             for name in (
                 "lint (${{ matrix.system.name }})", "test (${{ matrix.system.name }})", "release build", "no network", "add-ons",
-                "secrets", "fuzz (${{ matrix.target }})", "model tests", "proofs", "lint and test (macOS)", "frame model",
+                "secrets", "fuzz", "model tests", "proofs", "lint and test (macOS)", "frame model",
             )
         ]
         builds = {
@@ -4449,6 +4448,29 @@ class CiMainGate(unittest.TestCase):
         self.assertFalse(skip)
         self.assertIn("is completed with conclusion failure", line)
 
+    def test_takes_the_frame_model_the_plan_skipped_on_the_pull_request_run(self):
+        # ADR-026, amended 2026-12-31: a pull request's frame model may skip by
+        # the plan, and main runs it whatever the gate finds, so a skipped one
+        # still lets main skip the other heavy jobs; any other unfinished or
+        # failed frame model still runs everything.
+        frame = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+
+        def add_frame_model(status, conclusion):
+            def edit(r):
+                r["jobs"]["jobs"].append({"name": frame["name"], "status": status, "conclusion": conclusion})
+                r["jobs"]["total_count"] += 1
+
+            return edit
+
+        skip, line = self.edited(add_frame_model("completed", "skipped"))
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 10 of its jobs", line)
+        for status, conclusion in (("completed", "failure"), ("completed", "cancelled"), ("in_progress", None)):
+            with self.subTest(status=status, conclusion=conclusion):
+                skip, line = self.edited(add_frame_model(status, conclusion))
+                self.assertFalse(skip)
+                self.assertIn(f"job {frame['name']} of https://github.com/example/tiles/actions/runs/39727041782 is {status} with conclusion {conclusion}", line)
+
     def test_leaves_out_exactly_the_jobs_no_pull_request_run_starts(self):
         # A job no pull_request run can start is always listed skipped there, so the gate must
         # leave it out, or no merge would ever skip; every job a pull request runs it reads.
@@ -4511,7 +4533,7 @@ class CiPlan(unittest.TestCase):
     def outputs(self, changed, outside: bool = False) -> dict[str, bool]:
         return ci_plan.plan(outside, changed)[0]
 
-    def test_docs_text_alone_skips_the_build_fuzz_and_formal(self):
+    def test_docs_text_alone_skips_the_build_and_formal(self):
         changed = ["docs/adr/ADR-001-x.md", "docs/readme/card.png", "README.md", "CONTRIBUTING.md"]
         self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": True, "skip-deep": True})
 
@@ -4519,7 +4541,7 @@ class CiPlan(unittest.TestCase):
         self.assertIn("install.md", (HERE / "test_install.sh").read_text())
         self.assertEqual(self.outputs(["docs/install.md"]), {"outside": False, "skip-build": False, "skip-deep": False})
 
-    def test_add_ons_skip_only_fuzz_and_formal(self):
+    def test_add_ons_skip_only_the_model_tests_and_formal(self):
         changed = ["adapters/pi/index.ts", "docs/surfaces.md"]
         self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": False, "skip-deep": True})
 
@@ -4591,31 +4613,41 @@ class CiPlan(unittest.TestCase):
         base = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "EVENT": event, "REPO": "o/r", "HEAD_REPO": "o/r", "GITHUB_OUTPUT": str(out)}
         result = subprocess.run([sys.executable, str(HERE / "ci-plan.py")], cwd=root, env={**base, **env}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout, out.read_text()
+        # The fuzz job's targets are kept apart, in fuzz_written, from the
+        # outputs that skip whole jobs.
+        written = out.read_text()
+        fuzz = re.findall(r"^fuzz-targets=(.*)\n", written, re.M)
+        self.fuzz_written = fuzz[0] if len(fuzz) == 1 else fuzz
+        return result.stdout, re.sub(r"^fuzz-targets=.*\n", "", written, flags=re.M)
 
     def test_reads_a_pull_requests_merge_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"})
         self.assertIn("All 1 changed files are docs text", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
         line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
         self.assertIn("crates/x/src/lib.rs is code", line)
         self.assertIn("The macOS leg skips: none of the 2 changed files", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertIn("The frame model skips: none of the 2 changed files is one of its inputs.", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
 
     def test_writes_run_everything_for_the_daily_run(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
         self.assertIn("Running every job: this run has no diff to read.", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
-        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
+        # The fuzz job skips for it, so the log names no targets to fuzz.
+        self.assertIn("only policy and secrets run", line)
+        self.assertNotIn("Fuzz", line)
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request", line)
 
     # The macOS leg's path filter (ADR-239).
 
@@ -4696,6 +4728,237 @@ class CiPlan(unittest.TestCase):
         line, outputs = self.run_plan({"crates/tiles-intent/src/lib.rs": "\n"}, event="push", BEFORE="0" * 40)
         self.assertIn("skip-macos=false\n", outputs)
 
+    # The fuzz job's targets (ADR-064, amended 2026-12-31).
+
+    ALL_TARGETS = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
+    SECURITY = ["file_rows", "terminal_replies", "update_release", "warehouse_rows"]
+
+    def fuzz(self, changed, event: str = "pull_request") -> list[str]:
+        return ci_plan.fuzz_plan(event, changed)[0]
+
+    def test_every_fuzz_target_has_its_inputs_and_the_security_readers_are_targets(self):
+        self.assertEqual(sorted(ci_plan.FUZZ_TARGETS), self.ALL_TARGETS)
+        self.assertEqual(len(self.ALL_TARGETS), 11)
+        self.assertEqual(sorted(ci_plan.FUZZ_ALWAYS), self.SECURITY)
+
+    def test_a_pull_request_that_reaches_no_fuzzed_reader_runs_only_the_security_readers(self):
+        for changed in (
+            ["docs/adr/ADR-001-x.md"],
+            ["adapters/pi/index.ts", "README.md"],
+            ["crates/tiles-engine/src/layout.rs", "crates/tiles-cli/src/main.rs", "crates/tiles-cli/src/pane/mod.rs"],
+            ["crates/tiles-cli/src/wrap/compose/mod.rs", "crates/tiles-cli/src/update/mod.rs", "Cargo.lock", "verify/formal/pipe/Pipe.tla"],
+            ["scripts/check_pr.py", ".github/workflows/release.yml", "LICENSE"],
+        ):
+            with self.subTest(changed):
+                targets, line = ci_plan.fuzz_plan("pull_request", changed)
+                self.assertEqual(targets, self.SECURITY)
+                self.assertIn("7 targets skip", line)
+
+    def test_a_pull_request_that_reaches_a_fuzzed_reader_runs_its_target(self):
+        cases = {
+            "fuzz/fuzz_targets/intent.rs": {"intent"},
+            "fuzz/corpus/pane_input/seed-paste": {"pane_input"},
+            "crates/tiles-cli/src/pane/wire.rs": {"pane_line"},
+            "crates/tiles-cli/src/wrap/compose/input.rs": {"wrap_input"},
+            "crates/tiles-cli/src/update/release.rs": set(),
+            "crates/tiles-term/src/block.rs": {"block", "compose_stream", "pane_input", "pane_line", "wrap_input"},
+            "crates/tiles-term/Cargo.toml": {"block", "compose_stream", "pane_input", "pane_line", "wrap_input"},
+            # tiles-term reads tiles-intent, so a change there reaches every target.
+            "crates/tiles-intent/src/source.rs": set(self.ALL_TARGETS),
+        }
+        for path, extra in cases.items():
+            with self.subTest(path):
+                targets, line = ci_plan.fuzz_plan("pull_request", ["docs/a.md", "crates/tiles-engine/src/x.rs", path])
+                self.assertEqual(targets, sorted(set(self.SECURITY) | extra))
+                if extra - set(self.SECURITY):
+                    self.assertIn(path, line)
+
+    def test_a_file_every_target_reads_or_an_unknown_target_runs_them_all(self):
+        for path in (
+            "fuzz/Cargo.toml",
+            "fuzz/Cargo.lock",
+            "fuzz/README.md",
+            "fuzz/fuzz_targets/new_reader.rs",
+            "fuzz/corpus/new_reader/seed",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            ".github/workflows/ci.yml",
+            "scripts/ci-plan.py",
+        ):
+            with self.subTest(path):
+                targets, line = ci_plan.fuzz_plan("pull_request", ["docs/a.md", path])
+                self.assertEqual(targets, self.ALL_TARGETS)
+                self.assertIn(path, line)
+
+    def test_a_push_the_daily_run_and_a_run_by_hand_fuzz_every_target(self):
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            for changed in (None, [], ["docs/a.md"], ["crates/tiles-engine/src/x.rs"]):
+                with self.subTest(event=event, changed=changed):
+                    self.assertEqual(self.fuzz(changed, event), self.ALL_TARGETS)
+        for changed in (None, []):
+            with self.subTest(changed):
+                self.assertEqual(self.fuzz(changed), self.ALL_TARGETS)
+
+    def test_each_targets_inputs_hold_what_its_source_compiles(self):
+        """Derived from the sources: every tiles crate a target names, the
+        tiles crates those read in turn, and every file it compiles through
+        #[path] are among its inputs, so a target cannot reach code its plan
+        never looks at."""
+        root = HERE.parent
+
+        def path_deps(manifest: Path) -> set[str]:
+            text = manifest.read_text()
+            named = set(re.findall(r'^(tiles-[\w-]+)\s*=\s*\{[^}]*\bpath\s*=', text, re.M))
+            named |= set(re.findall(r"^(tiles-[\w-]+)\.workspace\s*=\s*true", text, re.M))
+            return named
+
+        def reached(crates: set[str]) -> set[str]:
+            seen, todo = set(), list(crates)
+            while todo:
+                crate = todo.pop()
+                if crate not in seen:
+                    seen.add(crate)
+                    todo.extend(path_deps(root / "crates" / crate / "Cargo.toml"))
+            return seen
+
+        def reaches(path: str, target: str) -> bool:
+            # Read apart from the security readers, which run anyway, so their
+            # inputs are checked too.
+            reach = ci_plan.fuzz_reach(path)
+            return reach is None or target in reach
+
+        fuzz_deps = path_deps(root / "fuzz/Cargo.toml")
+        self.assertEqual(fuzz_deps, {"tiles-intent", "tiles-term"})
+        for target in self.ALL_TARGETS:
+            source = (root / "fuzz/fuzz_targets" / f"{target}.rs").read_text()
+            crates = {f"tiles-{name}" for name in re.findall(r"\btiles_(\w+)::", source)}
+            self.assertTrue(crates, target)
+            self.assertLessEqual(crates, fuzz_deps, target)
+            for crate in reached(crates):
+                with self.subTest(target=target, crate=crate):
+                    self.assertTrue(reaches(f"crates/{crate}/src/lib.rs", target))
+            for included in re.findall(r'#\[path = "\.\./\.\./([^"]+)"\]', source):
+                # A folder: the files of the modules the target declares in it.
+                files = [included] if included.endswith(".rs") else [
+                    str(p.relative_to(root)) for p in (root / included).rglob("*.rs")
+                    if all(re.search(rf"^\s*(pub )?mod {part}\b", source, re.M) for part in p.relative_to(root / included).with_suffix("").parts)
+                ]
+                self.assertTrue(files, (target, included))
+                for path in files:
+                    with self.subTest(target=target, path=path):
+                        self.assertTrue(reaches(path, target))
+            self.assertEqual(ci_plan.fuzz_reach(f"fuzz/fuzz_targets/{target}.rs"), {target})
+            self.assertEqual(ci_plan.fuzz_reach(f"fuzz/corpus/{target}/x"), {target})
+
+    def test_writes_the_fuzz_targets_for_the_job(self):
+        line, _ = self.run_plan({"docs/a.md": "a\n"})
+        self.assertEqual(self.fuzz_written, " ".join(self.SECURITY))
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request; 7 targets skip.", line)
+        line, _ = self.run_plan({"crates/tiles-cli/src/pane/wire.rs": "\n"})
+        self.assertEqual(self.fuzz_written, " ".join(sorted(self.SECURITY + ["pane_line"])))
+        self.assertIn("pane_line for crates/tiles-cli/src/pane/wire.rs; 6 targets skip.", line)
+        for event in ("push", "schedule"):
+            with self.subTest(event):
+                self.run_plan({"docs/a.md": "a\n"}, event=event, BEFORE="0" * 40)
+                self.assertEqual(self.fuzz_written, " ".join(self.ALL_TARGETS))
+
+
+    # The frame model's input filter (ADR-026, amended 2026-12-31).
+
+    # Every input of the frame model, one path in each place: the model, its
+    # configs, its runner script and its notes, the pinned TLC fetcher, the
+    # workflow that defines the job and the plan that skips it.
+    FRAME_MODEL_INPUTS = (
+        "verify/formal/pipe/Pipe.tla",
+        "verify/formal/pipe/CI_two.cfg",
+        "verify/formal/pipe/LiveKeys.cfg",
+        "verify/formal/pipe/check.sh",
+        "verify/formal/pipe/README.md",
+        "verify/formal/pipe/New.tla",
+        "scripts/fetch-tla2tools.sh",
+        ".github/workflows/ci.yml",
+        "scripts/ci-plan.py",
+    )
+    # Files TLC never reads: the Rust the model describes among them, the
+    # compose code beside it and its unit tests, and everything else.
+    NOT_FRAME_MODEL_INPUTS = (
+        "crates/tiles-cli/src/wrap/compose/mod.rs",
+        "crates/tiles-cli/src/wrap/compose/input.rs",
+        "crates/tiles-term/src/compose/pipe.rs",
+        "crates/tiles-term/src/compose/scene.rs",
+        "crates/tiles-term/tests/compose_card_stays.rs",
+        "crates/tiles-term/src/compose/ahead.rs",
+        "crates/tiles-term/src/compose/scene_tests.rs",
+        "crates/tiles-term/src/compose/pipe_tests.rs",
+        "crates/tiles-term/src/compose/sink/text.rs",
+        "crates/tiles-cli/src/wrap/compose/refit.rs",
+        "crates/tiles-term/tests/compose_life.rs",
+        "crates/tiles-engine/src/lib.rs",
+        "verify/formal/kitty/check.sh",
+        "verify/formal/pipeline.tla",
+        "scripts/fetch-kani-bundle.sh",
+        "scripts/ci-checks-passed.py",
+        ".github/workflows/release.yml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "adapters/pi/index.ts",
+        "docs/adr/ADR-100-x.md",
+    )
+
+    def test_a_pull_request_that_touches_no_input_of_the_frame_model_skips_it(self):
+        skip, line = ci_plan.frame_model_plan("pull_request", list(self.NOT_FRAME_MODEL_INPUTS))
+        self.assertTrue(skip, line)
+        self.assertEqual(line, f"The frame model skips: none of the {len(self.NOT_FRAME_MODEL_INPUTS)} changed files is one of its inputs.")
+        for path in self.NOT_FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertFalse(ci_plan.reaches_frame_model(path))
+
+    def test_each_input_of_the_frame_model_runs_it(self):
+        for path in self.FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertTrue(ci_plan.reaches_frame_model(path))
+                skip, line = ci_plan.frame_model_plan("pull_request", ["crates/tiles-term/src/compose/ahead.rs", path])
+                self.assertFalse(skip)
+                self.assertEqual(line, f"The frame model runs: {path} is one of its inputs.")
+
+    def test_only_a_pull_requests_frame_model_skips(self):
+        unrelated = ["crates/tiles-term/src/compose/ahead.rs"]
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            with self.subTest(event):
+                skip, line = ci_plan.frame_model_plan(event, unrelated)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: only a pull request's may skip.")
+        for changed in (None, []):
+            with self.subTest(changed):
+                skip, line = ci_plan.frame_model_plan("pull_request", changed)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: this run has no diff to read.")
+
+    def test_the_frame_models_job_runs_only_its_check_script(self):
+        job = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+        runs = [step["run"] for step in job["steps"] if "run" in step]
+        self.assertEqual(runs, ["sh verify/formal/pipe/check.sh"])
+
+    def test_writes_the_frame_models_skip(self):
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n"})
+        self.assertIn("skip-deep=false\n", outputs)
+        self.assertIn("skip-frame-model=true\n", outputs)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n", "verify/formal/pipe/Pipe.tla": "---- MODULE Pipe ----\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        self.assertIn("The frame model runs: verify/formal/pipe/Pipe.tla is one of its inputs.", line)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/scene.rs": "fn f() {}\n"})
+        self.assertIn("skip-frame-model=true\n", outputs)
+        # Deleting a config is a change to the model's inputs too.
+        line, outputs = self.run_plan({"verify/formal/pipe/CI_two.cfg": None}, main={"verify/formal/pipe/CI_two.cfg": "CONSTANTS\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # A push runs the frame model on any change that is not docs text alone.
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "\n"}, event="push", BEFORE="0" * 40)
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # Whenever skip-deep is true, the frame model skips as it does today.
+        line, outputs = self.run_plan({"adapters/pi/index.ts": "\n"})
+        self.assertIn("skip-deep=true\nskip-macos=false\nskip-frame-model=true\n", outputs)
+
 
 class CiBudget(unittest.TestCase):
     """scripts/ci-budget.py names every job over budget and never fails (ADR-064)."""
@@ -4718,14 +4981,53 @@ class CiBudget(unittest.TestCase):
             self.job("rust (macos-15)", "00:00", "03:00"),
             self.job("time budget", "05:00", None),
         ]
-        lines, over = ci_budget.report(jobs, 180)
+        lines, over = ci_budget.report(jobs, 180, 4)
         self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
-        self.assertEqual(lines[0], "CI job times, budget 180 s each; 2 over.")
+        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 362 s for 4 targets; 2 over.")
         self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
 
     def test_a_skipped_job_has_no_time(self):
         skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
-        self.assertEqual(ci_budget.report([skipped], 180), (["CI job times, budget 180 s each; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+        self.assertEqual(ci_budget.report([skipped], 180, 11), (["CI job times, budget 180 s each, fuzz 838 s for 11 targets; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+
+    def test_the_fuzz_job_is_held_to_a_budget_for_the_targets_it_ran(self):
+        """ADR-064, amended 2026-12-31: fuzz may take 90 s, for setup, the
+        build and linking every target, and 68 s for each target it ran, so
+        362 s for the four security readers, 702 s for the nine a tiles-term
+        change reaches and 838 s for all eleven, each about a tenth over
+        their measured 324, 629 and 751 s; every other job keeps 180 s."""
+        cases = (
+            (4, "06:00", None),
+            (4, "06:10", "fuzz took 370 s, over the 362 s budget"),
+            (9, "11:40", None),
+            (9, "12:00", "fuzz took 720 s, over the 702 s budget"),
+            (11, "13:55", None),
+            (11, "14:10", "fuzz took 850 s, over the 838 s budget"),
+        )
+        for targets, end, warning in cases:
+            with self.subTest(targets=targets, end=end):
+                jobs = [self.job("fuzz", "00:00", end), self.job("formal", "00:00", "03:01")]
+                lines, over = ci_budget.report(jobs, 180, targets)
+                self.assertEqual(over, [w for w in (warning, "formal took 181 s, over the 180 s budget") if w])
+                self.assertEqual(lines[4].startswith("| fuzz (over) |"), warning is not None)
+
+    def test_reads_the_plans_targets_and_counts_every_target_when_it_names_none(self):
+        jobs = [self.job("fuzz", "00:00", "13:30"), self.job("policy", "00:00", "00:22")]
+        every = len(list((HERE.parent / "fuzz/fuzz_targets").glob("*.rs")))
+        self.assertEqual(every, 11)
+        for planned, warned in (
+            ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 362 s budget"),
+            ("", None),
+            ("  ", None),
+        ):
+            with self.subTest(planned=planned):
+                env = {"FUZZ_TARGETS": planned, "BUDGET_SECONDS": "180", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+                with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                        unittest.mock.patch.object(ci_budget, "jobs_of", return_value=jobs), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ci_budget.main(), 0)
+                warnings = [line for line in out.getvalue().splitlines() if line.startswith("::warning")]
+                self.assertEqual(warnings, [f"::warning title=CI budget::{warned}"] if warned else [])
 
     def test_reads_every_page_of_jobs(self):
         pages = {
@@ -5028,6 +5330,67 @@ class CiChecksPassedMacos(unittest.TestCase):
         result = self.run_step(self.jobs("skipped"), None, EVENT="push", SKIP_MACOS="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.asked, ["/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100&page=1"])
+
+
+class CiChecksPassedFrameModel(unittest.TestCase):
+    """`checks passed` lets the frame model skip on a pull request only by the plan (ADR-026, amended 2026-12-31)."""
+
+    OWN = "checks passed"
+    FRAME_MODEL = "frame model"
+
+    def jobs(self, frame_model: str | None) -> list[dict]:
+        jobs = [
+            {"name": self.OWN, "status": "in_progress", "conclusion": None},
+            {"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "test (Linux)", "status": "completed", "conclusion": "success"},
+        ]
+        if frame_model is not None:
+            jobs.append({"name": self.FRAME_MODEL, "status": "completed", "conclusion": frame_model})
+        return jobs
+
+    def judge(self, jobs: list[dict], event: str = "pull_request", skip: str = "false") -> list[str]:
+        return ci_checks_passed.problems(jobs, self.OWN, set()) + ci_checks_passed.unrun_frame_model(jobs, event, skip, self.FRAME_MODEL)
+
+    def test_the_plans_skip_passes(self):
+        self.assertEqual(self.judge(self.jobs("skipped"), skip="true"), [])
+
+    def test_a_skip_the_plan_did_not_make_fails_on_a_pull_request(self):
+        for skip in ("false", "", "True", "1"):
+            with self.subTest(skip=skip):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), skip=skip),
+                    ["frame model concluded skipped, and it must run on a pull request unless the plan skips it"],
+                )
+
+    def test_a_frame_model_that_ran_is_judged_as_any_job(self):
+        self.assertEqual(self.judge(self.jobs("success")), [])
+        self.assertEqual(self.judge(self.jobs("success"), skip="true"), [])
+        self.assertEqual(self.judge(self.jobs("failure"), skip="true"), ["frame model concluded failure"])
+        self.assertEqual(self.judge(self.jobs("cancelled")), ["frame model concluded cancelled"])
+
+    def test_other_events_keep_their_rules(self):
+        # A push to main skips it only on the plan's skip-deep, for docs text
+        # or add-ons alone; the main gate's skip does not skip it.
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
+
+    def test_the_step_fails_a_skip_the_plan_did_not_make(self):
+        macos = CiChecksPassedMacos()
+        jobs = self.jobs("skipped") + [{"name": macos.MACOS, "status": "completed", "conclusion": "success"}]
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="false")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, "::error::frame model concluded skipped, and it must run on a pull request unless the plan skips it.\n")
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_step_reads_the_plans_skip(self):
+        jobs = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        env = jobs["checks-passed"]["steps"][-1]["env"]
+        self.assertEqual(env["SKIP_FRAME_MODEL"], "${{ needs.plan.outputs.skip-frame-model }}")
+        self.assertEqual(env["FRAME_MODEL"], jobs["frame-model"]["name"])
+        self.assertEqual(ci_checks_passed.FRAME_MODEL, jobs["frame-model"]["name"])
+        self.assertIn("frame-model", jobs["checks-passed"]["needs"])
 
 
 class CiChecksPassedMacVerdict(unittest.TestCase):
@@ -6094,11 +6457,81 @@ class CiWorkflow(unittest.TestCase):
             for label in match[1].split(", ") if match else []:
                 self.assertIn(label.strip('"'), listed, form.name)
 
-    def test_every_fuzz_target_has_a_job(self):
-        block = self.jobs()["fuzz"]
-        listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
-        targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
-        self.assertEqual(sorted(listed), targets)
+    def test_fuzz_is_one_job_that_runs_the_plans_targets(self):
+        """ADR-064, amended 2026-12-31: one runner, every target built, the
+        plan's targets run one after another, and only an outside pull
+        request or a skipped plan skips the job."""
+        ci = yaml_subset(self.workflow("ci.yml"))["jobs"]
+        job = ci["fuzz"]
+        self.assertEqual(job["name"], "fuzz")
+        self.assertNotIn("strategy", job)
+        self.assertEqual(job["needs"], ["plan"])
+        for case, context, runs in (
+            ("an outside pull request", {"needs.plan.result": "success", "needs.plan.outputs.outside": "true"}, False),
+            ("a skipped plan", {"needs.plan.result": "skipped", "needs.plan.outputs.outside": ""}, False),
+            ("a cancelled run", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false", "run": "cancelled"}, False),
+            ("a failed plan, which writes no output", {"needs.plan.result": "failure", "needs.plan.outputs.outside": ""}, True),
+            ("a pull request or a push", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false"}, True),
+        ):
+            with self.subTest(case):
+                self.assertEqual(github_job_runs(job["if"], {}, context), runs)
+        self.assertEqual(ci["plan"]["outputs"]["fuzz-targets"], "${{ steps.decide.outputs.fuzz-targets }}")
+        self.assertEqual(job["env"]["TARGETS"], "${{ needs.plan.outputs.fuzz-targets }}")
+        nightly = job["env"]["NIGHTLY"]
+
+        def fuzz(targets: str, crashes: str = "") -> tuple[int, str, list[list[str]]]:
+            """Runs the job's steps in order, as the runner does, until one
+            fails, against a stand-in cargo that records each call, lists the
+            targets alpha and beta, and fails to fuzz the target `crashes`."""
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            stubs = root / "stub-bin"
+            stubs.mkdir()
+            (stubs / "cargo").write_text(
+                '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$LOG"\n'
+                'if [ "$2 $3" = "fuzz list" ]; then printf \'alpha\\nbeta\\n\'; fi\n'
+                'if [ "$2 $3" = "fuzz run" ] && [ "$4" = "$CRASHES" ]; then exit 1; fi\n'
+            )
+            (stubs / "rustup").write_text("#!/bin/sh\n")
+            for tool in ("cargo", "rustup"):
+                (stubs / tool).chmod(0o755)
+            log = root / "cargo.log"
+            log.touch()
+            env = {"PATH": f"{stubs}:/usr/bin:/bin", "NIGHTLY": nightly, "TARGETS": targets, "CRASHES": crashes, "LOG": str(log)}
+            code, out = 0, ""
+            for step in job["steps"]:
+                if "run" in step:
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True)
+                    code, out = result.returncode, out + result.stdout
+                    if code:
+                        break
+            calls = [line.split() for line in log.read_text().splitlines()]
+            return code, out, [call[1:] for call in calls if call[:1] == [f"+{nightly}"]]
+
+        def fuzzed(*targets: str) -> list[list[str]]:
+            # cargo-fuzz's command line: the target, its seed corpus, then libFuzzer's 60 s limit.
+            return [["fuzz", "run", t, f"fuzz/corpus/{t}", "--", "-max_total_time=60"] for t in targets]
+
+        # Every target is built before any is fuzzed, and only the plan's targets run, in its order.
+        code, _, calls = fuzz("warehouse_rows block terminal_replies")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        # A crash fails the job only after the targets after it ran, and names the target.
+        code, out, calls = fuzz("warehouse_rows block terminal_replies", crashes="block")
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        self.assertRegex(out, r"::error::.*\bblock\b")
+        # An empty output, as a crashed plan leaves, fuzzes every target cargo-fuzz lists.
+        code, _, calls = fuzz("")
+        self.assertEqual(code, 0)
+        self.assertEqual([c for c in calls if c[:2] == ["fuzz", "run"]], fuzzed("alpha", "beta"))
+        self.assertEqual(calls[0], ["fuzz", "build"])
+        # Eleven targets one after another, 61 s each, fit with room to spare.
+        self.assertGreaterEqual(int(job["timeout-minutes"]), 11 + 15)
+        # Each run of the job tests its own targets, so every check the job
+        # gates waits for it.
+        for key in ("checks-passed", "budget", "nightly"):
+            self.assertIn("fuzz", ci[key]["needs"], key)
 
     def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
         nightly = yaml_subset(self.workflow("properties.yml"))
@@ -6676,6 +7109,31 @@ class CiDraftWorkflow(unittest.TestCase):
                 # The plan's own skip (ADR-064, ADR-239) still skips it.
                 self.assertFalse(github_if(macos, {**context, "needs.plan.outputs.skip-macos": "true"}))
 
+    def test_the_frame_model_skips_on_a_pull_request_only_by_the_plan(self):
+        # ADR-026, amended 2026-12-31: the plan's skip-frame-model skips it on
+        # a pull request that changes none of its inputs; a push and the daily
+        # run keep their rules, since the plan writes false for them, and a
+        # push to main runs it whatever the main gate finds.
+        jobs = self.doc()["jobs"]
+        job = jobs["frame-model"]
+        self.assertEqual(jobs["plan"]["outputs"]["skip-frame-model"], "${{ steps.decide.outputs.skip-frame-model }}")
+        run_all = {
+            "success()": False,
+            "needs.plan.result": "success",
+            "needs.main-gate.outputs.skip": "",
+            "needs.plan.outputs.skip-deep": "false",
+            "needs.plan.outputs.skip-frame-model": "false",
+        }
+        for event, _ in self.EVENTS:
+            context = {**run_all, "github.event_name": event}
+            with self.subTest(event=event):
+                self.assertTrue(github_if(job["if"], context))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": "true"}))
+                # A plan that crashed writes nothing, and the frame model runs.
+                self.assertTrue(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": ""}))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-deep": "true"}))
+                self.assertTrue(github_if(job["if"], {**context, "needs.main-gate.outputs.skip": "true"}))
+
     def test_the_gate_reads_the_pull_request_it_runs_for(self):
         jobs = self.doc()["jobs"]
         env = jobs["checks-passed"]["steps"][-1]["env"]
@@ -6789,6 +7247,63 @@ class BenchGate(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(bench_gate.report(rows), 0)
         self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+
+    def test_a_head_that_makes_pictures_its_base_made_none_of_fails(self):
+        # A maker's line where the base made no picture has no time to
+        # compare: a head that moves new pictures onto the maker fails.
+        def rounds(outs: list[int], ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3 if out else [0] * 3, "out": out} for out in outs]
+
+        runs = {
+            "base": {"stream/make/a/precut": rounds([0] * 5, 0), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0),
+                     "stream/make/e/kitty": rounds([0] * 5, 0)},
+            "head": {"stream/make/a/precut": rounds([4] * 5, 100), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100),
+                     "stream/make/e/kitty": rounds([3] * 5, 100)},
+        }
+        rows = {r["bench"]: r for r in bench_gate.judge(runs)}
+        self.assertEqual({name: r["verdict"] for name, r in rows.items()}, {
+            "stream/make/a/precut": "slower", "stream/make/b/kitty": "no samples",
+            "stream/make/c/sixel": "ok", "stream/make/d/precut": "no samples",
+            "stream/make/e/kitty": "slower",
+        })
+        self.assertAlmostEqual(rows["stream/make/c/sixel"]["ratio"], 1.05)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(list(rows.values())), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertEqual(lines[0], "2 of 3 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
+        self.assertIn("| stream/make/a/precut | | | | 5/5 made | 0 | 4 | slower; the head makes pictures the base made none of |", lines)
+        self.assertIn("::error::stream/make/a/precut fails: the head makes pictures the base made none of in 5 of 5 rounds (ADR-181)", lines)
+        # The same 0 -> N on a bench that counts bytes, not pictures, is not judged.
+        bytes_runs = {side: {"stream/pipe/a/precut": v["stream/make/a/precut"]} for side, v in runs.items()}
+        self.assertEqual(bench_gate.judge(bytes_runs)[0]["verdict"], "no samples")
+
+    def test_a_precut_maker_line_is_judged_by_its_pictures_not_its_time(self):
+        # A pre-cut maker's line times only the bench's stand-in copy, a few
+        # microseconds: more pictures fail it, a slower time alone does not.
+        def rounds(out: int, ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3, "out": out} for _ in range(3)]
+
+        more = {"base": {"stream/make/o/precut": rounds(7, 4000)}, "head": {"stream/make/o/precut": rounds(15, 4400)}}
+        [row] = bench_gate.judge(more)
+        self.assertEqual((row["verdict"], row["over"], row["rounds"]), ("slower", 3, 3))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| stream/make/o/precut | 0.004 ms | 0.004 ms | 1.100 | 3/3 more pictures | 7 | 15 "
+                      "| slower; the head makes more pictures than the base |", lines)
+        self.assertIn("::error::stream/make/o/precut fails: the head makes more pictures than the base in 3 of 3 rounds (ADR-181)", lines)
+
+        slower = {"base": {"stream/make/o/precut": rounds(6, 4000)}, "head": {"stream/make/o/precut": rounds(6, 4800)}}
+        [row] = bench_gate.judge(slower)
+        self.assertAlmostEqual(row["ratio"], 1.2)
+        self.assertEqual((row["verdict"], row["over"]), ("ok", 0))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 0)
+        # The same 1.2x on a sixel maker's line is judged by its time and fails.
+        sixel = {side: {"stream/make/o/sixel": v["stream/make/o/precut"]} for side, v in slower.items()}
+        self.assertEqual(bench_gate.judge(sixel)[0]["verdict"], "slower")
 
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {

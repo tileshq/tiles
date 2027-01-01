@@ -6,7 +6,8 @@ head, each into its own target folder, then runs the two sides' binaries in
 turns on this machine, ROUNDS rounds, the order swapped each round, so a
 machine that slows down mid-run slows both sides alike. Each run prints one
 JSON line per bench: its samples' times per replay, in nanoseconds, and the
-bytes one replay wrote (crates/tiles-bench).
+bytes one replay wrote, or on a maker's line (stream/make/*), the pictures one
+replay made (crates/tiles-bench).
 
 Each round gives a bench one ratio: the head's median sample over the base's
 in that round. A bench fails when its ratio is above 1 + BOUND, the noise
@@ -18,8 +19,15 @@ BOUND. Each side's bytes, one count a round, are shown beside its time and
 never judged; when both sides wrote the same count every round and the head's
 is below the base's, the row is flagged, so a faster head that does less work
 shows. A side whose count varies across rounds shows its range and "varies",
-and its bench is never flagged. A bench only one side has is listed, not
-judged, and a base with no benches passes with a note.
+and its bench is never flagged. A maker's line whose base made no picture in
+any round, so has no time to compare, fails when its head made pictures in most
+rounds, as above: the head makes pictures the base made none of. A pre-cut
+maker's line (stream/make/<session>/precut) times only the bench's stand-in
+copy of a picture, a few microseconds and mostly noise, so it is judged by the
+pictures it made, not by its time: it fails when the head made more pictures
+than the base in most rounds, as above, and its time is shown, not judged. A
+bench only one side has is listed, not judged, and a base with no benches
+passes with a note.
 
     bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--json OUT]
 
@@ -43,6 +51,14 @@ from pathlib import Path
 BOUND = 0.10
 ROUNDS = 5
 BINARIES = ("bench-stream",)
+# A line of the pictures a maker made, whose count is pictures, not bytes.
+MAKER = "stream/make/"
+# Why a maker's line whose base made no picture fails.
+MADE_NONE = "the head makes pictures the base made none of"
+# A pre-cut maker's line, judged by the pictures it made, not by its time.
+PRECUT = "/precut"
+# Why a pre-cut maker's line fails.
+MADE_MORE = "the head makes more pictures than the base"
 CRATE = Path("crates/tiles-bench/Cargo.toml")
 
 # side -> bench -> one parsed run per round: its samples (ns) and bytes.
@@ -83,22 +99,43 @@ def judge(runs: Runs) -> list[dict]:
             for h, b in zip(head[name], base[name])
             if h["ns"] and b["ns"] and statistics.median(b["ns"]) > 0
         ]
+        made = sum(h["out"] > 0 for h in head[name])
+        if not pairs and name.startswith(MAKER) and not any(b["out"] for b in base[name]) \
+                and made >= needed(len(head[name])):
+            rows.append({
+                "bench": name,
+                "over": made,
+                "rounds": len(head[name]),
+                "base_out": [b["out"] for b in base[name]],
+                "head_out": [h["out"] for h in head[name]],
+                "verdict": "slower",
+                "why": MADE_NONE,
+            })
+            continue
         if not pairs:
             rows.append({"bench": name, "verdict": "no samples"})
             continue
         ratios = [h / b for h, b in pairs]
-        over = sum(r > 1 + BOUND for r in ratios)
-        rows.append({
+        row = {
             "bench": name,
             "base_ns": statistics.median(b for _, b in pairs),
             "head_ns": statistics.median(h for h, _ in pairs),
             "ratio": statistics.median(ratios),
-            "over": over,
-            "rounds": len(ratios),
             "base_out": [b["out"] for b in base[name]],
             "head_out": [h["out"] for h in head[name]],
-            "verdict": "slower" if over >= needed(len(ratios)) else "ok",
-        })
+        }
+        if name.startswith(MAKER) and name.endswith(PRECUT):
+            counts = list(zip(head[name], base[name]))
+            over = sum(h["out"] > b["out"] for h, b in counts)
+            row.update(over=over, rounds=len(counts), counted=True)
+            row["verdict"] = "slower" if over >= needed(len(counts)) else "ok"
+            if row["verdict"] == "slower":
+                row["why"] = MADE_MORE
+        else:
+            over = sum(r > 1 + BOUND for r in ratios)
+            row.update(over=over, rounds=len(ratios))
+            row["verdict"] = "slower" if over >= needed(len(ratios)) else "ok"
+        rows.append(row)
     return rows
 
 
@@ -117,8 +154,8 @@ def fewer(row: dict) -> bool:
 def table(rows: list[dict]) -> list[str]:
     """The rows as a Markdown table, the regressions named first."""
     failed = [r["bench"] for r in rows if r["verdict"] == "slower"]
-    judged = [r for r in rows if "ratio" in r]
-    worst = max((r["ratio"] for r in judged), default=None)
+    judged = [r for r in rows if "ratio" in r or r["verdict"] == "slower"]
+    worst = max((r["ratio"] for r in judged if "ratio" in r and not r.get("counted")), default=None)
     head = (
         f"{len(failed)} of {len(judged)} benches slower than the base by more than {BOUND:.0%}"
         + (f"; the slowest at {worst:.3f} times the base." if worst is not None else ".")
@@ -131,10 +168,17 @@ def table(rows: list[dict]) -> list[str]:
     for r in sorted(rows, key=lambda r: (r["verdict"] != "slower", r["bench"])):
         if "ratio" in r:
             note = "; head wrote fewer bytes" if fewer(r) else ""
+            note += f"; {r['why']}" if "why" in r else ""
+            over = "more pictures" if r.get("counted") else "over"
             lines.append(
                 f"| {r['bench']} | {r['base_ns'] / 1e6:.3f} ms | {r['head_ns'] / 1e6:.3f} ms "
-                f"| {r['ratio']:.3f} | {r['over']}/{r['rounds']} over | {written(r['base_out'])} | {written(r['head_out'])} "
+                f"| {r['ratio']:.3f} | {r['over']}/{r['rounds']} {over} | {written(r['base_out'])} | {written(r['head_out'])} "
                 f"| {r['verdict']}{note} |"
+            )
+        elif "why" in r:
+            lines.append(
+                f"| {r['bench']} | | | | {r['over']}/{r['rounds']} made | {written(r['base_out'])} "
+                f"| {written(r['head_out'])} | {r['verdict']}; {r['why']} |"
             )
         else:
             lines.append(f"| {r['bench']} | | | | | | | {r['verdict']} |")
@@ -209,8 +253,8 @@ def report(rows: list[dict]) -> int:
             out.write("## Paint and stream benches against the base\n\n" + "\n".join(lines) + "\n")
     slower = [r for r in rows if r["verdict"] == "slower"]
     for r in slower:
-        print(f"::error::{r['bench']} is slower than on the base by more than {BOUND:.0%} "
-              f"in {r['over']} of {r['rounds']} rounds (ADR-181)")
+        why = f"fails: {r['why']}" if "why" in r else f"is slower than on the base by more than {BOUND:.0%}"
+        print(f"::error::{r['bench']} {why} in {r['over']} of {r['rounds']} rounds (ADR-181)")
     return 1 if slower else 0
 
 

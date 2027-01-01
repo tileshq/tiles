@@ -159,6 +159,7 @@ fn draw_saved(
             // The picture is drawn again, whatever block its text has.
             text: false,
             companion: false,
+            window: super::WINDOW,
         })
     };
     let look = match look {
