@@ -59,6 +59,13 @@
 //! whose rows lie inside a band not made yet stands where its rows are until
 //! the new cut can have been decoded, `HELD` after it came in (ADR-249).
 //! Warp keeps the rules above.
+//!
+//! A picture drawn wider than its card's cells, as after a window narrows
+//! before the card is drawn for the new width, or an entrance frame of the
+//! card's own width once it is, shows at its own scale cut to the band's
+//! cells by its source rectangle on Rex, `WezTerm` and VS Code, while the
+//! card drawn for its cells is coming; one never drawn again is scaled into
+//! them, and Warp keeps its placement over the band's cells (ADR-250).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -305,7 +312,8 @@ impl Reel {
     }
 }
 
-/// A picture sent ahead, now placed or lost with its PNG to send again.
+/// A picture sent ahead, now placed or lost with its PNG to send again; a
+/// placed one carries its PNG's pixel size for its source rectangle.
 enum Sent {
     Ahead(u32, Option<(u32, u32)>),
     Lost(Vec<u8>),
@@ -602,7 +610,8 @@ impl Precut {
 
     /// The entrance frame sent ahead that `band` shows, or the settled card
     /// sent with them, once: only over the whole card, and never placed
-    /// before.
+    /// before. A placed picture carries its PNG's pixel size, kept in the
+    /// card's reel, for its source rectangle (ADR-250).
     fn sent_ahead(&mut self, band: &Band) -> Option<Sent> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
         let crops = self.crops || self.unplaces;
@@ -627,10 +636,11 @@ impl Precut {
         }
         reel.used[at] = true;
         let image = *reel.images.get(at)?;
+        let png = reel.pngs.get(at)?;
         Some(if lost {
-            Sent::Lost(reel.pngs.get(at)?.clone())
+            Sent::Lost(png.clone())
         } else {
-            let px = crops.then(|| image::png_size(reel.pngs.get(at)?)).flatten();
+            let px = crops.then(|| image::png_size(png)).flatten();
             Sent::Ahead(image, px)
         })
     }
@@ -668,8 +678,40 @@ impl Precut {
             .map(|(_, png)| png.as_slice())
     }
 
+    /// The columns `band`'s picture `w` pixels wide was drawn for, where
+    /// they are more than its card's cells and the card's settled picture
+    /// is, or will be, drawn for its cells: on a terminal that cuts a placed
+    /// picture to its source rectangle it then shows at its own scale
+    /// (ADR-250). An entrance frame's are read against the settled
+    /// picture's pixels, as a card drawn again for the window keeps its
+    /// entrance frames of its own width.
+    fn wider(&self, band: &Band, art: &mut dyn Art, w: u32) -> Option<u16> {
+        if !self.crops {
+            return None;
+        }
+        let (cols, _) = art.size(band.card)?;
+        let cols = if frame_of(band).is_some() {
+            let settled = self
+                .kept(band.card, (SETTLED, 0, band.card_rows))
+                .and_then(image::png_size)
+                .or_else(|| {
+                    picture(art, band.card, SETTLED, 0, band.card_rows)
+                        .and_then(|png| image::png_size(&png))
+                })?;
+            let at = (u64::from(w) * u64::from(cols) + u64::from(settled.0) / 2)
+                / u64::from(settled.0.max(1));
+            u16::try_from(at).ok()?
+        } else {
+            cols
+        };
+        (cols > band.card_cols && art.settles_at(band.card, band.card_cols)).then_some(cols)
+    }
+
     /// Sends `band`'s picture at its cell, and its image id and, on a
     /// terminal that cuts to a source rectangle, the picture's pixel size.
+    /// There a picture drawn wider than the card's cells while the card
+    /// drawn for them is coming is placed at its own scale, cut to the
+    /// band's cells by its source rectangle (ADR-250).
     fn place(
         &mut self,
         band: &Band,
@@ -681,14 +723,21 @@ impl Precut {
         }
         match self.sent_ahead(band) {
             Some(Sent::Ahead(image, px)) => {
+                let cut =
+                    px.and_then(|px| whole_crop(band, px, Some(self.wider(band, art, px.0)?)));
                 let z = self.z;
                 self.z = z.saturating_add(1);
                 cup(out, band.row, band.col);
-                out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
+                out.extend(kitty::place(image, 1, band.cols, band.rows, z, cut));
                 return Some((image, px));
             }
             Some(Sent::Lost(png)) => {
-                let cut = crop(band, &png);
+                let own =
+                    image::png_size(&png).and_then(|px| Some((px, self.wider(band, art, px.0)?)));
+                let cut = match own {
+                    Some((px, own)) => whole_crop(band, px, Some(own)),
+                    None => crop(band, &png),
+                };
                 let px = (self.crops || self.unplaces)
                     .then(|| image::png_size(&png))
                     .flatten();
@@ -711,7 +760,8 @@ impl Precut {
         }
         let png = self.png(band, art)?;
         let cut = if self.crops {
-            Some(whole_crop(band, &png)?)
+            let px = image::png_size(&png)?;
+            Some(whole_crop(band, px, self.wider(band, art, px.0))?)
         } else {
             crop(band, &png)
         };
@@ -745,13 +795,19 @@ impl Precut {
     /// and placement id with `band`'s source rectangle: nothing is sent, and the
     /// terminal moves the placement (ADR-248). Its image id, or `None` where it
     /// cannot be.
-    fn place_again(&mut self, was: &Placed, band: &Band, out: &mut Vec<u8>) -> Option<u32> {
+    fn place_again(
+        &mut self,
+        was: &Placed,
+        band: &Band,
+        art: &mut dyn Art,
+        out: &mut Vec<u8>,
+    ) -> Option<u32> {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
         let image = was.image?;
         let (w, h) = was.px?;
-        let crop = whole_crop_sized(band, w, h)?;
+        let crop = whole_crop(band, (w, h), self.wider(band, art, w))?;
         let z = self.z;
         self.z = z.saturating_add(1);
         cup(out, band.row, band.col);
@@ -768,6 +824,7 @@ impl Precut {
         &mut self,
         fresh: Vec<Band>,
         gone: &mut Vec<Placed>,
+        art: &mut dyn Art,
         out: &mut Vec<u8>,
     ) -> Vec<Band> {
         let now = self.now;
@@ -781,7 +838,7 @@ impl Precut {
                 .map(|(at, _)| at);
             if let Some(at) = found {
                 let was = gone.remove(at);
-                if let Some(image) = self.place_again(&was, &band, out) {
+                if let Some(image) = self.place_again(&was, &band, art, out) {
                     self.placed.push(Placed {
                         px: was.px,
                         ..Placed::new(band, Some(image), now)
@@ -820,13 +877,14 @@ impl Precut {
         &mut self,
         was: &Placed,
         band: &Band,
+        art: &mut dyn Art,
         cleared: bool,
         out: &mut Vec<u8>,
     ) -> Option<u32> {
         let image = was.image?;
         let (w, h) = was.px?;
         let crop = if self.crops {
-            Some(whole_crop_sized(band, w, h)?)
+            Some(whole_crop(band, (w, h), self.wider(band, art, w))?)
         } else {
             crop_sized(band, w, h)
         };
@@ -903,6 +961,7 @@ impl Precut {
         &mut self,
         fresh: Vec<Band>,
         gone: &mut Vec<Placed>,
+        art: &mut dyn Art,
         cleared: bool,
         out: &mut Vec<u8>,
     ) -> Vec<Band> {
@@ -919,7 +978,7 @@ impl Precut {
                 .flatten();
             if let Some(at) = held {
                 let was = gone.remove(at);
-                if let Some(image) = self.move_here(&was, &band, cleared, out) {
+                if let Some(image) = self.move_here(&was, &band, art, cleared, out) {
                     self.placed.push(Placed {
                         px: was.px,
                         ..Placed::new(band, Some(image), self.now)
@@ -1258,28 +1317,26 @@ fn crop_sized(band: &Band, w: u32, h: u32) -> Option<kitty::Crop> {
     })
 }
 
-/// The source rectangle of `band` in its card's whole picture `png`: its
-/// rows and, where it is narrower than its card, its columns (ADR-245).
-fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
-    let (w, h) = image::png_size(png)?;
-    whole_crop_sized(band, w, h)
-}
-
-/// [`whole_crop`] for a picture `w` by `h` pixels.
-fn whole_crop_sized(band: &Band, w: u32, h: u32) -> Option<kitty::Crop> {
+/// The source rectangle of `band` in its card's whole picture of pixel size
+/// `(w, h)`: its rows and, where it is narrower than its card or its
+/// picture shows at its own scale, drawn for `own` columns, its columns
+/// (ADR-245, ADR-250).
+fn whole_crop(band: &Band, (w, h): (u32, u32), own: Option<u16>) -> Option<kitty::Crop> {
     let card_rows = u64::from(band.card_rows);
     if card_rows == 0 {
         return None;
     }
     let h = u64::from(h);
     let edge = |k: u16| (2 * u64::from(k).min(card_rows) * h + card_rows) / (2 * card_rows);
-    let w = if band.cols < band.card_cols {
-        let card_cols = u64::from(band.card_cols.max(1));
+    let part = |cols: u16| {
         (u64::from(w) * u64::from(band.cols))
-            .div_ceil(card_cols)
+            .div_ceil(u64::from(cols.max(1)))
             .max(1)
-    } else {
-        u64::from(w)
+    };
+    let w = match own {
+        Some(own) => part(own),
+        None if band.cols < band.card_cols => part(band.card_cols),
+        None => u64::from(w),
     };
     let y = edge(band.first);
     let height = edge(band.first.saturating_add(band.rows)) - y;
@@ -1524,9 +1581,9 @@ impl BandSink for Precut {
             }
         }
         if self.replaces() {
-            fresh = self.place_held(fresh, &mut gone, out);
+            fresh = self.place_held(fresh, &mut gone, art, out);
         } else if self.unplaces {
-            fresh = self.move_held(fresh, &mut gone, cleared, out);
+            fresh = self.move_held(fresh, &mut gone, art, cleared, out);
         }
         let mut cards: Vec<CardId> = Vec::new();
         for band in &fresh {

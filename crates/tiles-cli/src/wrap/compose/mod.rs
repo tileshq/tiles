@@ -858,8 +858,7 @@ pub fn run(
             drawer.ask(cards.ask(&screen.pipe.wanted(), zoom));
         }
         for drawn in drawer.take() {
-            if let Some((png, cols)) = drawn.picture {
-                cards.fit(&drawn.id, png, cols);
+            if cards.fit(&drawn.id, drawn.picture) {
                 screen.pipe.again();
             }
         }
