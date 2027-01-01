@@ -144,6 +144,8 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     if axis {
         c.y_axis(&y, Some(AXIS_TICKS), band.start, right);
     }
+    let any_named = c.any_highlight();
+    let order = c.category_order();
     let tops: Vec<Rect> = pts
         .iter()
         .enumerate()
@@ -162,7 +164,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         .collect();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
-        let (e, col) = c.mark_color(hl);
+        let (e, col) = c.bar_color(hl, any_named, &p.label, &order);
         let yv = y.map(p.value);
         let rect = tops[i];
         let corners = if p.value >= 0.0 {
