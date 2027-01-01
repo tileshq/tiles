@@ -26,9 +26,8 @@ maker's line (stream/make/<session>/precut) times only the bench's stand-in
 copy of a picture, a few microseconds and mostly noise, so it is judged by the
 pictures it made, not by its time: it fails when the head made more pictures
 than the base in most rounds, as above, and its time is shown, not judged. A
-bench only
-one side has is listed, not judged, and a base with no benches passes with a
-note.
+bench only one side has is listed, not judged, and a base with no benches
+passes with a note.
 
     bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--json OUT]
 
