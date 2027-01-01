@@ -133,7 +133,7 @@ pub enum From {
 /// same there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawn {
-    /// The colour of the agent's blank rows the rows made ahead come from.
+    /// The colour the rows made ahead stand on (`ground`).
     pub page: Colour,
     /// The block's id, its rows and the column its tokens start at.
     pub block: (String, u16, u16),
