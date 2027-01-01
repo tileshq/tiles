@@ -7941,14 +7941,14 @@ mod tests {
     #[test]
     fn a_thread_whose_rows_arrive_as_the_pane_ends_goes_no_further_with_them() {
         use std::sync::TryLockError;
-        let _alone = HOLDS_DRAWS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use std::sync::mpsc::{RecvTimeoutError, channel};
         use tiles_mcp::card::Fetched;
         use tiles_omni::replay::{ReplayServer, recorded};
 
         const SOON: Duration = Duration::from_secs(30);
+        let _alone = HOLDS_DRAWS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let server = ReplayServer::start("replay-key", recorded());
         let config = server.config();
         let (asks, asked) = channel();
