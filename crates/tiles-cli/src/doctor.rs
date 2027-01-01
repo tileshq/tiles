@@ -51,7 +51,8 @@ pub struct Inputs<'a> {
     pub dirs: Option<Dirs>,
     /// What `opencode --help` and `--version` said, when it is on `PATH`.
     pub opencode: Option<&'a crate::opencode::Found>,
-    /// macOS's Reduce Motion, `None` when it cannot be read.
+    /// The system's reduced motion (macOS's Reduce Motion, or on Linux the
+    /// desktop's), `None` when it cannot be read.
     pub reduce_motion: Option<bool>,
     /// Each harness on `PATH` that was asked its `--version`, with the
     /// version it named.

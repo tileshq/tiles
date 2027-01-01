@@ -14,8 +14,6 @@ pub struct Bezier(pub f32, pub f32, pub f32, pub f32);
 impl Bezier {
     /// CSS `ease`.
     pub const EASE: Bezier = Bezier(0.25, 0.1, 0.25, 1.0);
-    /// The float's settle curve.
-    pub const SETTLE: Bezier = Bezier(0.22, 1.0, 0.36, 1.0);
     /// The marks' grow curve.
     pub const GROW: Bezier = Bezier(0.33, 1.0, 0.68, 1.0);
     /// CSS `ease-out`.
@@ -81,9 +79,10 @@ impl Moment {
     /// The state at `ms` into the entrance.
     #[must_use]
     pub fn at(m: &MotionTokens, ms: f32) -> Self {
-        let settle = Bezier::SETTLE.at(ms / m.float_ms);
+        let fade = Bezier::from(m.fade_ease);
+        let settle = fade.at(ms / m.float_ms);
         Self {
-            opacity: Bezier::from(m.fade_ease).at(ms / m.fade_ms),
+            opacity: fade.at(ms / m.fade_ms),
             lift: m.float_px * (1.0 - settle),
             scale: m.start_scale + (1.0 - m.start_scale) * settle,
             grow: Bezier::GROW.at((ms - m.marks_start_ms) / (m.marks_end_ms - m.marks_start_ms)),

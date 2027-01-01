@@ -38,7 +38,8 @@ pub struct Inputs<'a> {
     /// `OpenCode`'s `config.json` when it holds a tiles server, as
     /// `tiles install opencode` writes it, or names one and does not parse.
     pub opencode_install: Option<OpencodeInstall>,
-    /// macOS's Reduce Motion, `None` when it cannot be read.
+    /// The system's reduced motion (macOS's Reduce Motion, or on Linux the
+    /// desktop's), `None` when it cannot be read.
     pub reduce_motion: Option<bool>,
     /// Each harness on `PATH` that was asked its `--version`, with the
     /// version it named (ADR-032).
