@@ -573,6 +573,93 @@ fn without_crops_a_band_whose_cut_changed_is_owed_and_its_copy_goes_at_once() {
     );
 }
 
+/// The pictures `out` leaves in place, by id with the screen row each was
+/// placed at: a placement adds one at the cursor's row, `a=d,d=I` takes
+/// its image away.
+fn standing(placed: &mut BTreeMap<u32, u16>, out: &[u8]) {
+    let text = String::from_utf8_lossy(out);
+    let mut row = 0;
+    let mut rest = text.as_ref();
+    while let Some(esc) = rest.find('\x1b') {
+        rest = &rest[esc..];
+        if let Some(body) = rest.strip_prefix("\x1b_G") {
+            let head = body.split([';', '\x1b']).next().unwrap_or_default();
+            let keys: BTreeMap<&str, &str> = head
+                .split(',')
+                .filter_map(|kv| kv.split_once('='))
+                .collect();
+            let id = keys.get("i").and_then(|v| v.parse().ok()).unwrap_or(0);
+            match (keys.get("a").copied(), keys.get("d").copied()) {
+                (Some("T" | "p"), _) => {
+                    placed.insert(id, row);
+                }
+                (Some("d"), Some("I")) => {
+                    placed.remove(&id);
+                }
+                _ => {}
+            }
+            rest = &body[head.len()..];
+        } else if let Some(body) = rest.strip_prefix("\x1b[") {
+            let end = body.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(0);
+            if body[end..].starts_with('H') {
+                let first = body[..end].split(';').next().unwrap_or("1");
+                row = first.parse::<u16>().unwrap_or(1).max(1) - 1;
+            }
+            rest = &body[end..];
+        } else {
+            rest = &rest[1..];
+        }
+    }
+}
+
+/// On a terminal that cuts to a source rectangle, a card on screen that
+/// moves past the top edge, its cut changing as it goes, is never left
+/// with no picture and never keeps a copy where it was: each frame places
+/// it at its new row and takes the old copy away, with a maker that takes
+/// two frames a make. As `OpenCode`'s second chart did when its block
+/// landed in a live run on the Rex route, where main's rule left it blank
+/// for a make at each such step.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_card_moved_past_the_top_edge_is_never_blank() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    sink.prepare(7, &mut art, &mut Vec::new());
+    make_all(&mut sink, &mut art);
+    let at = band(7);
+    let past = |first, rows| Band {
+        row: 0,
+        first,
+        rows,
+        ..at
+    };
+    let steps = [
+        at,
+        Band { row: 2, ..at },
+        past(2, 7),
+        past(2, 7),
+        past(4, 5),
+        past(4, 5),
+        past(5, 4),
+    ];
+    let mut placed = BTreeMap::new();
+    let mut was: Vec<Band> = Vec::new();
+    for (n, band) in steps.into_iter().enumerate() {
+        sink.at(Duration::from_millis(16 * u64::try_from(n).unwrap_or(0)));
+        let mut out = Vec::new();
+        sink.expired(&mut out);
+        sink.draw(&was, &[band], &mut art, &mut out);
+        standing(&mut placed, &out);
+        let rows: Vec<u16> = placed.values().copied().collect();
+        assert_eq!(rows, [band.row], "frame {n}: one copy, at its band's row");
+        assert_eq!(sink.owed(), Vec::<CardId>::new(), "frame {n}: nothing owed");
+        if n % 2 == 1 {
+            make_all(&mut sink, &mut art);
+        }
+        was = vec![band];
+    }
+}
+
 /// Screen rows of the property's terminal.
 const HIGH: i32 = 24;
 /// A card's rows in the property.
