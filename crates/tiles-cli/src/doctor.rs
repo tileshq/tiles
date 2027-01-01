@@ -700,7 +700,16 @@ mod tests {
                 .contains("\nmotion: off, from TILES_MOTION (TILES_MOTION=on|reduce|off)\n")
         );
         let none = |_: &str| None;
-        assert!(text(&none, Some(true)).contains("\nmotion: reduce, from macOS Reduce Motion "));
+        let system = if cfg!(target_os = "macos") {
+            "macOS Reduce Motion"
+        } else {
+            "the desktop's reduced motion"
+        };
+        assert!(
+            text(&none, Some(true)).contains(&format!("\nmotion: reduce, from {system} ")),
+            "{}",
+            text(&none, Some(true))
+        );
         assert!(text(&none, None).contains("\nmotion: on, from default "));
     }
 

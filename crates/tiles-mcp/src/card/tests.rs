@@ -2482,8 +2482,8 @@ fn the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it() {
     let meta: serde_json::Value =
         serde_json::from_slice(&std::fs::read(cache.meta_path(&card.id)).unwrap()).unwrap();
     assert_eq!(
-        meta["frames"], 11,
-        "450 ms and one 50 ms stagger, 50 ms apart: 10 entrance frames and the settled picture"
+        meta["frames"], 8,
+        "300 ms and one 50 ms stagger, 50 ms apart: 7 entrance frames and the settled picture"
     );
     assert_eq!(meta["frame_ms"], 50);
     assert_eq!(meta["session"], serde_json::Value::Null);
@@ -2492,7 +2492,7 @@ fn the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it() {
         (word(16), word(20))
     };
     let (w, h) = size(&card.png);
-    for n in 0..11 {
+    for n in 0..8 {
         let png = std::fs::read(cache.frame_path(&card.id, n)).unwrap();
         assert!(png.starts_with(b"\x89PNG"), "frame {n}");
         // Each frame is the whole row at half its resolution.
@@ -2502,7 +2502,7 @@ fn the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it() {
             "frame {n}: {fw}x{fh} against {w}x{h}"
         );
     }
-    assert!(!cache.frame_path(&card.id, 11).exists());
+    assert!(!cache.frame_path(&card.id, 8).exists());
     let still = make_bare(
         &two.to_string(),
         &painter,
@@ -2541,9 +2541,12 @@ fn the_entrance_at_60_fps_is_saved_three_frames_to_each_of_mains() {
         (meta, frames)
     };
     let (meta, mains) = at(&main);
-    assert_eq!(meta["frames"], 11);
+    assert_eq!(meta["frames"], 8);
     let (meta, fine) = at(&Look { split: 3, ..main });
-    assert_eq!(meta["frames"], 31, "ten steps of main's, three frames each");
+    assert_eq!(
+        meta["frames"], 22,
+        "seven steps of main's, three frames each"
+    );
     assert_eq!(meta["frame_ms"], 17, "50/3 ms, rounded");
     for (k, frame) in mains.iter().enumerate() {
         assert!(fine[k * 3] == *frame, "main's frame {k}");
@@ -3194,11 +3197,10 @@ fn a_dashboard_packs_to_the_terminal_and_plays_card_by_card() {
     .unwrap();
     let meta: serde_json::Value =
         serde_json::from_slice(&std::fs::read(cache.meta_path(&card.id)).unwrap()).unwrap();
-    // The heading and four cards enter 50 ms apart, 200 ms in all:
-    // 650 ms, 50 ms apart, is 13 entrance frames and the settled
-    // picture.
+    // The heading and four cards enter at most 100 ms apart in all: 400
+    // ms, 50 ms apart, is 8 entrance frames and the settled picture.
     assert_eq!(meta["frame_ms"], 50);
-    assert_eq!(meta["frames"], 14);
+    assert_eq!(meta["frames"], 9);
 }
 
 /// The live ask as a model sent it on 2026-10-18: all four cards in one

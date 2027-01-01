@@ -202,7 +202,9 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use super::{Motion, Read, Source, reduces, setting};
+    use super::{
+        Motion, Read, Source, animations_reduce, desktop, portal_reduces, reduces, setting,
+    };
 
     #[test]
     fn tiles_motion_wins_over_the_system_and_unknown_values_are_ignored() {
@@ -236,8 +238,8 @@ mod tests {
     }
 
     #[test]
-    fn one_card_enters_in_10_frames_or_fades_in_4() {
-        assert_eq!(Motion::On.frames(), Some((10, 50)));
+    fn one_card_enters_in_7_frames_or_fades_in_4() {
+        assert_eq!(Motion::On.frames(), Some((7, 50)));
         assert_eq!(Motion::Reduce.frames(), Some((4, 50)));
         assert_eq!(Motion::Off.frames(), None);
     }
@@ -277,12 +279,148 @@ mod tests {
     }
 
     #[test]
-    fn tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read() {
+    fn tiles_motion_set_reads_nothing_and_linux_reads_its_desktop() {
         let env = |k: &str| (k == "TILES_MOTION").then(|| "on".to_string());
         assert!(Read::unless_chosen(&env).answer.is_none());
-        if !cfg!(target_os = "macos") {
+        if cfg!(target_os = "linux") {
+            assert!(
+                Read::start().answer.is_some(),
+                "on Linux the desktop's setting is read"
+            );
+            let none = |_: &str| None;
+            assert!(Read::unless_chosen(&none).answer.is_some());
+        } else if !cfg!(target_os = "macos") {
             assert!(Read::start().answer.is_none());
         }
+    }
+
+    #[test]
+    fn the_source_names_the_system_it_reads() {
+        let want = if cfg!(target_os = "macos") {
+            "macOS Reduce Motion"
+        } else {
+            "the desktop's reduced motion"
+        };
+        assert_eq!(Source::System.name(), want);
+    }
+
+    /// Stand-ins for `gdbus` and `gsettings` in a folder of their own,
+    /// with those bodies. Each also leaves a file named after itself in
+    /// the folder, so a test can tell whether it ran.
+    fn desktop_stand_ins(name: &str, gdbus: &str, gsettings: &str) -> (PathBuf, PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!(
+            "tiles-motion-desktop-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |program: &str, body: &str| {
+            let path = dir.join(program);
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\ntouch \"$(dirname \"$0\")/ran-{program}\"\n{body}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let (portal, settings) = (write("gdbus", gdbus), write("gsettings", gsettings));
+        (dir, portal, settings)
+    }
+
+    /// The desktop portal's `org.freedesktop.appearance reduced-motion`, as
+    /// `gdbus call` prints it: 1 is reduced motion, any other number no
+    /// preference; anything else is unreadable.
+    #[test]
+    fn the_portal_says_reduced_motion_with_a_1() {
+        assert_eq!(portal_reduces(Some("(<uint32 1>,)\n")), Some(true));
+        assert_eq!(portal_reduces(Some("(<uint32 0>,)\n")), Some(false));
+        assert_eq!(
+            portal_reduces(Some("(<uint32 2>,)\n")),
+            Some(false),
+            "an unknown value is no preference"
+        );
+        assert_eq!(
+            portal_reduces(Some("(<<uint32 1>>,)\n")),
+            Some(true),
+            "as Read wraps it"
+        );
+        assert_eq!(portal_reduces(Some("")), None);
+        assert_eq!(portal_reduces(Some("(<'reduce'>,)\n")), None);
+        assert_eq!(portal_reduces(None), None);
+    }
+
+    /// GNOME's `org.gnome.desktop.interface enable-animations`, as
+    /// `gsettings get` prints it: `false` reduces motion, `true` does not;
+    /// anything else is unreadable.
+    #[test]
+    fn gnome_animations_off_reduce_motion() {
+        assert_eq!(animations_reduce(Some("false\n")), Some(true));
+        assert_eq!(animations_reduce(Some("true\n")), Some(false));
+        assert_eq!(animations_reduce(Some("")), None);
+        assert_eq!(animations_reduce(Some("No such schema\n")), None);
+        assert_eq!(animations_reduce(None), None);
+    }
+
+    /// The portal is asked first and its answer stands; only where it
+    /// cannot answer is GNOME's own setting read.
+    #[test]
+    fn the_desktop_is_read_from_the_portal_then_gnome() {
+        let read = |name: &str, gdbus: &str, gsettings: &str| {
+            let (dir, portal, settings) = desktop_stand_ins(name, gdbus, gsettings);
+            let answer =
+                Read::start_asking(desktop(portal, settings), Duration::from_secs(5)).answer();
+            let asked = dir.join("ran-gsettings").exists();
+            assert!(
+                dir.join("ran-gdbus").exists(),
+                "{name}: the portal is asked first"
+            );
+            let _ = std::fs::remove_dir_all(dir);
+            (answer, asked)
+        };
+        assert_eq!(
+            read("portal-1", "echo '(<uint32 1>,)'", "echo true"),
+            (Some(true), false)
+        );
+        assert_eq!(
+            read("portal-0", "echo '(<uint32 0>,)'", "echo false"),
+            (Some(false), false),
+            "the portal's no preference stands"
+        );
+        assert_eq!(
+            read(
+                "no-portal",
+                "echo 'No such interface' >&2; exit 1",
+                "echo false"
+            ),
+            (Some(true), true)
+        );
+        assert_eq!(read("gnome-on", "exit 1", "echo true"), (Some(false), true));
+        assert_eq!(read("neither", "exit 1", "exit 1"), (None, true));
+    }
+
+    /// Both reads share the one deadline: a portal that never answers is
+    /// killed at it, and GNOME's setting is then not read at all.
+    #[test]
+    fn the_desktop_reads_share_one_deadline() {
+        let (dir, portal, settings) =
+            desktop_stand_ins("slow-portal", "exec sleep 6", "echo false");
+        let deadline = Duration::from_millis(300);
+        let start = Instant::now();
+        let answer = Read::start_asking(desktop(portal, settings), deadline).answer();
+        let waited = start.elapsed();
+        assert_eq!(answer, None, "past the deadline the setting is unreadable");
+        assert!(
+            waited <= deadline + Duration::from_millis(200),
+            "waited {waited:?} on a read with a {deadline:?} deadline"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            !dir.join("ran-gsettings").exists(),
+            "GNOME's setting was read after the deadline"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The launch's stall: `defaults` that takes 5.5 s or more. The launch

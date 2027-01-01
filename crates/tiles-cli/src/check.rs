@@ -2289,7 +2289,7 @@ pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
-pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
+pass motion: entrance on the kitty-precut route, 7 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 pass codex: /opt/homebrew/bin/codex, drawn by tiles run
@@ -2507,7 +2507,7 @@ pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
-pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
+pass motion: entrance on the kitty-precut route, 7 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 {}",
@@ -2569,7 +2569,7 @@ mod motion_tests {
     fn check_names_the_entrance_the_route_plays() {
         assert_eq!(
             motion("WarpTerminal", None, Some(false)),
-            "pass motion: entrance on the kitty-precut route, 10 frames at 50 ms"
+            "pass motion: entrance on the kitty-precut route, 7 frames at 50 ms"
         );
         assert_eq!(
             motion("WarpTerminal", None, Some(true)),
@@ -2581,7 +2581,7 @@ mod motion_tests {
         );
         assert_eq!(
             motion("WarpTerminal", Some("on"), Some(true)),
-            "pass motion: entrance on the kitty-precut route, 10 frames at 50 ms",
+            "pass motion: entrance on the kitty-precut route, 7 frames at 50 ms",
             "TILES_MOTION wins over the system"
         );
     }

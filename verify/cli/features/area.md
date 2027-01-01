@@ -7,7 +7,7 @@
 - `area-light` draws the fixture in the light theme.
 - `area-dark` draws it in the dark theme with the same geometry.
 - `area-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `area-frames` writes the 10-frame entrance ending on the settled card.
+- `area-frames` writes the 7-frame entrance ending on the settled card.
 - `area-zero` covers zero baseline.
 - `area-highlighted` covers the highlighted point, drawn larger with no value written (the `area-labelled` form writes it).
 
@@ -28,7 +28,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. A light blue area from a zero baseline (axis labels 0 to 100) with translucent points along its top edge and no stroked line on the edge. The June point is larger and no value is written above it. Gridlines are single crisp rows.
 - **Dark card.** Run the same with name `area-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `area-obsidian` and `--theme obsidian`. The transcript names `area form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `area-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `area-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 
 ## Gotchas
 

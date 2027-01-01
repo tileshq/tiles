@@ -7,7 +7,7 @@
 - `bullet-light` draws the fixture in the light theme.
 - `bullet-dark` draws it in the dark theme with the same geometry.
 - `bullet-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `bullet-frames` writes the 10-frame entrance ending on the settled card.
+- `bullet-frames` writes the 7-frame entrance ending on the settled card.
 - `bullet-target` covers target tick.
 - `bullet-percent` covers percent of target.
 - `bullet-bands` covers the three bands that grade each target.
@@ -30,7 +30,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. Four rows, each a thin bar on three grey bands (under 70%, 70 to 90% and 90 to 115% of its quota) with a dark target tick, and its percent of target past the bands. SMB's bar and its 84% are blue; the other bars are dark grey with muted percents. A value axis (0 to 2,500) runs under the rows.
 - **Dark card.** Run the same with name `bullet-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `bullet-obsidian` and `--theme obsidian`. The transcript names `bullet form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `bullet-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `bullet-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 - **Repeated teams.** Write the fixture with its four rows repeated twice to `$OUT/../bullet-repeat.json` and render it with name `bullet-summed`. Exit 0; `card.png` has four rows, Enterprise reads `92%` against its summed 4,000 target, and the percentages match the fixture's.
 
 ## Gotchas

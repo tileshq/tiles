@@ -34,7 +34,7 @@ use tiles_term::image::Rgba;
 
 /// An entrance's engine frames, the blank first and the settled last
 /// included, and milliseconds between two: main's.
-const ENTRANCE: (u16, u16) = (10, 50);
+const ENTRANCE: (u16, u16) = (7, 50);
 /// Time with no record after which a session is quiet.
 pub const QUIET: Duration = Duration::from_millis(400);
 /// Time played after a log's last record.
