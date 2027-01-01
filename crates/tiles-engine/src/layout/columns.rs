@@ -2,7 +2,7 @@
 
 use skia_safe::Rect;
 
-use super::{Ctx, MIDDLE, PAD, Under, text_rect};
+use super::{Ctx, MIDDLE, PAD, TARGET_GAP, Under, text_rect};
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
 use crate::scene::{Anchor, Corners, Grow, Item, Part, Shape};
@@ -65,7 +65,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     // laid out again on every drag of the pane.
     let axis_left =
         || c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding;
-    let plot_right = c.left + c.width - PAD - c.target_room(&nf);
+    let own_left = c.own.then(axis_left);
+    let target_room = target_text
+        .as_ref()
+        .map_or(0.0, |t| c.width_of(t, c.label_style()) + TARGET_GAP);
+    let plot_right = c.left + c.width - PAD - target_room;
     let band_from = |left: f32| {
         Band::new(
             pts.len(),
@@ -79,7 +83,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     // `VALUE_GAP` from its neighbours' values; one wider would run into the
     // next column's.
     let column_room = {
-        let b = band_from(if c.own { axis_left() } else { c.left + PAD });
+        let b = band_from(own_left.unwrap_or(c.left + PAD));
         (b.width + VALUE_SLACK).min(b.step - VALUE_GAP)
     };
     // Each value's width in full, measured once: the loop below sets each
@@ -100,7 +104,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
     let axis = axis || c.own;
-    let band = band_from(if axis { axis_left() } else { c.left + PAD });
+    let band = band_from(if axis {
+        own_left.unwrap_or_else(axis_left)
+    } else {
+        c.left + PAD
+    });
     let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
@@ -207,27 +215,22 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         let fade = c.items.len();
         c.text(Part::Value, text, x, baseline, vs, Anchor::Middle, vc);
         c.items[fade].grow = Grow::Fade;
-        let value = Some(text_rect(w, x, baseline, vs, Anchor::Middle));
+        let b = text_rect(w, x, baseline, vs, Anchor::Middle);
         // Named values on narrow columns: one that would meet another
         // column, or meet or come within `VALUE_GAP` of a value or tick
         // label already written, is left out, and read from the axis.
-        if let Some(b) = value {
-            let near = |w: &Rect, gap: f32| {
-                b.left - gap < w.right
-                    && w.left < b.right + gap
-                    && b.top < w.bottom
-                    && w.top < b.bottom
-            };
-            let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
-            if written.iter().any(|w| near(w, VALUE_GAP))
-                || others.map(|(_, r)| r).any(|r| near(r, 0.0))
-            {
-                c.items.truncate(fade);
-                continue;
-            }
-            written.push(b);
+        let near = |w: &Rect, gap: f32| {
+            b.left - gap < w.right && w.left < b.right + gap && b.top < w.bottom && w.top < b.bottom
+        };
+        let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
+        if written.iter().any(|w| near(w, VALUE_GAP))
+            || others.map(|(_, r)| r).any(|r| near(r, 0.0))
+        {
+            c.items.truncate(fade);
+            continue;
         }
-        if let (true, Some((_, own)), Some(b)) = (first, named.as_mut(), value) {
+        written.push(b);
+        if let (true, Some((_, own))) = (first, named.as_mut()) {
             own.join(b);
         }
     }
