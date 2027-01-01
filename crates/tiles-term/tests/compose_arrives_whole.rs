@@ -29,12 +29,15 @@
 //! chart, and the person wheeling the view between a tool's return and its
 //! block: with more than a screen written while the view is up, with text
 //! typed or the window resized while it is up, and back by a click on
-//! `OpenCode` 2's mark (ADR-242).
+//! `OpenCode` 2's mark (ADR-242). Each scripted `OpenCode` session is
+//! replayed again with a prompt queued on every screen (`queued/`), its
+//! queued-prompt dock between the conversation and the box.
 //!
 //! `TILES_ARRIVE_TABLE=1` prints the measures as a table; `TILES_ARRIVE_LOGS`
 //! adds recorded sessions from outside the tree, `harness=path` separated by
 //! `:`.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -882,11 +885,28 @@ fn places(out: &[u8]) -> bool {
 }
 
 /// Moves the row each of `arrivals` first stood under with the frame's
-/// lines, from `before` to `now`.
+/// lines, from `before` to `now`: with that line itself where it stands
+/// once on both, else with the most of them. Lines that stay put, the box's
+/// and `OpenCode`'s queued-prompt dock, can outnumber the few of the
+/// conversation left over cards made ahead.
 fn follow(arrivals: &mut [Arrival], before: &[String], now: &[String]) {
     let moved = shift(before, now);
+    let once = |v: &[String], l: &str| {
+        let mut at = v
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| *t == l)
+            .map(|(y, _)| y);
+        at.next()
+            .filter(|_| at.next().is_none())
+            .and_then(|y| i32::try_from(y).ok())
+    };
     for a in arrivals {
-        match moved {
+        let own = a.stood.as_ref().and_then(|(l, _)| {
+            let was = once(before, l)?;
+            Some(was - once(now, l)?)
+        });
+        match own.or(moved) {
             Some(moved) => {
                 if let Some((_, row)) = &mut a.stood {
                     *row -= moved;
@@ -1142,6 +1162,25 @@ struct Script {
 const TALL: usize = 40;
 const WIDE: usize = 80;
 
+thread_local! {
+    /// Whether the `OpenCode` scripts made on this thread have a prompt
+    /// queued on every screen ([`queued`]).
+    static QUEUED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What `make` gives with a prompt queued on every screen of the `OpenCode`
+/// scripts it makes: `OpenCode`'s queued-prompt dock stands between the
+/// conversation and the box all along.
+fn queued<T>(make: impl FnOnce() -> T) -> T {
+    QUEUED.with(|q| q.set(true));
+    let out = make();
+    QUEUED.with(|q| q.set(false));
+    out
+}
+
+/// A scripted session: its harness, its name and what makes its log.
+type Scripted = (Harness, &'static str, fn() -> Vec<u8>);
+
 impl Script {
     /// A long chat: six exchanges before, the last turn ended.
     fn new() -> Self {
@@ -1171,7 +1210,7 @@ impl Script {
             claude,
             mark: None,
             list: None,
-            queued: false,
+            queued: !claude && QUEUED.with(Cell::get),
             typed: Vec::new(),
             asking: None,
             tall: TALL,
@@ -1916,84 +1955,79 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     ]
     .into_iter()
     .map(|(h, n)| (h, n.to_string(), fixture(n)))
-    .chain([
+    .collect();
+    let scripted: [Scripted; 15] = [
         (
             Harness::OpenCode,
-            "scripted/two-in-one-turn".to_string(),
-            two_in_one_turn(),
+            "scripted/two-in-one-turn",
+            two_in_one_turn,
         ),
         (
             Harness::OpenCode,
-            "scripted/turn-without-block".to_string(),
-            turn_without_block(),
+            "scripted/turn-without-block",
+            turn_without_block,
+        ),
+        (Harness::OpenCode, ASKED_TO_RUN, asked_to_run_after_the_card),
+        (
+            Harness::OpenCode,
+            "scripted/wheeled-before-block",
+            wheeled_before_block,
         ),
         (
             Harness::OpenCode,
-            ASKED_TO_RUN.to_string(),
-            asked_to_run_after_the_card(),
+            WHEELED_UP_BEFORE_RETURN,
+            wheeled_up_before_return,
         ),
         (
             Harness::OpenCode,
-            "scripted/wheeled-before-block".to_string(),
-            wheeled_before_block(),
-        ),
-        (
-            Harness::OpenCode,
-            WHEELED_UP_BEFORE_RETURN.to_string(),
-            wheeled_up_before_return(),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/stopped-then-long-talk".to_string(),
-            stopped_then_long_talk(),
+            "scripted/stopped-then-long-talk",
+            stopped_then_long_talk,
         ),
         (
             Harness::Claude,
-            "scripted/claude-with-a-tip".to_string(),
-            claude_with_a_tip(),
+            "scripted/claude-with-a-tip",
+            claude_with_a_tip,
         ),
         (
             Harness::OpenCode,
-            "scripted/scroll-keys-before-block".to_string(),
-            scroll_keys_before_block(),
+            "scripted/scroll-keys-before-block",
+            scroll_keys_before_block,
+        ),
+        (Harness::OpenCode, "scripted/long-output-while-up", || {
+            long_output_while_up(false).0
+        }),
+        (Harness::OpenCode, "scripted/wheeled-past-the-end", || {
+            long_output_while_up(true).0
+        }),
+        (Harness::OpenCode, "scripted/typed-while-up", || {
+            changed_while_up(true, false)
+        }),
+        (Harness::OpenCode, "scripted/resized-while-up", || {
+            changed_while_up(true, true)
+        }),
+        (
+            Harness::OpenCode,
+            "scripted/typed-while-up-opencode-1",
+            || changed_while_up(false, false),
         ),
         (
             Harness::OpenCode,
-            "scripted/long-output-while-up".to_string(),
-            long_output_while_up(false).0,
+            "scripted/resized-while-up-opencode-1",
+            || changed_while_up(false, true),
         ),
-        (
-            Harness::OpenCode,
-            "scripted/wheeled-past-the-end".to_string(),
-            long_output_while_up(true).0,
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/typed-while-up".to_string(),
-            changed_while_up(true, false),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/resized-while-up".to_string(),
-            changed_while_up(true, true),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/typed-while-up-opencode-1".to_string(),
-            changed_while_up(false, false),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/resized-while-up-opencode-1".to_string(),
-            changed_while_up(false, true),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/clicked-back".to_string(),
-            clicked_back().0,
-        ),
-    ])
-    .collect();
+        (Harness::OpenCode, "scripted/clicked-back", || {
+            clicked_back().0
+        }),
+    ];
+    for (h, name, make) in scripted {
+        out.push((h, name.to_string(), make()));
+    }
+    // Again with a prompt queued on every `OpenCode` screen.
+    for (h, name, make) in scripted {
+        if h == Harness::OpenCode {
+            out.push((h, format!("queued/{name}"), queued(make)));
+        }
+    }
     if let Ok(only) = std::env::var("TILES_ARRIVE_ONLY") {
         out.retain(|(_, name, _)| name == &only);
     }
@@ -2023,7 +2057,7 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
         for slow in [Duration::ZERO, SLOW] {
             // The model's wait put after the card would put the person's
             // wheel back down off with it.
-            if name == WHEELED_UP_BEFORE_RETURN && slow > Duration::ZERO {
+            if name.ends_with(WHEELED_UP_BEFORE_RETURN) && slow > Duration::ZERO {
                 continue;
             }
             if std::env::var("TILES_ARRIVE_SLOW").is_ok_and(|w| w != slow.as_secs().to_string()) {
@@ -2250,12 +2284,17 @@ fn no_card_stands_away_from_its_block() {
 /// A card whose tool returned while the person read above stands under
 /// none of the lines of the earlier talk that the view showed then: only
 /// under what the model wrote in its turn, once the view is back at the
-/// bottom.
+/// bottom; nor under `OpenCode`'s queued-prompt dock, with a prompt queued.
 #[test]
 fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
     stands_under_no_old_message(
         "wheeled up before the return",
         &wheeled_up_before_return(),
+        &["Let me fetch the data.", "Here it is."],
+    );
+    stands_under_no_old_message(
+        "wheeled up before the return, a prompt queued",
+        &queued(wheeled_up_before_return),
         &["Let me fetch the data.", "Here it is."],
     );
 }
@@ -2264,25 +2303,32 @@ fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
 /// is resized: the view's last line changes with nothing written, and the
 /// card is never put under it, on `OpenCode` 2, which marks the view that is
 /// up, or 1, which does not. Nor after more than a screen written while up.
+/// Nor under `OpenCode`'s queued-prompt dock, with a prompt queued.
 #[test]
 fn a_box_grown_or_a_resize_while_the_view_is_up_puts_no_card_under_an_old_message() {
-    let mut runs = Vec::new();
-    for marks in [true, false] {
-        for resize in [false, true] {
-            let name = format!("OpenCode {}, resize {resize}", if marks { 2 } else { 1 });
-            runs.push((name, changed_while_up(marks, resize)));
-        }
-    }
-    for (name, bytes) in runs {
-        stands_under_no_old_message(&name, &bytes, &["Here it is.", "The chart:"]);
-    }
     let lines: Vec<String> = (1..=25)
         .map(|k| format!("Before the chart, line {k} of it."))
         .collect();
-    let mut said: Vec<&str> = lines.iter().map(String::as_str).collect();
-    said.extend(["Here it is.", "The chart:"]);
-    stands_under_no_old_message("long output", &long_output_while_up(false).0, &said);
-    stands_under_no_old_message("past the end", &long_output_while_up(true).0, &said);
+    let mut long: Vec<&str> = lines.iter().map(String::as_str).collect();
+    long.extend(["Here it is.", "The chart:"]);
+    for q in [false, true] {
+        let make = |f: &dyn Fn() -> Vec<u8>| if q { queued(f) } else { f() };
+        let queue = if q { ", a prompt queued" } else { "" };
+        for marks in [true, false] {
+            for resize in [false, true] {
+                let name = format!(
+                    "OpenCode {}, resize {resize}{queue}",
+                    if marks { 2 } else { 1 }
+                );
+                let bytes = make(&|| changed_while_up(marks, resize));
+                stands_under_no_old_message(&name, &bytes, &["Here it is.", "The chart:"]);
+            }
+        }
+        let bytes = make(&|| long_output_while_up(false).0);
+        stands_under_no_old_message(&format!("long output{queue}"), &bytes, &long);
+        let bytes = make(&|| long_output_while_up(true).0);
+        stands_under_no_old_message(&format!("past the end{queue}"), &bytes, &long);
+    }
 }
 
 /// Every card of `OpenCode` session `bytes` stands under none but the
