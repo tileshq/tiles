@@ -132,20 +132,6 @@ fn found(grid: &Grid) -> Found {
         .or_else(|| codex(grid))
 }
 
-/// Whose input box with the cursor in it `grid` shows, wherever it stands
-/// on the screen ([`input`]).
-#[must_use]
-pub fn shape(grid: &Grid) -> Option<Shape> {
-    let cells = usize::from(grid.rows) * usize::from(grid.cols);
-    if grid.rows == 0 || grid.cells.len() != cells {
-        return None;
-    }
-    let (shape, ..) = opencode(grid)
-        .or_else(|| rules(grid))
-        .or_else(|| codex(grid))?;
-    Some(shape)
-}
-
 impl Region {
     /// How many rows from `below`, the row under a block, stand under it
     /// and move with it: none, its closing fence, or `OpenCode`'s status
