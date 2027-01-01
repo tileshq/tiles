@@ -6030,31 +6030,108 @@ fn m7_a_narrow_column_card_with_a_target_keeps_its_values_apart_at_every_height(
     assert_eq!(s.part(Part::Value).count(), n, "column-target at 440 px");
 }
 
-/// Two figures that read as the target's own value are not written for a
-/// value that is not it: a named 94.6% is left to the axis, not shown as a
-/// 95% target met (M7).
+/// A value written exactly is never held back for reading like the target:
+/// whole percentages under a 95.2% target on a card wide enough for every
+/// value, so no axis, write all four, the second as 95% (M7).
 #[test]
-fn m7_a_named_column_value_is_not_rounded_onto_its_target() {
+fn m7_a_column_value_equal_to_its_target_rounded_is_still_written() {
     let e = engine();
-    let mut v = fixture("column-target");
-    v["data"]["rows"][3]["on_time"] = 94.6.into();
-    let mut near = tiles_intent::parse(&v.to_string()).unwrap();
-    e.mend(&mut near);
-    let opts = Options {
-        width: 360.0,
-        ..Options::default()
-    };
-    let s = e.scene(&near, &opts).unwrap();
-    assert_eq!(
-        value_over(&e, &s, 3),
-        None,
-        "94.6% under a 95% target at 360 px"
-    );
-    assert_eq!(
-        value_over(&e, &s, 4).as_deref(),
-        Some("94%"),
-        "93.6% beside it at 360 px"
-    );
+    let rows: Vec<serde_json::Value> = [("Q1", 92), ("Q2", 95), ("Q3", 97), ("Q4", 98)]
+        .iter()
+        .map(|(q, v)| serde_json::json!({"quarter": q, "on_time": v}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "On-time delivery by quarter",
+        "unit": "percent", "claim": {"kind": "target", "tone": "neutral"},
+        "fields": {"x": "quarter", "y": "on_time"}, "data": {"rows": rows},
+        "target": {"value": 95.2, "label": "Target"}
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [360.0, 440.0, 640.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        assert!(!s.y_axis, "at {width} px: no axis");
+        assert_eq!(s.part(Part::Value).count(), 4, "at {width} px: every value");
+        assert_eq!(
+            value_over(&e, &s, 1).as_deref(),
+            Some("95%"),
+            "at {width} px: the 95% quarter"
+        );
+    }
+}
+
+/// Over every whole pixel of width where a handful of columns is narrow,
+/// columns of one height, so their values share a line, in several units
+/// and sizes: a card that draws no axis writes every value, at least 2 px
+/// apart, so none is left out with nothing to read it from (M7).
+#[test]
+fn m7_a_column_card_with_no_axis_leaves_no_value_out_at_any_width() {
+    let e = engine();
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 480.0 {
+        for n in 2..=8 {
+            for (value, unit) in [
+                (4.0, "usd"),
+                (41.0, "usd"),
+                (412.0, "usd"),
+                (4_123.0, "usd"),
+                (97.2, "percent"),
+                (97.0, "percent"),
+                (7.0, "s"),
+                (72.0, "s"),
+                (725.0, "ms"),
+            ] {
+                for target in [false, true] {
+                    let rows: Vec<serde_json::Value> = (0..n)
+                        .map(|i| serde_json::json!({"month": format!("M{}", i + 1), "y": value}))
+                        .collect();
+                    let mut v = serde_json::json!({
+                        "v": 1, "form": "column", "title": "Monthly totals", "unit": unit,
+                        "claim": {"kind": "change", "tone": "neutral"},
+                        "fields": {"x": "month", "y": "y"}, "data": {"rows": rows}
+                    });
+                    if target {
+                        v["target"] = serde_json::json!({"value": value * 1.2, "label": "Plan"});
+                    }
+                    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+                    let s = e
+                        .scene(
+                            &intent,
+                            &Options {
+                                width,
+                                ..Options::default()
+                            },
+                        )
+                        .unwrap();
+                    let what =
+                        format!("{n} columns of {value} {unit} at {width} px, target {target}");
+                    assert_values_clear(&e, &s, n, &what);
+                    if s.y_axis {
+                        continue;
+                    }
+                    let values: Vec<skia_safe::Rect> =
+                        s.part(Part::Value).map(|t| text_box(&e, t)).collect();
+                    for (i, a) in values.iter().enumerate() {
+                        for b in &values[i + 1..] {
+                            let apart = (b.left - a.right).max(a.left - b.right);
+                            assert!(
+                                apart >= 2.0 - 0.01,
+                                "{what}: values {a:?} and {b:?} are {apart} px apart"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        width += 1.0;
+    }
 }
 
 /// Six months of dollar `values`, the months `named` named by `title`, with

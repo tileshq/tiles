@@ -39,8 +39,6 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let forms = [nf, short, short.shorter()];
     // A target's rule stays on the plot (ADR-165).
     let target = c.intent.target.as_ref().map(|t| t.value);
-    // The target's value in the shortest form, which no other value takes.
-    let target_two = target.map(|t| forms[2].format(t));
     let (lo, hi) = nice(
         values.iter().copied().chain(target).fold(0.0, f64::min),
         values.iter().copied().chain(target).fold(0.0, f64::max),
@@ -77,9 +75,13 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             c.t.marks.band_padding_outer,
         )
     };
-    // Every value fits its column, as grouped columns test theirs; one wider
-    // would run into the next column's.
-    let column_room = band_from(if c.own { axis_left() } else { c.left + PAD }).width + VALUE_SLACK;
+    // Every value fits its column, as grouped columns test theirs, and keeps
+    // `VALUE_GAP` from its neighbours' values; one wider would run into the
+    // next column's.
+    let column_room = {
+        let b = band_from(if c.own { axis_left() } else { c.left + PAD });
+        (b.width + VALUE_SLACK).min(b.step - VALUE_GAP)
+    };
     // Each value's width in full, measured once: the loop below sets each
     // value's box from it rather than measuring its text again.
     let widths: Vec<f32> = values
@@ -181,17 +183,13 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         }
         // A value wider than its column takes the headline's three figures,
         // then its two, as a target's value does, and one that still does
-        // not fit is left out, read from the axis. Two figures that would
-        // read as the target's own value, for a value that is not it, are
-        // not written: 94.6% is not shown as a 95% target met. Each form is
-        // written and measured only when the one before it does not fit.
-        let off_target = target.is_some_and(|t| (t - p.value).abs() > f64::EPSILON);
+        // not fit is left out, read from the axis. Each form is written and
+        // measured only when the one before it does not fit.
         let chosen = forms
             .iter()
             .enumerate()
-            .map(|(k, f)| (k, f.format(p.value)))
-            .filter(|(_, t)| !(off_target && target_two.as_ref() == Some(t)))
-            .map(|(k, t)| {
+            .map(|(k, f)| {
+                let t = f.format(p.value);
                 let w = if k == 0 {
                     widths[i]
                 } else {
