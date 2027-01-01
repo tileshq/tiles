@@ -6913,6 +6913,504 @@ fn m7_a_long_run_of_columns_gets_an_axis_and_writes_only_named_values() {
     assert_eq!(texts(&s, Part::Value).len(), 6, "M7");
 }
 
+/// A column card of `n` dollar values near `base`, named as `named` says,
+/// with a wide target where `target` holds.
+fn currency_columns(n: usize, base: i64, named: &[usize], target: bool) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = (0..n)
+        .map(|i| {
+            let i64_of = i64::try_from(i).unwrap();
+            serde_json::json!({"month": format!("M{}", i + 1), "revenue": base + 7_919 * i64_of * (i64_of % 3)})
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Monthly revenue", "unit": "usd",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "month", "y": "revenue"}, "data": {"rows": rows}
+    });
+    if !named.is_empty() {
+        let labels: Vec<String> = named.iter().map(|i| format!("M{}", i + 1)).collect();
+        v["highlight"] = labels.into();
+        v["title"] = format!(
+            "Revenue peaked in {}",
+            named
+                .iter()
+                .map(|i| format!("M{}", i + 1))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        )
+        .into();
+    }
+    if target {
+        v["target"] = serde_json::json!({"value": 987_654.32, "label": "Plan"});
+    }
+    v
+}
+
+/// No value box meets another value's box, an axis tick label or another
+/// column's bar; none reaches over another column, axis or not; and a card
+/// that leaves a value out has an axis to read it from (M1, M7).
+fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
+    let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
+    let ticks: Vec<skia_safe::Rect> = s.part(Part::AxisLabel).map(|t| text_box(e, t)).collect();
+    let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+    for (i, a) in values.iter().enumerate() {
+        for b in &values[i + 1..] {
+            assert!(!overlaps(a, b), "{what}: values {a:?} and {b:?} meet");
+        }
+        for t in &ticks {
+            assert!(
+                !overlaps(a, t),
+                "{what}: value {a:?} meets the tick label {t:?}"
+            );
+        }
+        // A value is centred on its own column; any other it meets covers it.
+        let mid = f32::midpoint(a.left, a.right);
+        for bar in bars.iter().filter(|b| !(b.left <= mid && mid <= b.right)) {
+            assert!(
+                !overlaps(a, bar),
+                "{what}: value {a:?} meets the column {bar:?}"
+            );
+        }
+        let over = bars
+            .iter()
+            .filter(|bar| bar.left < a.right && a.left < bar.right)
+            .count();
+        assert!(
+            over <= 1,
+            "{what}: value {a:?} reaches over the next column"
+        );
+    }
+    if values.len() < n {
+        assert!(
+            s.y_axis,
+            "{what}: {} of {n} values and no axis",
+            values.len()
+        );
+    }
+}
+
+#[test]
+fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
+    // Six to eight columns of six-figure dollar values on the narrowest
+    // card: every value centred on its column ran into its neighbours.
+    let e = engine();
+    let at = |v: &serde_json::Value, width: f32| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+        .unwrap()
+    };
+    for n in 6..=8 {
+        for target in [false, true] {
+            let v = currency_columns(n, 412_345, &[], target);
+            let what = format!("{n} columns, target {target}");
+            let s = at(&v, tiles_engine::MIN_WIDTH);
+            assert_values_clear(&e, &s, n, &format!("{what} at 280 px"));
+            assert!(
+                s.y_axis,
+                "{what} at 280 px: the values are read from an axis"
+            );
+            // A wide card still writes every value and draws no axis.
+            let s = at(&v, 640.0);
+            assert!(!s.y_axis, "{what} at 640 px: no axis");
+            assert_eq!(
+                s.part(Part::Value).count(),
+                n,
+                "{what} at 640 px: every value"
+            );
+        }
+    }
+    // Over every width a column card is drawn at, with nothing, one or
+    // several neighbouring columns named, a dip among them, no value meets
+    // another value or another column.
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 720.0 {
+        for n in 2..=10 {
+            for named in [&[][..], &[1], &[3], &[0, 1], &[0, 1, 2], &[2, 3, 4]] {
+                if named.iter().any(|&i| i >= n) {
+                    continue;
+                }
+                for (base, target) in [
+                    (412_345, false),
+                    (412_345, true),
+                    (41_234, false),
+                    (412, false),
+                ] {
+                    let v = currency_columns(n, base, named, target);
+                    let s = at(&v, width);
+                    let what = format!(
+                        "{n} columns of {base} at {width} px, named {named:?}, target {target}"
+                    );
+                    assert_values_clear(&e, &s, n, &what);
+                }
+            }
+        }
+        width += 8.0;
+    }
+    // Three columns low, high, low, all or only the high one named: the
+    // middle value clears both, the third, clear of the middle one, still
+    // meets the first, and the high one beside the axis meets its top tick
+    // label.
+    for n in 3..=10 {
+        for named in [&[1][..], &[0, 1, 2]] {
+            for target in [false, true] {
+                let mut v = currency_columns(n, 412_345, named, target);
+                for (i, revenue) in [420_000, 560_000, 430_000].into_iter().enumerate() {
+                    v["data"]["rows"][i]["revenue"] = revenue.into();
+                }
+                let mut width = tiles_engine::MIN_WIDTH;
+                while width <= 320.0 {
+                    let s = at(&v, width);
+                    let what = format!(
+                        "{n} columns low, high, low at {width} px, named {named:?}, target {target}"
+                    );
+                    assert_values_clear(&e, &s, n, &what);
+                    width += 8.0;
+                }
+            }
+        }
+    }
+}
+
+/// Checks one layout of `column-target.json` (`n` columns) as the test
+/// below argues, and returns the target's text.
+fn column_target_clear(e: &Engine, s: &Scene, n: usize, what: &str) -> String {
+    assert_values_clear(e, s, n, what);
+    let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
+    for (i, a) in values.iter().enumerate() {
+        for b in &values[i + 1..] {
+            let apart = (b.left - a.right).max(a.left - b.right);
+            let one_line = a.top < b.bottom && b.top < a.bottom;
+            assert!(
+                !one_line || apart >= 2.0,
+                "{what}: values {a:?} and {b:?} are {apart} px apart"
+            );
+        }
+    }
+    for rule in s.part(Part::Guide) {
+        let Shape::Dashed { points, .. } = &rule.shape else {
+            continue;
+        };
+        let (x0, y) = points[0];
+        let x1 = points[points.len() - 1].0;
+        for v in &values {
+            assert!(
+                !(v.top <= y && y <= v.bottom && x0 < v.right && v.left < x1),
+                "{what}: the target's rule from {x0} to {x1} at {y} crosses the value {v:?}"
+            );
+        }
+    }
+    let texts: Vec<&Item> = s.items.iter().filter(|i| i.text().is_some()).collect();
+    let target: Vec<&Item> = s.part(Part::Legend).collect();
+    assert_eq!(target.len(), 1, "{what}: one target text");
+    let name = target[0].text().unwrap();
+    let cut = name
+        .strip_suffix("… 95%")
+        .is_some_and(|l| !l.is_empty() && "Target".starts_with(l));
+    assert!(
+        name == "Target 95%" || name == "95%" || cut,
+        "{what}: the target reads {name:?}"
+    );
+    let tb = text_box(e, target[0]);
+    for t in texts.iter().filter(|t| !std::ptr::eq(**t, target[0])) {
+        assert!(
+            !overlaps(&tb, &text_box(e, t)),
+            "{what}: the target's {name:?} meets {:?}",
+            t.text()
+        );
+    }
+    name.to_string()
+}
+
+/// The column card with a target (`column-target.json`), laid out at 300
+/// and 360 px wide, at its own height and at every shorter height it is
+/// asked for: no value meets another value, a tick label or another column,
+/// and two values on one line keep at least 2 px apart; the target's rule
+/// crosses no value; and the target's text meets no other text and is
+/// `Target 95%` whole, its label cut with the value whole, or the value
+/// alone, as ADR-165 orders it, whole where the card is wide; and from
+/// 360 px the two days the title names keep their values (M7, M26).
+#[test]
+fn m7_a_narrow_column_card_with_a_target_keeps_its_values_apart_at_every_height() {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&fixture("column-target").to_string()).unwrap();
+    e.mend(&mut intent);
+    let n = intent.table.rows.len();
+    let check = |s: &Scene, what: &str| column_target_clear(&e, s, n, what);
+    for width in [300.0, 360.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let own = e.scene(&intent, &opts).unwrap();
+        check(&own, &format!("column-target at {width} px, own height"));
+        let mut h = 200.0;
+        while h < own.height {
+            let s = e
+                .scene_aligned(
+                    &intent,
+                    &opts,
+                    Align {
+                        height: Some(h),
+                        ..Align::default()
+                    },
+                )
+                .unwrap();
+            check(&s, &format!("column-target at {width} px, {h} px asked"));
+            h += 1.0;
+        }
+    }
+    // At its own height over every width from the narrowest card, and the
+    // days the title names keep their values wherever two figures fit.
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 440.0 {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        check(&s, &format!("column-target at {width} px"));
+        if width >= 360.0 {
+            for (day, full, two) in [(3, "91.3%", "91%"), (4, "93.6%", "94%")] {
+                let shown = value_over(&e, &s, day);
+                assert!(
+                    shown.as_deref().is_some_and(|t| t == full || t == two),
+                    "column-target at {width} px: day {day} reads {shown:?}, not {full} or {two}"
+                );
+            }
+        }
+        width += 4.0;
+    }
+    // Where the card is wide, the target's name is whole and every value is
+    // written.
+    let opts = Options {
+        width: 440.0,
+        ..Options::default()
+    };
+    let s = e.scene(&intent, &opts).unwrap();
+    assert_eq!(check(&s, "column-target at 440 px"), "Target 95%");
+    assert_eq!(s.part(Part::Value).count(), n, "column-target at 440 px");
+}
+
+/// A value written exactly is never held back for reading like the target:
+/// whole percentages under a 95.2% target on a card wide enough for every
+/// value, so no axis, write all four, the second as 95% (M7).
+#[test]
+fn m7_a_column_value_equal_to_its_target_rounded_is_still_written() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = [("Q1", 92), ("Q2", 95), ("Q3", 97), ("Q4", 98)]
+        .iter()
+        .map(|(q, v)| serde_json::json!({"quarter": q, "on_time": v}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "On-time delivery by quarter",
+        "unit": "percent", "claim": {"kind": "target", "tone": "neutral"},
+        "fields": {"x": "quarter", "y": "on_time"}, "data": {"rows": rows},
+        "target": {"value": 95.2, "label": "Target"}
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [360.0, 440.0, 640.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        assert!(!s.y_axis, "at {width} px: no axis");
+        assert_eq!(s.part(Part::Value).count(), 4, "at {width} px: every value");
+        assert_eq!(
+            value_over(&e, &s, 1).as_deref(),
+            Some("95%"),
+            "at {width} px: the 95% quarter"
+        );
+    }
+}
+
+/// Over every whole pixel of width where a handful of columns is narrow,
+/// columns of one height, so their values share a line, in several units
+/// and sizes: a card that draws no axis writes every value, at least 2 px
+/// apart, so none is left out with nothing to read it from (M7).
+#[test]
+fn m7_a_column_card_with_no_axis_leaves_no_value_out_at_any_width() {
+    let e = engine();
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 480.0 {
+        for n in 2..=8 {
+            for (value, unit) in [
+                (4.0, "usd"),
+                (41.0, "usd"),
+                (412.0, "usd"),
+                (4_123.0, "usd"),
+                (97.2, "percent"),
+                (97.0, "percent"),
+                (7.0, "s"),
+                (72.0, "s"),
+                (725.0, "ms"),
+            ] {
+                for target in [false, true] {
+                    let rows: Vec<serde_json::Value> = (0..n)
+                        .map(|i| serde_json::json!({"month": format!("M{}", i + 1), "y": value}))
+                        .collect();
+                    let mut v = serde_json::json!({
+                        "v": 1, "form": "column", "title": "Monthly totals", "unit": unit,
+                        "claim": {"kind": "change", "tone": "neutral"},
+                        "fields": {"x": "month", "y": "y"}, "data": {"rows": rows}
+                    });
+                    if target {
+                        v["target"] = serde_json::json!({"value": value * 1.2, "label": "Plan"});
+                    }
+                    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+                    let s = e
+                        .scene(
+                            &intent,
+                            &Options {
+                                width,
+                                ..Options::default()
+                            },
+                        )
+                        .unwrap();
+                    let what =
+                        format!("{n} columns of {value} {unit} at {width} px, target {target}");
+                    assert_values_clear(&e, &s, n, &what);
+                    if s.y_axis {
+                        continue;
+                    }
+                    let values: Vec<skia_safe::Rect> =
+                        s.part(Part::Value).map(|t| text_box(&e, t)).collect();
+                    for (i, a) in values.iter().enumerate() {
+                        for b in &values[i + 1..] {
+                            let apart = (b.left - a.right).max(a.left - b.right);
+                            assert!(
+                                apart >= 2.0 - 0.01,
+                                "{what}: values {a:?} and {b:?} are {apart} px apart"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        width += 1.0;
+    }
+}
+
+/// Six months of dollar `values`, the months `named` named by `title`, with
+/// the wide target where `target` holds.
+fn named_months(values: [i64; 6], named: &[&str], title: &str, target: bool) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        .iter()
+        .zip(values)
+        .map(|(m, r)| serde_json::json!({"month": m, "revenue": r}))
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": "column", "title": title, "unit": "usd",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "month", "y": "revenue"}, "data": {"rows": rows},
+        "highlight": named
+    });
+    if target {
+        v["target"] = serde_json::json!({"value": 987_654.32, "label": "Plan"});
+    }
+    v
+}
+
+/// The value written over column `i`, if any.
+fn value_over(e: &Engine, s: &Scene, i: usize) -> Option<String> {
+    let bar = rect(s.marks().nth(i).unwrap());
+    s.part(Part::Value)
+        .find(|t| {
+            let b = text_box(e, t);
+            let mid = f32::midpoint(b.left, b.right);
+            bar.left <= mid && mid <= bar.right
+        })
+        .and_then(|t| t.text().map(String::from))
+}
+
+/// A named column, its value in full and in the shorter form, and whether
+/// the shorter one must be written.
+type NamedValue<'a> = (usize, &'a str, &'a str, bool);
+
+#[test]
+fn m7_a_named_value_wider_than_its_column_takes_the_shorter_form_or_is_left_out() {
+    // Seen live at 280 px: a named value centred on its column with no width
+    // check ran under the next columns' bars. Each case gives a named month,
+    // its value in full and in the shorter form (three significant figures
+    // and a thousands suffix, as a headline writes it), and whether the
+    // shorter one must be written.
+    let e = engine();
+    let cases: [(serde_json::Value, &[NamedValue]); 2] = [
+        (
+            named_months(
+                [452_000, 467_890, 478_123, 412_345, 485_000, 491_535],
+                &["Apr"],
+                "Revenue dipped in Apr",
+                false,
+            ),
+            &[(3, "$412,345", "$412K", true)],
+        ),
+        (
+            named_months(
+                [420_000, 560_000, 430_000, 412_345, 444_021, 491_535],
+                &["Jan", "Feb", "Mar"],
+                "Revenue peaked in Feb",
+                true,
+            ),
+            &[
+                (0, "$420,000", "$420K", false),
+                (1, "$560,000", "$560K", true),
+                (2, "$430,000", "$430K", false),
+            ],
+        ),
+    ];
+    // At 280 px neither form fits a named column, so the cases are also drawn
+    // wider, where the shorter form fits and then the full one does.
+    let mut shortened = 0;
+    for (v, named) in cases {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [tiles_engine::MIN_WIDTH, 360.0, 440.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let what = format!("{} at {width} px", v["title"]);
+            assert_values_clear(&e, &s, 6, &what);
+            let t = &e.tokens().text;
+            let vs = tiles_engine::text::Style::new(t.value_size, t.value_weight).tabular();
+            for &(i, full, short, written) in named {
+                let room = rect(s.marks().nth(i).unwrap()).width() + 2.0;
+                let got = value_over(&e, &s, i);
+                let want = if e.text_width(full, vs) <= room {
+                    full
+                } else if e.text_width(short, vs) <= room {
+                    short
+                } else {
+                    assert_eq!(got, None, "{what}: column {i} fits neither form");
+                    continue;
+                };
+                if let Some(got) = &got {
+                    assert_eq!(got, want, "{what}: column {i}'s value");
+                }
+                assert!(
+                    !written || got.is_some(),
+                    "{what}: column {i} writes {want}"
+                );
+                if got.as_deref() == Some(short) {
+                    shortened += 1;
+                }
+            }
+        }
+    }
+    assert!(shortened > 0, "no named value took the shorter form");
+}
+
 #[test]
 fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
     let marks = engine().tokens().marks.clone();
