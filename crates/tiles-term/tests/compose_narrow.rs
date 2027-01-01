@@ -52,8 +52,9 @@ fn png_header(cols: u16, count: u16) -> Vec<u8> {
 }
 
 /// The recording's cards, each drawn for its own columns until it is drawn
-/// again for the columns it is shown at, as `tiles run`'s cards are: each
-/// picture names its card after its header.
+/// again for the columns it is shown at, as `tiles run`'s cards are, its
+/// entrance frames of its own columns still: each picture names its card
+/// after its header.
 #[derive(Default)]
 struct Cards {
     /// Each card's own columns and rows.
@@ -72,7 +73,11 @@ impl Cards {
 
 impl Art for Cards {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
-        let (cols, rows) = self.drawn(card)?;
+        let (cols, rows) = if step == u8::MAX {
+            self.drawn(card)?
+        } else {
+            *self.known.get(&card)?
+        };
         let count = count.min(rows.checked_sub(first)?);
         let mut png = png_header(cols, count);
         let mut text = format!("{card}:{step}:{first}:{count}:").into_bytes();
@@ -82,6 +87,10 @@ impl Art for Cards {
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         self.drawn(card)
+    }
+    /// Each is drawn again for the columns it is shown at.
+    fn settles_at(&mut self, card: CardId, _: u16) -> bool {
+        self.known.contains_key(&card)
     }
 }
 
@@ -770,21 +779,39 @@ fn a_narrowed_window_never_shows_a_card_squeezed_where_a_source_rect_cuts_it() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// A card's picture drawn 60 columns wide and 9 rows tall, as the sink is
-/// asked for it, until it is drawn again narrower.
+/// A card 60 columns wide and 9 rows tall whose settled picture is drawn
+/// `cols` wide, its entrance frames 60 wide still, as `tiles run` draws a
+/// card again for the window; `redrawn` says whether it is, or will be,
+/// drawn for the columns it is laid out, as a card drawn from Omni rows is
+/// not.
 struct Wide {
     cols: u16,
+    redrawn: bool,
+}
+
+impl Wide {
+    /// Drawn 60 columns wide and on its way narrower.
+    fn new() -> Self {
+        Self {
+            cols: 60,
+            redrawn: true,
+        }
+    }
 }
 
 impl Art for Wide {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
         let count = count.min(9u16.checked_sub(first)?);
-        let mut png = png_header(self.cols, count);
+        let cols = if step == u8::MAX { self.cols } else { 60 };
+        let mut png = png_header(cols, count);
         png.extend(format!("{card}:{step}:{first}:{count}:").into_bytes());
         Some(png)
     }
     fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
         Some((self.cols, 9))
+    }
+    fn settles_at(&mut self, _: CardId, cols: u16) -> bool {
+        self.redrawn || cols == self.cols
     }
 }
 
@@ -841,21 +868,43 @@ fn precut(
     sink
 }
 
-/// What the sink places for the card laid out by `band`, its picture drawn
-/// 60 columns wide.
-fn placed(
+/// What the sink places for the card laid out by `band`, drawn as `art`,
+/// its entrance sent ahead or not.
+fn placed_as(
     source_rect: bool,
     screen: u16,
     band: tiles_term::compose::types::Band,
+    mut art: Wide,
+    ahead: bool,
 ) -> Vec<BTreeMap<String, String>> {
-    let steps = if band.steps == 0 { 0 } else { 3 };
+    let steps = if band.steps == 0 || !ahead { 0 } else { 3 };
     let mut sink = precut(source_rect, screen, steps);
-    let mut art = Wide { cols: 60 };
     let mut out = Vec::new();
     sink.prepare(CARD, &mut art, &mut out);
     let mut out = Vec::new();
     sink.draw(&[], &[band], &mut art, &mut out);
     placements(&out)
+}
+
+/// What the sink places for the card laid out by `band`, its picture drawn
+/// 60 columns wide and on its way narrower.
+fn placed(
+    source_rect: bool,
+    screen: u16,
+    band: tiles_term::compose::types::Band,
+) -> Vec<BTreeMap<String, String>> {
+    placed_as(source_rect, screen, band, Wide::new(), true)
+}
+
+/// The part of its picture placement `p` shows: `x`, `y`, `w` and `h`, the
+/// whole picture `whole` pixels without them.
+fn source(p: &BTreeMap<String, String>, whole: (u32, u32)) -> (u32, u32, u32, u32) {
+    (
+        key(p, "x").unwrap_or(0),
+        key(p, "y").unwrap_or(0),
+        key(p, "w").unwrap_or(whole.0),
+        key(p, "h").unwrap_or(whole.1),
+    )
 }
 
 fn key(p: &BTreeMap<String, String>, k: &str) -> Option<u32> {
@@ -913,7 +962,7 @@ fn on_warp_a_card_laid_out_narrower_than_its_picture_keeps_its_cells() {
 fn a_card_drawn_again_for_its_new_width_is_placed_whole() {
     for source_rect in [true, false] {
         let mut sink = precut(source_rect, 50, 0);
-        let mut art = Wide { cols: 60 };
+        let mut art = Wide::new();
         sink.prepare(CARD, &mut art, &mut Vec::new());
         let band = laid_out(0, 50, 0);
         sink.draw(&[], &[band], &mut art, &mut Vec::new());
@@ -930,6 +979,58 @@ fn a_card_drawn_again_for_its_new_width_is_placed_whole() {
         );
         if let Some(w) = key(&p[0], "w") {
             assert_eq!(w, 500, "{p:?}");
+        }
+    }
+}
+
+/// A card that is never drawn for the columns it is laid out, as one drawn
+/// from Omni rows, or whose drawing did not fit or failed, shows its whole
+/// picture scaled into its cells on every terminal, as on main: all 600 of
+/// its pixels over its 50 cells, its right part never out of sight.
+#[test]
+fn a_card_never_drawn_again_shows_its_whole_picture_in_its_cells() {
+    for source_rect in [true, false] {
+        for (step, ahead) in [(0, false), (1, true), (1, false)] {
+            let art = Wide {
+                cols: 60,
+                redrawn: false,
+            };
+            let p = placed_as(source_rect, 50, laid_out(0, 50, step), art, ahead);
+            let what = format!("source rect {source_rect}, step {step}, ahead {ahead}: {p:?}");
+            assert_eq!(p.len(), 1, "{what}");
+            assert_eq!(
+                (key(&p[0], "c"), key(&p[0], "r")),
+                (Some(50), Some(9)),
+                "{what}"
+            );
+            assert_eq!(source(&p[0], (600, 180)), (0, 0, 600, 180), "{what}");
+        }
+    }
+}
+
+/// Once the card is drawn again 50 columns wide its entrance frames are
+/// still of its own 60: on Rex, `WezTerm` and VS Code each shows its left 50
+/// columns at its own scale, 500 of its 600 pixels over its 50 cells, sent
+/// ahead or not; Warp places it over its cells as on main.
+#[test]
+fn an_entrance_frame_wider_than_a_card_drawn_again_shows_at_its_own_scale() {
+    for source_rect in [true, false] {
+        for ahead in [true, false] {
+            let art = Wide {
+                cols: 50,
+                redrawn: true,
+            };
+            let p = placed_as(source_rect, 50, laid_out(0, 50, 1), art, ahead);
+            let what = format!("source rect {source_rect}, ahead {ahead}: {p:?}");
+            assert_eq!(p.len(), 1, "{what}");
+            assert_eq!(
+                (key(&p[0], "c"), key(&p[0], "r")),
+                (Some(50), Some(9)),
+                "{what}"
+            );
+            if source_rect {
+                assert_eq!(source(&p[0], (600, 180)), (0, 0, 500, 180), "{what}");
+            }
         }
     }
 }
