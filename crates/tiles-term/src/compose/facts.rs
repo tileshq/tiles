@@ -50,6 +50,12 @@ pub struct Facts {
     /// The terminal cuts a placed picture to its source rectangle (Rex,
     /// `WezTerm`, VS Code; Warp does not).
     pub source_rect: bool,
+    /// The terminal moves a placement placed again under the same ids: Rex
+    /// (ADR-248).
+    pub places_again: bool,
+    /// The multiplexer between takes a placement away with `d=i` and keeps its picture, and keeps every
+    /// picture at the screen's clear: herdr (ADR-249).
+    pub unplaces: bool,
 }
 
 /// The second round of questions, device attributes last. The palette is its
