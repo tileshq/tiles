@@ -656,7 +656,7 @@ fn a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it() {
     );
     // The pane lays the call out itself, title and all, so a result that
     // says it opened there names the dashboard by the title the call gave.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     {
         let title = json["dashboard"]["title"].as_str().unwrap();
         let opened = super::pane_result(&card, "", &[]);

@@ -37,7 +37,7 @@ pub use redraw::{
     saved_call, shown,
 };
 pub use request::BARE_TITLE;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub use result::pane_result;
 pub use result::{GAVE_UP, after_give_up, inline_instead, text_result};
 

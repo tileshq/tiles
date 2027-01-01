@@ -470,13 +470,13 @@ fn claude_omni_names(files: &[PathBuf]) -> Vec<&'static str> {
 
 /// The variables the pane's openers read (ADR-073), in a build that has the
 /// pane.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn opener_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     crate::pane::open::server_env(env)
 }
 
 /// The variables the pane's openers read: none without the pane (ADR-070).
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "nightly")))]
 fn opener_env(_: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     Vec::new()
 }

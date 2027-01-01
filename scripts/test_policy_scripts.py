@@ -937,8 +937,18 @@ class ReleaseBinary(unittest.TestCase):
 
     ROOT = HERE.parent
 
-    def scan(self, binary: bytes, forbid: list[str] | None = None) -> list[str]:
-        return release_binary.scan(b"\x00\x7fELF" + binary + b"\x00", self.ROOT, forbid or [])
+    # What a build with the pane holds of it (ADR-197).
+    PANE = b"\x00".join(
+        [
+            b"       tiles pane <chart.json|card id> [--trace <file>]",
+            b"pane_open",
+            b"pane_state",
+            b"// Copyright 2026 Zenbu Labs, Inc.",
+        ]
+    )
+
+    def scan(self, binary: bytes, forbid: list[str] | None = None, nightly: bool = False) -> list[str]:
+        return release_binary.scan(b"\x00\x7fELF" + binary + b"\x00", self.ROOT, forbid or [], nightly=nightly)
 
     def test_passes_a_binary_with_sealed_assets(self):
         self.assertEqual(self.scan(bytes(range(256)) * 64 + b'tiles/12:40:7 /deps/serde-1.0/src/de.rs "name": x'), [])
@@ -965,14 +975,62 @@ class ReleaseBinary(unittest.TestCase):
             self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
-    def test_a_nightly_build_may_carry_the_unreleased_commands_and_nothing_else(self):
-        binary = b"\x00\x7fELF       tiles pane <chart.json|card id> pane_open pane_state Zenbu Labs\x00"
-        self.assertEqual(release_binary.scan(binary, self.ROOT, [], nightly=True), [])
-        self.assertTrue(release_binary.scan(binary, self.ROOT, []))
-        leaky = binary + b"/home/runner/work/tiles/crates/tiles-cli/src/main.rs"
-        self.assertTrue(any(p.startswith("path ") for p in release_binary.scan(leaky, self.ROOT, [], nightly=True)))
-        manifest = tomllib.loads((HERE.parent / "crates/tiles-cli/Cargo.toml").read_text())
-        self.assertEqual(manifest["features"], {"nightly": []})
+    def test_a_nightly_build_must_carry_what_a_stable_one_leaves_out(self):
+        # ADR-197: the same four needles, forbidden in one and required in
+        # the other.
+        self.assertEqual(len(self.scan(self.PANE)), 4)
+        self.assertEqual(self.scan(self.PANE, nightly=True), [])
+        self.assertEqual(release_binary.missing(self.PANE), [])
+        for needle in release_binary.UNRELEASED:
+            with self.subTest(needle=needle):
+                lacks = release_binary.missing(self.PANE.replace(needle, b"x"))
+                self.assertEqual(lacks, [f"nightly command {needle.decode()!r} is missing from the binary"])
+        self.assertEqual(len(release_binary.missing(b"tiles card <chart.json|->")), 4)
+        # Every other leak still fails a nightly build.
+        leaks = self.scan(self.PANE + b" /Users/runner/work/x.rs", nightly=True)
+        self.assertEqual(len(leaks), 1, leaks)
+        self.assertTrue(leaks[0].startswith("path "), leaks)
+
+    def test_nightly_flag_of_the_command_line_requires_the_pane_and_no_flag_forbids_it(self):
+        script = HERE / "check-release-binary.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "tiles"
+            run = lambda *flags: subprocess.run(
+                [sys.executable, str(script), str(binary), *flags], capture_output=True, text=True
+            )
+            binary.write_bytes(b"\x00\x7fELF" + self.PANE + b"\x00")
+            refused = run()
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertIn("unreleased command", refused.stderr)
+            carried = run("--nightly")
+            self.assertEqual(carried.returncode, 0, carried.stderr)
+            self.assertTrue(carried.stdout.rstrip().endswith("the pane is in it."), carried.stdout)
+            binary.write_bytes(b"\x00" + tmp.encode() + b"/out\x00" + self.PANE + b"\x00")
+            leak = run("--nightly", "--forbid", tmp)
+            self.assertEqual(leak.returncode, 1, leak.stdout)
+            self.assertNotIn("unreleased command", leak.stderr)
+            self.assertNotIn("is missing", leak.stderr)
+            # A build that left the feature off is no nightly build.
+            binary.write_bytes(b"\x00\x7fELF tiles card <chart.json|->\x00")
+            stable = run()
+            self.assertEqual(stable.returncode, 0, stable.stderr)
+            self.assertFalse(stable.stdout.rstrip().endswith("the pane is in it."), stable.stdout)
+            lacking = run("--nightly")
+            self.assertEqual(lacking.returncode, 1, lacking.stdout)
+            self.assertIn("nightly command 'pane_open' is missing from the binary", lacking.stderr)
+            self.assertIn("a nightly build must carry the pane", lacking.stderr)
+
+    def test_nightly_flag_names_a_feature_of_tiles_cli_that_turns_on_tiles_mcps(self):
+        feature = release_binary.NIGHTLY_FEATURE
+        cli = tomllib.loads((self.ROOT / "crates/tiles-cli/Cargo.toml").read_text())["features"]
+        mcp = tomllib.loads((self.ROOT / "crates/tiles-mcp/Cargo.toml").read_text())["features"]
+        # The pane's tools live in tiles-mcp: one feature turns both halves on.
+        self.assertIn(f"tiles-mcp/{feature}", cli[feature])
+        self.assertIn(feature, mcp)
+        # A stable release build takes no features, so `nightly` must stay off
+        # by default in both.
+        for features in (cli, mcp):
+            self.assertNotIn(feature, features.get("default", []))
 
     def test_only_a_nightly_build_turns_on_the_feature_and_lets_the_leak_check_pass_it(self):
         """The build job's build and leak-check steps, run as each channel's gate output resolves
