@@ -118,6 +118,7 @@ INTENT, TERM = "crates/tiles-intent/", "crates/tiles-term/"
 FUZZ_TARGETS = {
     "block": (INTENT, TERM),
     "compose_stream": (INTENT, TERM),
+    "dashboard_doc": (INTENT,),
     "file_rows": (INTENT,),
     "intent": (INTENT,),
     "pane_input": (INTENT, TERM),
