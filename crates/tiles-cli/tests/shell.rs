@@ -8,10 +8,11 @@
 //! harness typed in a terminal through the `tiles` that ran setup, with no
 //! `tiles` on `PATH` or an older one ahead of it, and starts it plain when
 //! its input is not a terminal, inside `tiles run`, or once that `tiles` is
-//! gone. A harness not on `PATH` at setup gets no function, so the shell
-//! runs it itself, until setup runs again. A `pi` that answers `--version`
-//! as another program never gets one, and a `pi` that gives no answer in
-//! time gets one anyway.
+//! gone, and a bash that is no login shell finds it wired too. A harness
+//! not on `PATH` at setup gets no function, so the shell runs it itself,
+//! until setup runs again. A `pi` that answers `--version` as another
+//! program never gets one, and a `pi` that gives no answer in time gets one
+//! anyway.
 
 use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
@@ -1115,4 +1116,40 @@ fn shell_off_and_setup_again_after_an_update_from_v0_3_0_keep_tiles_on_path() {
         assert!(wired.status.success(), "{name}: {}", text(&wired));
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+/// With bash the login shell and a `HOME` that holds no startup file, a
+/// bash that is not a login shell, as GNOME Terminal starts one, still
+/// starts a harness through Tiles after setup: it reads only `.bashrc`.
+#[test]
+fn a_bash_that_is_no_login_shell_finds_the_harness_wired_after_setup() {
+    let bash = ["/bin/bash", "/usr/bin/bash"]
+        .into_iter()
+        .find(|s| Path::new(s).exists())
+        .expect("no bash here");
+    let root = machine("no-login-bash");
+    let out = command(&root, TILES)
+        .args(["setup", "--yes"])
+        .env("SHELL", bash)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let tab = Command::new(bash)
+        .args(["-i", "-c", "type pi"])
+        .env_clear()
+        .env("HOME", root.join("home"))
+        .env("SHELL", bash)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TERM", "dumb")
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&tab.stdout).contains("pi is a function"),
+        "{}",
+        text(&tab)
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

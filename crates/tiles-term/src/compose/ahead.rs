@@ -225,6 +225,102 @@ fn held_up(grid: &Grid, said: &[Says]) -> bool {
     grid.up > 0 || said.iter().any(|s| s.scrolled)
 }
 
+/// `OpenCode`'s words, right of the row over its input box, while its view
+/// is off the conversation's end (2.0 on): the view went up, or it loads
+/// the history above.
+const VIEW_MARKS: [&str; 2] = ["Jump to latest ↓", "Loading session history…"];
+
+/// What the agent's own row for the state of its view says on `grid`, its
+/// conversation left of `edge`: `OpenCode` from 2.0 on keeps a row over its
+/// input box for "Jump to latest ↓", shown at its right whenever the view is
+/// off the conversation's end and blank once it is back there; while it
+/// loads older messages that row reads "Loading session history…" in its
+/// place, the same signal. `Some(true)` for either at the right of one of
+/// the rows over the box, not only the row right over it: while prompts
+/// are queued, `OpenCode`'s queued-prompt dock stands between the mark's
+/// row and the box. `Some(false)` where the row right over the box's own
+/// first row (`┃` alone) is blank and on the screen's background, as at
+/// the end: the mark's row, or the blank row under the dock, whose mark's
+/// row over it would show the mark were the view up, whatever row of the
+/// conversation or the dock is over it. The mark is looked for over
+/// `OpenCode`'s own box only, its `┃` side over `╹▀`; any other agent's
+/// screen tells nothing. `None` where neither can be told: no `OpenCode`
+/// box, the agent's list over that row (`OpenCode` draws its list right
+/// over the box, so a list over the mark's row is over that row too), or a
+/// dialog's rows on it. An agent that keeps no such row (`OpenCode` before
+/// 2.0) never shows the mark.
+#[must_use]
+pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
+    if !fits(grid) {
+        return None;
+    }
+    let edge = edge.min(grid.cols);
+    let top = opencode_top(grid, edge)?;
+    // At the row's right: past its first third, where no line of the
+    // conversation starts; in a window under 44 columns OpenCode pads the
+    // mark one column from the right edge, with blank cells before it.
+    let marked = (top.saturating_sub(BOX)..top).any(|y| {
+        let text = row_text(grid, y, edge);
+        let from = text.chars().take_while(|c| *c == ' ').count();
+        let after = text.chars().rev().take_while(|c| *c == ' ').count();
+        VIEW_MARKS.contains(&text.trim())
+            && (from * 3 >= usize::from(edge) || (from > 0 && after == 1))
+    });
+    if marked {
+        return Some(true);
+    }
+    // The box's own first row: its side alone, no list's item over it.
+    let side = grid
+        .row(top)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())?;
+    // A list drawn over the box: its rows down the border's column, one
+    // with its right border too and a border alone under it. `box_top`
+    // walks the border up through a list into a bordered message's padding
+    // row, so the list row can stand below `top`.
+    for y in top..grid.rows {
+        if at(grid, y, side) != "┃" {
+            break;
+        }
+        let last = grid
+            .row(y)
+            .iter()
+            .take(usize::from(edge))
+            .rposition(|c| !c.text.is_blank());
+        let under = y
+            .checked_add(1)
+            .filter(|next| *next < grid.rows)
+            .is_some_and(|next| {
+                at(grid, next, side) == "┃"
+                    && grid
+                        .row(next)
+                        .iter()
+                        .take(usize::from(edge))
+                        .enumerate()
+                        .all(|(x, c)| x == side || c.text.is_blank())
+            });
+        if last.is_some_and(|x| x > side + 1 && at(grid, y, x) == "┃") && under {
+            return None;
+        }
+    }
+    let own = at(grid, top, side) == "┃"
+        && grid
+            .row(top)
+            .iter()
+            .take(usize::from(edge))
+            .skip(side + 1)
+            .all(|c| c.text.is_blank());
+    let over = top.checked_sub(1)?;
+    let ground = grid.row(top).first()?.style.bg;
+    let plain = grid
+        .row(over)
+        .iter()
+        .take(usize::from(edge))
+        .all(|c| c.text.is_blank() && c.style.bg == ground);
+    (own && plain).then_some(false)
+}
+
 /// Whether the agent is at work: a working line, or the words that say
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
@@ -271,6 +367,39 @@ fn anchor_of(grid: &Grid, end: u16, edge: u16) -> Anchor {
     (over, row_text(grid, end, edge).trim().to_owned())
 }
 
+/// Row `y` and the line over it, as an [`Anchor`]; where `y` is a left
+/// border alone, the last row of a bordered block, the end is the first
+/// line with text over that block's border (not a border alone), `l`, as
+/// its own anchor with how far it stands from the box's first row `top`
+/// after a newline, and `y`'s plain anchor where there is none.
+fn end_anchor(grid: &Grid, y: u16, edge: u16, top: u16) -> Anchor {
+    let base = anchor_of(grid, y, edge);
+    if base.1 != "┃" {
+        return base;
+    }
+    let Some(side) = grid
+        .row(y)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())
+    else {
+        return base;
+    };
+    let mut first = y;
+    while first > 0 && at(grid, first - 1, side) == "┃" {
+        first -= 1;
+    }
+    let Some(l) = (0..first).rev().find(|row| {
+        !blank(grid, *row, edge)
+            && row_text(grid, *row, edge).trim() != "┃"
+            && !footer(grid, *row, edge)
+    }) else {
+        return base;
+    };
+    let (over, line) = anchor_of(grid, l, edge);
+    (format!("{over}\n{}", top - l), line)
+}
+
 /// The lowest row over `top` whose line and the line over it are
 /// `anchor`'s.
 fn anchored(grid: &Grid, top: u16, edge: u16, anchor: &Anchor) -> Option<u16> {
@@ -306,19 +435,10 @@ fn at(grid: &Grid, y: u16, x: usize) -> &str {
     grid.row(y).get(x).map_or("", |c| c.text.as_str())
 }
 
-/// The first row of the agent's input box near the screen's foot, read by
-/// its shape alone, the cursor anywhere: the agent moves it while it
-/// writes. `OpenCode`'s `┃` side over `╹▀`, two rules with the input
-/// between (Claude Code, Pi, the working line of Pi's a rule too), or
-/// Codex's `›` line.
-fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
+/// `OpenCode`'s input box alone, by its shape: its `┃` side over `╹▀`.
+fn opencode_top(grid: &Grid, edge: u16) -> Option<u16> {
     let low = grid.rows.saturating_sub(BOX + 4);
     let edge = usize::from(edge.min(grid.cols));
-    let rule = |y: u16| {
-        let row = grid.row(y);
-        let line = || row.iter().take(edge).filter(|c| c.text.is("─")).count();
-        at(grid, y, 0) == "─" && line() * 2 > edge
-    };
     for y in (low..grid.rows).rev() {
         let row = grid.row(y);
         if let Some(x) = row.iter().take(edge).position(|c| c.text.is("╹"))
@@ -331,6 +451,25 @@ fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
             return Some(y - u16::try_from(side).ok()?);
         }
     }
+    None
+}
+
+/// The first row of the agent's input box near the screen's foot, read by
+/// its shape alone, the cursor anywhere: the agent moves it while it
+/// writes. `OpenCode`'s `┃` side over `╹▀`, two rules with the input
+/// between (Claude Code, Pi, the working line of Pi's a rule too), or
+/// Codex's `›` line.
+fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
+    if let Some(top) = opencode_top(grid, edge) {
+        return Some(top);
+    }
+    let low = grid.rows.saturating_sub(BOX + 4);
+    let edge = usize::from(edge.min(grid.cols));
+    let rule = |y: u16| {
+        let row = grid.row(y);
+        let line = || row.iter().take(edge).filter(|c| c.text.is("─")).count();
+        at(grid, y, 0) == "─" && line() * 2 > edge
+    };
     let rules: Vec<u16> = (low..grid.rows).filter(|y| rule(*y)).collect();
     if let [.., a, b] = rules[..]
         && b - a <= BOX
@@ -369,7 +508,7 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
 
 /// The first row of the agent's input box, as its region or its shape
 /// tells.
-fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
+pub(crate) fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
     region::input(grid)
         .map(|(top, _)| top)
         .or_else(|| box_top(grid, edge))
@@ -394,34 +533,63 @@ fn fits(grid: &Grid) -> bool {
     grid.rows >= 6 && grid.cells.len() == usize::from(grid.rows) * usize::from(grid.cols)
 }
 
-/// The line the conversation on `grid` ends with, over the agent's live
-/// lines and its box, as an [`Anchor`]: `None` where that can not be told.
+/// [`end_of`] over the agent's box whose first row is `top` (from [`box_row`]).
 #[must_use]
-pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
+pub fn end_at(grid: &Grid, edge: u16, top: u16) -> Option<Anchor> {
     if !fits(grid) {
         return None;
     }
     let edge = edge.min(grid.cols);
-    let top = box_of(grid, edge)?;
     let (last, _) = conversation_end(grid, top, edge)?;
     let end = text_end(grid, last, edge)?;
-    Some(anchor_of(grid, end, edge))
+    Some(end_anchor(grid, end, edge, top))
 }
 
-/// Whether `anchor`'s lines stand over the agent's box on `grid`, its last
-/// line there as it was or written on since.
+/// The line the conversation on `grid` ends with, over the agent's live
+/// lines and its box, as an [`Anchor`]: `None` where that can not be told.
 #[must_use]
-pub fn shows(grid: &Grid, edge: u16, (over, line): &Anchor) -> bool {
+pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
+    end_at(grid, edge, box_row(grid, edge)?)
+}
+
+/// The first row of the agent's input box on `grid`, its conversation left
+/// of `edge`, as its region or its shape tells; `None` for none.
+#[must_use]
+pub fn box_row(grid: &Grid, edge: u16) -> Option<u16> {
+    fits(grid).then(|| box_of(grid, edge.min(grid.cols)))?
+}
+
+/// [`shows`] over the agent's box whose first row is `top` (from [`box_row`]).
+#[must_use]
+pub fn shows_at(grid: &Grid, edge: u16, top: u16, anchor: &Anchor) -> bool {
     if !fits(grid) {
         return false;
     }
     let edge = edge.min(grid.cols);
-    box_of(grid, edge).is_some_and(|top| {
-        (0..top).any(|y| {
-            let (o, l) = anchor_of(grid, y, edge);
-            !blank(grid, y, edge) && o == *over && l.starts_with(line.as_str())
-        })
+    let (over, line) = anchor;
+    let (over, least) = match over.rsplit_once('\n') {
+        Some((over, distance)) => match distance.parse::<u16>() {
+            Ok(distance) => (over, Some(distance)),
+            Err(_) => return false,
+        },
+        None => (over.as_str(), None),
+    };
+    (0..top).any(|y| {
+        let (o, l) = anchor_of(grid, y, edge);
+        !blank(grid, y, edge)
+            && o == over
+            && l.starts_with(line.as_str())
+            && least.is_none_or(|d| top - y >= d)
     })
+}
+
+/// Whether `anchor`'s lines stand over the agent's box on `grid`, its last
+/// line there as it was or written on since: where `anchor`'s first part
+/// names a least distance after its last newline, a row matches only at
+/// that distance from the box's first row or farther.
+#[must_use]
+pub fn shows(grid: &Grid, edge: u16, anchor: &Anchor) -> bool {
+    box_row(grid, edge).is_some_and(|top| shows_at(grid, edge, top, anchor))
 }
 
 /// Whether the agent wrote on `anchor`'s last line since: it stands over

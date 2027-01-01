@@ -201,6 +201,47 @@ grep -q "^tiles: cannot remove the com.apple.quarantine flag from $qx/bin/\.tile
 grep -qxF "tiles: $qx/bin/tiles is kept as it was" "$qx/out.txt" || { cat "$qx/out.txt"; echo "FAIL: a quarantine flag that stays: not said that the old tiles was kept"; exit 1; }
 cmp -s "$qx/working" "$qx/bin/tiles" && [ "$(ls -A "$qx/bin")" = tiles ] || { ls -la "$qx/bin"; echo "FAIL: a quarantine flag that stays: the working tiles was changed or a file was left"; exit 1; }
 
+# Stopped by INT, HUP or TERM while the new tiles is written beside the old
+# one, it cleans up as a failed install does: no temporary file beside the
+# working tiles, which is left byte for byte, nothing left in the folder
+# mktemp made, and a line that the old one was kept. dash, unlike bash,
+# runs no EXIT trap when a signal kills it, so each shell here is tried. A
+# signal this shell was started ignoring cannot be trapped, so it is skipped.
+interrupted() { # <shell> <signal> <exit status>
+  int="$work/int-${1##*/}-$2"
+  mkdir -p "$int/$name" "$int/bin" "$int/tmp"
+  printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$int/bin/tiles"
+  chmod +x "$int/bin/tiles"
+  cp -p "$int/bin/tiles" "$int/working"
+  # The new tiles, asked its version, sends the signal to the install.
+  printf '#!/bin/sh\nkill -s %s "$(cat "%s/pid")"\n' "$2" "$int" > "$int/$name/tiles"
+  chmod +x "$int/$name/tiles"
+  tar -czf "$int/$name.tar.gz" -C "$int" "$name"
+  ( cd "$int" && shasum -a 256 "$name.tar.gz" > SHA256SUMS )
+  sign "$int/SHA256SUMS"
+  status=0
+  TMPDIR="$int/tmp" TILES_ARCHIVE="$int/$name.tar.gz" TILES_SUMS="$int/SHA256SUMS" TILES_BIN_DIR="$int/bin" \
+    sh -c 'echo $$ > "$1/pid"; exec "$2" "$3"' _ "$int" "$1" "$installer" > "$int/out.txt" 2>&1 || status=$?
+  [ "$status" = "$3" ] || { cat "$int/out.txt"; echo "FAIL: $2 under $1: exit $status, not $3"; exit 1; }
+  cmp -s "$int/working" "$int/bin/tiles" || { echo "FAIL: $2 under $1: the working tiles was replaced"; exit 1; }
+  [ "$(ls -A "$int/bin")" = tiles ] || { ls -la "$int/bin"; echo "FAIL: $2 under $1: a file was left beside the working tiles"; exit 1; }
+  [ -z "$(ls -A "$int/tmp")" ] || { ls -la "$int/tmp"; echo "FAIL: $2 under $1: install.sh's working folder was left"; exit 1; }
+  grep -qF "tiles: $int/bin/tiles is kept as it was" "$int/out.txt" || { cat "$int/out.txt"; echo "FAIL: $2 under $1: not said that the old tiles was kept"; exit 1; }
+}
+interrupt_shells=
+for s in /bin/sh /bin/dash /bin/bash; do
+  [ ! -x "$s" ] || interrupt_shells="$interrupt_shells $s"
+done
+for s in $interrupt_shells; do
+  for sig in HUP:129 INT:130 TERM:143; do
+    if [ "$("$s" -c 'trap "echo trapped" '"${sig%:*}"'; kill -s '"${sig%:*}"' $$' 2>/dev/null)" = trapped ]; then
+      interrupted "$s" "${sig%:*}" "${sig#*:}"
+    else
+      echo "skip: $s was started ignoring ${sig%:*}, so install.sh cannot trap it here"
+    fi
+  done
+done
+
 # SHA256SUMS counts only with the release key's signature over it: one
 # rewritten for another archive under the old signature, one signed by another
 # key or for another namespace, and one with no signature at all install
@@ -292,7 +333,7 @@ grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/ti
 # than 1024 bytes a second for 30 s, as tiles update's does. Every read but
 # the archive's also stops past 120 s in all; the archive has no total
 # limit, so a slow but steady link finishes it.
-[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 1 ] && grep -q -- "^--proto =https --proto-redir =https --tlsv1.2 --connect-timeout 10 --max-time 120 --speed-limit 1024 --speed-time 30 -fsS --no-location -o /dev/null -w %{redirect_url} https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the latest release was not read from its redirect in one request"; exit 1; }
+[ "$(grep -c "/releases/latest\$" "$work/curl.log")" = 1 ] && grep -q -- "^--proto =https --proto-redir =https --tlsv1.2 --no-insecure --no-include --connect-timeout 10 --max-time 120 --speed-limit 1024 --speed-time 30 -fsS --no-location -o /dev/null -w %{redirect_url} https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the latest release was not read from its redirect in one request"; exit 1; }
 ! grep -v -- "--connect-timeout 10 .*--speed-limit 1024 --speed-time 30 " "$work/curl.log" || { echo "FAIL: a read with no connect timeout or no stall limit"; exit 1; }
 grep -q -- "--connect-timeout 10 --speed-limit 1024 --speed-time 30 -fsSL -o [^ ]* https://github.com/tileshq/tiles/releases/download/v5.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the archive was not downloaded with only the connect and stall limits"; exit 1; }
 ! grep -- "--max-time .*/$name.tar.gz\$" "$work/curl.log" || { echo "FAIL: the archive's download has a total time limit"; exit 1; }
@@ -393,9 +434,9 @@ printf 'cacert = "%s"\nconnect-to = "github.com:443:127.0.0.1:%s"\n' "$tls/cert.
 sed -e 's/^meta_secs=.*/meta_secs=3/' "$installer" > "$tls/install-meta3.sh"
 sed -e 's/^slow_secs=.*/slow_secs=2/' "$installer" > "$tls/install-slow2.sh"
 ! cmp -s "$installer" "$tls/install-meta3.sh" && ! cmp -s "$installer" "$tls/install-slow2.sh" || { kill "$tls_server" 2>/dev/null; echo "FAIL: install.sh names no meta_secs or slow_secs"; exit 1; }
-tls_install() { # <label> <installer> <repository>: runs it with the real curl against the local server; sets tls_said and took
+tls_install() { # <label> <installer> <repository> [<curl home>]: runs it with the real curl against the local server; sets tls_said and took
   start="$(date +%s)"
-  if CURL_HOME="$tls" HOME="$tls" TILES_BIN_DIR="$tls/bin-$1" TILES_RELEASES_REPO="$3" env -u TILES_REPO -u TILES_ARCHIVE -u TILES_SUMS sh "$2" > "$tls/out-$1.txt" 2>&1 < /dev/null; then tls_said=0; else tls_said=$?; fi
+  if CURL_HOME="${4:-$tls}" HOME="${4:-$tls}" TILES_BIN_DIR="$tls/bin-$1" TILES_RELEASES_REPO="$3" env -u TILES_REPO -u TILES_ARCHIVE -u TILES_SUMS sh "$2" > "$tls/out-$1.txt" 2>&1 < /dev/null; then tls_said=0; else tls_said=$?; fi
   took=$(($(date +%s) - start))
 }
 tls_fail() { # <message>
@@ -414,6 +455,21 @@ tls_install stall "$tls/install-meta3.sh" acme/stall
 tls_install dead "$tls/install-slow2.sh" acme/dead
 [ "$tls_said" != 0 ] && grep -q "^tiles: cannot download https://github.com/acme/dead/releases/download/v5.0.0/$name.tar.gz; " "$tls/out-dead.txt" || { cat "$tls/out-dead.txt"; tls_fail "an archive that stops arriving did not fail"; }
 [ "$took" -lt 15 ] && [ ! -e "$tls/bin-dead/tiles" ] || tls_fail "an archive that stops arriving held install.sh $took s, past its 2 s stall limit, or installed"
+# A curlrc is still read, so its cacert and connect-to above are used, as
+# a network's proxy or certificate must be; its include and insecure are
+# not. include would write the headers into SHA256SUMS and the archive;
+# insecure, with no cacert, would take the check of github.com's
+# certificate off, so the install would go on past a server no authority
+# vouches for.
+mkdir -p "$tls/rc-include" "$tls/rc-insecure"
+{ cat "$tls/.curlrc"; echo include; } > "$tls/rc-include/.curlrc"
+printf 'connect-to = "github.com:443:127.0.0.1:%s"\ninsecure\n' "$(cat "$tls/port")" > "$tls/rc-insecure/.curlrc"
+tls_install include "$installer" acme/include "$tls/rc-include"
+[ "$tls_said" = 0 ] && grep -q "(installed $tls/bin-include/tiles, tiles 5.0.0" "$tls/out-include.txt" || { cat "$tls/out-include.txt"; tls_fail "a curlrc's include wrote headers into the downloads"; }
+grep -q "^/acme/include/releases/download/v5.0.0/SHA256SUMS.sig\$" "$tls/requests.log" || { cat "$tls/requests.log"; tls_fail "the include install did not go through the local server"; }
+tls_install insecure "$installer" acme/insecure "$tls/rc-insecure"
+[ "$tls_said" != 0 ] && [ ! -e "$tls/bin-insecure/tiles" ] && grep -q "^tiles: cannot read the latest release at https://github.com/acme/insecure/releases/latest; " "$tls/out-insecure.txt" || { cat "$tls/out-insecure.txt"; tls_fail "a curlrc's insecure took the certificate check off"; }
+! grep -q "^/acme/insecure/" "$tls/requests.log" || { cat "$tls/requests.log"; tls_fail "a request was sent past an untrusted certificate"; }
 kill "$tls_server" 2>/dev/null || true
 wait "$tls_server" 2>/dev/null || true
 
@@ -485,6 +541,15 @@ PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binnew" env -u TILES_RELEASES_RE
 grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the older release you named)" "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: an older release named is not said to be a downgrade"; exit 1; }
 "$work/binnew/tiles" --version | grep -qx "tiles 5.0.0" || { echo "FAIL: the older release named was not installed"; exit 1; }
 ! grep -q "(updated " "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: a downgrade said updated"; exit 1; }
+# The same older release named by TILES_ARCHIVE is installed over the newer
+# tiles too, and its line says it went back; with an archive named, the
+# latest release is never read.
+cp -p "$work/newer" "$work/binnew/tiles"
+: > "$work/curl.log"
+PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binnew" TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" > "$work/downa.txt"
+grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the older release you named)" "$work/downa.txt" || { cat "$work/downa.txt"; echo "FAIL: an older release TILES_ARCHIVE names is not installed over a newer tiles as a downgrade"; exit 1; }
+"$work/binnew/tiles" --version | grep -qx "tiles 5.0.0" || { echo "FAIL: the older release TILES_ARCHIVE names was not installed"; exit 1; }
+[ ! -s "$work/curl.log" ] || { cat "$work/curl.log"; echo "FAIL: read the latest release with TILES_ARCHIVE set"; exit 1; }
 
 # Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
 # with its input away from the piped script, installs nothing beside it,
@@ -979,4 +1044,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request that follows no other, a renamed one's followed, each read giving up connecting after 10 s and stopping once stalled for 30 s, each but the release list's and the archive's also past 120 s in all, those two having no total limit and relying on the stall guard, which holds with the real curl over TLS for a read that stalls and an archive that arrives slowly or stops arriving, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs, ignores TERM, or exits 0 late while a process it started ignores TERM is stopped with what it started, the tap pull's ssh asking nothing unless GIT_SSH_COMMAND, core.sshCommand or GIT_SSH names the user's own, an interrupted install.sh stops the tap pull with what it started, one that ignores TERM included, and exits 130, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run, names another release or keeps its quarantine flag is refused and the working tiles it was to replace is kept byte for byte, which it says, as it is when INT, HUP or TERM stops the install, which leaves no temporary file or working folder, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, the latest release's tag from its redirect in one request that follows no other, a renamed one's followed, each read giving up connecting after 10 s and stopping once stalled for 30 s, each but the release list's and the archive's also past 120 s in all, those two having no total limit and relying on the stall guard, which holds with the real curl over TLS for a read that stalls and an archive that arrives slowly or stops arriving, a curlrc's cacert and connect-to used but never its include or insecure, and gh is never called, a bad tag, any tag tiles update does not take or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named by a tag or TILES_ARCHIVE is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, or as brew always does once a tap pull that hangs, ignores TERM, or exits 0 late while a process it started ignores TERM is stopped with what it started, the tap pull's ssh asking nothing unless GIT_SSH_COMMAND, core.sshCommand or GIT_SSH names the user's own, an interrupted install.sh stops the tap pull with what it started, one that ignores TERM included, and exits 130, every run ends with tiles update for next time, and a nightly installs only with the nightly key, is refused before any download while none is pinned, and keeps the nightly track, which sh -s nightly reads from the release list$real_said"

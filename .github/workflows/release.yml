@@ -1,18 +1,18 @@
 # Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
-# ADR-136, ADR-183, ADR-216): a `v*` tag builds `tiles` on GitHub's macOS arm64
-# and Intel runners, and checks each binary is its target's architecture. When
-# the repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has
-# no Apple silicon runner, every job that would run on one runs on Intel
-# instead, and the arm64 binary is cross-compiled there. A nightly always
-# takes that route for its build and sign jobs, whatever the variable, and its
-# notes say the arm64 binary is cross-built (ADR-183, amended 2026-12-30). It
+# ADR-136, ADR-183, ADR-216, ADR-243): a `v*` tag or a nightly builds `tiles`
+# on GitHub's macOS arm64 and Intel runners, each target natively on a runner
+# of its own architecture, and checks each binary is its target's
+# architecture; the jobs that need no Intel runner run on Apple silicon. A
+# job GitHub refuses a runner is re-run; no job moves to Intel for want of
+# one (ADR-243), save that a nightly dispatched with arm64_on_intel cross-builds
+# its arm64 binary and signs on Intel (ADR-243, amended 2026-12-31); a release
+# never does. It
 # builds from this repository's source and design pack 3, which a design-pack
 # job fetches from the private design repository at the commit DESIGN_COMMIT
 # names with a read-only deploy key, checks against scripts/design-pack.sha256
 # and hands to the build job as a one-day artifact. The build stamps the tag in as the
-# version `tiles --version` prints and checks it (ADR-025; a cross-compiled
-# arm64 binary, which Intel cannot run, by the release marker it is stamped
-# with), each job hashing the tarball it built. A sign job checks those
+# version `tiles --version` prints and checks it (ADR-025), each job
+# hashing the tarball it built. A sign job checks those
 # hashes, signs and notarises the binaries when the Apple secrets exist, and
 # hashes the result. A package job builds one installer package for every Mac
 # from the two binaries (scripts/package-macos.sh, ADR-035), and repacks each
@@ -58,7 +58,8 @@
 # variable PAUSE_NIGHTLY "true" stops the schedule and ci.yml's dispatch,
 # never one by hand. A nightly, vX.Y.Z-nightly.<date>.<run> with X.Y.Z the
 # patch after the latest release, builds with the cargo feature `nightly`,
-# cross-builds its arm64 binary on Intel, makes no package and no bottle, and
+# builds its arm64 binary on Apple silicon (cross-built on Intel when a dispatch
+# sets arm64_on_intel), makes no package and no bottle, and
 # moves no formula. It does not run the tests again, which main's CI ran, and its build
 # restores and saves a cache of main's own nightly builds; a release builds
 # with no cache and runs the tests first. When the macOS job then fails on
@@ -83,6 +84,15 @@ on:
         type: choice
         options: [nightly]
         default: nightly
+      # For a nightly only, when GitHub has no Apple silicon runner to give:
+      # its arm64 binary is cross-compiled on Intel and `sign` runs there too,
+      # as before ADR-243. Every expression that reads it also needs the
+      # nightly channel, so a release, which only a tag push starts, always
+      # builds arm64 on Apple silicon (ADR-243, amended 2026-12-31).
+      arm64_on_intel:
+        description: "Nightly only: cross-build the arm64 binary and sign on Intel, for when no Apple silicon runner is free"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -236,14 +246,13 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # Each target builds on a runner of its own architecture. With the
-        # repository variable RELEASE_ARM64_CROSS set to "true", the arm64 one
-        # cross-compiles on Intel, for when GitHub has no free Apple silicon
-        # runner, as for v0.3.3's first attempts (ADR-183). A nightly always
-        # does, so it never waits on one (ADR-183, amended 2026-12-30). The
-        # steps run the binary and its tests only where the runner can.
+        # Each target builds on a runner of its own architecture, for a
+        # release and a nightly alike, so each binary and its tests run
+        # where they are built (ADR-243), save a nightly dispatched with
+        # arm64_on_intel, whose arm64 binary is cross-compiled on Intel and
+        # not run (ADR-243, amended 2026-12-31). A release never reads it.
         include:
-          - runner: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
+          - runner: ${{ needs.gate.outputs.channel == 'nightly' && inputs.arm64_on_intel && 'macos-15-intel' || 'macos-15' }}
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -295,9 +304,9 @@ jobs:
         with:
           key: nightly-${{ matrix.target }}
           cache-bin: "false"
-      # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does. An
-      # Intel runner cannot run arm64 code, so a cross-built target's tests are
-      # built for it and not run; CI runs them on arm64 for every pull request.
+      # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does.
+      # Each target is the runner's own, so its tests run; a target a runner
+      # cannot run would have its tests built and not run (ADR-183).
       # A nightly skips it: main's CI ran the tests on Linux before it was
       # dispatched, and runs them on macOS beside it.
       - name: Test before shipping
@@ -323,6 +332,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"
+      # Only an arm64 binary cross-built on Intel, which a nightly dispatched
+      # with arm64_on_intel makes: Intel cannot run it, so the next step reads
+      # its release marker in place of running `tiles --version`
+      # (scripts/check-release-version.sh, ADR-183).
+      - name: Say the arm64 binary was cross-built on Intel and is not run
+        if: matrix.runner == 'macos-15-intel' && matrix.target == 'aarch64-apple-darwin'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: echo "::notice::$TARGET was cross-built on an Intel runner (arm64_on_intel), so this run never executes it; tiles --version is not run and its release marker is checked instead."
       - name: tiles --version prints the tag
         env:
           TAG: ${{ needs.gate.outputs.tag }}
@@ -359,7 +377,7 @@ jobs:
   bottle-tag:
     needs: [gate, preflight]
     if: needs.gate.outputs.channel == 'stable'
-    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 5
     permissions:
       contents: read
@@ -380,11 +398,12 @@ jobs:
   # checks each build's hash and touches the binaries only with Apple's
   # codesign and notarytool (ADR-022, ADR-216). The installer package, whose
   # check runs the universal binary, and the bottles are made in `package`,
-  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS or a
-  # nightly moves it to Intel with the arm64 build.
+  # which holds no secret. On Apple silicon, for a release and a nightly,
+  # save a nightly dispatched with arm64_on_intel, which signs on Intel
+  # beside its cross-built arm64 build (ADR-243, amended 2026-12-31).
   sign:
     needs: [gate, build]
-    runs-on: ${{ (needs.gate.outputs.channel == 'nightly' || vars.RELEASE_ARM64_CROSS == 'true') && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ needs.gate.outputs.channel == 'nightly' && inputs.arm64_on_intel && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     environment: ${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || 'release' }}
     permissions:
@@ -417,12 +436,11 @@ jobs:
   # universal binary's --version (scripts/package-macos.sh, ADR-035), and the
   # Homebrew bottles (scripts/bottle-macos.sh, ADR-136), from the signed
   # tarballs. It runs a built binary, so it deploys to no environment and
-  # names no secret (ADR-216). On Apple silicon, unless RELEASE_ARM64_CROSS
-  # moves it to Intel with the arm64 build, where package-macos.sh's
-  # `--version` runs the universal binary's x86_64 half.
+  # names no secret (ADR-216). On Apple silicon, where package-macos.sh's
+  # `--version` runs the universal binary's arm64 half.
   package:
     needs: [sign, bottle-tag]
-    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read
@@ -597,11 +615,16 @@ jobs:
           TAG: ${{ needs.gate.outputs.tag }}
           SHA: ${{ needs.gate.outputs.sha }}
           PREVIOUS: ${{ needs.gate.outputs.previous }}
+          CROSS: ${{ needs.gate.outputs.channel == 'nightly' && inputs.arm64_on_intel && 'true' || '' }}
         working-directory: dist
         run: |
           set -eu
+          cross=""
+          if [ "${CROSS:-}" = true ]; then
+            cross=" tiles-$TAG-aarch64-apple-darwin.tar.gz, for Apple silicon Macs, was cross-built for arm64 on an Intel Mac runner and not run before it shipped."
+          fi
           set -- --repo "$RELEASES_REPO" --target "$SHA" --prerelease --latest=false --title "Tiles $TAG (nightly)" \
-            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts. The Apple Silicon build, tiles-$TAG-aarch64-apple-darwin.tar.gz, is arm64 cross-built on an Intel Mac runner." \
+            --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`, or \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`, and go back with \`tiles update --channel stable\`. SHA256SUMS is signed with the Tiles nightly key, which no release install accepts.$cross" \
             --generate-notes
           if [ -n "$PREVIOUS" ]; then
             set -- "$@" --notes-start-tag "$PREVIOUS"

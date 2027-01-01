@@ -315,10 +315,6 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
             let pf = NumberFormat::for_values(&[(pct * 10.0).round() / 10.0]);
             text = format!("{} ({}%)", text, pf.signed((pct * 10.0).round() / 10.0));
         }
-        let vs = match xcol {
-            Some(xc) => format!(" vs {}", c.intent.table.rows[prev_row][xc].label()),
-            None => " vs the previous row".to_string(),
-        };
         let ds = Style::new(c.t.text.delta_size, c.t.text.delta_weight).tabular();
         let base = y + 4.0 + c.fonts.baseline_in_line(ds.size, ds.size * 1.3);
         c.text(
@@ -335,25 +331,33 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         // A tile narrower than a card stands alone sets what the change is
         // against on a line of its own, in every tile of its row alike.
         let under = c.under || c.width + 2.0 * c.left < crate::MIN_WIDTH;
-        let (vs, x, base) = if under {
+        let (x, base) = if under {
             y += ds.size * 1.3;
-            (
-                vs.trim_start().to_string(),
-                c.left + PAD,
-                base + ds.size * 1.3,
-            )
+            (c.left + PAD, base + ds.size * 1.3)
         } else {
-            (vs, c.left + PAD + w, base)
+            (c.left + PAD + w, base)
         };
-        c.text(
-            Part::Value,
-            vs,
-            x,
-            base,
-            Style::new(ds.size, 400).tabular(),
-            Anchor::Start,
-            muted,
-        );
+        let vs_style = Style::new(ds.size, 400).tabular();
+        let lead = if under { "vs " } else { " vs " };
+        let label = match xcol {
+            Some(xc) => c.intent.table.rows[prev_row][xc].label(),
+            None => "the previous row".to_string(),
+        };
+        let whole = format!("{lead}{label}");
+        let room = c.left + c.width - PAD - x;
+        let shown = if c.width_of(&whole, vs_style) <= room {
+            Some(whole)
+        } else {
+            let chars: Vec<char> = label.chars().collect();
+            let room = room - c.width_of(lead, vs_style);
+            let cut = c.fit_end(&chars, vs_style, room.max(0.0));
+            let kept = cut.trim_end_matches('…');
+            let letters = kept.chars().filter(|ch| ch.is_alphabetic()).count();
+            (letters >= 2).then(|| format!("{lead}{cut}"))
+        };
+        if let Some(shown) = shown {
+            c.text(Part::Value, shown, x, base, vs_style, Anchor::Start, muted);
+        }
         y += 4.0 + ds.size * 1.3;
     }
     if let Some(tc) = c.col("target")
