@@ -1925,9 +1925,11 @@ fn every_pane_tooltip_draws_its_last_line_whole() {
 }
 
 /// A tooltip's last line draws whole at every width it can have, not only
-/// the fixtures' names: a hint naming a longer and longer value, one letter
-/// at a time, on a card wide enough to hold each, with the pointer at the
-/// left, middle and right of the mark.
+/// the fixtures' names: hints naming longer and longer values, one letter
+/// at a time, several values of different letters and scripts so their widths land
+/// all over, past the 256 and 512 px a padded width can round across, on a
+/// card wide enough to hold each, with the pointer at the left, middle and
+/// right of the mark.
 #[test]
 #[allow(clippy::cast_precision_loss)] // Pixel sizes and hit maps.
 fn a_tooltip_draws_its_last_line_whole_at_every_width() {
@@ -1943,10 +1945,25 @@ fn a_tooltip_draws_its_last_line_whole_at_every_width() {
     let map = hit_map(&s, scale);
     let hit = map.iter().find(|h| h.row.is_some()).unwrap();
     let (from, to) = (hit.left as f32 / scale, hit.right as f32 / scale);
-    let name = "Payment links paid by card in Germany, Austria and the Netherlands";
+    let names = [
+        "Payment links paid by card in Germany, Austria and the Netherlands, then refunded",
+        "Wholesale orders shipped overnight from Rotterdam to Lyon, Milano, Zürich and Kraków",
+        "Subscriptions renewed quarterly across Queensland, Victoria, Tasmania and New South Wales",
+        "Invoices overdue by more than ninety days, grouped by sales region and account manager",
+        "Mobile app sessions longer than fifteen minutes on weekday mornings, iOS and Android",
+        "jjjjjjjjjj iiiiiiiiii llllllllll ffffffffff tttttttttt rrrrrrrrrr jjjjjjjjjj iiiiiiiiii llllllllll",
+        "WWWWWWWWWW MMMMMMMMMM QQQQQQQQQQ OOOOOOOOOO GGGGGGGGGG",
+        "東京 大阪 名古屋 札幌 福岡 서울 부산 🇳🇱 🇩🇪 😀 Αθήνα Москва 東京 大阪 名古屋",
+    ];
     let mut cut = Vec::new();
-    for n in 1..=name.len() {
-        let foot = format!("click to highlight {}", &name[..n]);
+    let feet = names.iter().flat_map(|name| {
+        name.char_indices()
+            .skip(1)
+            .map(|(i, _)| &name[..i])
+            .chain([*name])
+            .map(|n| format!("click to highlight {n}"))
+    });
+    for foot in feet {
         for pointer in [from, f32::midpoint(from, to), to - 0.5] {
             let cue = tiles_engine::pane::Cue {
                 pointer_x: Some(pointer),
