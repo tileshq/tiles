@@ -5,6 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use super::ahead;
+use super::bubble::{Bubble, Told};
 use super::encode::{Encoder, Uploads};
 use super::facts::Facts;
 use super::frame::{self, Card, Show};
@@ -643,6 +644,37 @@ impl Pipe {
         self.router.ledger.own_mouse(want)
     }
 
+    /// Shows `bubble` over its card from the next frame, or takes the one
+    /// shown away (ADR-173): written in that frame's own update, and gone
+    /// in the write of any frame that no longer shows its band as it was
+    /// drawn for. Nothing for a sink that places no bubble.
+    pub fn hover(&mut self, bubble: Option<Bubble>) {
+        if bubble.is_some() && !self.sink.bubbles() {
+            return;
+        }
+        if self.encoder.layer().want(bubble) {
+            self.body.ready = true;
+        }
+    }
+
+    /// Whether this session's sink can place a hover bubble.
+    #[must_use]
+    pub fn bubbles(&self) -> bool {
+        self.sink.bubbles()
+    }
+
+    /// Counts each time the bubble was asked away: an answer to an ask
+    /// made before it changed comes too late.
+    #[must_use]
+    pub fn hover_epoch(&self) -> u64 {
+        self.encoder.layer_ref().epoch()
+    }
+
+    /// What became of bubbles since the last call, for the trace.
+    pub fn hover_told(&mut self) -> Vec<Told> {
+        self.encoder.layer().told()
+    }
+
     /// Whether a picture waits to be made: ahead, so that a step of an
     /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
     /// `Some(true)` where a frame owes it or the next step writes it,
@@ -1227,6 +1259,7 @@ impl Pipe {
         // What was not sent yet is not sent after the rest was deleted.
         self.kept = None;
         self.uploads.clear();
+        self.encoder.layer().leave(out);
         let sink = &mut self.sink;
         let _ = contained(|| sink.leave(out));
     }

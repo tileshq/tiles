@@ -28,7 +28,11 @@
 //!   the card's first frame included), when the last row of the block in
 //!   view is another (the person's wheel). So the card is never given up
 //!   while a row typed since the last look is in view, and a resize loses no
-//!   typed row and types none.
+//!   typed row and types none;
+//! - the person's pointer rests on the card, so a bubble asked over the
+//!   card as the last frame showed it settled stands only where this frame
+//!   shows that card as it was: one that frame moved, cut or took away is
+//!   taken away in the frame's own write (ADR-173).
 //!
 //! The faults found on main are masked as known bugs, each only where its
 //! own failure can show: the frame must have the fault's shape, on the
@@ -42,9 +46,10 @@ use serde_json::{Value, json};
 use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Test, TestInfo, World, g};
 use tiles_term::block;
 use tiles_term::compose::Frame;
+use tiles_term::compose::bubble::{Bubble, Layer, Piece, Told as Shown};
 use tiles_term::compose::frame::{self, Card};
 use tiles_term::compose::scene::{MOST, REDRAW, Scene, When};
-use tiles_term::compose::types::{Grid, Text, chars};
+use tiles_term::compose::types::{Band, Grid, Text, chars};
 
 use crate::{cover, seeds};
 
@@ -87,7 +92,11 @@ const COVER: &[(&str, f64)] = &[
     ("redrawn-for-a-new-size", 50.0),
     ("wheeled-over-a-block", 50.0),
     (AT_RETURN, 8.0),
+    (BUBBLE_DROPPED, 45.0),
 ];
+/// A bubble stood over the card and the frame that moved it, cut it or
+/// took it away took the bubble away too (ADR-173).
+const BUBBLE_DROPPED: &str = "bubble-taken-away-with-its-card";
 /// A trial whose card's place is made from its tool's return, as `tiles run`
 /// makes it (ADR-238).
 const AT_RETURN: &str = "placed-at-its-tools-return";
@@ -515,6 +524,12 @@ pub struct Screen {
     /// scene's own: a card shown within [`REDRAW`] of its first look is
     /// shown at a resize.
     told: Option<Told>,
+    /// The bubble over the card, as the encoder draws it, and the bands of
+    /// the bubbles asked, by serial.
+    bubble: Layer,
+    asked: Vec<(u64, Band)>,
+    /// The bands of the last frame.
+    bands: Vec<Band>,
 }
 
 /// A resize that the next card shown ahead is to know of.
@@ -558,6 +573,9 @@ impl Screen {
             labels: Vec::new(),
             resized_ahead: false,
             told: None,
+            bubble: Layer::default(),
+            asked: Vec::new(),
+            bands: Vec::new(),
         }
     }
 
@@ -693,11 +711,13 @@ impl Screen {
                 _ => {}
             }
         }
+        let bubble = self.bubble(&f.bands);
         let result = self
             .twice(&shot, &rows)
             .and_then(|()| self.still(&shot, quiet))
             .and_then(|()| self.whole(&shot, &view))
-            .and_then(|()| self.stall(&shot, &view, &rows, &notes));
+            .and_then(|()| self.stall(&shot, &view, &rows, &notes))
+            .and(bubble);
         // The hold that followed the resize is over.
         if self.shot.as_ref().is_some_and(|s| s.held) && !shot.held {
             self.held_resize = false;
@@ -708,6 +728,61 @@ impl Screen {
         self.seen = Some(self.term.clone());
         self.shot = Some(shot);
         result
+    }
+
+    /// The pointer rests on the card: a bubble is asked over the card as
+    /// the last frame showed it settled, as the loop asks it from
+    /// `Pipe::shown`, and this frame's write draws the bubble layer. A
+    /// bubble stands only over a card this frame shows as it was asked.
+    fn bubble(&mut self, bands: &[Band]) -> Result<(), Failure> {
+        let at = self.now.as_millis();
+        if self.bubble.placed().is_none()
+            && !self.bubble.owes()
+            && let Some(band) = self.bands.iter().find(|b| b.step >= b.steps).copied()
+        {
+            let serial = self.asked.last().map_or(1, |a| a.0 + 1);
+            self.asked.push((serial, band));
+            // One cell of the card's first row in view.
+            let piece = Piece {
+                col: 0,
+                row: band.first,
+                x_px: 0,
+                y_px: 0,
+                cols: 1,
+                rows: 1,
+                width: 8,
+                height: 16,
+                zlib: std::sync::Arc::new(vec![0]),
+            };
+            self.bubble.want(Some(Bubble {
+                serial,
+                band,
+                pieces: vec![piece],
+            }));
+        }
+        let mut out = Vec::new();
+        self.bubble.draw(bands, &mut out);
+        for told in self.bubble.told() {
+            if let Shown::Gone { why, .. } = told
+                && why != "taken away"
+            {
+                self.labels.push(BUBBLE_DROPPED);
+            }
+        }
+        self.bands = bands.to_vec();
+        let Some(serial) = self.bubble.placed() else {
+            return Ok(());
+        };
+        let band = self.asked.iter().find(|a| a.0 == serial).map(|a| a.1);
+        match band {
+            Some(band) if band.step >= band.steps && bands.contains(&band) => Ok(()),
+            _ => Err(Failure::assert(
+                "bubble-on-its-card",
+                format!(
+                    "bubble {serial} over {band:?} stands at {at} ms, the frame shows {bands:?}"
+                ),
+            )),
+        }
     }
 
     /// No row shows twice.

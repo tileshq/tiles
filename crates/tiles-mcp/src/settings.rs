@@ -1,7 +1,8 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
 //! `tiles theme <name>` or the `theme` tool, the display scale saved with
 //! `tiles setup --scale` (ADR-179), that `tiles shell off` turned the shell
-//! wiring off (ADR-192), and a data source's own settings under its key
+//! wiring off (ADR-192), that `tiles hover off` turned the hover bubble off
+//! (ADR-173), and a data source's own settings under its key
 //! (`warehouse`, ADR-033), kept in one small JSON file on this machine.
 //! Nothing in it leaves the machine.
 //!
@@ -132,6 +133,34 @@ pub fn save_shell_off(env: &dyn Fn(&str) -> Option<String>, off: bool) -> Result
 /// The settings file's key for [`shell_off`], and its value.
 const SHELL_KEY: &str = "shell";
 const SHELL_OFF: &str = "off";
+
+/// Whether `tiles hover off` turned the hover bubble over cards in the chat
+/// off and no `tiles hover on` turned it back on since (ADR-173). `false`
+/// when the file says nothing of it or cannot be read.
+#[must_use]
+pub fn hover_off(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    path(env)
+        .and_then(|p| read(&p))
+        .is_some_and(|s| s.get(HOVER_KEY) == Some(&serde_json::Value::Bool(false)))
+}
+
+/// Saves that the hover bubble is off, as [`hover_off`] reads it, or with
+/// `off` false removes that, keeping the other keys: on is the default.
+///
+/// # Errors
+///
+/// When there is no home to keep the file under, or it cannot be written.
+pub fn save_hover_off(env: &dyn Fn(&str) -> Option<String>, off: bool) -> Result<PathBuf, Failure> {
+    let value = if off {
+        serde_json::Value::Bool(false)
+    } else {
+        serde_json::Value::Null
+    };
+    save(env, HOVER_KEY, value)
+}
+
+/// The settings file's key for [`hover_off`].
+const HOVER_KEY: &str = "hover";
 
 /// The theme in force for a card that names none, and where it came from.
 #[must_use]
@@ -286,8 +315,8 @@ mod tests {
     use tiles_engine::Theme;
 
     use super::{
-        LOCK_FAILS, Source, all, path, save, save_scale, save_shell_off, save_theme, saved_scale,
-        saved_theme, shell_off, theme,
+        LOCK_FAILS, Source, all, hover_off, path, save, save_hover_off, save_scale, save_shell_off,
+        save_theme, saved_scale, saved_theme, shell_off, theme,
     };
 
     fn temp(name: &str) -> std::path::PathBuf {
@@ -398,6 +427,33 @@ mod tests {
         for bad in [r#"{"scale": 1.5}"#, r#"{"scale": 9}"#, r#"{"scale": "1"}"#] {
             std::fs::write(dir.join("config.json"), bad).unwrap();
             assert_eq!(saved_scale(&env), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hover_stays_off_until_turned_on_and_keeps_the_other_keys() {
+        let dir = temp("hover");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert!(!hover_off(&env), "no file: on");
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        save_hover_off(&env, true).unwrap();
+        assert!(hover_off(&env));
+        assert_eq!(all(&env)["hover"], false);
+        assert_eq!(all(&env)["theme"], "light");
+        save_hover_off(&env, false).unwrap();
+        assert!(!hover_off(&env));
+        assert!(all(&env).get("hover").is_none(), "on is the default");
+        assert_eq!(all(&env)["theme"], "light");
+        for (text, off) in [
+            (r#"{"hover": false}"#, true),
+            (r#"{"hover": true}"#, false),
+            (r#"{"hover": "off"}"#, false),
+            ("not json", false),
+        ] {
+            std::fs::write(dir.join("config.json"), text).unwrap();
+            assert_eq!(hover_off(&env), off, "{text}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
