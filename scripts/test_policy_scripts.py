@@ -7256,20 +7256,23 @@ class BenchGate(unittest.TestCase):
 
         runs = {
             "base": {"stream/make/a/precut": rounds([0] * 5, 0), "stream/make/b/kitty": rounds([0] * 5, 0),
-                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0)},
+                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0),
+                     "stream/make/e/kitty": rounds([0] * 5, 0)},
             "head": {"stream/make/a/precut": rounds([4] * 5, 100), "stream/make/b/kitty": rounds([0] * 5, 0),
-                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100)},
+                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100),
+                     "stream/make/e/kitty": rounds([3] * 5, 100)},
         }
         rows = {r["bench"]: r for r in bench_gate.judge(runs)}
         self.assertEqual({name: r["verdict"] for name, r in rows.items()}, {
             "stream/make/a/precut": "slower", "stream/make/b/kitty": "no samples",
             "stream/make/c/sixel": "ok", "stream/make/d/precut": "no samples",
+            "stream/make/e/kitty": "slower",
         })
         self.assertAlmostEqual(rows["stream/make/c/sixel"]["ratio"], 1.05)
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(bench_gate.report(list(rows.values())), 1)
         lines = printed.getvalue().splitlines()
-        self.assertEqual(lines[0], "1 of 2 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
+        self.assertEqual(lines[0], "2 of 3 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
         self.assertIn("| stream/make/a/precut | | | | 5/5 made | 0 | 4 | slower; the head makes pictures the base made none of |", lines)
         self.assertIn("::error::stream/make/a/precut fails: the head makes pictures the base made none of in 5 of 5 rounds (ADR-181)", lines)
         # The same 0 -> N on a bench that counts bytes, not pictures, is not judged.
