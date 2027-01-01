@@ -1083,6 +1083,76 @@ fn behind_a_multiplexer_without_crops_a_copy_moves_with_its_rows_until_the_new_c
     );
 }
 
+/// Behind the multiplexer a frame made while a replaced copy waits its
+/// 150 ms under the copy that replaces it is kept back, where it is heavy,
+/// a tick at most after that copy came in (ADR-122), as on every route: its
+/// text and the input behind it wait no longer. The replaced copy is not
+/// deleted before that frame when it is written, and goes only once the new
+/// copy can have been decoded behind the multiplexer (ADR-249).
+#[test]
+fn behind_a_multiplexer_a_heavy_frame_waits_a_tick_and_the_replaced_copy_its_hold() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).unplaces(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..band(7)
+    };
+    let lower = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..at
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    make_all(&mut sink, &mut art);
+    sink.at(Duration::from_millis(8));
+    let mut out = Vec::new();
+    sink.draw(&[at], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[at], &[lower], &mut art, &mut out);
+    make_all(&mut sink, &mut art);
+    sink.at(Duration::from_millis(48));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[lower], &[lower], &mut art, &mut out);
+    assert!(sends_a_picture(&out), "the new cut goes up");
+    sink.landed(Duration::from_millis(48));
+    sink.at(Duration::from_millis(60));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[lower], &[lower], &mut art, &mut out);
+    assert_eq!(
+        sink.holds(),
+        Some(Duration::from_millis(98)),
+        "a frame made now is kept a tick after the new copy came in, no longer"
+    );
+    sink.at(Duration::from_millis(98));
+    let mut out = Vec::new();
+    sink.freed(&mut out);
+    sink.expired(&mut out);
+    assert!(
+        !String::from_utf8_lossy(&out).contains(&format!("i={old}\x1b")),
+        "the replaced copy stays under the new one past the kept frame: {:?}",
+        String::from_utf8_lossy(&out)
+    );
+    sink.at(Duration::from_millis(200));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.contains(&format!("a=d,d=I,q=2,i={old}\x1b")),
+        "then it goes: {text:?}"
+    );
+}
+
 /// Cards of 40 columns by 9 rows whose whole picture is 400 by 185 pixels,
 /// not a whole number of pixels a card row.
 struct UnevenCards;

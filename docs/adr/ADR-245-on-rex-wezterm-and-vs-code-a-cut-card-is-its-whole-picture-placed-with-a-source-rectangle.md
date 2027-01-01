@@ -1,6 +1,6 @@
 # ADR-245: On Rex, WezTerm and VS Code a cut card is its whole picture placed with a source rectangle
 
-- Status: Accepted; amends [ADR-199](ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md) and [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md) for terminals that honour a source rectangle; amended by [ADR-248](ADR-248-on-rex-a-card-laid-out-anew-is-its-picture-placed-again.md): on Rex a copy the terminal holds is placed again, not sent again
+- Status: Accepted; amends [ADR-199](ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md) and [ADR-237](ADR-237-a-cut-card-moves-with-its-text-in-the-frame-that-moves-it.md) for terminals that honour a source rectangle; amended by [ADR-248](ADR-248-on-rex-a-card-laid-out-anew-is-its-picture-placed-again.md): on Rex a copy the terminal holds is placed again, not sent again; amended by [ADR-249](ADR-249-behind-a-multiplexer-that-keeps-pictures-a-card-laid-out-anew-is-its-held-picture-moved.md) behind a multiplexer that passes kitty graphics on
 - Date: 2026-12-31
 - Decision: On Rex, WezTerm and VS Code, also behind a multiplexer that passes cut pictures on, a band's picture is its card's whole picture at its step, read as it is and placed over the band's cells with a source rectangle showing its card rows and columns, nothing made and nothing owed, while Warp keeps ADR-199 and ADR-237's cut bands, makes and owed bands
 

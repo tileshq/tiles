@@ -183,6 +183,16 @@ impl Placed {
             && self.band.cols >= d.size.1
     }
 
+    /// Whether it hides replaced picture `d`: row for row where `rows`, as
+    /// behind herdr (ADR-249), else whole at its spot.
+    fn hides(&self, d: &Doomed, rows: bool) -> bool {
+        if rows {
+            self.covers_rows(d)
+        } else {
+            self.covers(d)
+        }
+    }
+
     /// Whether its picture shows just what `band` shows, so that it moves
     /// with it: a picture of `band`'s card, not drawn anew since, cut from
     /// the same rows and the same step, over as many columns.
@@ -320,8 +330,9 @@ pub struct Precut {
     /// Each card's entrance in the terminal.
     reels: BTreeMap<CardId, Reel>,
     /// The replaced pictures before the last draw, and when the copy over
-    /// each, as the terminal stood, will have been in it a tick: a frame kept
-    /// until then deletes them first ([`BandSink::freed`]).
+    /// each, as the terminal stood, came in: a frame kept until that copy
+    /// has been in a tick first deletes those whose copy has been in as long
+    /// as they wait ([`BandSink::freed`]).
     trapped: Vec<(u32, Duration)>,
     /// Pictures to free once no entrance under way holds a picture sent
     /// ahead unplaced: covered copies and unplaced entrance frames.
@@ -726,13 +737,7 @@ impl Precut {
     /// rather than sent again (ADR-248): on Rex, its card's whole picture at
     /// `band`'s step, not drawn anew.
     fn holds_picture_of(&self, p: &Placed, band: &Band) -> bool {
-        self.replaces()
-            && p.image.is_some()
-            && p.px.is_some()
-            && !p.stale
-            && p.want.is_none()
-            && p.band.card == band.card
-            && kept_cut(true, &p.band) == kept_cut(true, band)
+        self.replaces() && self.holds_here(p, band)
     }
 
     /// Places copy `was`'s picture again at `band`'s cell, under its own image
@@ -1056,19 +1061,11 @@ impl Precut {
         }
     }
 
-    /// When the copy over replaced picture `d` will have been in the
-    /// terminal a tick; `None` while none has landed.
+    /// When the copy over replaced picture `d` came into the terminal;
+    /// `None` while none has landed.
     fn covered(&self, d: &Doomed) -> Option<Duration> {
-        let unplaces = self.unplaces;
-        let wait = self.wait();
-        let over = self.placed.iter().filter(|p| {
-            if unplaces {
-                p.covers_rows(d)
-            } else {
-                p.covers(d)
-            }
-        });
-        over.filter_map(|p| p.shown(wait)).min()
+        let over = self.placed.iter().filter(|p| p.hides(d, self.unplaces));
+        over.filter_map(|p| p.shown(Duration::ZERO)).min()
     }
 
     /// Whether `band`'s picture is owed: a thread makes pictures, the
@@ -1440,18 +1437,12 @@ impl BandSink for Precut {
     /// frame, so a slow terminal reads them first.
     fn expired(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
-        let unplaces = self.unplaces;
         let wait = self.wait();
         let shown = |up: Duration| up.saturating_add(TICK) <= now;
         let mut keep = Vec::new();
         for d in &self.doomed {
-            let over = |p: &Placed| {
-                (if unplaces {
-                    p.covers_rows(d)
-                } else {
-                    p.covers(d)
-                }) && p.shown(wait).is_some_and(|t| t <= now)
-            };
+            let over =
+                |p: &Placed| p.hides(d, self.unplaces) && p.shown(wait).is_some_and(|t| t <= now);
             if self.placed.iter().any(over) {
                 continue;
             }
@@ -1550,17 +1541,10 @@ impl BandSink for Precut {
         // it: elsewhere it would show the card twice, so it goes in this
         // draw's update, after what replaces it was placed. Never before the
         // frame: the card would show nowhere while the terminal reads it.
-        let placed = &self.placed;
-        let unplaces = self.unplaces;
+        let (placed, rows) = (&self.placed, self.unplaces);
         let mut leave = Vec::new();
         self.doomed.retain(|d| {
-            let stays = placed.iter().any(|p| {
-                if unplaces {
-                    p.covers_rows(d)
-                } else {
-                    p.covers(d)
-                }
-            });
+            let stays = placed.iter().any(|p| p.hides(d, rows));
             if !stays {
                 leave.push(d.image);
             }
@@ -1630,16 +1614,9 @@ impl BandSink for Precut {
             .filter_map(|b| self.overdue(&b))
             .min();
         let drawn = self.placed.iter().any(|p| p.stale);
-        let unplaces = self.unplaces;
         let wait = self.wait();
         let doomed = self.doomed.iter().map(|d| {
-            let over = self.placed.iter().filter(|p| {
-                if unplaces {
-                    p.covers_rows(d)
-                } else {
-                    p.covers(d)
-                }
-            });
+            let over = self.placed.iter().filter(|p| p.hides(d, self.unplaces));
             over.map(|p| p.shown(wait).unwrap_or(tick))
                 .min()
                 .unwrap_or(tick)
@@ -1657,18 +1634,22 @@ impl BandSink for Precut {
     }
 
     /// Once the copy over each picture replaced before the last draw, as
-    /// the terminal stood, has been in it a tick.
+    /// the terminal stood, has been in it a tick: a tick at most, behind
+    /// herdr too, where the picture itself waits longer (ADR-249).
     fn holds(&self) -> Option<Duration> {
-        self.trapped.iter().map(|t| t.1).max()
+        self.trapped.iter().map(|t| t.1.saturating_add(TICK)).max()
     }
 
-    /// Those pictures, as the terminal still stands before the kept frame.
+    /// Those pictures, as the terminal still stands before the kept frame,
+    /// whose copy over them has been in their wait: behind herdr, one it has
+    /// not stays under it until [`BandSink::expired`] takes it (ADR-249).
     fn freed(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
+        let wait = self.wait();
         let freed: Vec<u32> = self
             .trapped
             .drain(..)
-            .filter(|t| t.1 <= now)
+            .filter(|t| t.1.saturating_add(wait) <= now)
             .map(|t| t.0)
             .collect();
         self.doomed.retain(|d| !freed.contains(&d.image));
