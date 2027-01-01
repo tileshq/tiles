@@ -21,7 +21,12 @@ is below the base's, the row is flagged, so a faster head that does less work
 shows. A side whose count varies across rounds shows its range and "varies",
 and its bench is never flagged. A maker's line whose base made no picture in
 any round, so has no time to compare, fails when its head made pictures in most
-rounds, as above: the head makes pictures the base made none of. A bench only
+rounds, as above: the head makes pictures the base made none of. A pre-cut
+maker's line (stream/make/<session>/precut) times only the bench's stand-in
+copy of a picture, a few microseconds and mostly noise, so it is judged by the
+pictures it made, not by its time: it fails when the head made more pictures
+than the base in most rounds, as above, and its time is shown, not judged. A
+bench only
 one side has is listed, not judged, and a base with no benches passes with a
 note.
 
@@ -51,6 +56,10 @@ BINARIES = ("bench-stream",)
 MAKER = "stream/make/"
 # Why a maker's line whose base made no picture fails.
 MADE_NONE = "the head makes pictures the base made none of"
+# A pre-cut maker's line, judged by the pictures it made, not by its time.
+PRECUT = "/precut"
+# Why a pre-cut maker's line fails.
+MADE_MORE = "the head makes more pictures than the base"
 CRATE = Path("crates/tiles-bench/Cargo.toml")
 
 # side -> bench -> one parsed run per round: its samples (ns) and bytes.
@@ -108,18 +117,26 @@ def judge(runs: Runs) -> list[dict]:
             rows.append({"bench": name, "verdict": "no samples"})
             continue
         ratios = [h / b for h, b in pairs]
-        over = sum(r > 1 + BOUND for r in ratios)
-        rows.append({
+        row = {
             "bench": name,
             "base_ns": statistics.median(b for _, b in pairs),
             "head_ns": statistics.median(h for h, _ in pairs),
             "ratio": statistics.median(ratios),
-            "over": over,
-            "rounds": len(ratios),
             "base_out": [b["out"] for b in base[name]],
             "head_out": [h["out"] for h in head[name]],
-            "verdict": "slower" if over >= needed(len(ratios)) else "ok",
-        })
+        }
+        if name.startswith(MAKER) and name.endswith(PRECUT):
+            counts = list(zip(head[name], base[name]))
+            over = sum(h["out"] > b["out"] for h, b in counts)
+            row.update(over=over, rounds=len(counts), counted=True)
+            row["verdict"] = "slower" if over >= needed(len(counts)) else "ok"
+            if row["verdict"] == "slower":
+                row["why"] = MADE_MORE
+        else:
+            over = sum(r > 1 + BOUND for r in ratios)
+            row.update(over=over, rounds=len(ratios))
+            row["verdict"] = "slower" if over >= needed(len(ratios)) else "ok"
+        rows.append(row)
     return rows
 
 
@@ -139,7 +156,7 @@ def table(rows: list[dict]) -> list[str]:
     """The rows as a Markdown table, the regressions named first."""
     failed = [r["bench"] for r in rows if r["verdict"] == "slower"]
     judged = [r for r in rows if "ratio" in r or r["verdict"] == "slower"]
-    worst = max((r["ratio"] for r in judged if "ratio" in r), default=None)
+    worst = max((r["ratio"] for r in judged if "ratio" in r and not r.get("counted")), default=None)
     head = (
         f"{len(failed)} of {len(judged)} benches slower than the base by more than {BOUND:.0%}"
         + (f"; the slowest at {worst:.3f} times the base." if worst is not None else ".")
@@ -152,9 +169,11 @@ def table(rows: list[dict]) -> list[str]:
     for r in sorted(rows, key=lambda r: (r["verdict"] != "slower", r["bench"])):
         if "ratio" in r:
             note = "; head wrote fewer bytes" if fewer(r) else ""
+            note += f"; {r['why']}" if "why" in r else ""
+            over = "more pictures" if r.get("counted") else "over"
             lines.append(
                 f"| {r['bench']} | {r['base_ns'] / 1e6:.3f} ms | {r['head_ns'] / 1e6:.3f} ms "
-                f"| {r['ratio']:.3f} | {r['over']}/{r['rounds']} over | {written(r['base_out'])} | {written(r['head_out'])} "
+                f"| {r['ratio']:.3f} | {r['over']}/{r['rounds']} {over} | {written(r['base_out'])} | {written(r['head_out'])} "
                 f"| {r['verdict']}{note} |"
             )
         elif "why" in r:

@@ -7276,6 +7276,32 @@ class BenchGate(unittest.TestCase):
         bytes_runs = {side: {"stream/pipe/a/precut": v["stream/make/a/precut"]} for side, v in runs.items()}
         self.assertEqual(bench_gate.judge(bytes_runs)[0]["verdict"], "no samples")
 
+    def test_a_precut_maker_line_is_judged_by_its_pictures_not_its_time(self):
+        # A pre-cut maker's line times only the bench's stand-in copy, a few
+        # microseconds: more pictures fail it, a slower time alone does not.
+        def rounds(out: int, ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3, "out": out} for _ in range(3)]
+
+        more = {"base": {"stream/make/o/precut": rounds(7, 4000)}, "head": {"stream/make/o/precut": rounds(15, 4400)}}
+        [row] = bench_gate.judge(more)
+        self.assertEqual((row["verdict"], row["over"], row["rounds"]), ("slower", 3, 3))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| stream/make/o/precut | 0.004 ms | 0.004 ms | 1.100 | 3/3 more pictures | 7 | 15 "
+                      "| slower; the head makes more pictures than the base |", lines)
+        self.assertIn("::error::stream/make/o/precut fails: the head makes more pictures than the base in 3 of 3 rounds (ADR-181)", lines)
+
+        slower = {"base": {"stream/make/o/precut": rounds(6, 4000)}, "head": {"stream/make/o/precut": rounds(6, 4800)}}
+        [row] = bench_gate.judge(slower)
+        self.assertAlmostEqual(row["ratio"], 1.2)
+        self.assertEqual((row["verdict"], row["over"]), ("ok", 0))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 0)
+        # The same 1.2x on a sixel maker's line is judged by its time and fails.
+        sixel = {side: {"stream/make/o/sixel": v["stream/make/o/precut"]} for side, v in slower.items()}
+        self.assertEqual(bench_gate.judge(sixel)[0]["verdict"], "slower")
+
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {
             "base": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [100], "out": 7}]},
