@@ -10,7 +10,10 @@
 //! sentence ([`tiles_mcp::card`]'s result). With no id there, the most
 //! recent card is the session's own (`TILES_SESSION`). A card drawn from
 //! fetched rows ([`card::needs_its_session`]) shows values the result keeps
-//! from the model (ADR-028), so there it is neither copied nor saved.
+//! from the model (ADR-028), so it is copied or saved only for the person:
+//! never with a session's variables set, and only for a command typed in a
+//! terminal or run by the window's buttons, with no coding tool above it
+//! ([`caller`]).
 //!
 //! On macOS the PNG goes on the general pasteboard as `public.png`, through
 //! the system's `osascript` (no tool to install). Elsewhere copy points to
@@ -24,6 +27,10 @@ use std::time::{Duration, Instant};
 
 use tiles_mcp::cache::Cache;
 use tiles_mcp::card::{self, Painter};
+
+mod caller;
+
+pub use caller::Caller;
 
 /// The environment, as a lookup.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -192,28 +199,45 @@ pub fn act(
     }
 }
 
-/// Whether `action` may take card `id` here: everywhere, but inside a
-/// `tiles run` session (`TILES_RUN` or `TILES_DRAW` set in `env`), where
-/// the model runs it, not for a card drawn from fetched rows
-/// ([`card::needs_its_session`]), whose values the result keeps from the
-/// model (ADR-028).
+/// Whether `action` may take card `id` here. Every card but one drawn from
+/// fetched rows ([`card::needs_its_session`]), whose values the result keeps
+/// from the model (ADR-028), goes. Such a card goes only for the person:
+/// never inside a `tiles run` session (`TILES_RUN` or `TILES_DRAW` set in
+/// `env`), and else only when `caller`, asked for no other card, says the
+/// person runs the command ([`Caller::persons`]): typed in a terminal, or
+/// run by the window's buttons, with no coding tool or `tiles run` above it.
 ///
 /// # Errors
 ///
-/// For such a card inside a session: one line saying where to run it.
-pub fn allowed(action: Action, id: &str, cache: &Cache, env: Env<'_>) -> Result<(), String> {
-    let in_session = env("TILES_RUN").is_some() || env("TILES_DRAW").is_some();
+/// For such a card run otherwise: one line saying why, and where to run it.
+pub fn allowed(
+    action: Action,
+    id: &str,
+    cache: &Cache,
+    env: Env<'_>,
+    caller: &dyn Fn() -> Caller,
+) -> Result<(), String> {
     let id = id.trim();
-    if !in_session || !card::needs_its_session(cache, id) {
+    if !card::needs_its_session(cache, id) {
         return Ok(());
     }
+    let in_session = env("TILES_RUN").is_some() || env("TILES_DRAW").is_some();
+    let why = if in_session {
+        "runs in a tiles run session".to_string()
+    } else {
+        match caller().persons() {
+            Ok(()) => return Ok(()),
+            Err(why) => why,
+        }
+    };
     let command = match action {
         Action::Copy => "copy",
         Action::Save => "save",
     };
     Err(format!(
         "card {id} shows values fetched from Omni, a warehouse or a file, which stay out of \
-         the model's reach, so run tiles {command} {id} in your own terminal"
+         the model's reach, and this command {why}, so run tiles {command} {id} in your own \
+         terminal"
     ))
 }
 
@@ -316,13 +340,13 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
 ///
 /// # Errors
 ///
-/// For a bad or unknown id, with no card to take, for a card the model may
-/// not take, and when the action fails.
+/// For a bad or unknown id, with no card to take, for a card only the
+/// person may take run otherwise, and when the action fails.
 pub fn main(action: Action, id: Option<&str>) -> Result<String, String> {
     let env = crate::serve::env;
     let cache = crate::serve::open_cache()?;
     let id = which(id, &cache, &env)?;
-    allowed(action, &id, &cache, &env)?;
+    allowed(action, &id, &cache, &env, &|| Caller::here(&env))?;
     let painter = card::EnginePainter::new()?;
     let picture = find(&id, &cache, &painter, crate::serve::look().theme)?;
     act(action, &picture, &env, &System)

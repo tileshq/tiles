@@ -15,8 +15,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-const SCRIPT: &str = include_str!("window.js");
-const OSASCRIPT: &str = "/usr/bin/osascript";
+pub(crate) const SCRIPT: &str = include_str!("window.js");
+pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
+
+/// How `window.js` starts, so `tiles copy` and `tiles save` know the window
+/// that runs them for a button (ADR-218).
+pub(crate) const MARK: &str = "// tiles open";
 
 /// Whether [`tiles_mcp::WINDOW_ENV`] (`TILES_WINDOW`), for scripts, tests and
 /// users who want no window, leaves windows on: unset, or anything but `off`,
@@ -46,8 +50,10 @@ pub fn wanted(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// `tiles` as `tiles copy <id>` and `tiles save <id>` for card `id`. The
 /// paths, title and id go as arguments, never into the script. A button is
 /// the person's own click, so the commands run outside any `tiles run`
-/// session, whatever shell opened the window (ADR-217).
-fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Command {
+/// session, whatever shell opened the window (ADR-217). Only when `debug`,
+/// as in a debug build, does `TILES_WINDOW_PRESS` reach the window, so a
+/// release window never presses its own button (ADR-218).
+fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str, debug: bool) -> Command {
     let mut cmd = Command::new(OSASCRIPT);
     cmd.args(["-l", "JavaScript", "-e", SCRIPT])
         .arg(png)
@@ -57,6 +63,9 @@ fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Comm
         .arg(id)
         .env_remove("TILES_RUN")
         .env_remove("TILES_DRAW");
+    if !debug {
+        cmd.env_remove("TILES_WINDOW_PRESS");
+    }
     cmd
 }
 
@@ -94,7 +103,12 @@ pub fn show(png: &Path, title: &str, light: bool, id: &str) -> Result<(), String
         .open(&log)
         .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?;
     let _ = std::fs::remove_file(&log);
-    launch(command(png, title, light, &tiles, id), err, READY_WITHIN).map(drop)
+    launch(
+        command(png, title, light, &tiles, id, cfg!(debug_assertions)),
+        err,
+        READY_WITHIN,
+    )
+    .map(drop)
 }
 
 /// Starts `cmd` in a process group of its own, its stderr into `err`, and
@@ -263,6 +277,7 @@ mod tests {
             true,
             Path::new("/opt/my tools/tiles"),
             "a1b2c3",
+            true,
         );
         assert_eq!(cmd.get_program(), "/usr/bin/osascript");
         let args: Vec<String> = cmd
@@ -279,10 +294,31 @@ mod tests {
         assert_eq!(args[7], "/opt/my tools/tiles");
         assert_eq!(args[8], "a1b2c3");
         assert_eq!(args.len(), 9);
-        // They run as the person's, outside any session.
+        // They run as the person's, outside any session, and the commands
+        // know the window by how its script starts.
         for k in ["TILES_RUN", "TILES_DRAW"] {
             assert!(cmd.get_envs().any(|(n, v)| n == k && v.is_none()), "{k}");
         }
+        assert!(args[3].starts_with(super::MARK), "{}", &args[3][..40]);
+    }
+
+    #[test]
+    fn a_release_window_never_presses_its_own_button() {
+        let press = |debug: bool| {
+            command(
+                Path::new("/c/a1b2c3.png"),
+                "Revenue",
+                true,
+                Path::new("/opt/tiles"),
+                "a1b2c3",
+                debug,
+            )
+            .get_envs()
+            .find(|(n, _)| *n == "TILES_WINDOW_PRESS")
+            .map(|(_, v)| v.is_none())
+        };
+        assert_eq!(press(false), Some(true), "a release build removes it");
+        assert_eq!(press(true), None, "a debug build passes it on as it is");
     }
 
     #[test]
