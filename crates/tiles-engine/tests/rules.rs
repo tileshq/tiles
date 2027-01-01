@@ -4692,7 +4692,11 @@ fn k1_a_grouped_bar_accents_the_series_its_title_names() {
     let e = engine();
     let mut intent = tiles_intent::parse(&fixture("grouped-bar").to_string()).unwrap();
     let read = "The title names \"2026\", so Tiles highlighted it.";
-    assert_eq!(e.read_notes(&intent), [read], "the render route says so");
+    assert_eq!(
+        e.read_notes(&intent, Theme::default()),
+        [read],
+        "the render route says so"
+    );
     e.mend(&mut intent);
     assert_eq!(intent.highlight, ["2026"], "the model's route takes it too");
     assert!(intent.notes.iter().any(|n| n == read), "and says so");
@@ -4950,21 +4954,25 @@ fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
 
 #[test]
 fn every_theme_reads_the_same_subject_from_a_title() {
-    // `tiles render` prints what the title was read as before it knows the
-    // theme, so every theme the build carries must read it alike: the marks
-    // the note names are the marks drawn highlighted, in any theme.
+    // Every theme the build carries reads the title alike: the marks the
+    // note names are the marks drawn highlighted, in any theme. A theme that
+    // reads it otherwise says so in its own note
+    // (`the_render_note_reads_the_title_in_the_theme_drawn`).
     let e = engine();
     for (form, named) in [("grouped-bar", "2026"), ("bar-line", "trial rate")] {
         let mut v = fixture(form);
         v.as_object_mut().unwrap().remove("highlight");
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
-        assert_eq!(
-            e.read_notes(&intent),
-            [format!(
-                "The title names \"{named}\", so Tiles highlighted it."
-            )],
-            "{form}: the render route's note"
-        );
+        for &theme in Theme::all() {
+            assert_eq!(
+                e.read_notes(&intent, theme),
+                [format!(
+                    "The title names \"{named}\", so Tiles highlighted it."
+                )],
+                "{form} {}: the render route's note",
+                theme.name()
+            );
+        }
         let drawn = |theme: Theme| -> Vec<(Part, Option<usize>, bool)> {
             let opts = Options {
                 theme,
@@ -4991,6 +4999,69 @@ fn every_theme_reads_the_same_subject_from_a_title() {
             );
         }
     }
+}
+
+#[test]
+fn the_render_note_reads_the_title_in_the_theme_drawn() {
+    // A design pack's themes may differ in their neutral count. Here light
+    // has one neutral and dark, the default, three, so a title that names
+    // one of three years leaves the other two drawn alike in light, which
+    // reads no subject from it, while dark does. Each theme's note says
+    // what that theme's card draws.
+    let e = one_neutral_light_engine();
+    let mut v = fixture("grouped-bar");
+    let rows = v["data"]["rows"].as_array_mut().unwrap();
+    let older: Vec<serde_json::Value> = rows
+        .iter()
+        .filter(|r| r["year"] == "2025")
+        .map(|r| serde_json::json!({ "region": r["region"], "year": "2024", "deals": 90 }))
+        .collect();
+    rows.extend(older);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for (theme, reads) in [(dark(), true), (light(), false)] {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        assert_eq!(
+            s.marks().any(|m| m.highlighted),
+            reads,
+            "{}: the card reads the title's subject",
+            theme.name()
+        );
+        assert_eq!(
+            e.read_notes(&intent, theme),
+            if reads {
+                vec!["The title names \"2026\", so Tiles highlighted it.".to_string()]
+            } else {
+                Vec::new()
+            },
+            "{}: the render route's note says what the card draws",
+            theme.name()
+        );
+    }
+}
+
+/// The plain tokens with the light theme given one neutral grey, as a
+/// design pack may: dark, the default, keeps its three.
+fn one_neutral_light_engine() -> Engine {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain");
+    let mut tokens: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(assets.join("tokens.json")).unwrap())
+            .unwrap();
+    assert_eq!(tokens["themes"]["default"], "dark");
+    for theme in tokens["themes"]["list"].as_array_mut().unwrap() {
+        if theme["name"] == "light" {
+            theme["neutrals"].as_array_mut().unwrap().truncate(1);
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("tiles-one-neutral-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tokens.json"), tokens.to_string()).unwrap();
+    let e = Engine::with_assets(Some(&dir)).expect("the made-up tokens should load");
+    std::fs::remove_dir_all(&dir).unwrap();
+    e
 }
 
 #[test]
@@ -5064,7 +5135,9 @@ fn assert_reads_nothing(mut v: serde_json::Value, title: &str) {
     );
     let e = engine();
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
-    assert!(e.read_notes(&intent).is_empty(), "{form}: {title}");
+    for &theme in Theme::all() {
+        assert!(e.read_notes(&intent, theme).is_empty(), "{form}: {title}");
+    }
     e.mend(&mut intent);
     assert!(intent.highlight.is_empty(), "{form}: {title}");
     assert!(
@@ -10691,7 +10764,10 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
         let mut i = tiles_intent::parse(&v.to_string()).unwrap();
         engine().mend(&mut i);
         assert_eq!(
-            engine().read_notes(&tiles_intent::parse(&v.to_string()).unwrap()),
+            engine().read_notes(
+                &tiles_intent::parse(&v.to_string()).unwrap(),
+                Theme::default()
+            ),
             i.notes,
             "tiles render prints what the MCP route notes"
         );
@@ -12326,7 +12402,11 @@ fn k1_a_first_word_letter_series_leaves_the_named_line_its_accent() {
     let e = engine();
     let mut i = tiles_intent::parse(&v.to_string()).unwrap();
     let read = "The title names \"conversion\", so Tiles highlighted it.";
-    assert_eq!(e.read_notes(&i), [read], "the render route reads the line");
+    assert_eq!(
+        e.read_notes(&i, Theme::default()),
+        [read],
+        "the render route reads the line"
+    );
     e.mend(&mut i);
     assert_eq!(i.highlight, ["conversion"], "K1");
     assert_eq!(i.notes, [read]);

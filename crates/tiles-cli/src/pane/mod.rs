@@ -56,7 +56,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tiles_engine::{Moment, Scene};
+use tiles_engine::{Moment, Scene, Theme};
 use tiles_intent::{Intent, one_line};
 use tiles_mcp::card::{Call, EnginePainter, Fetch, Look, Painter as _, Query, Tile};
 use tiles_mcp::source::Source;
@@ -419,13 +419,17 @@ impl Content {
 
 /// What the cards `content` shows read from their rows rather than from
 /// what the call says, such as a last row drawn as a waterfall's closing
-/// total (ADR-135), as one note for the status line at the first frame.
-fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
+/// total (ADR-135), as one note for the status line at the first frame,
+/// read in `theme`, the theme the cards are drawn in.
+fn read_note(content: &Content, painter: &EnginePainter, theme: Theme) -> Option<String> {
     let Content::Dashboard { shown, .. } = content else {
         return None;
     };
     let mut notes: Vec<String> = Vec::new();
-    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
+    for note in shown
+        .iter()
+        .flat_map(|i| painter.engine().read_notes(i, theme))
+    {
         if !notes.contains(&note) {
             notes.push(note);
         }
@@ -2719,7 +2723,10 @@ impl App<'_> {
         // A key left out as the card before went is said to be, then what
         // the new cards say.
         let changed = self.note.take().filter(|n| n.long == CHANGED);
-        self.note = match (changed, read_note(&self.content, &self.painter)) {
+        self.note = match (
+            changed,
+            read_note(&self.content, &self.painter, self.look.theme),
+        ) {
             (Some(changed), Some(said)) => Some(Note::from(format!("{} {said}", changed.long))),
             (changed, said) => changed.or(said.map(Note::from)),
         };
@@ -3037,8 +3044,9 @@ fn show(
     };
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
+    let look = tiles_mcp::look_from_env(&crate::serve::env);
     // Why the line could not be opened, then what the cards say.
-    let note = match (note, read_note(&content, &painter)) {
+    let note = match (note, read_note(&content, &painter, look.theme)) {
         (Some(why), Some(said)) => Some(format!("{why} {said}")),
         (why, said) => why.or(said),
     };
@@ -3050,7 +3058,6 @@ fn show(
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
     let probed = screen.probe(PROBE_WAIT, &mut parser);
-    let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
     let terminal = found.as_ref().map_or(Terminal::Unknown, |d| d.terminal);
@@ -5675,7 +5682,7 @@ mod tests {
         let content = super::content(&json.to_string(), &painter, &refuse).unwrap();
         // The sentence ADR-135 gives for a closing total read from the rows.
         assert_eq!(
-            super::read_note(&content, &painter).as_deref(),
+            super::read_note(&content, &painter, Look::default().theme).as_deref(),
             Some(
                 "Tiles drew the last row as the closing total, since the rows before it add \
                  up to it; if it is one more step, send the chart again with total false."
@@ -5685,7 +5692,10 @@ mod tests {
         for total in [serde_json::json!("This month"), serde_json::json!(false)] {
             json["total"] = total;
             let named = super::content(&json.to_string(), &painter, &refuse).unwrap();
-            assert_eq!(super::read_note(&named, &painter), None);
+            assert_eq!(
+                super::read_note(&named, &painter, Look::default().theme),
+                None
+            );
         }
         let super::Content::Dashboard { call, shown, .. } = content else {
             panic!("a chart call is a dashboard of one card")

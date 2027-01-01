@@ -411,10 +411,11 @@ impl Engine {
     /// What the card reads from `intent`'s rows or title rather than from
     /// what it says, one sentence each: a route that draws an intent without
     /// [`Engine::mend`] (`tiles render`) prints them, as it prints the
-    /// parser's notes. An unknown form reads nothing.
+    /// parser's notes. They are read in `theme`, as [`Engine::scene`] reads
+    /// the card drawn in it. An unknown form reads nothing.
     #[must_use]
-    pub fn read_notes(&self, intent: &Intent) -> Vec<String> {
-        let pal = self.tokens.themes.default_palette();
+    pub fn read_notes(&self, intent: &Intent, theme: Theme) -> Vec<String> {
+        let pal = self.tokens.palette(theme);
         self.form(&intent.form)
             .map(|form| layout::read_notes(form, intent, pal))
             .unwrap_or_default()
