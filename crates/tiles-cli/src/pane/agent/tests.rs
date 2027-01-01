@@ -11,7 +11,7 @@ use tiles_mcp::card::Asks;
 use tiles_mcp::server::Panes as _;
 
 use super::super::link::Guest;
-use super::super::open::Cmd;
+use super::super::open::{Cmd, PS};
 use super::super::session::Sessions as _;
 use super::super::wire::{Ask, Pick, Report, Say, What};
 use super::{Agent, Omni, by_hand, run, split, start};
@@ -32,10 +32,21 @@ fn herdr(k: &str) -> Option<String> {
     }
 }
 
-/// What herdr says as it splits that pane; `None` for the command that runs
-/// the pane in the split.
+/// What `ps` says of a session in that pane: this process on the pane's tty,
+/// under herdr's server.
+fn above(cmd: &Cmd) -> Option<String> {
+    (cmd.program == PS).then(|| match cmd.args.last().map(String::as_str) {
+        Some("9") => "    1 ?        herdr server --session main\n".into(),
+        _ => "    9 pts/5    claude\n".into(),
+    })
+}
+
+/// What `ps` says of that session, and herdr as it splits that pane; `None`
+/// for the command that runs the pane in the split.
 fn sits(cmd: &Cmd) -> Option<String> {
-    (cmd.args[1] == "split").then(|| r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into())
+    above(cmd).or_else(|| {
+        (cmd.args[1] == "split").then(|| r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into())
+    })
 }
 
 fn vscode(k: &str) -> Option<String> {
@@ -1164,6 +1175,9 @@ fn then(
     let first = RefCell::new(None);
     let opened = Cell::new(false);
     let start = |cmd: &Cmd| {
+        if let Some(said) = above(cmd) {
+            return Ok(said);
+        }
         if opened.get() {
             return later(cmd);
         }
@@ -1787,6 +1801,39 @@ fn a_pane_whose_first_frame_comes_late_is_read_once_it_has_loaded() {
     assert!(said.contains("focused a mark by region"), "{said}");
     drop(agent);
     user.join().unwrap();
+}
+
+// A terminal started from the shell of a herdr pane keeps that pane's
+// variables. The pane is not this session's: herdr is asked nothing, and the
+// result is the reason and the command.
+#[test]
+fn in_a_terminal_started_from_a_herdr_pane_the_result_is_the_command() {
+    let run = |cmd: &Cmd| {
+        assert_eq!(cmd.program, PS, "ran {cmd:?}");
+        // This session on the window's tty, and its terminal on the pane's.
+        let said = match cmd.args.last().map(String::as_str) {
+            Some("9") => "    8 pts/5    /usr/bin/konsole\n",
+            Some("8") => "    7 pts/5    -bash\n",
+            Some("7") => "    1 ?        herdr server --session main\n",
+            _ => "    9 pts/9    -bash\n",
+        };
+        Ok(said.to_string())
+    };
+    let agent = Agent::new(&herdr, &run, tiles(), None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    let rest = said
+        .strip_prefix(
+            "Tiles could not split herdr: the herdr pane in HERDR_PANE_ID is not the one this \
+             session is in. Ask the user to open a split beside this one and run this command \
+             there, exactly as written:\n\n",
+        )
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        rest.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"),
+        "{said}"
+    );
+    let state = agent.state(None, &[]).unwrap().0;
+    assert!(state.contains("has not started"), "{state}");
 }
 
 fn iterm2(k: &str) -> Option<String> {
