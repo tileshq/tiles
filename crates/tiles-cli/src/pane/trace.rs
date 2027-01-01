@@ -21,10 +21,11 @@
 //!   and dropped.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
 //!   The pane draws the resize at once, even at the same size.
-//! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:
+//! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|leave|show|late>`:
 //!   an update starts. The first starts when the command does, at 0. `focus`
-//!   is the pane taking or losing the keyboard, `show` another card in it,
-//!   and `late` the answer to a press made on the card before.
+//!   is the pane taking or losing the keyboard, `leave` the terminal saying
+//!   the pointer left the window, `show` another card in it, and `late` the
+//!   answer to a press made on the card before.
 //! - `draw update=<n> kind=<kind> card=<i>`: card `i` (or the overlay,
 //!   `card=overlay`) is drawn and compressed, and its picture sent.
 //! - `writing update=<n> kind=<kind>`: the update's first byte goes. From

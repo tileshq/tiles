@@ -115,6 +115,10 @@ pub enum MouseKind {
     ScrollUp,
     /// The wheel turned down.
     ScrollDown,
+    /// The pointer left the window, where the terminal says so: kitty does
+    /// under pixel reports (mode 1016), with bit 8 of the report's first
+    /// number. The report's position means nothing and is read as 0, 0.
+    Leave,
 }
 
 /// A key.
@@ -620,6 +624,12 @@ fn mouse(params: &[u8], release: bool) -> Option<Event> {
         return None;
     };
     let (code, x, y) = (n[0], n[1].saturating_sub(1), n[2].saturating_sub(1));
+    // The pointer left the window: the bits under bit 8 and the position
+    // are to be ignored.
+    if (256..512).contains(&code) {
+        let kind = MouseKind::Leave;
+        return Some(Event::Mouse(Mouse { kind, x: 0, y: 0 }));
+    }
     // Buttons 8 to 11 (code 128 and over) are extra buttons the pane does
     // not use.
     if code >= 128 {
@@ -750,6 +760,18 @@ mod tests {
                 mouse(MouseKind::Release(1), 1, 0),
             ]
         );
+    }
+
+    // kitty's report that the pointer left the window: bit 8 of the first
+    // number, whatever the other bits, the position and the last byte say.
+    #[test]
+    fn a_report_with_bit_8_set_says_the_pointer_left_the_window() {
+        assert_eq!(
+            parse(b"\x1b[<288;5;6M\x1b[<256;1;1M\x1b[<291;900;40m\x1b[<511;1;1M"),
+            vec![mouse(MouseKind::Leave, 0, 0); 4]
+        );
+        // Extra buttons (128 and over, bit 8 clear) are still not read.
+        assert_eq!(parse(b"\x1b[<128;5;6M\x1b[<160;5;6M\x1b[<512;5;6M"), []);
     }
 
     #[test]
