@@ -510,6 +510,97 @@ fn a_block_part_typed_takes_its_rows_to_come_under_it() {
     assert_eq!(rows[13..], text(&grid, 40)[13..]);
 }
 
+/// The same block where the model's stream stopped right after the `[`
+/// that opens its next row: that row is half typed too, so the card is
+/// made as with the token half typed, and no line goes off the top for a
+/// row the block already holds. The conversation fills the screen to its
+/// box, with no blank row at its foot to take.
+#[test]
+fn a_lone_bracket_under_a_part_typed_block_is_its_next_row() {
+    let made_with = |next: &str| {
+        let mut lines = vec!["❯ chart it", "", "● Here is the chart.", "", "  tiles"];
+        let tokens: Vec<String> = (1..=2).map(|n| token(n, 4, 2)).collect();
+        lines.extend(tokens.iter().map(String::as_str));
+        lines.push(next);
+        lines.extend([
+            "",
+            "",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+        ]);
+        let grid = screen(40, &lines, 11);
+        (made(&grid, 4, None), text(&grid, 40))
+    };
+    let (lone, was) = made_with("  [");
+    assert_eq!(lone[..5], was[..5], "the conversation moved up: {lone:#?}");
+    for n in 1..=4 {
+        assert_eq!(lone[4 + usize::from(n)], token(n, 4, 2), "{lone:#?}");
+    }
+    let (half, _) = made_with("  [tile:a1b2");
+    assert_eq!(lone, half);
+}
+
+/// `OpenCode`'s first chart as a model streams its block: two rows typed,
+/// then a chunk that ends right after the `[` of the third, then the third
+/// whole. Each frame makes the same grid, on a fresh screen and on a full
+/// one: the card and the conversation stand still, with no bounce up for
+/// the `[` and back down once the token is whole.
+#[test]
+fn a_block_streamed_to_a_lone_bracket_makes_the_same_grid() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let frame = |said: usize, next: &str| {
+        let mut lines: Vec<String> = (1..=said).map(|n| format!("     line {n}")).collect();
+        lines.extend(
+            [
+                "",
+                "     ⚙ tiles_tiles_chart [v=1]",
+                "",
+                "     Here is the chart.",
+                "",
+            ]
+            .map(String::from),
+        );
+        lines.extend([token(1, 4, 5), token(2, 4, 5), next.to_owned()]);
+        lines.extend(["", "     ▣  Build · scripted"].map(String::from));
+        let box_at = 24 - 4;
+        lines.resize(lines.len().max(box_at), String::new());
+        let lines = lines[lines.len() - box_at..].to_vec();
+        let mut all = lines;
+        all.extend(
+            [
+                "  ┃",
+                "  ┃  Build · scripted loop",
+                "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+                "   ⬝⬝⬝⬝⬝■■■  esc interrupt",
+            ]
+            .map(String::from),
+        );
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        screen(60, &all, 21)
+    };
+    for said in [0, 30] {
+        let at = |ms: u64| Duration::from_millis(ms);
+        let mut scene = Scene::default();
+        scene.ahead_cards(true);
+        scene.expect(CARD);
+        let mut card = two_cards;
+        let mut made = |next: &str, ms: u64| {
+            let grid = frame(said, next);
+            let made = scene.make_ahead(&grid, 60, &mut card, at(ms));
+            text(&made.expect("made"), 60)
+        };
+        let two = made("", 0);
+        let lone = made("     [", 50);
+        assert_eq!(lone, two, "said {said}: the `[` moved the conversation");
+        let three = made(&token(3, 4, 5), 150);
+        assert_eq!(three, two, "said {said}");
+    }
+}
+
 /// A card taller than the room moves the conversation up by what it
 /// lacks, and no more.
 #[test]
