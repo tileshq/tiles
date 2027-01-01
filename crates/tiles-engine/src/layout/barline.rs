@@ -245,8 +245,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         c.t.marks.line_width
     };
     // The bad reading of a line the highlight names moves into a change chip
-    // beside the subtitle, or on a line of its own above the legend (ADR-250).
-    if line_named && c.intent.claim.tone == Tone::Bad {
+    // beside the subtitle, or on a line of its own above the legend (ADR-250),
+    // following the call's finding so a focus moves nothing (ADR-078).
+    let call = if let Some(lead) = &c.intent.lead {
+        super::without_focus(c.intent, lead)
+    } else {
+        c.intent.clone()
+    };
+    if super::names_line(c.form, &call) && call.claim.tone == Tone::Bad {
         let mut readings = line
             .iter()
             .enumerate()
