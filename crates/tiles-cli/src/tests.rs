@@ -625,8 +625,10 @@ fn every_command() -> Vec<&'static str> {
         "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "cache",
         "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
     ];
-    if cfg!(debug_assertions) {
-        names.push("pane");
+    // A nightly build and one with debug assertions have the pane, listed
+    // after `save` (ADR-197).
+    if cfg!(any(debug_assertions, feature = "nightly")) {
+        names.insert(9, "pane");
     }
     names
 }
@@ -783,12 +785,14 @@ fn a_refusal_about_the_whole_chart_names_the_file() {
     assert_eq!(named("title: too long", "x.json"), "title: too long");
 }
 
-/// `tiles --help` as a new user reads it, pinned whole.
+/// `tiles --help` as a new user reads it, pinned whole: a nightly build and
+/// one with debug assertions name the pane among the cards' commands, and a
+/// stable release does not (ADR-197).
 #[test]
 fn the_list_of_commands_reads_as_pinned() {
     let text = help::overview(&[]);
-    let pane = if cfg!(debug_assertions) {
-        "  tiles pane          show a card as an interactive dashboard (dev builds)\n"
+    let pane = if cfg!(any(debug_assertions, feature = "nightly")) {
+        "  tiles pane          show a card as an interactive dashboard\n"
     } else {
         ""
     };
@@ -812,7 +816,7 @@ Cards
   tiles open          show a card again and print its file
   tiles copy          put a card's picture on the clipboard
   tiles save          save a card's picture to Downloads
-  tiles cache clear   delete every saved card
+{pane}  tiles cache clear   delete every saved card
 
 Set up by hand
   tiles install       add Tiles to one coding tool
@@ -824,7 +828,7 @@ For scripts and add-ons
   tiles forms         list the chart forms and when to use each
   tiles card          draw one card (the Pi extension runs this)
   tiles mcp           the MCP server (coding tools start it)
-{pane}
+
 tiles <command> --help shows what a command does and its options.
 tiles --version prints the version, and tiles --licence the licences."
         )

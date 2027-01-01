@@ -11,12 +11,12 @@ publish.workspace = true
 name = "tiles"
 path = "src/main.rs"
 
-# `nightly`: what a nightly build carries before a release does. The
-# release workflow's nightly channel builds with it, and its leak check
-# then lets the commands a release leaves out through
-# (scripts/check-release-binary.py --nightly).
 [features]
-nightly = []
+# The nightly channel's builds: they carry a command a stable release
+# leaves out until it launches, so testers run it first. For now that is
+# `tiles pane` with the agent's two pane tools (ADR-197).
+# `scripts/check-release-binary.py --nightly` checks such a build.
+nightly = ["tiles-mcp/nightly"]
 
 [dependencies]
 # zlib for the raw pixels `tiles pane` sends (ADR-063, ADR-065).
