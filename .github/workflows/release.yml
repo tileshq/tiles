@@ -7,7 +7,7 @@
 # one (ADR-243), save that a nightly dispatched with arm64_on_intel cross-builds
 # its arm64 binary and signs on Intel (ADR-243, amended 2026-12-31); a release
 # never does. It
-# builds from this repository's source and design pack 3, which a design-pack
+# builds from this repository's source and design pack 4, which a design-pack
 # job fetches from the private design repository at the commit DESIGN_COMMIT
 # names with a read-only deploy key, checks against scripts/design-pack.sha256
 # and hands to the build job as a one-day artifact. The build stamps the tag in as the
@@ -110,9 +110,9 @@ concurrency:
 env:
   RELEASES_REPO: ${{ github.repository }}
   DESIGN_REPO: tileshq/tiles-design
-  # The design repository's commit whose packs/tiles-design-3.pack this
+  # The design repository's commit whose packs/tiles-design-4.pack this
   # release seals in; scripts/design-pack.sha256 pins the pack's hash.
-  DESIGN_COMMIT: c919b0f35674db96a93476372da6b6dd410c072b
+  DESIGN_COMMIT: 024a4acf0c3aaefc602d4e29c0fe1a30a78c3167
   TAP_REPO: tileshq/homebrew-tap
 
 jobs:
@@ -177,7 +177,7 @@ jobs:
               exit 1
             fi
             if [ "$HAS_DESIGN_KEY" != true ]; then
-              echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing from the nightly environment, so design pack 3 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's second read-only deploy key (ADR-059)."
+              echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing from the nightly environment, so design pack 4 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's second read-only deploy key (ADR-059)."
               exit 1
             fi
             exit 0
@@ -187,7 +187,7 @@ jobs:
             exit 1
           fi
           if [ "$HAS_DESIGN_KEY" != true ]; then
-            echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing, so design pack 3 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's read-only deploy key to the release environment (ADR-059)."
+            echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing, so design pack 4 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's read-only deploy key to the release environment (ADR-059)."
             exit 1
           fi
           if [ "$HAS_TAP_KEY" != true ]; then
@@ -216,7 +216,7 @@ jobs:
           sparse-checkout-cone-mode: false
       # The design pack only, over SSH with the read-only deploy key, from the
       # pinned commit; GitHub's host key is pinned, not learned.
-      - name: Fetch design pack 3 and check it against its pinned hash (ADR-036)
+      - name: Fetch design pack 4 and check it against its pinned hash (ADR-036)
         env:
           DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}
         run: |
@@ -229,15 +229,15 @@ jobs:
           git init --quiet "$RUNNER_TEMP/design"
           git -C "$RUNNER_TEMP/design" fetch --quiet --depth 1 "git@github.com:$DESIGN_REPO.git" "$DESIGN_COMMIT"
           mkdir -p "$RUNNER_TEMP/pack"
-          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-3.pack" > "$RUNNER_TEMP/pack/tiles-design-3.pack"
-          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-3.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | sha256sum -c -) || {
-            echo "::error::packs/tiles-design-3.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
+          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-4.pack" > "$RUNNER_TEMP/pack/tiles-design-4.pack"
+          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-4.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | sha256sum -c -) || {
+            echo "::error::packs/tiles-design-4.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: design-pack-3
-          path: ${{ runner.temp }}/pack/tiles-design-3.pack
+          name: design-pack-4
+          path: ${{ runner.temp }}/pack/tiles-design-4.pack
           retention-days: 1
           if-no-files-found: error
 
@@ -281,15 +281,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: echo "SKIA_BINARIES_URL=$(sh scripts/fetch-skia.sh "$TARGET" "$RUNNER_TEMP/skia")" >> "$GITHUB_ENV"
-      - name: Take design pack 3 from the design-pack job
+      - name: Take design pack 4 from the design-pack job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: design-pack-3
+          name: design-pack-4
           path: ${{ runner.temp }}/pack
-      - name: Check design pack 3 against its pinned hash (ADR-036)
+      - name: Check design pack 4 against its pinned hash (ADR-036)
         run: |
-          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-3.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | shasum -a 256 -c -) || {
-            echo "::error::The design-pack job's tiles-design-3.pack does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
+          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-4.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | shasum -a 256 -c -) || {
+            echo "::error::The design-pack job's tiles-design-4.pack does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
       # A nightly's build restores and saves a cache of the registry and the
@@ -326,7 +326,7 @@ jobs:
           TAG: ${{ needs.gate.outputs.tag }}
           TARGET: ${{ matrix.target }}
           FEATURES: ${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}
-          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack
+          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack
         run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli ${FEATURES:+--features "$FEATURES"} --target "$TARGET"
       - name: The binary is its target's architecture, by lipo -info and file
         env:
@@ -350,7 +350,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           FEATURES: ${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}
-          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack
+          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack
         run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" ${FEATURES:+--nightly} --pack "$TILES_DESIGN_PACK"
       - name: Package and hash
         env:

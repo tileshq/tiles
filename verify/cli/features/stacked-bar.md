@@ -26,7 +26,7 @@ Preconditions:
 - The run id is new, so `target/verify/<run>/` holds only this run's evidence.
 
 - **Light card.** Run `verify/cli/scripts/drive.sh <run> stacked-bar-light render crates/tiles-engine/tests/intents/stacked-bar.json -o '$OUT/card.png' --theme light`. Exit 0; the transcript names `stacked-bar form, light theme, 1280x` and the PNG is 1280 px wide.
-- **What the card shows.** Open `card.png`. Four stacked columns Q1 to Q4 with totals 206, 234, 265, 302 above. The Enterprise segment on top of each stack is blue; Starter (bottom) and Growth (middle) take two different neutral greys, darker first, and the legend swatches match the segments.
+- **What the card shows.** Open `card.png`. Four stacked columns Q1 to Q4 with totals 206, 234, 265, 302 above. The Enterprise segment on top of each stack is blue; Starter (bottom) and Growth (middle) take the theme's second and third category colours, not grey (ADR-240), and the legend swatches match the segments.
 - **Dark card.** Run the same with name `stacked-bar-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `stacked-bar-obsidian` and `--theme obsidian`. The transcript names `stacked-bar form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `stacked-bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.

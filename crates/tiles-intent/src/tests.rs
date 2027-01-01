@@ -2009,7 +2009,7 @@ fn fields_y_list_edge_cases_and_guardrails() {
     .to_string());
     assert_eq!(
         e.to_string(),
-        "fields.y: lists 13 measure columns, more than any form draws (12); keep at most 5 \
+        "fields.y: lists 13 measure columns, more than any form draws (12); keep at most 6 \
          measure columns in the list, or up to 12 on small-multiples"
     );
 
