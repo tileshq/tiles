@@ -93,13 +93,20 @@ static FORCED: AtomicBool = AtomicBool::new(false);
 /// Ends the process with `code` if it still runs after `wait`. The line
 /// settings are held from then on (see `SETTINGS` for what that covers).
 fn force_after(wait: Duration, code: i32) {
+    arm(wait, move || {
+        unsent_dropped();
+        std::process::exit(code);
+    });
+}
+
+/// [`force_after`]'s timer, with its `end` given. It stands apart only for
+/// the test of which mark the forced end sets: the real end ends the
+/// process.
+fn arm(wait: Duration, end: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         std::thread::sleep(wait);
-        end_forced(&FORCED, || {
-            unsent_dropped();
-            std::process::exit(code);
-        });
-    });
+        end_forced(&FORCED, end);
+    })
 }
 
 /// The forced end: with the line settings held, marks the end `forced`,
@@ -358,5 +365,31 @@ mod tests {
         });
         assert!(ended);
         assert!(!taken_on(&pts, &forced));
+    }
+
+    /// The end `force_after` arms sets the mark [`taken`] reads, and no
+    /// other. The mark is the whole process's, so it is set in a child copy
+    /// of this test binary.
+    #[test]
+    fn the_armed_end_sets_the_mark_taken_reads() {
+        const CHILD: &str = "TILES_TEST_ARMED_END";
+        if std::env::var_os(CHILD).is_some() {
+            let (_pty, pts) = pty_process::blocking::open().unwrap();
+            assert!(taken_on(&pts, &FORCED), "forced before the end was armed");
+            arm(Duration::ZERO, || {}).join().unwrap();
+            assert!(!taken_on(&pts, &FORCED), "the armed end set another mark");
+            return;
+        }
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "wrap::compose::life::tests::the_armed_end_sets_the_mark_taken_reads",
+                "--exact",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{out}");
+        assert!(out.contains("1 passed"), "{out}");
     }
 }
