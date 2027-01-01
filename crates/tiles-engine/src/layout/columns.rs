@@ -35,8 +35,12 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     // The shorter form a value too wide for its column takes, as a headline
     // writes it: $412K.
     let short = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
+    // The forms a value is written in, longest first.
+    let forms = [nf, short, short.shorter()];
     // A target's rule stays on the plot (ADR-165).
     let target = c.intent.target.as_ref().map(|t| t.value);
+    // The target's value in the shortest form, which no other value takes.
+    let target_two = target.map(|t| forms[2].format(t));
     let (lo, hi) = nice(
         values.iter().copied().chain(target).fold(0.0, f64::min),
         values.iter().copied().chain(target).fold(0.0, f64::max),
@@ -59,22 +63,30 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     });
     let target_text = c.target_text(&nf);
     let vs = c.value_style();
-    let axis_left = c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding;
+    // The axis's room and the target's are measured once each: a card is
+    // laid out again on every drag of the pane.
+    let axis_left =
+        || c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding;
+    let plot_right = c.left + c.width - PAD - c.target_room(&nf);
     let band_from = |left: f32| {
         Band::new(
             pts.len(),
             left,
-            c.left + c.width - PAD - c.target_room(&nf),
+            plot_right,
             c.t.marks.band_padding_inner,
             c.t.marks.band_padding_outer,
         )
     };
     // Every value fits its column, as grouped columns test theirs; one wider
     // would run into the next column's.
-    let column_room = band_from(if c.own { axis_left } else { c.left + PAD }).width + VALUE_SLACK;
-    let fits = values
+    let column_room = band_from(if c.own { axis_left() } else { c.left + PAD }).width + VALUE_SLACK;
+    // Each value's width in full, measured once: the loop below sets each
+    // value's box from it rather than measuring its text again.
+    let widths: Vec<f32> = values
         .iter()
-        .all(|v| c.width_of(&nf.format(*v), vs) <= column_room);
+        .map(|v| c.width_of(&nf.format(*v), vs))
+        .collect();
+    let fits = widths.iter().all(|w| *w <= column_room);
     // A few columns each carry their value; a long run, or columns too narrow
     // for their values, gets a light axis and only the named values, as the
     // gallery's twelve-month column does.
@@ -86,7 +98,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
     let axis = axis || c.own;
-    let band = band_from(if axis { axis_left } else { c.left + PAD });
+    let band = band_from(if axis { axis_left() } else { c.left + PAD });
     let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
@@ -171,36 +183,33 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         // then its two, as a target's value does, and one that still does
         // not fit is left out, read from the axis. Two figures that would
         // read as the target's own value, for a value that is not it, are
-        // not written: 94.6% is not shown as a 95% target met.
-        let two = short.shorter();
-        let on_target = target
-            .filter(|t| (t - p.value).abs() > f64::EPSILON)
-            .map(|t| two.format(t));
-        let text = [
-            nf.format(p.value),
-            short.format(p.value),
-            two.format(p.value),
-        ]
-        .into_iter()
-        .filter(|t| on_target.as_ref() != Some(t))
-        .find(|t| c.width_of(t, vs) <= band.width + VALUE_SLACK);
-        let Some(text) = text else {
+        // not written: 94.6% is not shown as a 95% target met. Each form is
+        // written and measured only when the one before it does not fit.
+        let off_target = target.is_some_and(|t| (t - p.value).abs() > f64::EPSILON);
+        let chosen = forms
+            .iter()
+            .enumerate()
+            .map(|(k, f)| (k, f.format(p.value)))
+            .filter(|(_, t)| !(off_target && target_two.as_ref() == Some(t)))
+            .map(|(k, t)| {
+                let w = if k == 0 {
+                    widths[i]
+                } else {
+                    c.width_of(&t, vs)
+                };
+                (t, w)
+            })
+            .find(|(_, w)| *w <= band.width + VALUE_SLACK);
+        let Some((text, w)) = chosen else {
             continue;
         };
         let center = if p.value >= 0.0 { yv - off } else { yv + off };
+        let (x, baseline) = (band.center(i), center + (MIDDLE * vs.size).round());
         let vc = c.value_color(hl);
         let fade = c.items.len();
-        c.text(
-            Part::Value,
-            text,
-            band.center(i),
-            center + (MIDDLE * vs.size).round(),
-            vs,
-            Anchor::Middle,
-            vc,
-        );
+        c.text(Part::Value, text, x, baseline, vs, Anchor::Middle, vc);
         c.items[fade].grow = Grow::Fade;
-        let value = c.text_box(&c.items[fade]);
+        let value = Some(text_rect(w, x, baseline, vs, Anchor::Middle));
         // Named values on narrow columns: one that would meet another
         // column, or meet or come within `VALUE_GAP` of a value or tick
         // label already written, is left out, and read from the axis.
