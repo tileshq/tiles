@@ -427,6 +427,8 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     );
     hover.pointer(&mut pipe, 3, 2, || at);
     hover.pointer(&mut pipe, 3, 2, || at);
+    assert!(asked(&rx).is_empty(), "not before the pointer rests");
+    hover.rest(&pipe, at + super::REST);
     let asks = asked(&rx);
     assert_eq!(asks.len(), 1);
     assert_eq!((asks[0].col, asks[0].row), (3, 1));
@@ -435,6 +437,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     assert!(asked(&rx).is_empty());
     // An answer to an ask overtaken is dropped; the latest is shown.
     hover.pointer(&mut pipe, 4, 2, || at);
+    hover.rest(&pipe, at + super::REST);
     let latest = asked(&rx).pop().unwrap();
     let answer = |a: &super::Asked| Done::Bubble {
         asked: Box::new(AskedPublic(a.clone())),
@@ -514,6 +517,7 @@ fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer
         String::from_utf8_lossy(&out).into_owned()
     };
     hover.pointer(&mut pipe, 3, 2, || at);
+    hover.rest(&pipe, at + super::REST);
     let first = asked(&rx).pop().unwrap();
     hover.done(&mut pipe, answer(&first, 0));
     assert!(frames(&mut pipe).contains("o=z"));
@@ -542,6 +546,187 @@ fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer
             .iter()
             .any(|t| matches!(t, Told::Gone { serial, .. } if *serial == second.seq))
     );
+}
+
+/// A card known and laid out for [`shown`]'s cells, its asks drained.
+fn ready_hover() -> (
+    tiles_term::compose::pipe::Pipe,
+    Deck,
+    std::time::Duration,
+    super::Hover,
+    std::sync::mpsc::Receiver<super::Ask>,
+) {
+    let (mut pipe, deck, now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = super::Hover::with(Some(tx), false);
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.done(
+        &mut pipe,
+        super::Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+        },
+    );
+    let _ = rx.try_iter().count();
+    (pipe, deck, now, hover, rx)
+}
+
+/// The drawing thread's answer to `a`: mark `hit`, or none there.
+fn answer_to(a: &super::Asked, hit: Option<usize>) -> super::Done {
+    super::Done::Bubble {
+        asked: Box::new(super::AskedPublic(a.clone())),
+        shown: hit.map(|hit| {
+            (
+                super::card::Target { card: 0, hit },
+                vec![piece()],
+                format!("mark {hit}"),
+            )
+        }),
+    }
+}
+
+/// The first bytes written from `now` on, a frame 10 ms apart.
+fn first_write(
+    pipe: &mut tiles_term::compose::pipe::Pipe,
+    deck: &mut Deck,
+    now: &mut std::time::Duration,
+) -> String {
+    for _ in 0..20 {
+        let out = pipe.frame(deck, *now);
+        *now += std::time::Duration::from_millis(10);
+        if !out.is_empty() {
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+    }
+    String::new()
+}
+
+/// The first bubble waits for the pointer to rest [`super::REST`], 150 ms,
+/// on one cell of a card (Emil Kowalski's tooltip delay: a pointer passing
+/// over a chart raises nothing); a report on the same cell does not start
+/// the rest again, one on another cell does. The buttons show at once.
+#[test]
+fn the_first_bubble_waits_for_the_pointer_to_rest_150_ms() {
+    use std::time::Duration;
+    use tiles_term::compose::buttons::Button;
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    hover.offer(&[Button::Save]);
+    assert_eq!(super::REST, Duration::from_millis(150));
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    assert_eq!(hover.buttons().len(), 1, "the buttons need no rest");
+    assert!(asked(&rx).is_empty(), "no bubble asked before the rest");
+    assert_eq!(hover.due(), Some(t0 + super::REST));
+    hover.pointer(&mut pipe, 3, 2, || t0 + Duration::from_millis(100));
+    assert_eq!(hover.due(), Some(t0 + super::REST), "the same cell");
+    let t1 = t0 + Duration::from_millis(120);
+    hover.pointer(&mut pipe, 4, 2, || t1);
+    assert_eq!(hover.due(), Some(t1 + super::REST), "another cell");
+    hover.rest(&pipe, t0 + super::REST);
+    hover.rest(&pipe, t1 + Duration::from_millis(149));
+    assert!(asked(&rx).is_empty(), "149 ms of rest asks nothing");
+    hover.rest(&pipe, t1 + super::REST);
+    let asks = asked(&rx);
+    assert_eq!(asks.len(), 1);
+    assert_eq!((asks[0].col, asks[0].row), (4, 1));
+    assert_eq!(hover.due(), None);
+    hover.rest(&pipe, t1 + 3 * super::REST);
+    assert!(asked(&rx).is_empty(), "asked once");
+}
+
+/// Once a bubble is up, the next mark's shows at once, with no second
+/// rest, across a cell with no mark between them too.
+#[test]
+fn once_a_bubble_is_up_the_next_mark_swaps_in_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 4, 2, || t0 + super::REST);
+    let next = asked(&rx);
+    assert_eq!(next.len(), 1, "asked at once");
+    assert_eq!(hover.due(), None);
+    hover.done(&mut pipe, answer_to(&next[0], Some(1)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    // A cell with no mark: the bubble goes, and the mark after it still
+    // shows at once.
+    hover.pointer(&mut pipe, 5, 2, || t0 + super::REST);
+    let gap = asked(&rx).pop().expect("asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 6, 2, || t0 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
+}
+
+/// A rest that ends on no mark shows nothing, and the mark the pointer
+/// then moves onto waits for its own rest.
+#[test]
+fn a_rest_on_no_mark_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 5, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&gap, None));
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 3, 2, || t1);
+    assert!(asked(&rx).is_empty());
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+}
+
+/// Every way a bubble goes takes it in the very next write, and the next
+/// bubble then waits for a rest again: a key, paste, press, wheel, focus
+/// change or resize (each asks the pipe's bubble away, as the input and
+/// the loop do), a new chart, and the pointer leaving the card. A key in
+/// the middle of a rest ends that rest with nothing shown.
+#[test]
+fn each_way_a_bubble_goes_is_at_once_and_the_next_rests_again() {
+    for way in [
+        "key, press, wheel, focus or resize",
+        "a new chart",
+        "off the card",
+    ] {
+        let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+        let t0 = std::time::Instant::now();
+        hover.pointer(&mut pipe, 3, 2, || t0);
+        hover.rest(&pipe, t0 + super::REST);
+        let first = asked(&rx).pop().unwrap();
+        hover.done(&mut pipe, answer_to(&first, Some(0)));
+        assert!(
+            frames(&mut pipe, &mut deck, &mut now).contains("o=z"),
+            "{way}"
+        );
+        hover.told(pipe.hover_told());
+        match way {
+            "a new chart" => hover.card(&mut pipe, 0x00b1_b2c3, "b1b2c3"),
+            "off the card" => hover.pointer(&mut pipe, 3, 0, || t0 + super::REST),
+            _ => pipe.hover(None),
+        }
+        let out = first_write(&mut pipe, &mut deck, &mut now);
+        assert!(out.contains("a=d,d=i"), "{way}: {out:?}");
+        hover.told(pipe.hover_told());
+        let _ = asked(&rx);
+        let t1 = t0 + 4 * super::REST;
+        hover.pointer(&mut pipe, 4, 2, || t1);
+        assert!(asked(&rx).is_empty(), "{way}: the next waits");
+        assert_eq!(hover.due(), Some(t1 + super::REST), "{way}");
+        hover.rest(&pipe, t1 + super::REST);
+        assert_eq!(asked(&rx).len(), 1, "{way}");
+    }
+    // A key in the middle of a rest.
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    pipe.hover(None);
+    hover.rest(&pipe, t0 + super::REST);
+    assert!(asked(&rx).is_empty(), "the key ended the rest");
+    assert_eq!(hover.due(), None);
 }
 
 /// The cost of motion on the loop (ADR-173): a storm of 1,000 motion
@@ -755,13 +940,13 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
     hover.offer(&[Button::Copy, Button::Save]);
     let at = std::time::Instant::now();
     // No buttons shown: a click asks nothing.
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     hover.card(&mut pipe, CARD, "a1b2c3");
     hover.pointer(&mut pipe, 3, 2, || at);
     frames(&mut pipe, &mut deck, &mut now);
     let _ = hover.take_trace();
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Save)]);
     hover.done(
         &mut pipe,
@@ -781,7 +966,7 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
     assert!(out.contains(&format!("i={}", IDS[1])), "{out:?}");
     assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
     // A copy that fails says why, and Copy shows it failed.
-    hover.click(&pipe, Button::Copy);
+    hover.click(&mut pipe, Button::Copy);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Copy)]);
     hover.done(
         &mut pipe,
@@ -848,7 +1033,7 @@ fn a_click_on_buttons_a_frame_took_away_asks_nothing_and_forgets_the_card() {
     hover.card(&mut pipe, CARD, "a1b2c3");
     hover.pointer(&mut pipe, 3, 2, || at);
     // Asked, not yet written: nothing on screen to click.
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     frames(&mut pipe, &mut deck, &mut now);
     assert_eq!(pipe.buttons_at().len(), 2, "shown");
@@ -857,7 +1042,7 @@ fn a_click_on_buttons_a_frame_took_away_asks_nothing_and_forgets_the_card() {
     pipe.feed(b"\x1b[H\x1b[L", now);
     frames(&mut pipe, &mut deck, &mut now);
     assert_eq!(pipe.buttons_at(), []);
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     assert_eq!(hover.buttons(), [], "the card is forgotten");
     // A word come late for it shows no button.
@@ -872,6 +1057,155 @@ fn a_click_on_buttons_a_frame_took_away_asks_nothing_and_forgets_the_card() {
     assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
 }
 
+/// A button's picture as the kitty command that places it carries it, at
+/// [`shown`]'s 8x16 px cell.
+fn look(
+    button: tiles_term::compose::buttons::Button,
+    state: tiles_term::compose::buttons::State,
+) -> String {
+    tiles_term::b64::encode(&super::buttons::picture(button, state, (8, 16)).2)
+}
+
+/// A press shows at once that it was heard (Emil Kowalski's press
+/// feedback, as a plate: a scale of a two-cell picture is under a pixel):
+/// the pressed button is sent again alone, pressed, in the first frame
+/// after the press, and stays pressed until its action answers, when its
+/// done or failed look replaces it.
+#[test]
+fn a_press_shows_the_button_pressed_until_its_action_answers() {
+    use super::{Done, Hover};
+    use tiles_term::compose::buttons::{Button, IDS, State};
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.pointer(&mut pipe, 3, 2, || at);
+    let first = frames(&mut pipe, &mut deck, &mut now);
+    assert!(
+        first.contains(&look(Button::Save, State::Ready)),
+        "{first:?}"
+    );
+    hover.click(&mut pipe, Button::Save);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Save)]);
+    let next = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+    now += std::time::Duration::from_millis(10);
+    assert!(
+        next.contains(&format!("i={}", IDS[1])),
+        "Download is sent again in the frame after the press: {next:?}"
+    );
+    assert!(!next.contains(&format!("i={}", IDS[0])), "{next:?}");
+    assert!(
+        next.contains(&look(Button::Save, State::Pressed)),
+        "Download shows pressed: {next:?}"
+    );
+    // While its action runs it stays pressed: moving over the card sends
+    // nothing again.
+    hover.pointer(&mut pipe, 20, 4, || at);
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    assert_eq!(pipe.buttons_at().len(), 2);
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Save,
+            said: Ok("Saved card a1b2c3 to /x.png".into()),
+        },
+    );
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&look(Button::Save, State::Done)), "{out:?}");
+    assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
+    // A copy that fails: pressed, then failed.
+    hover.click(&mut pipe, Button::Copy);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Copy)]);
+    let out = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+    now += std::time::Duration::from_millis(10);
+    assert!(out.contains(&look(Button::Copy, State::Pressed)), "{out:?}");
+    assert!(!out.contains(&format!("i={}", IDS[1])), "{out:?}");
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Copy,
+            said: Err("no pasteboard".into()),
+        },
+    );
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&look(Button::Copy, State::Failed)), "{out:?}");
+}
+
+/// A press that asks nothing (no button the frame shows there) shows no
+/// pressed button.
+#[test]
+fn a_press_that_asks_nothing_shows_nothing_pressed() {
+    use super::Hover;
+    use tiles_term::compose::buttons::Button;
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.pointer(&mut pipe, 3, 2, || at);
+    // Laid out, not yet written: the press acts on nothing.
+    hover.click(&mut pipe, Button::Save);
+    assert_eq!(acts(&rx), []);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(
+        !out.contains(&look(
+            Button::Save,
+            tiles_term::compose::buttons::State::Pressed
+        )),
+        "{out:?}"
+    );
+}
+
+/// A pressed button still goes at once when the pointer leaves the card,
+/// in the next frame's write; an answer come after that shows nothing,
+/// and the buttons come back as at first.
+#[test]
+fn a_pressed_button_goes_at_once_when_the_pointer_leaves() {
+    use super::{Done, Hover};
+    use tiles_term::compose::buttons::{Button, IDS, State};
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.pointer(&mut pipe, 3, 2, || at);
+    frames(&mut pipe, &mut deck, &mut now);
+    hover.click(&mut pipe, Button::Save);
+    assert_eq!(acts(&rx).len(), 1);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&look(Button::Save, State::Pressed)), "{out:?}");
+    // Off the card: both go in the very next frame.
+    hover.pointer(&mut pipe, 3, 0, || at);
+    assert_eq!(hover.buttons(), []);
+    let next = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+    now += std::time::Duration::from_millis(10);
+    for id in IDS {
+        assert!(next.contains(&format!("a=d,d=i,q=2,i={id}")), "{next:?}");
+    }
+    assert_eq!(pipe.buttons_at(), []);
+    // The answer, come late, places nothing.
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Save,
+            said: Ok("Saved card a1b2c3 to /x.png".into()),
+        },
+    );
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // Back onto the card: both as at first, nothing pressed.
+    hover.pointer(&mut pipe, 3, 2, || at);
+    let back = frames(&mut pipe, &mut deck, &mut now);
+    assert!(back.contains(&look(Button::Copy, State::Ready)), "{back:?}");
+    assert!(back.contains(&look(Button::Save, State::Ready)), "{back:?}");
+}
+
 #[test]
 fn each_buttons_picture_fills_its_two_cells_and_each_looks_different() {
     use std::io::Read as _;
@@ -879,7 +1213,7 @@ fn each_buttons_picture_fills_its_two_cells_and_each_looks_different() {
     let mut seen = Vec::new();
     for cell in [(8, 16), (9, 20), (18, 38)] {
         for button in [Button::Copy, Button::Save] {
-            for state in [State::Ready, State::Done, State::Failed] {
+            for state in [State::Ready, State::Pressed, State::Done, State::Failed] {
                 let (w, h, zlib) = super::buttons::picture(button, state, cell);
                 assert_eq!(
                     (w, h),

@@ -159,6 +159,23 @@ fn a_button_that_changes_state_is_sent_again_alone() {
     assert!(String::from_utf8_lossy(&out).contains("\x1b[11;33H"));
 }
 
+/// A press shows its button pressed, then its answer replaces that: each
+/// change sends that button alone, over itself.
+#[test]
+fn a_pressed_button_and_then_its_answer_are_each_sent_alone() {
+    let mut layer = Layer::default();
+    let b = band(10, 4, 30, 0);
+    layer.want(Some(both(b, State::Ready, State::Ready)));
+    layer.draw(&[b], &mut Vec::new());
+    for state in [State::Pressed, State::Failed] {
+        assert!(layer.want(Some(both(b, State::Ready, state))), "{state:?}");
+        let mut out = Vec::new();
+        layer.draw(&[b], &mut out);
+        assert_eq!(commands(&out), [(true, IDS[1])], "{state:?}");
+    }
+    assert_ne!(State::Pressed, State::Ready);
+}
+
 #[test]
 fn the_buttons_go_in_the_write_of_a_frame_that_no_longer_shows_their_band() {
     let b = band(10, 4, 30, 0);
