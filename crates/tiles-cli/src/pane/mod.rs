@@ -7213,9 +7213,11 @@ mod tests {
 
     // ADR-232: a terminal with no pixel mouse reports names the pointer's
     // cell, and a click is somewhere in it. In iTerm2 a click 4 pixels
-    // under the top edge of France's bar is in a cell whose middle is 3
-    // pixels above the bar: it highlights France, as the clicks on the bars
-    // above and below it do, and says nothing of no value.
+    // under the top edge of France's bar is in a cell whose middle is
+    // above the bar: it highlights France, as the clicks on the bars
+    // above and below it do, and says nothing of no value. The dense first
+    // screen (ADR-221) sets the bars 84 pixels higher than on the screen
+    // the clicks were measured on, so every click is moved up with them.
     #[test]
     fn a_click_in_a_cell_a_bar_only_partly_fills_highlights_the_bar() {
         with_cell_reports(|app| {
@@ -7240,21 +7242,21 @@ mod tests {
             };
             assert_eq!(
                 shown,
-                (759, 851, 450, 478),
-                "France's bar is where the screen showed it"
+                (751, 854, 366, 394),
+                "France's bar is where the dense first screen sets it"
             );
 
             // Germany's bar and the Netherlands', as clicked there.
-            for (at, region) in [((820, 420), "Germany"), ((790, 498), "Netherlands")] {
+            for (at, region) in [((820, 336), "Germany"), ((790, 414), "Netherlands")] {
                 let (x, y) = cell(at.0, at.1);
                 app.handle(&[press(x, y)]).unwrap();
                 assert_eq!(focus(app).as_deref(), Some(region), "{at:?}");
             }
             // France's, at both places clicked: column 113 and 109 of row
-            // 22, whose middle pixel is above the bar.
-            for at in [(800, 454), (770, 454)] {
+            // 17, whose middle pixel is above the bar.
+            for at in [(800, 370), (770, 370)] {
                 let (x, y) = cell(at.0, at.1);
-                assert_eq!(y, 22, "{at:?}");
+                assert_eq!(y, 17, "{at:?}");
                 app.handle(&[press(x, y)]).unwrap();
                 assert_eq!(focus(app).as_deref(), Some("France"), "{at:?}");
                 assert!(!line(app).contains("no value there"), "{}", line(app));
@@ -7264,7 +7266,7 @@ mod tests {
             }
             // The pointer over that cell shows France's tooltip, so the
             // tooltip and the click agree.
-            let (x, y) = cell(800, 454);
+            let (x, y) = cell(800, 370);
             app.handle(&[move_to(x, y)]).unwrap();
             let (slot, hit) = app.pointed().unwrap();
             assert!(
@@ -7273,7 +7275,7 @@ mod tests {
                 app.slots[slot].hits[hit].tip
             );
             // A cell that holds no part of a mark still says so.
-            let (x, y) = cell(900, 454);
+            let (x, y) = cell(900, 370);
             app.handle(&[press(x, y)]).unwrap();
             assert!(line(app).contains("no value there"), "{}", line(app));
         });
@@ -8218,6 +8220,40 @@ mod tests {
         );
     }
 
+    // The half-window split a dashboard is opened in, 83 columns by 45 rows:
+    // the demo's seven cards are all on its first screen, each whole over
+    // the status line, which counts no card below and has no scroll to
+    // offer.
+    #[test]
+    fn half_a_window_opens_on_the_whole_dashboard() {
+        let tty = Screen::default();
+        with_app(&seven_cards(), (45, 83), &no_server(), &tty, |app| {
+            let screen = first_line(app, &tty);
+            let cards = app.slots.iter().filter(|s| s.intent.is_some()).count();
+            assert_eq!(cards, 7);
+            let rows = super::scroll::page_rows(&app.slots);
+            assert!(
+                rows <= app.card_rows(),
+                "the page is {rows} rows in a view of {}",
+                app.card_rows()
+            );
+            for i in 0..app.slots.len() {
+                let shown = app.shown(i).expect("every card is in view");
+                assert_eq!(
+                    (shown.skip, shown.rows),
+                    (0, app.slots[i].cells.1),
+                    "slot {i} is cut"
+                );
+            }
+            assert_eq!((app.below(), ends_below(app)), (0, 0), "{screen}");
+            assert_eq!(more(&screen), None, "{screen}");
+            assert!(
+                app.scroll_page(1).unwrap().is_none(),
+                "a page that is whole on its screen has no scroll"
+            );
+        });
+    }
+
     // ADR-204: the pane the split gave is laid out again as it is resized,
     // by the same app with no reopen: three tiles in a line in half a
     // window, the trend beside a chart once it is wide, one chart a line
@@ -8278,7 +8314,8 @@ mod tests {
             assert_eq!(lines(app), half);
             // A pane with rows to spare shows the page whole; one four
             // rows short of it shortens the plots to fit, and scrolls
-            // nowhere; one far shorter leaves the page as it was.
+            // nowhere; one too short for its plots to make up leaves the
+            // page as it was (ADR-221).
             resize(app, (200, 124));
             let whole = super::scroll::page_rows(&app.slots);
             resize(app, (whole - 4 + 1, 124));
