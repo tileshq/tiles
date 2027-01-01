@@ -511,18 +511,35 @@ impl Hover {
     }
 
     /// `button` was pressed: its action is asked of the drawing thread for
-    /// the card it shows over, and answered with [`Done::Acted`].
-    #[allow(clippy::needless_pass_by_ref_mut)] // The loop hands the pipe, as to pointer.
-    pub fn click(&mut self, _pipe: &mut Pipe, button: Button) {
+    /// the card it shows over, and answered with [`Done::Acted`]; nothing
+    /// where the terminal no longer shows it there ([`Pipe::buttons_at`]).
+    pub fn click(&mut self, pipe: &Pipe, button: Button) {
+        self.gone(pipe);
         let Some(o) = &self.over else {
             return;
         };
-        if o.at.iter().any(|b| b.0 == button) {
+        let shown = pipe.buttons_at();
+        if o.at
+            .iter()
+            .any(|&(b, col, row, _)| b == button && shown.contains(&(b, col, row)))
+        {
             self.ask(Ask::Act {
                 card: o.card,
                 id: o.id.clone(),
                 button,
             });
+        }
+    }
+
+    /// Forgets the card the buttons showed over once the frame no longer
+    /// shows its band: that frame took them away (ADR-247).
+    fn gone(&mut self, pipe: &Pipe) {
+        if self
+            .over
+            .as_ref()
+            .is_some_and(|o| !pipe.shown().is_some_and(|f| f.bands.contains(&o.band)))
+        {
+            self.over = None;
         }
     }
 
@@ -787,6 +804,7 @@ impl Hover {
                     ),
                 };
                 self.note(|| line);
+                self.gone(pipe);
                 let mut changed = false;
                 if let Some(o) = &mut self.over
                     && o.card == card

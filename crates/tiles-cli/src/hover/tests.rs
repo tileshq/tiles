@@ -755,13 +755,13 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
     hover.offer(&[Button::Copy, Button::Save]);
     let at = std::time::Instant::now();
     // No buttons shown: a click asks nothing.
-    hover.click(&mut pipe, Button::Save);
+    hover.click(&pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     hover.card(&mut pipe, CARD, "a1b2c3");
     hover.pointer(&mut pipe, 3, 2, || at);
     frames(&mut pipe, &mut deck, &mut now);
     let _ = hover.take_trace();
-    hover.click(&mut pipe, Button::Save);
+    hover.click(&pipe, Button::Save);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Save)]);
     hover.done(
         &mut pipe,
@@ -781,7 +781,7 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
     assert!(out.contains(&format!("i={}", IDS[1])), "{out:?}");
     assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
     // A copy that fails says why, and Copy shows it failed.
-    hover.click(&mut pipe, Button::Copy);
+    hover.click(&pipe, Button::Copy);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Copy)]);
     hover.done(
         &mut pipe,
@@ -825,6 +825,42 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
     };
     assert_eq!(pictures(&back), pictures(&at_first));
     // A word for a card no longer under the pointer changes no button.
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Save,
+            said: Ok("Saved card a1b2c3 to /x.png".into()),
+        },
+    );
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+}
+
+#[test]
+fn a_click_on_buttons_a_frame_took_away_asks_nothing_and_forgets_the_card() {
+    use super::{Done, Hover};
+    use tiles_term::compose::buttons::Button;
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.pointer(&mut pipe, 3, 2, || at);
+    // Asked, not yet written: nothing on screen to click.
+    hover.click(&pipe, Button::Save);
+    assert_eq!(acts(&rx), []);
+    frames(&mut pipe, &mut deck, &mut now);
+    assert_eq!(pipe.buttons_at().len(), 2, "shown");
+    // A line above the card moves it a row down: the frame takes the
+    // buttons away, and a click read before the pointer moved acts on none.
+    pipe.feed(b"\x1b[H\x1b[L", now);
+    frames(&mut pipe, &mut deck, &mut now);
+    assert_eq!(pipe.buttons_at(), []);
+    hover.click(&pipe, Button::Save);
+    assert_eq!(acts(&rx), []);
+    assert_eq!(hover.buttons(), [], "the card is forgotten");
+    // A word come late for it shows no button.
     hover.done(
         &mut pipe,
         Done::Acted {
