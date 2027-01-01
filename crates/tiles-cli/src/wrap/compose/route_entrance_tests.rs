@@ -10,6 +10,7 @@
 //! same way over its live runs (`foot_tests`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId};
 use tiles_term::image::Rgba;
@@ -278,6 +280,33 @@ fn mains_seen(painted: &Painted, split: u8) -> Seen {
     out
 }
 
+/// Main's frames at main's times, each the painter's frame drawn at 60 fps
+/// that is main's: what a card shows whose pictures are not all in the
+/// terminal at its first showing, drawn `split` to each of main's 50 ms
+/// (ADR-104), as a card placed at its tool's return is, on the frame its
+/// pictures are made for.
+fn mains_first(painted: &Painted, split: u8) -> Seen {
+    let split = usize::from(split.max(1));
+    let moving = (painted.frames.len() - 1) / split - 1;
+    let same = |j: usize| {
+        painted
+            .frames
+            .iter()
+            .position(|f| *f == painted.frames[j])
+            .map_or(UNNAMED, |k| u8::try_from(k).unwrap())
+    };
+    let at = |j: usize| u64::try_from(j * 50).unwrap();
+    let mut out: Seen = Vec::new();
+    for j in 0..moving {
+        let name = same((j + 1) * split);
+        if out.last().is_none_or(|(_, last)| *last != name) {
+            out.push((at(j), name));
+        }
+    }
+    out.push((at(moving), SETTLED));
+    out
+}
+
 /// A route that draws by pictures, as `make_for` picks its sink.
 struct Route {
     name: &'static str,
@@ -372,6 +401,49 @@ fn block(id: &str, rows: u16) -> Vec<u8> {
     out
 }
 
+/// `OpenCode`'s screen as its chart tool returns, drawn as `OpenCode` draws
+/// it, in one synchronized update: the person's question, the tool's line
+/// and the agent's under it, its box at the screen's foot while it works.
+/// The card's place is made there before its block is typed (ADR-238).
+fn opencode() -> Vec<u8> {
+    let mut rows: Vec<String> = Vec::new();
+    for n in 1..=3 {
+        rows.extend([
+            String::new(),
+            format!("     > earlier question {n}"),
+            String::new(),
+            format!("     Earlier answer {n}."),
+            String::new(),
+            "     ▣  Build · scripted · 2.1s".to_string(),
+        ]);
+    }
+    rows.extend([
+        String::new(),
+        "     > chart it".to_string(),
+        String::new(),
+        "     Fetching it.".to_string(),
+        String::new(),
+        "     ▣  Build · scripted".to_string(),
+    ]);
+    let area = usize::from(ROWS) - 7;
+    rows.resize(area, String::new());
+    rows.extend([
+        String::new(),
+        "  ┃".to_string(),
+        "  ┃".to_string(),
+        "  ┃  Build · scripted loop".to_string(),
+        format!("  ╹{}", "▀".repeat(usize::from(COLS) - 5)),
+        "   esc interrupt".to_string(),
+        String::new(),
+    ]);
+    let mut out = String::from("\x1b[?1049h\x1b[?2026h");
+    for (y, row) in rows.iter().enumerate() {
+        let _ = write!(out, "\x1b[{};1H\x1b[K{row}", y + 1);
+    }
+    let _ = write!(out, "\x1b[{};6H\x1b[?2026l", ROWS - 3);
+    out.into_bytes()
+}
+
 /// What one route shows of the server's card at `scale` with `motion`: the
 /// frames it played and when, the painter's frames, and its split.
 struct Played {
@@ -383,10 +455,19 @@ struct Played {
 /// `CHART` drawn by the server as `tiles run` asks on `route`, its block
 /// typed, the clock run for a second and every picture read back.
 fn play(route: &Route, scale: u8, motion: Motion) -> Played {
+    play_on(route, scale, motion, false)
+}
+
+/// [`play`], or when `ahead`, with `OpenCode`'s screen drawn before the tool
+/// returns and the card's place made at its return, as `tiles run` makes it
+/// (ADR-238): its block is not typed within the second.
+fn play_on(route: &Route, scale: u8, motion: Motion, ahead: bool) -> Played {
     let split = sink::split(route.sink, &route.facts);
     let (main, ms) = motion.frames().unwrap();
     let frames = sink::drawn(main, split);
-    let dir = scratch(&format!("{}-{scale}-{}", route.name, motion.name()));
+    // Its own folder: the tests run at once.
+    let place = if ahead { "ahead" } else { "reveal" };
+    let dir = scratch(&format!("{}-{scale}-{}-{place}", route.name, motion.name()));
     let made = dir.join("made");
     let (id, painted) = painted_into(CHART, &server_env(scale, motion, split), &made);
     let rows = u16::try_from(painted.rows).unwrap();
@@ -406,6 +487,12 @@ fn play(route: &Route, scale: u8, motion: Motion) -> Played {
     };
     let mut reader = Reader::new();
     let mut now = Duration::ZERO;
+    if ahead {
+        pipe.scene.early(When::Never);
+        pipe.scene.ahead_cards(true);
+        let effects = pipe.feed(&opencode(), now);
+        reader.read(&effects.to_terminal, &deck.names);
+    }
     let bytes = pipe.frame(&mut deck, now);
     reader.read(&bytes, &deck.names);
     // The tool returns a second or more before the block's last row: the
@@ -417,11 +504,19 @@ fn play(route: &Route, scale: u8, motion: Motion) -> Played {
     while let Some(picture) = pipe.upload() {
         reader.read(&picture, &deck.names);
     }
-    let effects = pipe.feed(&block(&id, rows), now);
-    reader.read(&effects.to_terminal, &deck.names);
+    if !ahead {
+        let effects = pipe.feed(&block(&id, rows), now);
+        reader.read(&effects.to_terminal, &deck.names);
+    }
     let mut seen: Seen = Vec::new();
     let mut first = None;
-    let mut last = reader.shown();
+    // A card placed at its tool's return shows from that frame on.
+    let last = reader.shown();
+    if let Some(frame) = last {
+        first = Some(u64::try_from(now.as_millis()).unwrap());
+        seen.push((0, frame));
+    }
+    let mut last = last;
     let end = now + Duration::from_secs(1);
     while now < end {
         if pipe.due().is_some_and(|d| d <= now) {
@@ -480,6 +575,30 @@ fn every_picture_route_shows_mains_entrance_frame_for_frame_on_the_servers_card(
             }
         }
     }
+}
+
+/// The same on `OpenCode`'s screen, the card's place made at its tool's
+/// return and its block not yet typed (ADR-238): the entrance plays from
+/// the card's first showing there, on every picture route, main's frames
+/// at main's times as its pictures are made on that frame (ADR-104).
+#[test]
+fn every_picture_route_shows_mains_entrance_on_a_card_placed_at_its_tools_return() {
+    let mut faults = Vec::new();
+    for route in routes() {
+        for motion in [Motion::On, Motion::Reduce] {
+            let played = play_on(&route, 1, motion, true);
+            let mains = mains_first(&played.painted, played.split);
+            if played.seen != mains {
+                faults.push(format!(
+                    "{} at 1x, {}, placed ahead: showed {:?}, main's {mains:?}",
+                    route.name,
+                    motion.name(),
+                    played.seen
+                ));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
 }
 
 /// The reader's naming itself: each picture the wrapper's cards hand out,

@@ -1,6 +1,6 @@
 # The plain theme
 
-A build without a design pack, which is what the published source builds, seals the plain tokens in `crates/tiles-engine/assets/plain/tokens.json` and carries two themes: `dark`, a charcoal card with a cyan accent and the default, and `light`, a warm white card with a teal accent (ADR-037). Every form draws in both with the same marks and roles as the house build: the accent on what the title names, grey on the rest, red for a bad finding. Only the colours, the card's corners and shadow, and the marks' finish differ.
+A build without a design pack, which is what the published source builds, seals the plain tokens in `crates/tiles-engine/assets/plain/tokens.json` and carries two themes: `dark`, a charcoal card with a cyan accent and the default, and `light`, a warm white card with a teal accent (ADR-037). Every form draws in both with the same marks and roles as the house build: the accent on what the title names, the rest in their own category colours or greys as the form sets them (ADR-240), red for a bad finding. Only the colours, the card's corners and shadow, and the marks' finish differ.
 
 ## Sub-features
 

@@ -133,6 +133,8 @@ pub(super) fn save(
         cells,
         block,
         text_route,
+        drawn_as_text: look.text && !text_route,
+        window: look.window,
         size_px: (art.width_px, art.height_px),
         png: art.png,
         faces: art.faces,
@@ -151,7 +153,7 @@ pub(super) fn save(
 fn text_of(title: &str, id: &str, look: &Look) -> Vec<String> {
     let place = if look.companion {
         "in the Tiles window beside this terminal".to_string()
-    } else if super::result::WINDOW {
+    } else if look.window {
         format!("tiles open {id} shows it in a window of its own")
     } else {
         format!("tiles open {id} prints its file's path")
