@@ -90,7 +90,7 @@ AFTER_TIMEOUT_MINUTES = 75
 # The jobs of ci.yml's run on a push to main that a nightly waits for, by the
 # name the jobs API lists them by; a name ending in " (" stands for every leg
 # of a matrix job, whose skipped job is listed unexpanded, as
-# "fuzz (${{ matrix.target }})". These are the Linux checks; ci.yml's
+# "lint (${{ matrix.system.name }})". These are the Linux checks; ci.yml's
 # nightly job needs the same jobs, and test_policy_scripts.py keeps the two
 # lists one.
 NIGHTLY_CHECKS = (
@@ -101,7 +101,7 @@ NIGHTLY_CHECKS = (
     "add-ons",
     "licences and advisories",
     "secrets",
-    "fuzz (",
+    "fuzz",
     "model tests",
     "proofs",
     "frame model",
