@@ -1075,9 +1075,13 @@ fn leaving_mid_entrance_deletes_every_frame_sent_ahead() {
 /// and each placement's cell and stacking order. A placement of a picture
 /// it does not hold shows nothing, a picture sent again under its id loses
 /// its placements, and a free (`d=I`) frees every other picture with no
-/// placement with it ([`kitty::delete`]), as kitty 0.32.2 does.
+/// placement with it ([`kitty::delete`]), as kitty 0.32.2 does, unless
+/// `by_id`.
 #[derive(Default)]
 struct Kitty {
+    /// A free frees only the picture it names, as a terminal on the same
+    /// route may (Warp, Rex): nothing else goes with it.
+    by_id: bool,
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
     /// Each picture held, by id: its PNG as base64.
@@ -1138,7 +1142,9 @@ impl Kitty {
             "p" => {}
             "d" => {
                 self.placed.retain(|p| p.0 != id);
-                if key("d").as_deref() == Some("I") {
+                if key("d").as_deref() == Some("I") && self.by_id {
+                    self.held.remove(&id);
+                } else if key("d").as_deref() == Some("I") {
                     let placed = &self.placed;
                     self.held.retain(|i, _| placed.iter().any(|p| p.0 == *i));
                 }
@@ -1156,6 +1162,12 @@ impl Kitty {
             .max_by_key(|p| p.2)?;
         let png = self.held.get(&top.0)?;
         Some(png.as_bytes().to_vec())
+    }
+
+    /// The ids of the pictures held with no placement.
+    fn unplaced(&self) -> Vec<String> {
+        let placed = |id: &String| self.placed.iter().any(|p| p.0 == *id);
+        self.held.keys().filter(|id| !placed(id)).cloned().collect()
     }
 }
 
@@ -1250,6 +1262,115 @@ fn a_forced_free_mid_entrance_sends_the_rest_again() {
         ms += 25;
     }
     assert_eq!(kitty.shows((20, 2)), None);
+}
+
+/// On a terminal whose free frees only the picture it names (Warp, Rex), a
+/// forced free mid-entrance still leaves none of the pictures sent ahead:
+/// the reel's frames not placed and its settled card, sent again under new
+/// ids, are freed by their own ids, so no full-card picture is kept for the
+/// session. Every step still shows.
+#[test]
+fn a_forced_free_mid_entrance_frees_the_pictures_sent_ahead_by_their_ids() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut term = Kitty {
+        by_id: true,
+        ..Kitty::default()
+    };
+    let other = Band {
+        card: 7,
+        ..settled(20)
+    };
+    term.read(&draw_at(&mut sink, 0, &[other], &mut art));
+    term.read(&prepare(&mut sink, &mut art));
+    let mut ms = 100;
+    for step in 1..=3u8 {
+        for _ in 0..2 {
+            term.read(&draw_at(&mut sink, ms, &[other, band(3, step)], &mut art));
+            ms += 25;
+        }
+    }
+    // The other card moves after step 3 is placed: a forced free.
+    let moved = Band { row: 21, ..other };
+    term.read(&draw_at(&mut sink, ms, &[moved, band(3, 3)], &mut art));
+    ms += 25;
+    for step in 4..=8u8 {
+        for _ in 0..2 {
+            term.read(&draw_at(&mut sink, ms, &[moved, band(3, step)], &mut art));
+            assert_eq!(
+                term.shows((3, 2)).map(String::from_utf8),
+                Some(Ok(crate::b64::encode(format!("f{step}r0n4").as_bytes()))),
+                "step {step} at {ms} ms"
+            );
+            ms += 25;
+        }
+    }
+    for _ in 0..3 {
+        term.read(&draw_at(&mut sink, ms, &[moved, settled(3)], &mut art));
+        ms += 25;
+    }
+    assert_eq!(
+        term.shows((3, 2)).map(String::from_utf8),
+        Some(Ok(crate::b64::encode(b"f255r0n4")))
+    );
+    assert_eq!(
+        term.unplaced(),
+        Vec::<String>::new(),
+        "nothing kept unplaced"
+    );
+    assert_eq!(term.placed.len(), 2, "the moved card and the settled one");
+}
+
+/// A card prepared whose block never comes (the turn ended without it, or
+/// was interrupted) holds no free back: another card's copy covered where
+/// it stands goes a tick after the copy over it, as with nothing prepared,
+/// and its pictures sent ahead go too. Shown after all, its entrance still
+/// plays every step, sent again, where a free takes the pictures not
+/// placed.
+#[test]
+fn a_card_prepared_and_never_shown_holds_no_covered_copy_back() {
+    for by_id in [false, true] {
+        let mut sink = Precut::new(STEPS);
+        let mut art = Fake::default();
+        let mut term = Kitty {
+            by_id,
+            ..Kitty::default()
+        };
+        let other = Band {
+            card: 7,
+            ..settled(20)
+        };
+        let drawn = draw_at(&mut sink, 1000, &[other], &mut art);
+        let first = keys(&drawn, "i")[0].clone();
+        term.read(&drawn);
+        term.read(&prepare(&mut sink, &mut art));
+        let recoloured = Band {
+            surround: Colour::Rgb(1, 2, 3),
+            ..other
+        };
+        term.read(&draw_at(&mut sink, 1100, &[recoloured], &mut art));
+        let next = draw_at(&mut sink, 1150, &[recoloured], &mut art);
+        term.read(&next);
+        assert!(keys(&next, "i").contains(&first), "by_id {by_id}: freed");
+        assert!(!sink.pending(), "by_id {by_id}: nothing waits");
+        assert_eq!(term.unplaced(), Vec::<String>::new(), "by_id {by_id}");
+        let mut ms = 1200;
+        for step in 1..=9u8 {
+            let (shown, png) = match step {
+                1..=8 => (band(3, step), format!("f{step}r0n4")),
+                _ => (settled(3), "f255r0n4".to_string()),
+            };
+            for _ in 0..2 {
+                term.read(&draw_at(&mut sink, ms, &[recoloured, shown], &mut art));
+                assert_eq!(
+                    term.shows((3, 2)).map(String::from_utf8),
+                    Some(Ok(crate::b64::encode(png.as_bytes()))),
+                    "by_id {by_id}: step {step} at {ms} ms"
+                );
+                ms += 25;
+            }
+        }
+    }
 }
 
 /// A card whose picture is `0` bytes long.
