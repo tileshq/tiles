@@ -745,11 +745,28 @@ impl Lab {
 }
 
 /// Moves the row each of `arrivals` first stood under with the frame's
-/// lines, from `before` to `now`.
+/// lines, from `before` to `now`: with that line itself where it stands
+/// once on both, else with the most of them. Lines that stay put, the box's
+/// and `OpenCode`'s queued-prompt dock, can outnumber the few of the
+/// conversation left over cards made ahead.
 fn follow(arrivals: &mut [Arrival], before: &[String], now: &[String]) {
     let moved = shift(before, now);
+    let once = |v: &[String], l: &str| {
+        let mut at = v
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| *t == l)
+            .map(|(y, _)| y);
+        at.next()
+            .filter(|_| at.next().is_none())
+            .and_then(|y| i32::try_from(y).ok())
+    };
     for a in arrivals {
-        match moved {
+        let own = a.stood.as_ref().and_then(|(l, _)| {
+            let was = once(before, l)?;
+            Some(was - once(now, l)?)
+        });
+        match own.or(moved) {
             Some(moved) => {
                 if let Some((_, row)) = &mut a.stood {
                     *row -= moved;
@@ -999,10 +1016,13 @@ thread_local! {
 /// conversation and the box all along.
 fn queued<T>(make: impl FnOnce() -> T) -> T {
     QUEUED.with(|q| q.set(true));
-    let made = make();
+    let out = make();
     QUEUED.with(|q| q.set(false));
-    made
+    out
 }
+
+/// A scripted session: its harness, its name and what makes its log.
+type Scripted = (Harness, &'static str, fn() -> Vec<u8>);
 
 impl Script {
     /// A long chat: six exchanges before, the last turn ended.
@@ -1681,8 +1701,12 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     .into_iter()
     .map(|(h, n)| (h, n.to_string(), fixture(n)))
     .collect();
-    let scripted: [(Harness, &str, fn() -> Vec<u8>); 14] = [
-        (Harness::OpenCode, "scripted/two-in-one-turn", two_in_one_turn),
+    let scripted: [Scripted; 14] = [
+        (
+            Harness::OpenCode,
+            "scripted/two-in-one-turn",
+            two_in_one_turn,
+        ),
         (
             Harness::OpenCode,
             "scripted/turn-without-block",
@@ -1725,9 +1749,11 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
         (Harness::OpenCode, "scripted/resized-while-up", || {
             changed_while_up(true, true)
         }),
-        (Harness::OpenCode, "scripted/typed-while-up-opencode-1", || {
-            changed_while_up(false, false)
-        }),
+        (
+            Harness::OpenCode,
+            "scripted/typed-while-up-opencode-1",
+            || changed_while_up(false, false),
+        ),
         (
             Harness::OpenCode,
             "scripted/resized-while-up-opencode-1",

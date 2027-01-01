@@ -2416,6 +2416,49 @@ fn a_line_written_over_queued_prompts_after_a_notch_keeps_the_card_standing() {
     }
 }
 
+/// With a prompt queued, `OpenCode`'s queued-prompt dock stands between
+/// the conversation and the box: the card due stands under the
+/// conversation's last line, where its block lands, never under the dock,
+/// and the dock stays over the box. A bordered message last is still the
+/// conversation's.
+#[test]
+fn over_queued_prompts_the_card_stands_under_the_last_line_not_the_dock() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let made = |all: &[String], queued: usize| {
+        let mut scene = Scene::default();
+        scene.ahead_cards(true);
+        scene.expect(CARD);
+        let mut card = two_cards;
+        let end = opencode2_queued(all, None, "", queued);
+        let made = scene
+            .make_ahead(&end, 50, &mut card, Duration::ZERO)
+            .expect("made");
+        let first = token_rows(&made, "a1b2c3");
+        assert_eq!(first.len(), 4);
+        (text(&made, 50), first[0])
+    };
+    for queued in [1, 3] {
+        let (rows, first) = made(&more(0), queued);
+        let dock = format!("  ┃  {queued} queued · and one of costs");
+        assert_eq!(
+            rows[first + 4..first + 10],
+            ["", "     ▣  Build · scripted", "", "  ┃", &dock, "  ┃"],
+            "{rows:#?}"
+        );
+    }
+    let all = talk(&["", "  ┃", "  ┃  A question of the person's", "  ┃"]);
+    let (rows, first) = made(&all, 1);
+    assert_eq!(rows[first - 2..first], ["  ┃", ""], "{rows:#?}");
+    assert_eq!(
+        rows[first + 4..first + 7],
+        ["", "  ┃", "  ┃  1 queued · and one of costs"],
+        "{rows:#?}"
+    );
+}
+
 /// A Codex screen with the mark's words at the right of a row of the
 /// conversation, over its `›` box.
 fn codex_with_mark() -> Grid {

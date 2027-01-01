@@ -506,6 +506,31 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
     None
 }
 
+/// The first row of `OpenCode`'s queued-prompt dock (`QueuedPromptDock`,
+/// 2.0 on) over the box whose first row is `top`, blank rows between: rows
+/// with its left border, one of them "<n> queued · <next prompt>". A
+/// bordered message of the conversation there says no such line.
+fn dock_over(grid: &Grid, top: u16, edge: u16) -> Option<u16> {
+    let low = (0..top).rev().find(|y| !blank(grid, *y, edge))?;
+    let side = grid
+        .row(low)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())?;
+    let mut first = low;
+    while first > 0 && at(grid, first - 1, side) == "┃" {
+        first -= 1;
+    }
+    let queued = |y: u16| {
+        let text = row_text(grid, y, edge);
+        let after = text.chars().skip(side + 1).collect::<String>();
+        let t = after.trim_start();
+        let n = t.chars().take_while(char::is_ascii_digit).count();
+        n > 0 && t[n..].starts_with(" queued")
+    };
+    (at(grid, low, side) == "┃" && (first..=low).any(queued)).then_some(first)
+}
+
 /// The first row of the agent's input box, as its region or its shape
 /// tells.
 pub(crate) fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
@@ -791,7 +816,11 @@ fn untyped(
         wheeled,
     } = near;
     let top = box_of(grid, edge).ok_or(Refuse::NoBox)?;
-    let (last, _) = conversation_end(grid, top, edge).ok_or(Refuse::NoBox)?;
+    // `OpenCode`'s queued-prompt dock over its box is not a line of the
+    // conversation: the rows go under the conversation's last line, over
+    // the dock, where the block lands.
+    let dock = dock_over(grid, top, edge).unwrap_or(top);
+    let (last, _) = conversation_end(grid, dock, edge).ok_or(Refuse::NoBox)?;
     let (end, room_from) = if let Some(anchor) = anchor {
         // The turn ended with no block: the card stays under the line it
         // stood under, wherever the conversation took it, the lines that
