@@ -1696,8 +1696,8 @@ class ReleaseDryRun(unittest.TestCase):
     # Steps that take the design pack, which needs the release environment's
     # deploy key, and the one the dry run adds.
     RELEASE_ONLY = {
-        "Take design pack 3 from the design-pack job",
-        "Check design pack 3 against its pinned hash (ADR-036)",
+        "Take design pack 4 from the design-pack job",
+        "Check design pack 4 against its pinned hash (ADR-036)",
     }
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     # The note on a nightly's cross-built arm64 leg, which the dry run, a release's, never builds.
@@ -2044,8 +2044,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "package in release": ("  package:\n    needs: [sign, bottle-tag]\n", "  package:\n    needs: [sign, bottle-tag]\n    environment: release\n"),
             # The build job names a secret.
             "build names a secret": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
             ),
             # The installer package is built back in sign, beside the Apple secrets.
             "sign packages": (
@@ -2063,8 +2063,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             ),
             # A build step's env names a secret by the bracket spelling.
             "build step names a secret by brackets": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
             ),
             # The build job's env names a secret, so every step of it gets it.
             "build env names a secret": (
@@ -2113,27 +2113,27 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
-        self.assertEqual(upload["with"]["name"], "design-pack-3")
+        self.assertEqual(upload["with"]["name"], "design-pack-4")
         self.assertEqual(str(upload["with"]["retention-days"]), "1")
         steps = {ReleaseDryRun.label(s): s for s in build["steps"]}
         names = list(steps)
-        take = steps["Take design pack 3 from the design-pack job"]
-        self.assertEqual(take["with"], {"name": "design-pack-3", "path": "${{ runner.temp }}/pack"})
-        check = steps["Check design pack 3 against its pinned hash (ADR-036)"]
-        at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
-        self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
+        take = steps["Take design pack 4 from the design-pack job"]
+        self.assertEqual(take["with"], {"name": "design-pack-4", "path": "${{ runner.temp }}/pack"})
+        check = steps["Check design pack 4 against its pinned hash (ADR-036)"]
+        at = names.index("Check design pack 4 against its pinned hash (ADR-036)")
+        self.assertEqual(names[at - 1], "Take design pack 4 from the design-pack job")
         self.assertLess(at, names.index("Test before shipping"))
         # The check finds the pack where the download puts it; a swapped pack
         # fails the check.
-        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-4.pack")
         for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
             root = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, root)
             (root / "work/scripts").mkdir(parents=True)
             (root / "temp/pack").mkdir(parents=True)
-            (root / "temp/pack/tiles-design-3.pack").write_bytes(pack)
+            (root / "temp/pack/tiles-design-4.pack").write_bytes(pack)
             pin = hashlib.sha256(b"pinned pack").hexdigest()
-            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
             result = subprocess.run(
                 ["sh", "-e", "-c", check["run"]],
                 cwd=root / "work",
@@ -2150,7 +2150,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         the pinned pack at the upload step's path and fails on any other pack. The stub key is not a key."""
         pack_job = yaml_subset(self.WORKFLOW.read_text())["jobs"]["design-pack"]
         steps = {ReleaseDryRun.label(s): s for s in pack_job["steps"]}
-        fetch = steps["Fetch design pack 3 and check it against its pinned hash (ADR-036)"]
+        fetch = steps["Fetch design pack 4 and check it against its pinned hash (ADR-036)"]
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
         for served, ok in ((b"pinned pack", True), (b"another pack", False)):
@@ -2162,7 +2162,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                 (root / "temp").mkdir()
                 (root / "served").write_bytes(served)
                 pin = hashlib.sha256(b"pinned pack").hexdigest()
-                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
                 git = root / "bin/git"
                 git.write_text(
                     "#!/bin/sh\n"
@@ -2170,7 +2170,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                     '[ "$1" = -C ] || exit 2\n'
                     "case $3 in\n"
                     "  fetch) exit 0 ;;\n"
-                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-3.pack ] && exec cat "{root / "served"}" ;;\n'
+                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-4.pack ] && exec cat "{root / "served"}" ;;\n'
                     "esac\n"
                     "exit 2\n"
                 )
