@@ -47,6 +47,9 @@ pub struct Facts {
     /// The first round was answered to its end, device attributes last,
     /// before the time-out.
     pub answered: bool,
+    /// The terminal cuts a placed picture to its source rectangle (Rex,
+    /// `WezTerm`, VS Code; Warp does not).
+    pub source_rect: bool,
 }
 
 /// The second round of questions, device attributes last. The palette is its

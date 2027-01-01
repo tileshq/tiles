@@ -97,8 +97,8 @@ const COVER: &[(&str, f64)] = &[
 /// A bubble stood over the card and the frame that moved it, cut it or
 /// took it away took the bubble away too (ADR-173).
 const BUBBLE_DROPPED: &str = "bubble-taken-away-with-its-card";
-/// A trial whose card's place is made from its tool's return, as `tiles run`
-/// makes it (ADR-238).
+/// A trial whose card's place is made from its tool's return (ADR-238);
+/// `tiles run` now waits for the block's first row (ADR-246).
 const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.

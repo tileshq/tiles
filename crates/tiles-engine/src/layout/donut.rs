@@ -263,7 +263,7 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
         .collect();
     let amounts: Vec<String> = values.iter().map(|v| nf.format(*v)).collect();
     let hl: Vec<bool> = pts.iter().map(|p| c.is_highlight(&p.label)).collect();
-    let colors: Vec<(Emphasis, crate::color::Rgba)> = series_scheme(&hl, false, false)
+    let colors: Vec<(Emphasis, crate::color::Rgba)> = series_scheme(&hl, false)
         .into_iter()
         .map(|s| s.resolve(c.pal, c.intent.claim.tone))
         .collect();

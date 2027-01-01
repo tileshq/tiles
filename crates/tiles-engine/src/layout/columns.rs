@@ -2,7 +2,7 @@
 
 use skia_safe::Rect;
 
-use super::{Ctx, MIDDLE, PAD, Under, text_rect};
+use super::{Ctx, MIDDLE, PAD, TARGET_GAP, Under, text_rect};
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
 use crate::scene::{Anchor, Corners, Grow, Item, Part, Shape};
@@ -10,6 +10,14 @@ use crate::scene::{Anchor, Corners, Grow, Item, Part, Shape};
 /// Most columns that each carry their value; past this a column chart gets
 /// a light axis and writes only the named values.
 const MAX_LABELLED_COLUMNS: usize = 8;
+
+/// How far a value may reach past its column's width and still count as
+/// fitting it, as grouped columns measure their values.
+const VALUE_SLACK: f32 = 2.0;
+
+/// How far apart a named value keeps from the texts beside it, so two
+/// values never read as one.
+const VALUE_GAP: f32 = 2.0;
 
 /// Ticks on that axis, as the gallery's column chart asks for.
 const AXIS_TICKS: f32 = 4.0;
@@ -24,6 +32,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let pts = c.categories("y");
     let values: Vec<f64> = pts.iter().map(|p| p.value).collect();
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    // The shorter form a value too wide for its column takes, as a headline
+    // writes it: $412K.
+    let short = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
+    // The forms a value is written in, longest first.
+    let forms = [nf, short, short.shorter()];
     // A target's rule stays on the plot (ADR-165).
     let target = c.intent.target.as_ref().map(|t| t.value);
     let (lo, hi) = nice(
@@ -46,9 +59,44 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             10.0,
         )
     });
-    // A few columns each carry their value; a long run gets a light axis and
-    // only the named values, as the gallery's twelve-month column does.
-    let axis = pts.len() > MAX_LABELLED_COLUMNS;
+    let target_text = c.target_text(&nf);
+    let vs = c.value_style();
+    // The axis's room and the target's are measured once each: a card is
+    // laid out again on every drag of the pane.
+    let axis_left =
+        || c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding;
+    let own_left = c.own.then(axis_left);
+    let target_room = target_text
+        .as_ref()
+        .map_or(0.0, |t| c.width_of(t, c.label_style()) + TARGET_GAP);
+    let plot_right = c.left + c.width - PAD - target_room;
+    let band_from = |left: f32| {
+        Band::new(
+            pts.len(),
+            left,
+            plot_right,
+            c.t.marks.band_padding_inner,
+            c.t.marks.band_padding_outer,
+        )
+    };
+    // Every value fits its column, as grouped columns test theirs, and keeps
+    // `VALUE_GAP` from its neighbours' values; one wider would run into the
+    // next column's.
+    let column_room = {
+        let b = band_from(own_left.unwrap_or(c.left + PAD));
+        (b.width + VALUE_SLACK).min(b.step - VALUE_GAP)
+    };
+    // Each value's width in full, measured once: the loop below sets each
+    // value's box from it rather than measuring its text again.
+    let widths: Vec<f32> = values
+        .iter()
+        .map(|v| c.width_of(&nf.format(*v), vs))
+        .collect();
+    let fits = widths.iter().all(|w| *w <= column_room);
+    // A few columns each carry their value; a long run, or columns too narrow
+    // for their values, gets a light axis and only the named values, as the
+    // gallery's twelve-month column does.
+    let axis = pts.len() > MAX_LABELLED_COLUMNS || !fits;
     let labelled: Vec<bool> = pts
         .iter()
         .map(|p| !axis || c.is_highlight(&p.label))
@@ -56,20 +104,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
     let axis = axis || c.own;
-    let left = if axis {
-        c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding
+    let band = band_from(if axis {
+        own_left.unwrap_or_else(axis_left)
     } else {
         c.left + PAD
-    };
-    let target_text = c.target_text(&nf);
-    let band = Band::new(
-        pts.len(),
-        left,
-        c.left + c.width - PAD - c.target_room(&nf),
-        c.t.marks.band_padding_inner,
-        c.t.marks.band_padding_outer,
-    );
-    let vs = c.value_style();
+    });
     let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
@@ -105,19 +144,34 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     if axis {
         c.y_axis(&y, Some(AXIS_TICKS), band.start, right);
     }
+    let any_named = c.any_highlight();
+    let order = c.category_order();
+    let tops: Vec<Rect> = pts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (x0, yv) = (band.at(i), y.map(p.value));
+            Rect::from_ltrb(x0, yv.min(zero), x0 + band.width, yv.max(zero))
+        })
+        .collect();
     let mut named: Option<(Rect, Rect)> = None;
-    let mut tops = Vec::new();
+    // The axis's tick labels count as written: a value may not meet them.
+    let mut written: Vec<Rect> = c
+        .items
+        .iter()
+        .filter(|t| t.part == Part::AxisLabel)
+        .filter_map(|t| c.text_box(t))
+        .collect();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
-        let (e, col) = c.mark_color(hl);
-        let (x0, w) = (band.at(i), band.width);
+        let (e, col) = c.bar_color(hl, any_named, &p.label, &order);
         let yv = y.map(p.value);
-        let (rect, corners) = if p.value >= 0.0 {
-            (Rect::from_ltrb(x0, yv, x0 + w, zero), Corners::Top)
+        let rect = tops[i];
+        let corners = if p.value >= 0.0 {
+            Corners::Top
         } else {
-            (Rect::from_ltrb(x0, zero, x0 + w, yv), Corners::Bottom)
+            Corners::Bottom
         };
-        tops.push(rect);
         let first = c.leads(&p.label) && named.is_none();
         if first {
             named = Some((rect, rect));
@@ -137,21 +191,48 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         if !labelled[i] {
             continue;
         }
+        // A value wider than its column takes the headline's three figures,
+        // then its two, as a target's value does, and one that still does
+        // not fit is left out, read from the axis. Each form is written and
+        // measured only when the one before it does not fit.
+        let chosen = forms
+            .iter()
+            .enumerate()
+            .map(|(k, f)| {
+                let t = f.format(p.value);
+                let w = if k == 0 {
+                    widths[i]
+                } else {
+                    c.width_of(&t, vs)
+                };
+                (t, w)
+            })
+            .find(|(_, w)| *w <= band.width + VALUE_SLACK);
+        let Some((text, w)) = chosen else {
+            continue;
+        };
         let center = if p.value >= 0.0 { yv - off } else { yv + off };
+        let (x, baseline) = (band.center(i), center + (MIDDLE * vs.size).round());
         let vc = c.value_color(hl);
         let fade = c.items.len();
-        c.text(
-            Part::Value,
-            nf.format(p.value),
-            band.center(i),
-            center + (MIDDLE * vs.size).round(),
-            vs,
-            Anchor::Middle,
-            vc,
-        );
+        c.text(Part::Value, text, x, baseline, vs, Anchor::Middle, vc);
         c.items[fade].grow = Grow::Fade;
-        let value = c.text_box(&c.items[fade]);
-        if let (true, Some((_, own)), Some(b)) = (first, named.as_mut(), value) {
+        let b = text_rect(w, x, baseline, vs, Anchor::Middle);
+        // Named values on narrow columns: one that would meet another
+        // column, or meet or come within `VALUE_GAP` of a value or tick
+        // label already written, is left out, and read from the axis.
+        let near = |w: &Rect, gap: f32| {
+            b.left - gap < w.right && w.left < b.right + gap && b.top < w.bottom && w.top < b.bottom
+        };
+        let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
+        if written.iter().any(|w| near(w, VALUE_GAP))
+            || others.map(|(_, r)| r).any(|r| near(r, 0.0))
+        {
+            c.items.truncate(fade);
+            continue;
+        }
+        written.push(b);
+        if let (true, Some((_, own))) = (first, named.as_mut()) {
             own.join(b);
         }
     }

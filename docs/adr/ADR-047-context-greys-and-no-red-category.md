@@ -1,6 +1,6 @@
 # ADR-047: The lines beside a named line take ordered context greys, and no category is red
 
-- Status: Accepted; changes playbook K1's and [ADR-010](ADR-010-engine-v0-1.md)'s one grey for every line beside a named line, the house categorical orders [ADR-021](ADR-021-obsidian-default-and-theme-switch.md) and [ADR-042](ADR-042-house-greys-meet-three-to-one.md) set, and the plain categorical order [ADR-037](ADR-037-plain-theme-for-builds-from-source.md) set; its house categories after the accent are superseded by [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md)
+- Status: Accepted; changes playbook K1's and [ADR-010](ADR-010-engine-v0-1.md)'s one grey for every line beside a named line, the house categorical orders [ADR-021](ADR-021-obsidian-default-and-theme-switch.md) and [ADR-042](ADR-042-house-greys-meet-three-to-one.md) set, and the plain categorical order [ADR-037](ADR-037-plain-theme-for-builds-from-source.md) set; its house categories after the accent are superseded by [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md); its rule that no category is red, orange or magenta is superseded by [ADR-241](ADR-241-house-series-take-six-categories-with-warm-ones-apart-from-the-bad-red.md): a warm category stands 15 apart from the bad red
 - Date: 2026-10-21
 - Decision: On a line chart that names a series, the other lines take four ordered context greys per theme, each at least 3:1 on the card, 8 apart in CIEDE2000 with normal vision and each colour blindness, and without colour; no house or plain category is red, orange or magenta: light `cat_4` becomes a deep violet, dark `cat_4` the house violet, Obsidian takes the house yellow and a pale lavender for its orange and red, and plain takes a slate violet and an indigo for its orange and magenta; each replaced slot stays 10 apart from its neighbours with tritanopia, no series takes a text or axis colour, so dark `cat_2` leaves `muted`, and no category sits within 8 of a context grey but six listed house greys
 
@@ -59,3 +59,8 @@ Categorical slot 4 was red, though K2 makes red mean a bad finding, so it goes: 
 ## Amendment, 2026-12-22: each design lists its own near slots
 
 The slots allowed near a context grey were a fixed list in `tests/themes.rs`, written for pack 1's light and dark `cat_2`, `cat_3` and `cat_5`, so a design that colours every slot failed on all six. Each theme now lists them in its own tokens as `near_context` (slots counted from 1, empty when left out), and the test reads that list from whichever tokens file it checks. The rule is unchanged: a listed slot must sit within 8 of a context grey and every other slot at least 8 from all of them. The plain themes list none, and a test holds them to that.
+
+
+## Amended by ADR-240, 2026-12-30: the context greys serve only lines
+
+The context greys now serve only lines beside a named line; the neutrals no longer draw series beside a named stack or group. Side-by-side series take the categorical slots after the accent, and bars and columns take their own category colours (ADR-240).
