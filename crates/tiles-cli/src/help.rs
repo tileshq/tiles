@@ -169,6 +169,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "install <tag> even when it is older than the Tiles you have",
                 ),
                 opt(
+                    "--channel stable|nightly",
+                    "follow nightly builds of main from now on, or go back to releases",
+                ),
+                opt(
                     "<tag>",
                     "the release to install, such as v0.3.0; the latest by default",
                 ),

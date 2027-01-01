@@ -1,5 +1,6 @@
 //! What the person's terminal sends the wrapper, keys and the terminal's own
-//! answers mixed: `input::typed`, which takes the answers out of what was
+//! answers mixed: `typed` (`tiles_term::detect::typed` as the second round
+//! reads), which takes the answers out of what was
 //! read while Tiles waited for them, and `Input::take`, which carries every
 //! later read to the agent on the invisible screen. The input is compiled
 //! from `crates/tiles-cli/src/wrap/compose/input.rs` itself, so this fuzzes
@@ -11,8 +12,9 @@
 //! `typed` only ever drops whole sequences, keeps text with no escape as it
 //! is, and gives back exactly the keys typed between whole answers; and the
 //! agent gets the same bytes from one read as from the same bytes in two,
-//! when the first read holds no string answer and the cut leaves no lone
-//! Esc, which a read that ends there means as the key itself.
+//! a string answer cut between them included, when the first read leaves
+//! no lone Esc, `Esc [` or Alt with a string's letter, each the key itself
+//! at a read's end.
 #![no_main]
 
 use std::time::Duration;
@@ -22,6 +24,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
+use tiles_term::detect::string_len;
 
 /// The wrapper's own input, read from the binary crate's source.
 #[allow(dead_code, unused_imports)]
@@ -37,7 +40,13 @@ mod wrap {
     }
 }
 
-use wrap::compose::input::{Input, typed};
+use wrap::compose::input::Input;
+
+/// What a read of the live stream keeps as keys: the second round's
+/// read of the terminal's answers ([`tiles_term::detect::typed`]).
+fn typed(read: &[u8]) -> Vec<u8> {
+    tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
+}
 
 /// Whole answers to what Tiles asks, each one that `typed` takes out.
 const ANSWERS: [&[u8]; 9] = [
@@ -127,13 +136,23 @@ fn view(p: &Pipe) -> View {
     )
 }
 
-/// Whether the first read leaves its last sequence to a rule of its own: a
-/// string answer is whole or Alt with its letter, and Esc or `Esc [` that
-/// ends a read is the key.
+/// Whether the first read leaves its last sequence to a rule of its own:
+/// Esc or `Esc [` that ends a read is the key, and so is Alt with `]`, `P`,
+/// `_` or `^` that ends it, or that a byte no answer has follows with no
+/// BEL or ST in the read, where one read may run on to a later BEL or ST.
+/// A string answer the read cuts in its text is held, as a cut CSI is.
 fn own_rule(first: &[u8]) -> bool {
-    first
-        .windows(2)
-        .any(|w| w[0] == 0x1b && matches!(w[1], b']' | b'P' | b'_' | b'^'))
+    let text = |b: &u8| matches!(b, 0x20..=0x7e | 0x80..=0xff);
+    let alt = |at: &[u8]| match at {
+        [0x1b, b']' | b'P' | b'_' | b'^', body @ ..] if string_len(at).is_none() => {
+            match body.split_last() {
+                None => true,
+                Some((last, before)) => !(before.iter().all(text) && (text(last) || *last == 0x1b)),
+            }
+        }
+        _ => false,
+    };
+    (0..first.len()).any(|i| alt(&first[i..]))
         || first.ends_with(b"\x1b")
         || first.ends_with(b"\x1b[")
 }
@@ -155,7 +174,7 @@ fuzz_target!(|data: &[u8]| {
     let mut whole = input.take(bytes, &mut one, Duration::ZERO);
     whole.extend(input.take(&[], &mut one, later));
 
-    // A first read of at most 64 bytes, the most a cut sequence is held.
+    // A first read of at most 64 bytes, the most a cut key or report is held.
     let cut = usize::from(*cut % 65).min(bytes.len());
     let (first, second) = bytes.split_at(cut);
     let mut two = pipe(*modes);

@@ -2417,8 +2417,7 @@ fn kitty_env<'a>(path: &'a str, socket: &'a str) -> [(&'a str, &'a str); 5] {
 // may have split all the same (iTerm2 did, behind a sheet of its own). The
 // pane that starts in that split is what says so: the agent is told it is
 // open, and is not given a command for a second one. kitty stands for such
-// a terminal here: its command is found on PATH, and Rex, which stood here
-// before, gets the command and no split (ADR-197).
+// a terminal here: its command is found on PATH.
 #[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {

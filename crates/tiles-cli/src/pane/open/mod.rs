@@ -22,9 +22,9 @@
 //! as a split of the agent's own terminal, and Orca gets the command.
 //!
 //! Tiles splits only the terminals whose split was seen working live
-//! ([`open`], ADR-197): herdr, kitty, Ghostty 1.3 and newer on macOS, and
-//! iTerm2. `WezTerm` and Rex keep their openers, tested as built, and get the
-//! command until each is seen live.
+//! ([`open`], ADR-197): herdr, kitty, Ghostty 1.3 and newer on macOS, iTerm2
+//! and Rex. `WezTerm` keeps its opener, tested as built, and gets the command
+//! until it is seen live.
 
 use tiles_term::detect::{self, Multiplexer, Terminal};
 use tiles_term::shell;
@@ -356,12 +356,12 @@ fn asked(said: Result<String, String>) -> Result<String, Unsplit> {
 pub const NOT_SEEN: &str = "Tiles does not open a split in it by itself yet";
 
 /// Opens a split to the right of this session running `start`, or says why
-/// the user has to. Only herdr, kitty, Ghostty (1.3 and newer, on macOS) and
-/// iTerm2 are split, whose splits were seen working live (ADR-197):
-/// `WezTerm` and Rex have openers that are tested as built but were not seen
-/// live, so they get the command, and nothing is run for them, `ps`
-/// included. `pid` is this process, whose ancestors' ttys tell the panes of
-/// Ghostty and iTerm2 apart.
+/// the user has to. Only herdr, kitty, Ghostty (1.3 and newer, on macOS),
+/// iTerm2 and Rex are split, whose splits were seen working live (ADR-197
+/// and its amendment of 29 December 2026): `WezTerm` has an opener that is
+/// tested as built but was not seen live, so it gets the command, and
+/// nothing is run for it, `ps` included. `pid` is this process, whose
+/// ancestors' ttys tell the panes of Ghostty and iTerm2 apart.
 pub fn open(
     place: Place,
     start: &Start,
@@ -370,7 +370,7 @@ pub fn open(
     pid: u32,
 ) -> Opened {
     match place {
-        Place::Terminal(Terminal::Wezterm | Terminal::Rex) => Opened::ByHand(NOT_SEEN.into()),
+        Place::Terminal(Terminal::Wezterm) => Opened::ByHand(NOT_SEEN.into()),
         _ => split(place, start, env, run, pid),
     }
 }

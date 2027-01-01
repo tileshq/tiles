@@ -14,5 +14,6 @@
 - [Development](development.md): build, test and every CI job
 - [Definition of done](definition-of-done.md): what a pull request meets
 - [Commit and title rules](commit-and-title-rules.md)
+- [Releases and nightlies](release.md): cadence, pausing, pulling a nightly and promoting one
 - [Card rules](card-rules.md): the craft rules and the test behind each
 - [Decision records](adr/README.md)

@@ -36,6 +36,14 @@ const COMPOSED: &[(&[(&str, &str)], Sink)] = &[
     (&[("TERM_PROGRAM", "vscode")], Sink::Precut),
     (&[("TERM_PROGRAM", "rex")], Sink::Precut),
     (&[("TERM", "foot")], Sink::Sixel),
+    (
+        &[("TERM_PROGRAM", "WarpTerminal"), ("HERDR_PANE_ID", "p")],
+        Sink::Precut,
+    ),
+    (
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+        Sink::Precut,
+    ),
 ];
 
 /// Composed as text, and why.
@@ -59,8 +67,15 @@ const AS_TEXT: &[(&[(&str, &str)], &str)] = &[
         "screen is between Tiles and the terminal",
     ),
     (
-        &[("TERM_PROGRAM", "WarpTerminal"), ("HERDR_PANE_ID", "p")],
-        "herdr is between Tiles and the terminal",
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("__CFBundleIdentifier", "com.apple.Terminal"),
+        ],
+        "the terminal herdr runs in shows no pictures",
+    ),
+    (
+        &[("TERM_PROGRAM", "herdr"), ("VTE_VERSION", "7600")],
+        "the terminal herdr runs in shows no pictures",
     ),
 ];
 
@@ -80,7 +95,7 @@ fn every_terminal_by_harness_pair_of_the_scope() {
 
 #[test]
 fn a_multiplexer_is_drawn_as_text_even_with_the_route_forced() {
-    for name in ["TMUX", "STY", "HERDR_PANE_ID"] {
+    for name in ["TMUX", "STY"] {
         for forced in Route::ALL {
             let got = choose(&[
                 ("TERM_PROGRAM", "ghostty"),
@@ -93,6 +108,59 @@ fn a_multiplexer_is_drawn_as_text_even_with_the_route_forced() {
             );
         }
     }
+}
+
+/// Behind herdr a forced route is tried where herdr passes it: cut
+/// pictures, and no placeholder cells or sixel.
+#[test]
+fn a_route_forced_behind_a_multiplexer_is_taken_where_it_passes() {
+    for pane in [
+        &[("TERM_PROGRAM", "herdr")][..],
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+        &[("TERM_PROGRAM", "ghostty"), ("HERDR_PANE_ID", "p")],
+    ] {
+        let with = |route: &'static str| {
+            let mut vars = pane.to_vec();
+            vars.push(("TILES_ROUTE", route));
+            choose(&vars)
+        };
+        assert_eq!(
+            with("kitty-precut"),
+            Choice::Compose(Sink::Precut),
+            "{pane:?}"
+        );
+        assert_eq!(
+            with("kitty-placeholders"),
+            Choice::Text("herdr ignores the placeholder cells' row mark"),
+            "{pane:?}"
+        );
+        assert_eq!(
+            with("sixel"),
+            Choice::Text("herdr passes no sixel"),
+            "{pane:?}"
+        );
+        assert_eq!(
+            with("text"),
+            Choice::Text("the terminal shows no pictures"),
+            "{pane:?}"
+        );
+    }
+    // A terminal named behind it is drawn as that terminal draws, cut.
+    assert_eq!(
+        choose(&[("TERM_PROGRAM", "herdr"), ("TILES_TERMINAL", "kitty")]),
+        Choice::Compose(Sink::Precut)
+    );
+    assert_eq!(
+        choose(&[("TERM_PROGRAM", "herdr"), ("TILES_TERMINAL", "foot")]),
+        Choice::Text("herdr passes no sixel")
+    );
+    assert_eq!(
+        choose(&[
+            ("TERM_PROGRAM", "herdr"),
+            ("TILES_TERMINAL", "apple-terminal")
+        ]),
+        Choice::Text("the terminal herdr runs in shows no pictures")
+    );
 }
 
 #[test]
@@ -431,7 +499,39 @@ const TABLE: &[(&str, Vars, Drawn)] = &[
     ),
     (
         "WezTerm inside herdr",
-        &[("TERM_PROGRAM", "WezTerm"), ("HERDR_PANE_ID", "p")],
+        &[("TERM_PROGRAM", "herdr"), ("WEZTERM_UNIX_SOCKET", "/w")],
+        Drawn::Cut,
+    ),
+    (
+        "Rex inside herdr",
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+        Drawn::Cut,
+    ),
+    (
+        "Ghostty inside herdr",
+        &[("TERM_PROGRAM", "herdr"), ("GHOSTTY_RESOURCES_DIR", "/g")],
+        Drawn::Cut,
+    ),
+    (
+        "kitty inside herdr",
+        &[("TERM_PROGRAM", "herdr"), ("KITTY_PID", "42")],
+        Drawn::Cut,
+    ),
+    (
+        "Terminal.app inside herdr",
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("__CFBundleIdentifier", "com.apple.Terminal"),
+        ],
+        Drawn::Text,
+    ),
+    (
+        "Rex inside tmux",
+        &[
+            ("TERM_PROGRAM", "tmux"),
+            ("TMUX", "/t,1,0"),
+            ("REX_BLOCK", "b"),
+        ],
         Drawn::Text,
     ),
 ];
@@ -479,5 +579,170 @@ fn each_terminal_draws_a_card_as_the_documentation_says() {
             Drawn::Cut,
             "{harness} VS Code in kitty: {got:?}"
         );
+    }
+}
+
+/// VS Code's xterm.js with `terminal.integrated.enableImages` off, its
+/// default, answers the whole first round and names neither kitty graphics
+/// nor sixel; turned on, it answers both (xterm.js 6.1.0-beta in VS Code
+/// 1.150 on a Mac). A picture sent with it off is never shown: each card's
+/// block stayed blank.
+#[test]
+fn vs_code_with_images_off_draws_each_card_as_text() {
+    let env = [("TERM_PROGRAM", "vscode"), ("TERM", "xterm-256color")];
+    let off = Replies::parse(b"\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\\x1b[?1;2c");
+    assert!(off.complete && !off.kitty_graphics && !off.sixel, "{off:?}");
+    let on =
+        Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\\x1b[?1;2;4c");
+    for harness in HARNESSES {
+        let d = found_with(&env, &off);
+        assert_eq!(d.terminal, Terminal::Vscode);
+        assert_eq!(d.route, Route::Text, "{}", d.reason);
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&off)),
+            Choice::Text("the terminal shows no pictures"),
+            "{harness}"
+        );
+        assert_eq!(ask(harness, &d, Some(&off)), None, "{harness}");
+        let d = found_with(&env, &on);
+        assert_eq!(d.route, Route::KittyPrecut, "{}", d.reason);
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&on)),
+            Choice::Compose(Sink::Precut),
+            "{harness}"
+        );
+    }
+    // Kitty graphics alone keeps the cut-picture route, and sixel alone
+    // takes the sixel route; a first round cut short, or none, proves
+    // nothing, as for every known terminal.
+    for bytes in [
+        &b"\x1b_Gi=31;OK\x1b\\\x1b[?1;2c"[..],
+        b"\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\",
+    ] {
+        let r = Replies::parse(bytes);
+        let d = found_with(&env, &r);
+        assert_eq!(d.route, Route::KittyPrecut, "{bytes:?}");
+    }
+    let sixel = Replies::parse(b"\x1b[?1;2;4c");
+    let d = found_with(&env, &sixel);
+    assert_eq!(d.route, Route::Sixel, "{}", d.reason);
+    for harness in HARNESSES {
+        assert_eq!(
+            route(harness, &d, &Facts::from_replies(&sixel)),
+            Choice::Compose(Sink::Sixel),
+            "{harness}"
+        );
+    }
+    assert_eq!(found(&env).route, Route::KittyPrecut);
+    // Named by the person, VS Code keeps its route whatever it answered.
+    let named = found_with(&[("TILES_TERMINAL", "vscode")], &off);
+    assert_eq!(named.route, Route::KittyPrecut);
+    // Under GNU screen it is screen that answers, and the reason names it.
+    let screen = [
+        ("TERM_PROGRAM", "vscode"),
+        ("TERM", "screen"),
+        ("STY", "1.pts-0.host"),
+    ];
+    let d = found_with(&screen, &off);
+    assert_eq!(d.terminal, Terminal::Vscode);
+    assert_eq!(d.route, Route::Text);
+    assert!(
+        d.reason.contains("the multiplexer passes no graphics"),
+        "{}",
+        d.reason
+    );
+    assert!(!d.reason.contains("enableImages"), "{}", d.reason);
+}
+
+/// What a herdr 0.9.5 pane answered the first round in a lab on
+/// 29 December 2026, with nothing answering on the terminal's side: herdr
+/// answers XTVERSION as libghostty and the kitty graphics query itself, so
+/// neither names the terminal it runs in.
+const HERDR: &[u8] = b"\x1bP>|libghostty\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[6;16;8t\x1b[?62;22c";
+
+/// A herdr pane's variables: herdr sets `TERM` and `TERM_PROGRAM` and takes
+/// out `KITTY_WINDOW_ID`, `WEZTERM_PANE` and `ITERM_SESSION_ID`, and leaves
+/// the terminal's others, as the same lab read them.
+fn pane(outer: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let mut vars = vec![
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "herdr"),
+        ("TERM_PROGRAM_VERSION", "0.9.5"),
+        ("HERDR_ENV", "1"),
+        ("HERDR_PANE_ID", "w1:p1"),
+    ];
+    vars.extend_from_slice(outer);
+    vars
+}
+
+#[test]
+fn pictures_pass_a_multiplexer_that_carries_kitty_graphics_to_a_terminal_that_draws_them() {
+    let r = Replies::parse(HERDR);
+    for (name, outer) in [
+        ("Rex", &[("REX_BLOCK", "b1"), ("REX_BIN_DIR", "/r")][..]),
+        ("Ghostty", &[("GHOSTTY_RESOURCES_DIR", "/g")]),
+        ("kitty", &[("KITTY_PID", "42"), ("KITTY_PUBLIC_KEY", "k")]),
+        ("WezTerm", &[("WEZTERM_UNIX_SOCKET", "/w")]),
+        ("Warp", &[("WARP_SESSION_ID", "w")]),
+    ] {
+        for harness in HARNESSES {
+            let d = found_with(&pane(outer), &r);
+            let got = route(harness, &d, &Facts::from_replies(&r));
+            assert_eq!(
+                got,
+                Choice::Compose(Sink::Precut),
+                "{harness} in {name}: {d}"
+            );
+            // And with no answers, as `tiles doctor` run by a tool sees it.
+            let d = found(&pane(outer));
+            let got = route(harness, &d, &Facts::default());
+            assert_eq!(
+                got,
+                Choice::Compose(Sink::Precut),
+                "{harness} in {name}: {d}"
+            );
+        }
+    }
+    // A terminal nothing names behind it is drawn as herdr draws, once
+    // herdr has answered, as v0.3.3 drew there.
+    for harness in HARNESSES {
+        let d = found_with(&pane(&[("TERM_SESSION_ID", "t")]), &r);
+        let got = route(harness, &d, &Facts::from_replies(&r));
+        assert_eq!(got, Choice::Compose(Sink::Precut), "{harness}: {d}");
+    }
+}
+
+/// Pictures are held back behind herdr only where they cannot pass: a
+/// terminal that draws none or only sixel, or herdr's own kitty graphics off.
+#[test]
+fn a_multiplexer_that_carries_kitty_graphics_holds_them_back_only_where_they_cannot_pass() {
+    let r = Replies::parse(HERDR);
+    let off = Replies::parse(b"\x1bP>|libghostty\x1b\\\x1b[6;16;8t\x1b[?62;22c");
+    for (outer, answers, why) in [
+        (
+            &[("__CFBundleIdentifier", "com.apple.Terminal")][..],
+            &r,
+            "the terminal herdr runs in shows no pictures",
+        ),
+        (
+            &[("ALACRITTY_WINDOW_ID", "5")],
+            &r,
+            "the terminal herdr runs in shows no pictures",
+        ),
+        (
+            &[("VTE_VERSION", "7600")],
+            &r,
+            "the terminal herdr runs in shows no pictures",
+        ),
+        (
+            &[("REX_BLOCK", "b1")],
+            &off,
+            "herdr's own kitty graphics are off",
+        ),
+        (&[], &off, "herdr's own kitty graphics are off"),
+    ] {
+        let d = found_with(&pane(outer), answers);
+        let got = route("opencode", &d, &Facts::from_replies(answers));
+        assert_eq!(got, Choice::Text(why), "{outer:?}: {d}");
     }
 }
