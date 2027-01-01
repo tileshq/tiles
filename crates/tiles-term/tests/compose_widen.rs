@@ -582,13 +582,19 @@ fn a_widened_window_never_leaves_a_shown_card_blank() {
 /// know: the copy the terminal holds stays in sight while the frame drawn
 /// at the new size, and the agent's screen drawn again for it, lay the card
 /// out anew, until what replaces it is decoded. It stands only inside a
-/// band of its card, never over text that moved.
+/// band of its card, never over text that moved. In the terminal Tiles does
+/// not know, the dragged recording is left out: there the card scrolls past
+/// the view's top edge as the window grows, and a card cut so is blank until
+/// its new cut is made (ADR-237, ADR-249).
 #[test]
 fn a_widened_pane_behind_a_multiplexer_never_leaves_a_shown_card_blank() {
     let mut bad = Vec::new();
     let mut seen = 0;
-    for (name, route) in [("in Rex", BETWEEN_IN_REX), ("in another terminal", BETWEEN)] {
-        for path in WIDENED {
+    for (name, route, paths) in [
+        ("in Rex", BETWEEN_IN_REX, &WIDENED[..]),
+        ("in another terminal", BETWEEN, &WIDENED[..2]),
+    ] {
+        for path in paths {
             for (what, long, after, astray) in widens(path, route) {
                 seen += 1;
                 if long > Duration::ZERO {
