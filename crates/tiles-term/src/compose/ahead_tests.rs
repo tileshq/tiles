@@ -3040,3 +3040,100 @@ fn rows_made_ahead_under_a_tool_panel_on_a_full_screen_are_on_the_agent_s_page()
     };
     made_on(&grid, 4, lay, PAGE);
 }
+
+/// Pi's screen as tear's composed-screen model draws it for `rows` rows,
+/// `cols` wide: the conversation `talk`, then Pi's rules, its folder and
+/// its count at the foot, the cursor between the rules.
+fn pi(rows: u16, cols: u16, talk: &[&str]) -> Grid {
+    let rule = "─".repeat(usize::from(cols));
+    let foot = ["", rule.as_str(), "", rule.as_str(), "~/work", "0.1%"];
+    let room = usize::from(rows) - foot.len();
+    let mut lines: Vec<&str> = talk[talk.len().saturating_sub(room)..].to_vec();
+    lines.resize(room, "");
+    lines.extend(foot);
+    screen(cols, &lines, rows - 4)
+}
+
+/// `grid`, a screen drawn for fewer rows, in a window of `rows` rows: the
+/// rows it has no line for stay blank under it.
+fn taller(grid: &Grid, rows: u16) -> Grid {
+    let mut out = Grid::blank(rows, grid.cols);
+    out.cells[..grid.cells.len()].copy_from_slice(&grid.cells);
+    out.cursor = grid.cursor;
+    out
+}
+
+/// A window grown taller before Pi draws its screen again: Pi's box
+/// stands over blank rows, not on the screen's last rows. The card's place
+/// is laid out as Pi lays a block, as it is once Pi draws for the new
+/// size: the same column and the same blank rows over its first row.
+#[test]
+fn pi_s_layout_holds_while_its_screen_stands_over_blank_rows_after_a_regrow() {
+    let talk = ["  line 1"];
+    let old = taller(&pi(16, 58, &talk), 19);
+    let redrawn = pi(19, 58, &talk);
+    let first = |grid: &Grid| {
+        let rows = made(grid, 4, None);
+        let y = rows
+            .iter()
+            .position(|r| r.contains("[tile:a1b2c3 01/04]"))
+            .expect("a first row");
+        (y, rows[y].clone(), rows[..y].to_vec())
+    };
+    let (y, row, over) = first(&redrawn);
+    assert_eq!(row, token(1, 4, 3), "Pi's block, as Pi draws it");
+    assert_eq!(first(&old), (y, row, over), "the agent not yet redrawn");
+}
+
+/// A card placed at its tool's return and kept under its line once the
+/// agent's turn reads as ended (a pause of a second), the block's first
+/// row begun under it, then the window grows from 16 to 19 rows and Pi
+/// draws its screen for the new size: every frame shows the card once,
+/// one band. tear's composed-screen model found it (seed 303).
+#[test]
+fn a_card_kept_under_its_line_shows_once_through_a_regrow_and_pi_s_redraw() {
+    use std::time::Duration;
+
+    use super::super::scene::{Scene, When};
+
+    const COLS: u16 = 58;
+    let mut scene = Scene::default();
+    scene.entrance(Some((10, 50)), 8);
+    scene.early(When::Never);
+    scene.ahead_cards(true);
+    scene.expect(CARD);
+    let mut card = |id: &str| {
+        (id == "a1b2c3").then_some(Card {
+            id: CARD,
+            cols: 30,
+            rows: 16,
+        })
+    };
+    let at = Duration::from_millis;
+    let said = ["  line 1"];
+    let begun = ["  line 1", "  [t"];
+    let steps = [
+        ("the tool's return", pi(16, COLS, &said), at(0), false),
+        ("the block begun", pi(16, COLS, &begun), at(1000), false),
+        (
+            "the regrow",
+            taller(&pi(16, COLS, &begun), 19),
+            at(1000),
+            true,
+        ),
+        ("Pi's redraw", pi(19, COLS, &begun), at(1000), false),
+    ];
+    for (name, grid, now, resized) in steps {
+        if resized {
+            scene.resized();
+        }
+        let f = frame::compose(&grid, &mut scene, COLS, &mut card, now);
+        let bands: Vec<_> = f
+            .bands
+            .iter()
+            .filter(|b| b.card == CARD)
+            .map(|b| (b.row, b.col, b.first, b.rows))
+            .collect();
+        assert_eq!(bands.len(), 1, "{name}: the card once, {bands:?}");
+    }
+}
