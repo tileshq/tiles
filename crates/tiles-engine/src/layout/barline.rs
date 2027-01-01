@@ -251,7 +251,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| cell.as_ref().map(|(v, _)| (i, *v)));
-        if let (Some((f, first)), Some((l, last))) = (readings.next(), readings.next_back()) {
+        if let (Some((f, first)), Some((_, last))) = (readings.next(), readings.next_back()) {
             let delta = last - first;
             let change = if c.intent.line_unit == Some(Unit::Percent) {
                 let plain = NumberFormat::for_values(&rates);
@@ -264,14 +264,36 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             } else {
                 lf.signed(delta)
             };
-            let label = super::periods::readable(
-                &[(xs[f].clone(), 0.0), (xs[l].clone(), 1.0)],
-                false,
-                |_| 2,
-                2,
-            )
-            .and_then(|ticks| ticks.first().map(|t| t.0.clone()))
-            .unwrap_or_else(|| xs[f].clone());
+            #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
+            let all: Vec<(String, f32)> = xs
+                .iter()
+                .enumerate()
+                .map(|(i, x)| (x.clone(), i as f32))
+                .collect();
+            let first_year = all
+                .first()
+                .and_then(|(x, _)| super::year_month(x))
+                .map(|(y, _)| y);
+            let one_year = first_year.is_some()
+                && all
+                    .iter()
+                    .all(|(x, _)| super::year_month(x).is_some_and(|(y, _)| Some(y) == first_year));
+            let label = super::periods::readable(&all, false, |_| usize::MAX, xs.len())
+                .filter(|ticks| ticks.len() == xs.len())
+                .and_then(|ticks| ticks.get(f).map(|t| t.0.clone()))
+                .or_else(|| {
+                    let ticks = super::month_ticks(&all, false, true, &[])?;
+                    (ticks.len() == xs.len()).then(|| {
+                        let text = ticks[f].0.clone();
+                        if one_year {
+                            text.split_once(' ')
+                                .map_or(text.clone(), |(m, _)| m.to_string())
+                        } else {
+                            text
+                        }
+                    })
+                })
+                .unwrap_or_else(|| xs[f].clone());
             let text = format!("{change} vs {label}");
             let style = Style::new(c.t.text.subtitle_size, 600).tabular();
             let chip_w = c.width_of(&text, style);
