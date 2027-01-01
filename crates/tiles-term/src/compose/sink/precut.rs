@@ -47,6 +47,11 @@
 //! standing meanwhile. A band whose cut changed as its card moved is owed
 //! alike, its old copy gone in the update that moves its text: blank until
 //! its picture is made, never over text that moved.
+//!
+//! On a terminal that cuts a placed picture to its source rectangle, as Rex,
+//! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
+//! source rectangle: nothing is made and nothing is owed (ADR-245). Warp
+//! keeps the rules above.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -206,6 +211,17 @@ fn cut_of(band: &Band) -> Cut {
     (frame_of(band).unwrap_or(SETTLED), band.first, band.rows)
 }
 
+/// The cut `band`'s picture is kept under: the card's whole picture where
+/// the terminal cuts a placed picture to its source rectangle, else the
+/// band's own cut.
+fn kept_cut(crops: bool, band: &Band) -> Cut {
+    if crops {
+        (frame_of(band).unwrap_or(SETTLED), 0, band.card_rows)
+    } else {
+        cut_of(band)
+    }
+}
+
 /// Whether `band` shows the whole card's rows: its picture is the card's
 /// own, read and sent as it is, and nothing is made.
 fn whole_rows(band: &Band) -> bool {
@@ -217,9 +233,39 @@ fn whole_rows(band: &Band) -> bool {
 struct Reel {
     images: Vec<u32>,
     used: Vec<bool>,
-    /// The settled card, sent ahead with them, and whether it was placed:
-    /// the frame that ends the entrance places it, and sends nothing.
-    settled: Option<(u32, bool)>,
+    /// Each frame's PNG, kept to send it again if a free takes it unplaced.
+    pngs: Vec<Vec<u8>>,
+    /// The settled card, sent ahead with them, whether it was placed, and
+    /// its PNG: the frame that ends the entrance places it, and sends none.
+    settled: Option<(u32, bool, Vec<u8>)>,
+    /// A free took the pictures sent ahead and not placed.
+    lost: bool,
+    /// Those of them to free by their ids once the entrance ends: a card not
+    /// shown yet may have them queued behind that free.
+    left: Vec<u32>,
+}
+
+impl Reel {
+    /// Whether a picture sent ahead here is still unplaced.
+    fn waiting(&self) -> bool {
+        self.used.iter().any(|used| !*used)
+            || self.settled.as_ref().is_some_and(|(_, used, _)| !*used)
+    }
+
+    /// The pictures sent ahead here and not placed.
+    fn unplaced(&self) -> Vec<u32> {
+        let settled = self.settled.iter().map(|(image, used, _)| (image, used));
+        let all = self.images.iter().zip(&self.used).chain(settled);
+        all.filter(|(_, used)| !**used)
+            .map(|(image, _)| *image)
+            .collect()
+    }
+}
+
+/// A picture sent ahead, now placed or lost with its PNG to send again.
+enum Sent {
+    Ahead(u32),
+    Lost(Vec<u8>),
 }
 
 /// The cut-picture sink.
@@ -244,8 +290,14 @@ pub struct Precut {
     /// each, as the terminal stood, will have been in it a tick: a frame kept
     /// until then deletes them first ([`BandSink::freed`]).
     trapped: Vec<(u32, Duration)>,
+    /// Pictures to free once no entrance under way holds a picture sent
+    /// ahead unplaced: covered copies and unplaced entrance frames.
+    waiting: Vec<u32>,
     /// Engine frames drawn to each of main's (ADR-104).
     split: u8,
+    /// The terminal cuts a placed picture to its source rectangle: a band
+    /// is its card's whole picture at its step placed with one (ADR-245).
+    crops: bool,
     /// What the last prepare left to send after it: entrance frames
     /// between main's.
     later: Vec<u8>,
@@ -292,7 +344,9 @@ impl Precut {
             steps,
             reels: BTreeMap::new(),
             trapped: Vec::new(),
+            waiting: Vec::new(),
             split: 1,
+            crops: false,
             later: Vec::new(),
             owing: false,
             made: BTreeMap::new(),
@@ -311,6 +365,15 @@ impl Precut {
     #[must_use]
     pub fn paced(mut self, split: u8) -> Self {
         self.split = split.max(1);
+        self
+    }
+
+    /// The same sink where the terminal cuts a placed picture to its source
+    /// rectangle: no band is cut or made, its card's whole picture goes up
+    /// with a source rectangle (ADR-245).
+    #[must_use]
+    pub fn crops(mut self, on: bool) -> Self {
+        self.crops = on;
         self
     }
 
@@ -345,7 +408,7 @@ impl Precut {
         let settled = picture(art, card, SETTLED, 0, rows).map(|png| {
             let image = self.ids.take();
             out.extend(kitty::transmit_png(image, &png));
-            (image, false)
+            (image, false, png)
         });
         let used = vec![false; images.len()];
         self.reels.insert(
@@ -353,48 +416,142 @@ impl Precut {
             Reel {
                 images,
                 used,
+                pngs,
                 settled,
+                lost: false,
+                left: Vec::new(),
             },
         );
     }
 
-    /// Deletes card `card`'s entrance frames not placed: those placed go
-    /// with their placements.
-    fn drop_entrance(&mut self, card: CardId, out: &mut Vec<u8>) {
-        if let Some(reel) = self.reels.remove(&card) {
-            let settled = reel.settled.iter().map(|(image, used)| (image, used));
-            for (image, used) in reel.images.iter().zip(&reel.used).chain(settled) {
-                if !used {
-                    out.extend(kitty::delete(*image));
+    /// Whether an entrance under way holds a picture sent ahead and not
+    /// placed: only a reel whose card is on screen waits, a lost one holds
+    /// none since it sends each again as it is placed, and a card not shown
+    /// yet holds no free back.
+    fn reel_waiting(&self) -> bool {
+        self.reels.iter().any(|(card, r)| {
+            !r.lost && r.waiting() && self.placed.iter().any(|p| p.band.card == *card)
+        })
+    }
+
+    /// Marks every reel not lost with a picture unplaced lost, freeing the
+    /// pictures it sent ahead by their ids: a free takes every unplaced one.
+    /// A card not shown yet frees them when its entrance ends, since its
+    /// pictures may still be queued behind this free.
+    fn lose_waiting(&mut self, out: &mut Vec<u8>) {
+        let placed = &self.placed;
+        for (card, reel) in &mut self.reels {
+            if reel.lost || !reel.waiting() {
+                continue;
+            }
+            reel.lost = true;
+            let unplaced = reel.unplaced();
+            if placed.iter().any(|p| p.band.card == *card) {
+                for image in unplaced {
+                    out.extend(kitty::delete(image));
                 }
+            } else {
+                reel.left = unplaced;
             }
         }
+    }
+
+    /// Frees card `card`'s entrance frames not placed: those placed go
+    /// with their placements. While an entrance under way waits, its frames
+    /// wait too; a lost reel's went when it was lost, or go now if left.
+    fn drop_entrance(&mut self, card: CardId, out: &mut Vec<u8>) {
+        let Some(reel) = self.reels.remove(&card) else {
+            return;
+        };
+        let unused = if reel.lost {
+            reel.left
+        } else {
+            reel.unplaced()
+        };
+        if self.reel_waiting() {
+            self.waiting.extend(unused);
+        } else if !unused.is_empty() {
+            for image in unused {
+                out.extend(kitty::delete(image));
+            }
+            self.lose_waiting(out);
+        }
+    }
+
+    /// Whether pictures wait to be freed and none sent ahead waits now.
+    fn freeable(&self) -> bool {
+        !self.waiting.is_empty() && !self.reel_waiting()
+    }
+
+    /// Frees the pictures waiting once no entrance under way holds one sent
+    /// ahead unplaced.
+    fn flush_waiting(&mut self, out: &mut Vec<u8>) {
+        if self.reel_waiting() {
+            return;
+        }
+        let mut wrote = false;
+        for image in self.waiting.drain(..) {
+            out.extend(kitty::delete(image));
+            wrote = true;
+        }
+        if wrote {
+            self.lose_waiting(out);
+        }
+    }
+
+    /// Frees `image` now, and every picture waiting with it: a free takes
+    /// every unplaced picture, so reels still waiting lose theirs and free
+    /// the pictures they sent ahead by their ids.
+    fn free_now(&mut self, image: u32, out: &mut Vec<u8>) {
+        out.extend(kitty::delete(image));
+        for waiting in self.waiting.drain(..) {
+            out.extend(kitty::delete(waiting));
+        }
+        self.lose_waiting(out);
     }
 
     /// The entrance frame sent ahead that `band` shows, or the settled card
     /// sent with them, once: only over the whole card, and never placed
     /// before.
-    fn sent_ahead(&mut self, band: &Band) -> Option<u32> {
+    fn sent_ahead(&mut self, band: &Band) -> Option<Sent> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
         let reel = self.reels.get_mut(&band.card).filter(|_| whole)?;
+        let lost = reel.lost;
         let Some(frame) = frame_of(band) else {
-            let (image, used) = reel.settled.as_mut().filter(|(_, used)| !*used)?;
+            let (image, used, png) = reel.settled.as_mut()?;
+            if *used {
+                return None;
+            }
             *used = true;
-            return Some(*image);
+            return Some(if lost {
+                Sent::Lost(png.clone())
+            } else {
+                Sent::Ahead(*image)
+            });
         };
         let at = usize::from(frame.checked_sub(1)?);
         if *reel.used.get(at)? {
             return None;
         }
         reel.used[at] = true;
-        reel.images.get(at).copied()
+        let image = *reel.images.get(at)?;
+        Some(if lost {
+            Sent::Lost(reel.pngs.get(at)?.clone())
+        } else {
+            Sent::Ahead(image)
+        })
     }
 
     /// `band`'s picture as PNG: its entrance step's, else the settled
-    /// card's.
+    /// card's. On a terminal that cuts a placed picture to its source
+    /// rectangle it is its card's whole picture at its step (ADR-245).
     fn png(&mut self, band: &Band, art: &mut dyn Art) -> Option<Vec<u8>> {
-        let step = frame_of(band).unwrap_or(SETTLED);
-        let cut = (step, band.first, band.rows);
+        let cut = kept_cut(self.crops, band);
+        let (first, rows) = if self.crops {
+            (0, band.card_rows)
+        } else {
+            (band.first, band.rows)
+        };
         if let Some(png) = self.kept(band.card, cut) {
             return Some(png.to_vec());
         }
@@ -402,8 +559,8 @@ impl Precut {
         let png = if self.is_made(band.card, cut) {
             self.take_made(band.card, cut)?
         } else {
-            picture(art, band.card, step, band.first, band.rows)
-                .or_else(|| picture(art, band.card, SETTLED, band.first, band.rows))?
+            picture(art, band.card, cut.0, first, rows)
+                .or_else(|| picture(art, band.card, SETTLED, first, rows))?
         };
         let cuts = self.cuts.entry(band.card).or_default();
         cuts.push((cut, png.clone()));
@@ -423,15 +580,33 @@ impl Precut {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
-        if let Some(image) = self.sent_ahead(band) {
-            let z = self.z;
-            self.z = z.saturating_add(1);
-            cup(out, band.row, band.col);
-            out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
-            return Some(image);
+        match self.sent_ahead(band) {
+            Some(Sent::Ahead(image)) => {
+                let z = self.z;
+                self.z = z.saturating_add(1);
+                cup(out, band.row, band.col);
+                out.extend(kitty::place(image, 1, band.cols, band.rows, z, None));
+                return Some(image);
+            }
+            Some(Sent::Lost(png)) => {
+                let cut = crop(band, &png);
+                let image = self.ids.take();
+                let z = self.z;
+                self.z = z.saturating_add(1);
+                cup(out, band.row, band.col);
+                out.extend(kitty::show_png_over(
+                    image, &png, band.cols, band.rows, cut, z,
+                ));
+                return Some(image);
+            }
+            None => {}
         }
         let png = self.png(band, art)?;
-        let cut = crop(band, &png);
+        let cut = if self.crops {
+            Some(whole_crop(band, &png)?)
+        } else {
+            crop(band, &png)
+        };
         let image = self.ids.take();
         let z = self.z;
         self.z = z.saturating_add(1);
@@ -465,7 +640,7 @@ impl Precut {
         // before any band takes a copy to go up over. Nothing is made.
         let mut rest = Vec::new();
         for band in bands.iter().copied() {
-            let kept = self.kept(band.card, cut_of(&band)).is_some();
+            let kept = self.kept(band.card, kept_cut(self.crops, &band)).is_some();
             let same = gone
                 .iter()
                 .enumerate()
@@ -479,7 +654,7 @@ impl Precut {
                     if was.at(&band) {
                         self.doomed.extend(Doomed::of(&was));
                     } else if let Some(old) = was.image {
-                        out.extend(kitty::delete(old));
+                        self.free_now(old, out);
                     }
                     self.placed.push(Placed::new(band, image, now));
                 }
@@ -525,7 +700,7 @@ impl Precut {
                     Some(at) => {
                         let was = gone.remove(at);
                         if let Some(image) = was.image {
-                            out.extend(kitty::delete(image));
+                            self.free_now(image, out);
                         }
                         Placed::owed(band, now)
                     }
@@ -557,7 +732,7 @@ impl Precut {
     /// band is a cut of its card not made yet, and its card has not waited
     /// one make of its own for it (ADR-199).
     fn owes(&self, band: &Band) -> bool {
-        if !self.owing || band.rows == 0 || band.cols == 0 || whole_rows(band) {
+        if self.crops || !self.owing || band.rows == 0 || band.cols == 0 || whole_rows(band) {
             return false;
         }
         !self.had(band.card, cut_of(band)) && self.overdue(band).is_none_or(|t| t > self.now)
@@ -675,6 +850,10 @@ impl Precut {
     /// kept, those of cuts no longer to come go. A card not shown yet keeps
     /// its second-row band's.
     fn queue(&mut self, shown: &[Band]) {
+        if self.crops {
+            self.ahead.clear();
+            return;
+        }
         let mut next: Vec<(CardId, Cut)> = Vec::new();
         for band in shown {
             if whole_rows(band) || band.rows == 0 || band.cols == 0 || frame_of(band).is_none() {
@@ -732,6 +911,34 @@ fn crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
         })
 }
 
+/// The source rectangle of `band` in its card's whole picture `png`: its
+/// rows and, where it is narrower than its card, its columns (ADR-245).
+fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
+    let (w, h) = image::png_size(png)?;
+    let card_rows = u64::from(band.card_rows);
+    if card_rows == 0 {
+        return None;
+    }
+    let h = u64::from(h);
+    let edge = |k: u16| (2 * u64::from(k).min(card_rows) * h + card_rows) / (2 * card_rows);
+    let w = if band.cols < band.card_cols {
+        let card_cols = u64::from(band.card_cols.max(1));
+        (u64::from(w) * u64::from(band.cols))
+            .div_ceil(card_cols)
+            .max(1)
+    } else {
+        u64::from(w)
+    };
+    let y = edge(band.first);
+    let height = edge(band.first.saturating_add(band.rows)) - y;
+    Some(kitty::Crop {
+        x: 0,
+        y: u32::try_from(y).unwrap_or(u32::MAX),
+        w: u32::try_from(w).unwrap_or(u32::MAX),
+        h: u32::try_from(height).unwrap_or(u32::MAX),
+    })
+}
+
 impl BandSink for Precut {
     fn name(&self) -> &'static str {
         "precut"
@@ -772,19 +979,23 @@ impl BandSink for Precut {
         }
         self.drop_entrance(card, out);
         if !shown {
+            let size = art.size(card).filter(|(_, rows)| *rows >= 2);
+            // The newest card first.
+            if size.is_some() && self.unshown.len() >= MOST_UNSHOWN {
+                let old = self.unshown.remove(0);
+                self.ahead.retain(|(c, _)| *c != old);
+                self.made.remove(&old);
+                self.drop_entrance(old, out);
+            }
             self.send_entrance(card, art, out);
             let step = if moving(art, card, self.steps) > 0 {
                 1
             } else {
                 SETTLED
             };
-            if let Some((_, rows)) = art.size(card).filter(|(_, rows)| *rows >= 2) {
-                // The newest card first.
-                if self.unshown.len() >= MOST_UNSHOWN {
-                    let old = self.unshown.remove(0);
-                    self.ahead.retain(|(c, _)| *c != old);
-                    self.made.remove(&old);
-                }
+            if !self.crops
+                && let Some((_, rows)) = size
+            {
                 self.unshown.push(card);
                 self.ahead.push((card, (step, 1, rows - 1)));
             }
@@ -794,7 +1005,7 @@ impl BandSink for Precut {
     /// A band owed first, then the next picture ahead; none ahead past
     /// [`MOST_BYTES`] held, and none at all without a thread to make them.
     fn making(&self) -> Option<bool> {
-        if !self.owing {
+        if !self.owing || self.crops {
             return None;
         }
         if self.first_owed().is_some() {
@@ -809,7 +1020,7 @@ impl BandSink for Precut {
     }
 
     fn ahead(&mut self, art: &mut dyn Art, _ground: Colour) -> Option<(u64, Work)> {
-        if !self.owing {
+        if !self.owing || self.crops {
             return None;
         }
         let (card, cut) = match self.first_owed() {
@@ -889,13 +1100,30 @@ impl BandSink for Precut {
             let newest = there.filter(|e| shown(e.up)).max_by_key(|e| e.up);
             keep.push(newest.map_or(d.image, |e| e.image));
         }
+        let waiting = self.reel_waiting();
+        let mut gone = Vec::new();
         self.doomed.retain(|d| {
             let stays = keep.contains(&d.image);
             if !stays {
-                out.extend(kitty::delete(d.image));
+                gone.push(d.image);
             }
             stays
         });
+        let mut wrote = false;
+        for image in gone {
+            if waiting {
+                self.waiting.push(image);
+            } else {
+                out.extend(kitty::delete(image));
+                wrote = true;
+            }
+        }
+        if wrote {
+            self.lose_waiting(out);
+        }
+        // Before a frame, not in the one that ends the entrance: a slow
+        // terminal would show that frame late by its deletes.
+        self.flush_waiting(out);
     }
 
     /// The copies placed since the last frame were in the terminal by
@@ -952,23 +1180,27 @@ impl BandSink for Precut {
         // draw's update, after what replaces it was placed. Never before the
         // frame: the card would show nowhere while the terminal reads it.
         let placed = &self.placed;
+        let mut leave = Vec::new();
         self.doomed.retain(|d| {
             let stays = placed.iter().any(|p| p.covers(d));
             if !stays {
-                out.extend(kitty::delete(d.image));
+                leave.push(d.image);
             }
             stays
         });
+        for image in leave {
+            self.free_now(image, out);
+        }
         // A copy with nothing in its place has nothing to wait for.
         for image in gone.iter().filter_map(|p| p.image) {
-            out.extend(kitty::delete(image));
+            self.free_now(image, out);
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         // A cut no band on screen shows goes.
         let shown: Vec<(CardId, Cut)> = self
             .placed
             .iter()
-            .map(|p| (p.band.card, cut_of(&p.band)))
+            .map(|p| (p.band.card, kept_cut(self.crops, &p.band)))
             .collect();
         self.cuts.retain(|card, cuts| {
             cuts.retain(|(cut, _)| shown.contains(&(*card, *cut)));
@@ -1000,10 +1232,10 @@ impl BandSink for Precut {
         });
     }
 
-    /// A replaced picture waits for its delete, or a card drawn anew to go
-    /// up.
+    /// A replaced picture waits for its delete, a picture kept for an
+    /// entrance may be freed, or a card drawn anew to go up.
     fn pending(&self) -> bool {
-        !self.doomed.is_empty() || self.placed.iter().any(|p| p.stale)
+        !self.doomed.is_empty() || self.freeable() || self.placed.iter().any(|p| p.stale)
     }
 
     /// A card drawn anew at the tick; a replaced picture once the copy over
@@ -1026,7 +1258,7 @@ impl BandSink for Precut {
                 .min()
                 .unwrap_or(tick)
         });
-        drawn
+        (drawn || self.freeable())
             .then_some(tick)
             .into_iter()
             .chain(doomed)
@@ -1054,9 +1286,20 @@ impl BandSink for Precut {
             .map(|t| t.0)
             .collect();
         self.doomed.retain(|d| !freed.contains(&d.image));
+        let waiting = self.reel_waiting();
+        let mut wrote = false;
         for image in freed {
-            out.extend(kitty::delete(image));
+            if waiting {
+                self.waiting.push(image);
+            } else {
+                out.extend(kitty::delete(image));
+                wrote = true;
+            }
         }
+        if wrote {
+            self.lose_waiting(out);
+        }
+        self.flush_waiting(out);
     }
 
     /// Every band goes up again in the next draw, over the copies that may
@@ -1073,9 +1316,18 @@ impl BandSink for Precut {
             out.extend(kitty::delete(image));
         }
         self.cuts.clear();
-        let cards: Vec<CardId> = self.reels.keys().copied().collect();
-        for card in cards {
-            self.drop_entrance(card, out);
+        for (_, reel) in std::mem::take(&mut self.reels) {
+            let unused = if reel.lost {
+                reel.left
+            } else {
+                reel.unplaced()
+            };
+            for image in unused {
+                out.extend(kitty::delete(image));
+            }
+        }
+        for image in self.waiting.drain(..) {
+            out.extend(kitty::delete(image));
         }
         self.made.clear();
         self.ahead.clear();

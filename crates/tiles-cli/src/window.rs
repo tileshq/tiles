@@ -18,20 +18,11 @@ use std::time::{Duration, Instant};
 const SCRIPT: &str = include_str!("window.js");
 const OSASCRIPT: &str = "/usr/bin/osascript";
 
-/// The environment variable that, set to `off`, `0`, `false` or `no`, keeps
-/// `tiles open` and `tiles run` from opening a window, for scripts, tests
-/// and users who want none.
-pub const ENV_WINDOW: &str = "TILES_WINDOW";
-
-/// Whether [`ENV_WINDOW`] leaves windows on: unset, or anything but `off`,
+/// Whether [`tiles_mcp::WINDOW_ENV`] (`TILES_WINDOW`), for scripts, tests and
+/// users who want no window, leaves windows on: unset, or anything but `off`,
 /// `0`, `false` or `no` in any case.
 pub fn on(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env(ENV_WINDOW).is_none_or(|v| {
-        !matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+    tiles_mcp::window_on(env)
 }
 
 /// The line `window.js` prints once `tiles open`'s window is up.
@@ -42,7 +33,7 @@ const READY: &str = "tiles window ready";
 const READY_WITHIN: Duration = Duration::from_secs(10);
 
 /// Whether `tiles open` opens a window: on macOS, in a plain shell, unless
-/// [`ENV_WINDOW`] turns windows off ([`on`]). Inside `tiles run`, where `TILES_DRAW` is set, a
+/// [`tiles_mcp::WINDOW_ENV`] turns windows off ([`on`]). Inside `tiles run`, where `TILES_DRAW` is set, a
 /// card is shown in the terminal and never in a window, so a model that
 /// runs `tiles open` on the user's behalf opens nothing on their desktop
 /// (ADR-027).
@@ -182,7 +173,8 @@ mod tests {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::{ENV_WINDOW, READY, command, follow_command, launch, on, wanted};
+    use super::{READY, command, follow_command, launch, on, wanted};
+    use tiles_mcp::WINDOW_ENV as ENV_WINDOW;
 
     /// A file for a child's stderr, already unlinked.
     fn stderr_file(name: &str) -> File {

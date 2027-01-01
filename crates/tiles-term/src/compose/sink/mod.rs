@@ -85,7 +85,11 @@ pub fn make_paced(
         Sink::PlaceholderSteps => {
             Box::new(placeholder::Placeholder::of_session(false, steps, session).paced(split))
         }
-        Sink::Precut => Box::new(precut::Precut::of_session(steps, session).paced(split)),
+        Sink::Precut => Box::new(
+            precut::Precut::of_session(steps, session)
+                .paced(split)
+                .crops(facts.source_rect),
+        ),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
         Sink::Text => Box::new(text::Text::default()),
     }
@@ -161,7 +165,9 @@ fn session_start(session: u64, first: u32, last: u32) -> u32 {
 }
 
 /// Image ids of Tiles' own pictures, even ones only: every card's
-/// (`kitty::CardImages`) is odd, so none of ours lands on a card's.
+/// (`kitty::CardImages`) is odd, so none of ours lands on a card's. An id
+/// waiting to be freed is not taken again: the list empties when the
+/// entrance ends, long before the ids come round.
 struct Ids {
     next: u32,
     first: u32,

@@ -177,6 +177,129 @@ fn a_resize_inside_an_open_update_waits_for_its_end() {
 }
 
 #[test]
+fn a_screen_written_past_its_last_column_is_not_drawn_until_every_row_is_written_again() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(120)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "old");
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    p.feed(
+        b"\x1b[1;1Hnew\x1b[K\x1b[2;1H\x1b[K\x1b[3;1H\x1b[K\
+          \x1b[4;1H\x1b[K\x1b[5;1H\x1b[K\x1b[6;1H\x1b[K",
+        ms(130),
+    );
+    assert!(p.due().is_some_and(|d| d <= ms(130)));
+    assert_ne!(p.frame(&mut None_, ms(130)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "new");
+}
+
+#[test]
+fn a_screen_written_past_its_last_column_is_drawn_after_a_second() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    assert_ne!(p.frame(&mut None_, ms(110) + SYNC_WAIT), b"");
+}
+
+/// An agent that places its cursor past the last column again and again, as
+/// one that keeps a stale width or asks the terminal's size by `CSI 999;999H`,
+/// is held a second from the first time, not from each: then its screen is
+/// drawn as it writes, and held again only after the next resize.
+#[test]
+fn a_screen_written_past_its_last_column_again_and_again_is_drawn_a_second_after_the_first() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    let since = ms(110);
+    let mut drawn = Vec::new();
+    for tick in 0..300u64 {
+        let now = since + ms(10 * tick);
+        if tick % 20 == 0 {
+            let line = format!("\x1b[1;15H*\x1b[2;1Hline-{}\x1b[K", tick / 20);
+            p.feed(line.as_bytes(), now);
+        }
+        if p.due().is_some_and(|due| due <= now) && !p.frame(&mut None_, now).is_empty() {
+            drawn.push(now);
+        }
+    }
+    assert_eq!(
+        drawn.first(),
+        Some(&(since + SYNC_WAIT)),
+        "the first frame comes a second after the first write past the last column: {drawn:?}"
+    );
+    assert_eq!(text_of(p.shown().unwrap())[1], "line-14");
+    assert_eq!(
+        drawn.len(),
+        10,
+        "after the second, each write is drawn: {drawn:?}"
+    );
+    // The next resize holds the screen again.
+    p.resize(6, 12, ms(3200));
+    p.frame(&mut None_, ms(3200));
+    p.feed(b"\x1b[1;15H*\x1b[2;1Hnew\x1b[K", ms(3210));
+    assert_eq!(p.frame(&mut None_, ms(3220)), b"");
+    assert_eq!(p.due(), Some(ms(3210) + SYNC_WAIT));
+    assert_ne!(p.frame(&mut None_, ms(3210) + SYNC_WAIT), b"");
+    assert_eq!(text_of(p.shown().unwrap())[1], "new");
+}
+
+/// An agent that writes every row and then places its cursor past the last
+/// column, again and again (a size probe `CSI 999;999H` at the end of each
+/// redraw, or a stale width's input cursor), is held a second from the
+/// first time after a resize, not from each.
+#[test]
+fn every_row_then_past_the_last_column_again_and_again_is_drawn_a_second_after_the_first() {
+    use std::fmt::Write as _;
+
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    let since = ms(110);
+    let mut drawn = Vec::new();
+    for tick in 0..300u64 {
+        let now = since + ms(10 * tick);
+        if tick % 20 == 0 {
+            let mut line = String::new();
+            for row in 1..=6 {
+                let _ = write!(line, "\x1b[{row};1Hr{row}-{}\x1b[K", tick / 20);
+            }
+            line.push_str("\x1b[999;999H");
+            p.feed(line.as_bytes(), now);
+        }
+        if p.due().is_some_and(|due| due <= now) && !p.frame(&mut None_, now).is_empty() {
+            drawn.push(now);
+        }
+    }
+    assert_eq!(drawn.first(), Some(&(since + SYNC_WAIT)), "{drawn:?}");
+    assert_eq!(drawn.len(), 10, "{drawn:?}");
+}
+
+#[test]
+fn a_resize_ends_a_screen_written_past_its_last_column() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(140)), b"");
+    p.resize(6, 20, ms(150));
+    assert_ne!(p.frame(&mut None_, ms(150)), b"");
+}
+
+#[test]
 fn a_resize_inside_an_update_left_open_is_drawn_after_a_second() {
     let mut p = pipe();
     p.feed(b"old", ms(0));

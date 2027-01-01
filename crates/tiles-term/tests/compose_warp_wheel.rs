@@ -42,6 +42,15 @@ const TICK: Duration = Duration::from_millis(50);
 /// sent ahead.
 const LAG: Duration = Duration::from_millis(200);
 
+/// A 24-byte PNG header naming a picture `cols` columns wide and `count`
+/// card rows tall, 10 pixels a column and 20 a row.
+fn png_header(cols: u16, count: u16) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend_from_slice(&(u32::from(cols) * 10).to_be_bytes());
+    png.extend_from_slice(&(u32::from(count) * 20).to_be_bytes());
+    png
+}
+
 #[derive(Default)]
 struct Cards {
     known: BTreeMap<CardId, (u16, u16)>,
@@ -52,8 +61,10 @@ impl Art for Cards {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
         let (cols, rows) = *self.known.get(&card)?;
         // A picture's bytes name what it shows, and weigh what a card's do.
-        let mut png = format!("{card}:{step}:{first}:{count}:").into_bytes();
-        png.resize(usize::from(cols) * usize::from(count.min(rows)) * 60, b'.');
+        let mut png = png_header(cols, count);
+        let mut text = format!("{card}:{step}:{first}:{count}:").into_bytes();
+        text.resize(usize::from(cols) * usize::from(count.min(rows)) * 60, b'.');
+        png.extend(text);
         Some(png)
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
@@ -124,6 +135,9 @@ struct Term {
     z: BTreeMap<(u32, u32), i32>,
     /// The card row each picture starts at, read from its bytes.
     first: BTreeMap<u32, u16>,
+    /// The first card row each placement shows, from its picture's own
+    /// first and its source rectangle's row offset.
+    placed_first: BTreeMap<(u32, u32), u16>,
     /// When each picture's bytes came.
     sent: BTreeMap<u32, Duration>,
 }
@@ -188,6 +202,7 @@ impl Term {
         if matches!(action, "t" | "T") {
             self.sent.insert(id, self.now);
             self.placed.remove(&id);
+            self.placed_first.retain(|(i, _), _| *i != id);
             self.born.remove(&id);
         }
         if matches!(action, "T" | "p") {
@@ -199,6 +214,10 @@ impl Term {
             );
             self.count += 1;
             self.placed.entry(id).or_default().insert(self.count, spot);
+            let y = num("y").unwrap_or(0);
+            let first = self.first.get(&id).copied().unwrap_or(0);
+            let first = first.saturating_add(u16::try_from(y / 20).unwrap_or(u16::MAX));
+            self.placed_first.insert((id, self.count), first);
             let z = keys.get("z").and_then(|v| v.parse::<i32>().ok());
             self.z.insert((id, self.count), z.unwrap_or(0));
             self.born.entry(id).or_insert(self.now);
@@ -208,6 +227,7 @@ impl Term {
                 Some("i") => {}
                 Some("I") => {
                     self.placed.remove(&id);
+                    self.placed_first.retain(|(i, _), _| *i != id);
                 }
                 _ => panic!("a delete this test does not read: {keys:?}"),
             }
@@ -222,7 +242,13 @@ impl Term {
         if self.card_of.contains_key(&id) {
             return;
         }
-        let text = base64_head(data);
+        let bytes = base64_head(data);
+        let bytes = if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            &bytes[24..]
+        } else {
+            &bytes[..]
+        };
+        let text = String::from_utf8_lossy(bytes);
         let mut parts = text.split(':');
         if let Some(card) = parts.next().and_then(|c| c.parse().ok()) {
             self.card_of.insert(id, card);
@@ -230,6 +256,14 @@ impl Term {
         if let Some(first) = parts.nth(1).and_then(|f| f.parse().ok()) {
             self.first.insert(id, first);
         }
+    }
+
+    /// The first card row placement `(image, order)` shows.
+    fn first_at(&self, image: u32, order: u32) -> u16 {
+        self.placed_first
+            .get(&(image, order))
+            .copied()
+            .unwrap_or_else(|| self.first.get(&image).copied().unwrap_or(0))
     }
 
     /// Each card's placements on screen.
@@ -247,19 +281,19 @@ impl Term {
     /// placement at screen row `r` shows its picture's first card row there.
     fn twice(&self) -> BTreeMap<CardId, Rows> {
         let card = |i: &u32| self.card_of.get(i).copied().unwrap_or(0);
-        let mut all: Vec<(i32, u32, Spot)> = Vec::new();
+        let mut all: Vec<(i32, u32, Spot, u16)> = Vec::new();
         for (image, spots) in &self.placed {
             for (p, spot) in spots {
                 let z = self.z.get(&(*image, *p)).copied().unwrap_or(0);
-                all.push((z, *image, *spot));
+                all.push((z, *image, *spot, self.first_at(*image, *p)));
             }
         }
         let mut count: BTreeMap<CardId, usize> = BTreeMap::new();
-        for (_, image, _) in &all {
+        for (_, image, _, _) in &all {
             *count.entry(card(image)).or_default() += 1;
         }
         let over = |z: i32, image: u32, y: u16, x: u16| {
-            all.iter().any(|(z2, i2, (r, c, rows, cols))| {
+            all.iter().any(|(z2, i2, (r, c, rows, cols), _)| {
                 (*z2, *i2) > (z, image)
                     && (*r..r + rows).contains(&y)
                     && (*c..c + cols).contains(&x)
@@ -268,11 +302,10 @@ impl Term {
         let mut out = BTreeMap::new();
         for (c, _) in count.into_iter().filter(|(_, n)| *n > 1) {
             let mut at: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
-            for (z, image, (r, col, rows, cols)) in all.iter().filter(|a| card(&a.1) == c) {
-                let first = self.first.get(image).copied().unwrap_or(0);
+            for (z, image, (r, col, rows, cols), first) in all.iter().filter(|a| card(&a.1) == c) {
                 for y in *r..r + rows {
                     if (*col..col + cols).any(|x| !over(*z, *image, y, x)) {
-                        at.entry(first + (y - r)).or_default().insert(y);
+                        at.entry(*first + (y - r)).or_default().insert(y);
                     }
                 }
             }
@@ -300,21 +333,20 @@ impl Term {
     /// cell shows it: a placement at screen row `r` shows its picture's
     /// first card row there.
     fn visible(&self) -> Vec<Seg> {
-        let mut all: Vec<(i32, u32, Spot)> = Vec::new();
+        let mut all: Vec<(i32, u32, Spot, u16)> = Vec::new();
         for (image, spots) in &self.placed {
             for (p, spot) in spots {
                 let z = self.z.get(&(*image, *p)).copied().unwrap_or(0);
-                all.push((z, *image, *spot));
+                all.push((z, *image, *spot, self.first_at(*image, *p)));
             }
         }
         let mut out = Vec::new();
-        for (z, image, (r, col, rows, cols)) in &all {
+        for (z, image, (r, col, rows, cols), first) in &all {
             let card = self.card_of.get(image).copied().unwrap_or(0);
-            let first = self.first.get(image).copied().unwrap_or(0);
             for y in *r..r + rows {
                 // The columns of this row no placement stacked higher hides.
                 let mut open = vec![(*col, col + cols)];
-                for (z2, i2, (r2, c2, rows2, cols2)) in &all {
+                for (z2, i2, (r2, c2, rows2, cols2), _) in &all {
                     if (*z2, *i2) <= (*z, *image) || !(*r2..r2 + rows2).contains(&y) {
                         continue;
                     }
@@ -329,7 +361,7 @@ impl Term {
                         .collect();
                 }
                 for (x0, x1) in open {
-                    out.push((card, first + (y - r), y, x0, x1));
+                    out.push((card, *first + (y - r), y, x0, x1));
                 }
             }
         }
@@ -337,10 +369,14 @@ impl Term {
     }
 
     /// Each placement on screen, by its image.
-    fn pics(&self) -> Vec<(u32, Spot)> {
-        let all = self.placed.iter();
-        all.flat_map(|(i, p)| p.values().map(|s| (*i, *s)))
-            .collect()
+    fn pics(&self) -> Vec<(u32, Spot, u16)> {
+        let mut out = Vec::new();
+        for (image, spots) in &self.placed {
+            for (p, spot) in spots {
+                out.push((*image, *spot, self.first_at(*image, *p)));
+            }
+        }
+        out
     }
 
     /// The images placed somewhere, with the row and column of each
@@ -402,12 +438,12 @@ impl Cost {
 }
 
 /// The first bytes of a base64 payload, decoded.
-fn base64_head(data: &[u8]) -> String {
+fn base64_head(data: &[u8]) -> Vec<u8> {
     const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::new();
     let mut acc = 0u32;
     let mut bits = 0;
-    for &c in data.iter().take(64) {
+    for &c in data.iter().take(256) {
         let Some(v) = ABC.iter().position(|&a| a == c) else {
             break;
         };
@@ -418,7 +454,7 @@ fn base64_head(data: &[u8]) -> String {
             out.push(u8::try_from((acc >> bits) & 0xff).unwrap_or(0));
         }
     }
-    String::from_utf8_lossy(&out).to_string()
+    out
 }
 
 /// What the replay saw.
@@ -465,8 +501,9 @@ struct Lab {
     sights: Vec<(Vec<Seg>, Vec<Put>)>,
     /// Where the last frame written shows each card.
     puts: Vec<Put>,
-    /// After each write, as [`Lab::states`]: each placement on screen.
-    pics: Vec<Vec<(u32, Spot)>>,
+    /// After each write, as [`Lab::states`]: each placement on screen, and
+    /// the first card row it shows.
+    pics: Vec<Vec<(u32, Spot, u16)>>,
     /// Each frame written, as [`Lab::layouts`]: the bytes of its picture
     /// commands.
     frame_pics: Vec<usize>,
@@ -865,7 +902,6 @@ impl Lab {
         decode: Duration,
     ) -> Duration {
         let card_of = |i: &u32| self.term.card_of.get(i).copied().unwrap_or(0);
-        let first = |i: &u32| self.term.first.get(i).copied().unwrap_or(0);
         let from = self.states.partition_point(|s| s.0 < t);
         for k in from..self.states.len() {
             let start = self.states[k].0.max(t);
@@ -880,12 +916,12 @@ impl Lab {
                 .map(|(row, y)| {
                     self.pics[k]
                         .iter()
-                        .filter(|(i, (r, _, n, _))| {
+                        .filter(|(i, (r, _, n, _), first)| {
                             card_of(i) == card
                                 && (*r..r + n).contains(&y)
-                                && first(i) + (y - r) == row
+                                && *first + (y - r) == row
                         })
-                        .map(|(i, _)| self.decoded(*i, decode))
+                        .map(|(i, _, _)| self.decoded(*i, decode))
                         .min()
                 })
                 .try_fold(Duration::ZERO, |all, one| one.map(|one| all.max(one)));
@@ -924,6 +960,32 @@ impl Lab {
             }
         }
         (blank, bytes)
+    }
+
+    /// The longest any frame that moved a card's rows left one of those
+    /// rows with no picture of it in sight, at a terminal that shows a
+    /// picture as soon as it is placed, and when that frame came: the
+    /// card blinking as it scrolls or as text streams under it.
+    fn rows_blank(&self, until: Duration) -> (Duration, String) {
+        let mut worst = (Duration::ZERO, String::new());
+        for i in 1..self.layouts.len() {
+            let (t, now) = &self.layouts[i];
+            let was = &self.layouts[i - 1].1;
+            for (card, layout) in now {
+                if was.get(card).is_none_or(|w| w.rows == layout.rows) {
+                    continue;
+                }
+                let next = self.layouts[i + 1..]
+                    .iter()
+                    .find(|(_, l)| l.get(card).map(|c| &c.rows) != Some(&layout.rows))
+                    .map_or(until, |l| l.0);
+                let long = self.blank_from((*t, next), *card, &layout.rows, Duration::ZERO);
+                if long > worst.0 {
+                    worst = (long, format!("card {card}, the frame at {t:?}"));
+                }
+            }
+        }
+        worst
     }
 
     /// The longest `wrong` held for one card without a break, from the
@@ -967,18 +1029,20 @@ fn replay(
     wheel: &[(u64, i32)],
     rate: u64,
     maker: Option<Duration>,
+    rex: bool,
 ) -> Lab {
     let bytes = log_text(path);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
-    let facts = recs
+    let mut facts = recs
         .iter()
         .find_map(|(_, r)| match r {
             Rec::Facts(j) => Facts::from_json(j),
             _ => None,
         })
         .expect("facts");
+    facts.source_rect = rex;
     // The screen the recording starts with, else the wheel's.
     let first = recs.iter().find_map(|(_, r)| match r {
         Rec::Resize { rows, cols } => Some((*rows, *cols)),
@@ -1098,6 +1162,9 @@ struct Seen {
     /// A card over text that is no longer its own.
     stale: Worst,
     lingers: Worst,
+    /// The longest a frame that moved a card's rows left one of them out
+    /// of sight, pictures shown as soon as they are placed, and which.
+    rows_blank: (Duration, String),
     early: Vec<(Duration, Duration, String)>,
     loose: Vec<Duration>,
     swaps: usize,
@@ -1131,6 +1198,7 @@ impl Seen {
             blank: lab.blank(until),
             stale: lab.stale(until),
             lingers: lab.lingers(until),
+            rows_blank: lab.rows_blank(until),
             early: lab.early.clone(),
             loose: lab.loose.clone(),
             swaps: lab.swaps,
@@ -1202,7 +1270,7 @@ const MAKE: Duration = Duration::from_millis(27);
 /// Each of `jobs` replayed and read, a few at a time, with a maker taking
 /// `make` for a picture where there is one; the first `wheel` are the
 /// wheel's scenes.
-fn read_all(jobs: Vec<Job>, wheel: usize, make: Option<Duration>) -> Vec<Seen> {
+fn read_all(jobs: Vec<Job>, wheel: usize, make: Option<Duration>, rex: bool) -> Vec<Seen> {
     let jobs: Vec<(usize, Job)> = jobs.into_iter().enumerate().collect();
     let ways = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
     let mut out: Vec<(usize, Seen)> = std::thread::scope(|scope| {
@@ -1211,7 +1279,7 @@ fn read_all(jobs: Vec<Job>, wheel: usize, make: Option<Duration>) -> Vec<Seen> {
             .map(|part| {
                 scope.spawn(move || {
                     let read = part.iter().map(|(n, (name, path, size, turns, rate))| {
-                        let lab = replay(path, *size, turns, *rate, make);
+                        let lab = replay(path, *size, turns, *rate, make, rex);
                         (*n, Seen::of(name.clone(), *n < wheel, &lab))
                     });
                     read.collect::<Vec<_>>()
@@ -1237,6 +1305,7 @@ fn seen() -> &'static [Seen] {
             scenes().into_iter().chain(recordings()).collect(),
             wheel,
             None,
+            false,
         )
     })
 }
@@ -1253,7 +1322,23 @@ fn seen_made() -> &'static [Seen] {
         let jobs = wheel
             .into_iter()
             .chain(recordings().into_iter().filter(fast));
-        read_all(jobs.collect(), n, Some(MAKE))
+        read_all(jobs.collect(), n, Some(MAKE), false)
+    })
+}
+
+/// The same on Rex, where a terminal cuts a placed picture to its source
+/// rectangle: a band is its card's whole picture placed with one, nothing is
+/// made and nothing is owed (ADR-245).
+fn seen_rex() -> &'static [Seen] {
+    static SEEN: std::sync::OnceLock<Vec<Seen>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(|| {
+        let fast = |j: &Job| j.4 == RATES[0];
+        let wheel: Vec<Job> = scenes().into_iter().filter(fast).collect();
+        let n = wheel.len();
+        let jobs = wheel
+            .into_iter()
+            .chain(recordings().into_iter().filter(fast));
+        read_all(jobs.collect(), n, Some(MAKE), true)
     })
 }
 
@@ -1264,6 +1349,56 @@ fn seen_made() -> &'static [Seen] {
 #[test]
 fn with_a_maker_a_card_never_stands_over_text_that_moved() {
     for s in seen_made() {
+        for (judge, (long, at, what)) in [
+            ("over moved text", &s.stale),
+            ("at two places", &s.two_places),
+            ("a row twice", &s.doubled),
+        ] {
+            assert_eq!(
+                *long,
+                Duration::ZERO,
+                "{}: {judge} at {at:?}, {what}",
+                s.name
+            );
+        }
+        assert_eq!(s.loose, Vec::<Duration>::new(), "{}", s.name);
+    }
+}
+
+/// With a maker, as the session runs, a chart never blinks: no frame that
+/// moves a card's rows, a wheel step at the view's edge or a line streamed
+/// under it, leaves one of the rows it shows without its picture, nor a
+/// card the frame shows with no picture at all, at a terminal that shows a
+/// picture once placed. Rex, `WezTerm` and VS Code cut a placed picture to
+/// a source rectangle, so the card's picture goes up cut to its rows in the
+/// frame that moves them, nothing made (ADR-245).
+#[test]
+fn with_a_maker_a_card_the_frame_shows_never_blinks() {
+    for s in seen_rex() {
+        let (long, what) = &s.rows_blank;
+        assert_eq!(
+            *long,
+            Duration::ZERO,
+            "{}: rows out of sight, {what}",
+            s.name
+        );
+        let (long, at, what) = &s.blank;
+        assert_eq!(
+            *long,
+            Duration::ZERO,
+            "{}: no picture at {at:?}, {what}",
+            s.name
+        );
+    }
+}
+
+/// On Rex, which cuts a placed picture to its source rectangle, a chart with
+/// a maker still never stands over text that moved, is never at two places or
+/// in two pieces, and nothing is taken away outside a synchronized update
+/// (ADR-245).
+#[test]
+fn on_rex_with_a_maker_a_card_never_stands_over_text_that_moved() {
+    for s in seen_rex() {
         for (judge, (long, at, what)) in [
             ("over moved text", &s.stale),
             ("at two places", &s.two_places),
@@ -1383,7 +1518,8 @@ fn a_card_ends_on_its_rows_after_the_wheel() {
 #[ignore = "a report, not a check"]
 fn zz_report() {
     let made = seen_made().iter().map(|s| (s, " with a maker"));
-    for (s, how) in seen().iter().map(|s| (s, "")).chain(made) {
+    let rex = seen_rex().iter().map(|s| (s, " with a maker on Rex"));
+    for (s, how) in seen().iter().map(|s| (s, "")).chain(made).chain(rex) {
         println!(
             "{}{how} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
             s.name,
@@ -1443,7 +1579,7 @@ fn zz_stale_frames() {
     });
     for name in pick.split(',') {
         let path = format!("{}/{name}", fixtures());
-        let lab = replay(&path, None, &[], RATES[0], None);
+        let lab = replay(&path, None, &[], RATES[0], None, false);
         let mut episodes = 0;
         let mut writes = 0;
         let mut was = false;

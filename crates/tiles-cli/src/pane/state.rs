@@ -156,14 +156,28 @@ impl State {
         out
     }
 
-    /// By its index, the intent each card that hides series would draw
-    /// with them all shown: its [`State::base`], the focus where the card
-    /// as drawn takes it, then its sort. The engine lays the card out
-    /// against it, so each series left keeps the colour it has there
-    /// (ADR-214).
+    /// By its index, the intent each card keeps its colours from: for a
+    /// card that hides series, the card as it would draw with them all
+    /// shown, focused where it takes the focus and sorted as it is; for a
+    /// sorted card that hides none, the unsorted card, focused as it is.
+    /// The engine lays the card out against it, so each series left keeps
+    /// the colour it has there (ADR-214) and each bar keeps the colour of
+    /// its category in the call's order.
     #[must_use]
     pub fn whole(&self, call: &[Intent], forms: &[Form]) -> BTreeMap<usize, Intent> {
         let mut out = BTreeMap::new();
+        for &card in self.sorts.keys() {
+            if self.hidden.contains_key(&card) {
+                continue;
+            }
+            let Some(base) = self.base(call, card) else {
+                continue;
+            };
+            let all = board::apply(std::slice::from_ref(base), self.focus.as_ref(), forms);
+            if let Some(all) = all.into_iter().next() {
+                out.insert(card, all);
+            }
+        }
         for (&card, names) in &self.hidden {
             let Some(base) = self.base(call, card) else {
                 continue;

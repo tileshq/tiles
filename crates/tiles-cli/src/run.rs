@@ -817,6 +817,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             detected.route,
             &env,
         ),
+        window: crate::window::on(&env),
     };
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
     let mut spec_env = harness::server_env(plan.draw, &setup.look_env);

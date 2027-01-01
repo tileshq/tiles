@@ -963,11 +963,12 @@ impl App<'_> {
                 let (laid, order) = call
                     .lay_out_pane(shown, &self.painter, &look, view)
                     .map_err(|e| e.to_string())?;
-                // A card that hides series is laid out again in its place
-                // as a click lays it, against the card with them all, so a
-                // new size leaves each series its colour too (ADR-214): the
-                // card as it is shown, so one that kept its picture where
-                // the state asked for another keeps that picture's colours.
+                // A card that hides series or sorts its categories is laid
+                // out again in its place as a click lays it, against the
+                // card it keeps its colours from, so a new size leaves each
+                // series or category its colour too (ADR-214): the card as
+                // it is shown, so one that kept its picture where the state
+                // asked for another keeps that picture's colours.
                 let forms = self.engine().forms();
                 let whole = state.whole_as(&call.intents, forms, shown);
                 let mut order = order.into_iter();
@@ -2650,8 +2651,9 @@ impl App<'_> {
 
     /// `intent` laid out in `slot` as the pane placed it there, or `None`
     /// when the engine refuses it or the slot holds no card. A card that
-    /// hides series is laid out against `all`, the card with them all
-    /// ([`State::whole`]), so each series left keeps its colour (ADR-214).
+    /// hides series or sorts its categories is laid out against `all`, the
+    /// card it keeps its colours from ([`State::whole`]), so each series
+    /// left keeps its colour (ADR-214) and each bar its category's colour.
     fn lay(&self, slot: &Slot, intent: &Intent, all: Option<&Intent>) -> Option<Scene> {
         let look = self.look;
         let tile = Tile {
@@ -2687,7 +2689,8 @@ impl App<'_> {
     /// drawn with its focus, hidden series, sort or drill keeps its picture
     /// and its intent, and names itself on the status line. Returns the intents the cards now show, how many
     /// cards it sent, and the cards that refused. `whole` holds, for each
-    /// card that hides series, the card with them all ([`State::whole`]).
+    /// card that keeps colours from another, the card it keeps them from
+    /// ([`State::whole`]).
     fn relay(
         &mut self,
         mut intents: Vec<Intent>,
