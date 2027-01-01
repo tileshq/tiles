@@ -11,9 +11,10 @@
 //! conversation's end, over the agent's live lines (its working line, its
 //! tip, its input box), read again on every frame; once the block is typed
 //! its rows to come follow its typed ones; once it is whole the agent's
-//! grid shows as it is.
+//! grid shows as it is. In reading order, as `tiles run` has it, no place
+//! is made before the block's first row (ADR-246).
 
-use super::frame::{Look, Row, page_of};
+use super::frame::{Look, Row};
 use super::region::{self, Shape};
 use super::types::{CardId, Cell, Colour, Grid, Text, logged_ids};
 use crate::block;
@@ -133,7 +134,7 @@ pub enum From {
 /// same there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawn {
-    /// The page's colour.
+    /// The colour the rows made ahead stand on (`ground`).
     pub page: Colour,
     /// The block's id, its rows and the column its tokens start at.
     pub block: (String, u16, u16),
@@ -457,8 +458,8 @@ fn opencode_top(grid: &Grid, edge: u16) -> Option<u16> {
 /// The first row of the agent's input box near the screen's foot, read by
 /// its shape alone, the cursor anywhere: the agent moves it while it
 /// writes. `OpenCode`'s `┃` side over `╹▀`, two rules with the input
-/// between (Claude Code, Pi, the working line of Pi's a rule too), or
-/// Codex's `›` line.
+/// between (Claude Code, Pi, the working line of Pi's a rule too),
+/// Codex's `›` line, or `OpenCode`'s ask on its box's rows.
 fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
     if let Some(top) = opencode_top(grid, edge) {
         return Some(top);
@@ -484,7 +485,27 @@ fn box_top(grid: &Grid, edge: u16) -> Option<u16> {
         }
         return Some(top);
     }
-    (low..grid.rows).rev().find(|y| at(grid, *y, 0) == "›")
+    (low..grid.rows)
+        .rev()
+        .find(|y| at(grid, *y, 0) == "›")
+        .or_else(|| opencode_ask(grid, edge))
+}
+
+/// `OpenCode`'s ask to allow a tool, drawn on its box's rows while it
+/// waits for the person's answer: its `┃` side down to the screen's last
+/// rows with no foot (`╹▀`) under it. Its first row stands for the box's.
+fn opencode_ask(grid: &Grid, edge: usize) -> Option<u16> {
+    let y = (grid.rows.saturating_sub(3)..grid.rows)
+        .rev()
+        .find(|y| grid.row(*y).iter().take(edge).any(|c| !c.text.is_blank()))?;
+    let x = grid
+        .row(y)
+        .iter()
+        .take(edge)
+        .position(|c| !c.text.is_blank())?;
+    let side = (0..=y).rev().take_while(|r| at(grid, *r, x) == "┃").count();
+    let side = u16::try_from(side).ok().filter(|n| *n >= 3)?;
+    Some(y + 1 - side)
 }
 
 /// Where the conversation ends over the agent's live lines: the row of its
@@ -504,6 +525,39 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
         return Some((y, live));
     }
     None
+}
+
+/// The first row of `OpenCode`'s queued-prompt dock (`QueuedPromptDock`,
+/// 2.0 on) over the box whose first row is `top`, blank rows between: its
+/// three rows with its left border, a padding row, the "<n> queued" line,
+/// " · <next prompt>" after it when that prompt has text, and a padding
+/// row. A bordered message of the conversation there, or one over the
+/// dock, is not the dock.
+fn dock_over(grid: &Grid, top: u16, edge: u16) -> Option<u16> {
+    let low = (0..top).rev().find(|y| !blank(grid, *y, edge))?;
+    let side = grid
+        .row(low)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())?;
+    let after = |y: u16| {
+        (at(grid, y, side) == "┃").then(|| {
+            row_text(grid, y, edge)
+                .chars()
+                .skip(side + 1)
+                .collect::<String>()
+        })
+    };
+    let border = |y: u16| after(y).is_some_and(|t| t.trim().is_empty());
+    let label = |y: u16| {
+        after(y).is_some_and(|t| {
+            let t = t.trim();
+            let n = t.chars().take_while(char::is_ascii_digit).count();
+            n > 0 && (&t[n..] == " queued" || t[n..].starts_with(" queued · "))
+        })
+    };
+    let first = low.checked_sub(2)?;
+    (border(low) && label(low - 1) && border(first)).then_some(first)
 }
 
 /// The first row of the agent's input box, as its region or its shape
@@ -752,7 +806,15 @@ pub fn make_in(
         .and_then(|y| u16::try_from(y).ok());
     let total = pieces.last().map_or(due.rows, |b| b.total);
     let ended = place.ended;
-    let page = build(grid, &order, (&place.id, total, place.col), edge, &mut into);
+    let ground = ground(grid, place.at, edge);
+    build(
+        grid,
+        &order,
+        (&place.id, total, place.col),
+        edge,
+        ground,
+        &mut into,
+    );
     Ok(Some(Made {
         ended,
         order: order
@@ -764,7 +826,7 @@ pub fn make_in(
             .collect(),
         rows: order,
         drawn: Drawn {
-            page,
+            page: ground,
             block: (place.id, total, place.col),
             edge,
         },
@@ -791,7 +853,11 @@ fn untyped(
         wheeled,
     } = near;
     let top = box_of(grid, edge).ok_or(Refuse::NoBox)?;
-    let (last, _) = conversation_end(grid, top, edge).ok_or(Refuse::NoBox)?;
+    // `OpenCode`'s queued-prompt dock over its box is not a line of the
+    // conversation: the rows go under the conversation's last line, over
+    // the dock, where the block lands.
+    let dock = dock_over(grid, top, edge).unwrap_or(top);
+    let (last, _) = conversation_end(grid, dock, edge).ok_or(Refuse::NoBox)?;
     let (end, room_from) = if let Some(anchor) = anchor {
         // The turn ended with no block: the card stays under the line it
         // stood under, wherever the conversation took it, the lines that
@@ -823,7 +889,9 @@ fn untyped(
             room_from,
         });
     }
-    let ended = (!working(said)).then(|| anchor_of(grid, end, edge));
+    // While `OpenCode` asks the person to allow a tool, its turn goes on.
+    let asks = opencode_ask(grid, usize::from(edge)) == Some(top);
+    let ended = (!working(said) && !asks).then(|| anchor_of(grid, end, edge));
     let text = row_text(grid, end, edge);
     let line = text.trim();
     let indent = u16::try_from(text.chars().take_while(|c| *c == ' ').count()).unwrap_or(0);
@@ -960,17 +1028,79 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     order
 }
 
+/// The colour row `y` is on, left of `edge`: `None` when its cells are not
+/// all on one colour.
+fn row_colour(grid: &Grid, y: u16, edge: u16) -> Option<Colour> {
+    let mut cells = grid.row(y).iter().take(usize::from(edge));
+    let colour = cells.next()?.style.bg;
+    cells.all(|c| c.style.bg == colour).then_some(colour)
+}
+
+/// Whether blank row `y` is inside an agent's own box: a band of one colour
+/// whose first and last rows are blank, not blank between, with a row over
+/// and a row under it off that colour.
+fn inside_box(grid: &Grid, y: u16, edge: u16) -> bool {
+    let Some(colour) = row_colour(grid, y, edge) else {
+        return false;
+    };
+    let mut top = y;
+    while top > 0 && row_colour(grid, top - 1, edge) == Some(colour) {
+        top -= 1;
+    }
+    let mut bottom = y;
+    while bottom + 1 < grid.rows && row_colour(grid, bottom + 1, edge) == Some(colour) {
+        bottom += 1;
+    }
+    if top == 0 || bottom + 1 >= grid.rows || bottom <= top + 1 {
+        return false;
+    }
+    if !blank(grid, top, edge) || !blank(grid, bottom, edge) {
+        return false;
+    }
+    if (top + 1..bottom).any(|y| blank(grid, y, edge)) {
+        return false;
+    }
+    row_colour(grid, top - 1, edge) != Some(colour)
+        && row_colour(grid, bottom + 1, edge) != Some(colour)
+}
+
+/// The colour the rows made ahead stand on: the colour of the first blank
+/// row from `at` down, or with none the nearest blank row above `at`, that
+/// is on one colour and not inside an agent's own box. With none, the
+/// colour of the last cell left of `edge` on row `at - 1`, `Colour::Default`
+/// with none.
+fn ground(grid: &Grid, at: u16, edge: u16) -> Colour {
+    let edge = edge.min(grid.cols);
+    let page = |y: u16| {
+        if !blank(grid, y, edge) {
+            return None;
+        }
+        let colour = row_colour(grid, y, edge)?;
+        (!inside_box(grid, y, edge)).then_some(colour)
+    };
+    if let Some(colour) = (at..grid.rows).find_map(page) {
+        return colour;
+    }
+    if let Some(colour) = (0..at.min(grid.rows)).rev().find_map(page) {
+        return colour;
+    }
+    grid.row(at.saturating_sub(1))
+        .get(..usize::from(edge))
+        .and_then(|row| row.last())
+        .map_or(Colour::Default, |cell| cell.style.bg)
+}
+
 /// `grid` with its conversation's rows in `order`, the cursor with them,
 /// made in `out`: what stands right of `edge`, a side panel, stays on its
-/// rows. Gives the page's colour the rows made ahead are drawn on.
+/// rows. Its rows made ahead are drawn on `ground`.
 fn build(
     grid: &Grid,
     order: &[From],
     (id, total, col): (&str, u16, u16),
     edge: u16,
+    ground: Colour,
     out: &mut Grid,
-) -> Colour {
-    let page = page_of(&grid.cells);
+) {
     let edge = usize::from(edge.min(grid.cols));
     let cols = usize::from(grid.cols);
     let froms = (0..grid.rows).zip(order.iter().map(Some).chain(std::iter::repeat(None)));
@@ -983,10 +1113,10 @@ fn build(
             match from {
                 Some(From::Live(from)) => out.cells.extend_from_slice(grid.row(*from)),
                 Some(From::Token(n)) => {
-                    out.cells.resize(at + cols, Cell::blank(page));
-                    token_row(&mut out.cells[at..], page, id, *n, total, col);
+                    out.cells.resize(at + cols, Cell::blank(ground));
+                    token_row(&mut out.cells[at..], ground, id, *n, total, col);
                 }
-                Some(From::Blank) | None => out.cells.resize(at + cols, Cell::blank(page)),
+                Some(From::Blank) | None => out.cells.resize(at + cols, Cell::blank(ground)),
             }
         }
     } else {
@@ -996,8 +1126,8 @@ fn build(
             let row = &mut out.cells[at..at + edge];
             match from {
                 Some(From::Live(from)) => row.copy_from_slice(&grid.row(*from)[..edge]),
-                Some(From::Token(n)) => token_row(row, page, id, *n, total, col),
-                Some(From::Blank) | None => row.fill(Cell::blank(page)),
+                Some(From::Token(n)) => token_row(row, ground, id, *n, total, col),
+                Some(From::Blank) | None => row.fill(Cell::blank(ground)),
             }
         }
     }
@@ -1009,7 +1139,6 @@ fn build(
         Some(y) => out.cursor.row = y,
         None => out.cursor.shown = false,
     }
-    page
 }
 
 /// `grid` into `out`, in the cells `out` has.
@@ -1045,9 +1174,9 @@ pub(super) fn fields(grid: &Grid, out: &mut Grid) {
 }
 
 /// `row`, the cells left of the edge, as row `n` of a block of `total`
-/// rows of card `id`: a token at `col` on the `page` colour.
-fn token_row(row: &mut [Cell], page: Colour, id: &str, n: u16, total: u16, col: u16) {
-    row.fill(Cell::blank(page));
+/// rows of card `id`: a token at `col` on the `ground` colour.
+fn token_row(row: &mut [Cell], ground: Colour, id: &str, n: u16, total: u16, col: u16) {
+    row.fill(Cell::blank(ground));
     let token = format!("[tile:{id} {n:02}/{total:02}]");
     debug_assert_eq!(token.chars().count(), block::TOKEN_LEN);
     for (cell, c) in row.iter_mut().skip(usize::from(col)).zip(token.chars()) {

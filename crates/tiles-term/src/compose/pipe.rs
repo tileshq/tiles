@@ -758,8 +758,9 @@ impl Pipe {
     /// Looks for cards that came to the cache while the agent wrote
     /// nothing: its tool returned and the model is still thinking. A card
     /// that came is expected, and the next frame makes its place
-    /// (ADR-238). `tiles run` calls it every [`POLL`]; it costs a look at
-    /// the folder's time when nothing came.
+    /// (ADR-238), or, in reading order, the frame its block's first row
+    /// lands (ADR-246). `tiles run` calls it every [`POLL`]; it costs a look
+    /// at the folder's time when nothing came.
     pub fn look(&mut self, deck: &mut dyn Deck) {
         let fresh = deck.fresh();
         if !fresh.is_empty() {

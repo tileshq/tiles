@@ -1001,6 +1001,10 @@ pub struct Scene {
     expected: VecDeque<CardId>,
     /// Whether a card's place is made when its tool returns (ADR-238).
     ahead_on: bool,
+    /// Whether a due card waits for its block's first row on the agent's
+    /// screen before its place is made: the words over the block are in
+    /// place then, so the card shows in reading order (ADR-246).
+    read_first: bool,
     /// Cards whose tool returned and whose block is not yet whole, in the
     /// order their tools returned, each with its place made ahead under the
     /// one before it; with the lines each stands under since the agent's
@@ -1151,6 +1155,7 @@ impl Default for Scene {
             stays: None,
             expected: VecDeque::new(),
             ahead_on: false,
+            read_first: false,
             dues: VecDeque::new(),
             made: Vec::new(),
             spare: Vec::new(),
@@ -1508,6 +1513,14 @@ impl Scene {
         }
     }
 
+    /// Whether a due card's place waits for its block's first row on the
+    /// agent's screen, so that it shows once the words over the block are
+    /// written and never moves as they land (ADR-246). Off at first: the
+    /// place is made at the tool's return, as ADR-238 has it.
+    pub fn reading_order(&mut self, on: bool) {
+        self.read_first = on;
+    }
+
     /// The grid to read in place of the agent's `grid`, whose conversation
     /// ends left of `edge`: the agent's rows as they will stand once the
     /// blocks of the cards whose tools returned are whole, their rows to
@@ -1808,7 +1821,8 @@ impl Scene {
     /// `Some(true)`; gone for [`TURN_IDLE`] with nothing that holds the
     /// view off the conversation's end and could bring them back (`held`:
     /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
-    /// it is due no more, taken out, `Some(false)`.
+    /// it is due no more, taken out, `Some(false)`. In reading order a card
+    /// none of whose rows has been on the screen yet waits, `Some(true)`.
     fn off_with_its_rows(&mut self, i: usize, on: bool, held: bool, now: Duration) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
             (true, _) => Typed::On,
@@ -1816,6 +1830,11 @@ impl Scene {
             (false, typed) => typed,
         };
         self.dues[i].2 = typed;
+        // In reading order no place is made before a row of the block has
+        // been on the agent's screen (ADR-246).
+        if self.read_first && matches!(typed, Typed::Not) {
+            return Some(true);
+        }
         let Typed::Off(since) = typed else {
             return None;
         };

@@ -81,13 +81,15 @@ jobs:
         run: python3 scripts/ci-main-gate.py
 
   # Decides which jobs this run may skip (ADR-064): a change to docs text
-  # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
-  # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
+  # alone skips the build, tear, formal and frame-model jobs, a change to
+  # docs text and add-ons alone skips tear, formal and frame-model,
   # and an outside pull request without the full-ci label runs only policy
   # and secrets. On a pull request whose changed files none of them can build
-  # or test differently on macOS, the macOS leg skips (ADR-239). Only an
-  # output of `true` skips a job, so a crash, which leaves no output, runs
-  # everything.
+  # or test differently on macOS, the macOS leg skips (ADR-239). On a pull
+  # request that changes none of the frame model's inputs, the frame model
+  # skips (ADR-026, amended 2026-12-31). It also names the fuzz targets the
+  # fuzz job runs. Only an output of `true` skips a job, so a crash, which
+  # leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -98,6 +100,8 @@ jobs:
       skip-build: ${{ steps.decide.outputs.skip-build }}
       skip-deep: ${{ steps.decide.outputs.skip-deep }}
       skip-macos: ${{ steps.decide.outputs.skip-macos }}
+      skip-frame-model: ${{ steps.decide.outputs.skip-frame-model }}
+      fuzz-targets: ${{ steps.decide.outputs.fuzz-targets }}
     steps:
       # Two commits: a pull request's merge commit and main, its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -523,31 +527,36 @@ jobs:
         run: python3 -m unittest scripts/test_policy_scripts.py
 
   # Every parser of untrusted input under libFuzzer and AddressSanitizer for
-  # 60 s, from the committed seed corpus (ADR-009, ADR-024), one job per
-  # target at once (ADR-064). The list is every file in fuzz/fuzz_targets/,
-  # which scripts/test_policy_scripts.py checks. A crash fails the job and its
-  # input is kept as an artifact.
+  # 60 s each, from the committed seed corpus (ADR-009, ADR-024), one target
+  # after another in one job, which asks for one runner, not eleven (ADR-064,
+  # amended 2026-12-31). It builds every target in fuzz/fuzz_targets/, which
+  # scripts/test_policy_scripts.py checks the plan knows, so a change that
+  # breaks one fails here even when it does not run. On a pull request it runs
+  # the security readers whatever changed and the targets a changed file
+  # reaches, as the plan's fuzz-targets output names them; a push, the daily
+  # run and a run by hand run every target, whatever the main gate says. An
+  # empty output, as a crashed plan leaves, runs every target. A crash fails
+  # the job after the other targets ran, and its input is kept as an artifact.
   fuzz:
-    name: fuzz (${{ matrix.target }})
-    needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, update_release, warehouse_rows, warehouse_source, wrap_input]
+    name: fuzz
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.outside != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Measured on the matrix's legs (28 to 31 Dec 2026): about 26 s of setup,
+    # 32 s to build tiles-term and tiles-intent from a warm cache, under 2 s
+    # to link each target and 61 s to fuzz each, so every target takes about
+    # 13 minutes, and about 15 from a cold cache.
+    timeout-minutes: 30
     env:
       NIGHTLY: nightly-2026-10-01
-      TARGET: ${{ matrix.target }}
+      TARGETS: ${{ needs.plan.outputs.fuzz-targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned toolchain and a dated nightly for the sanitizer
         run: rustup toolchain install && rustup toolchain install "$NIGHTLY" --profile minimal
-      # One cache for every target: the sanitized dependencies and cargo-fuzz
-      # itself, in ~/.cargo/bin.
+      # The sanitized dependencies and cargo-fuzz itself, in ~/.cargo/bin.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: fuzz
@@ -555,12 +564,28 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-fuzz
         run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --version 0.13.2 --locked
-      - name: Fuzz the parser for 60 seconds
-        run: cargo "+$NIGHTLY" fuzz run "$TARGET" "fuzz/corpus/$TARGET" -- -max_total_time=60
+      - name: Build every target
+        run: cargo "+$NIGHTLY" fuzz build
+      - name: Fuzz each chosen parser for 60 seconds, one after another
+        run: |
+          set -u
+          if [ -z "$TARGETS" ]; then
+            TARGETS="$(cargo "+$NIGHTLY" fuzz list | tr '\n' ' ')"
+          fi
+          crashed=""
+          for target in $TARGETS; do
+            echo "::group::fuzz $target"
+            cargo "+$NIGHTLY" fuzz run "$target" "fuzz/corpus/$target" -- -max_total_time=60 || crashed="$crashed $target"
+            echo "::endgroup::"
+          done
+          if [ -n "$crashed" ]; then
+            echo "::error::A fuzz target failed:$crashed. Its input is in the fuzz-crashes artifact, under its name."
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: fuzz-crashes-${{ matrix.target }}
+          name: fuzz-crashes
           path: fuzz/artifacts
           if-no-files-found: ignore
 
@@ -708,11 +733,14 @@ jobs:
   # they must catch. It runs apart from the proofs job and its Kani install,
   # and uses the runner's own Java. Its bounds are the same states on every
   # run, but the runners differ in speed: they take 21 to 41 minutes, so the
-  # limit is half again the slowest.
+  # limit is half again the slowest. On a pull request it runs only when one
+  # of its inputs changed, as scripts/ci-plan.py lists them; a push to main
+  # runs it whatever the main gate finds, and the daily run and a run by hand
+  # keep their rules (ADR-026, amended 2026-12-31).
   frame-model:
     name: frame model
     needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-deep != 'true' && needs.plan.outputs.skip-frame-model != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -891,7 +919,8 @@ jobs:
   # the event, which a re-run of a draft's run replays after the pull
   # request is ready, and fails when it cannot read it. A draft run's green
   # check can still stand on a pull request marked ready with no new push
-  # until the ready run's own finishes (ADR-191).
+  # until the ready run's own finishes (ADR-191). On any pull request, the
+  # frame model may skip only by the plan (ADR-026, amended 2026-12-31).
   # On a pull request, a macOS job GitHub refused a runner passes only when the
   # run is still its open pull request's newest run at that pull request's
   # head, and a `mac-verdict` commit status on the run's head commit is
@@ -953,11 +982,17 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SKIP_MACOS: ${{ needs.plan.outputs.skip-macos }}
           MACOS: lint and test (macOS)
+          SKIP_FRAME_MODEL: ${{ needs.plan.outputs.skip-frame-model }}
+          FRAME_MODEL: frame model
         run: python3 scripts/ci-checks-passed.py
 
-  # Warns, never fails, when a job ran longer than the budget (ADR-064): three
+  # Warns, never fails, when a job ran longer than its budget (ADR-064): three
   # minutes, above the slowest job measured before the split but fuzz, so a
-  # warning marks a job that has grown and should be split or sped up.
+  # warning marks a job that has grown and should be split or sped up. The
+  # fuzz job, which fuzzes its targets one after another, has its own (amended
+  # 2026-12-31): 90 s for setup, the build and linking every target, and 68 s
+  # for each target the plan gave it, every target in fuzz/fuzz_targets/ when
+  # the plan named none.
   budget:
     name: time budget
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
@@ -971,12 +1006,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-budget.py
+          sparse-checkout: |
+            scripts/ci-budget.py
+            fuzz/fuzz_targets/
           sparse-checkout-cone-mode: false
-      - name: Warn about any job over three minutes
+      - name: Warn about any job over its budget
         continue-on-error: true
         timeout-minutes: 3
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BUDGET_SECONDS: "180"
+          FUZZ_TARGETS: ${{ needs.plan.outputs.fuzz-targets }}
         run: python3 scripts/ci-budget.py

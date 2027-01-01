@@ -968,7 +968,7 @@ mod tests {
         assert_eq!(branches[1]["maxItems"], json!(12));
         let said = y["description"].as_str().unwrap();
         assert!(
-            said.contains("at most 5 measures") && said.contains("up to 12 on small-multiples"),
+            said.contains("at most 6 measures") && said.contains("up to 12 on small-multiples"),
             "{said}"
         );
         assert_eq!(

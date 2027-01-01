@@ -29,12 +29,15 @@
 //! chart, and the person wheeling the view between a tool's return and its
 //! block: with more than a screen written while the view is up, with text
 //! typed or the window resized while it is up, and back by a click on
-//! `OpenCode` 2's mark (ADR-242).
+//! `OpenCode` 2's mark (ADR-242). Each scripted `OpenCode` session is
+//! replayed again with a prompt queued on every screen (`queued/`), its
+//! queued-prompt dock between the conversation and the box.
 //!
 //! `TILES_ARRIVE_TABLE=1` prints the measures as a table; `TILES_ARRIVE_LOGS`
 //! adds recorded sessions from outside the tree, `harness=path` separated by
 //! `:`.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -206,6 +209,25 @@ struct Arrival {
     /// Each frame with any of it: when, the entrance step it shows (the
     /// least of its bands') and the settled card's step.
     steps: Vec<(Duration, u8, u8)>,
+    /// The frames after it first showed, before a row of its block was on
+    /// the agent's screen, that show none of it.
+    left: Vec<Duration>,
+    /// When a row of its block was first on the agent's screen: the text
+    /// over the block is in place then.
+    typed_at: Option<Duration>,
+    /// Its first frame, if that came before any row of its block was on
+    /// the agent's screen: shown out of reading order.
+    early: Option<String>,
+    /// The line it first stood under, and its first row's place below
+    /// that line, as long as the line is on the frame once.
+    kept: Option<(String, i32)>,
+    /// Frames on which it stood at another place below that line: moved by
+    /// text written over it, or by a place told again.
+    slid: usize,
+    first_slid: Option<String>,
+    /// The first frame since its record whose bytes place a kitty picture
+    /// (`a=T` or `a=p`): a session of one card, its picture.
+    pictured: Option<Duration>,
 }
 
 impl Arrival {
@@ -213,8 +235,16 @@ impl Arrival {
         Some(self.whole?.saturating_sub(self.made))
     }
 
-    /// It shows as `bands` at `now`: its first frame, and the step shown.
+    /// It shows as `bands` at `now`: its first frame, and the step shown;
+    /// out of reading order if no row of its block has been typed yet.
     fn shown(&mut self, bands: &[&Band], now: Duration) {
+        if self.first.is_none() && !self.typed_seen {
+            self.early = Some(format!(
+                "{} ms, {} ms after its tool returned, its block not yet typed",
+                now.as_millis(),
+                now.saturating_sub(self.made).as_millis()
+            ));
+        }
         self.first.get_or_insert(now);
         let step = bands.iter().map(|b| b.step).min().unwrap_or(0);
         let settled = bands.iter().map(|b| b.steps).max().unwrap_or(0);
@@ -394,8 +424,39 @@ impl Arrival {
             first_away: None,
             gone: Vec::new(),
             steps: Vec::new(),
+            left: Vec::new(),
             astray: 0,
             first_astray: None,
+            typed_at: None,
+            early: None,
+            kept: None,
+            slid: 0,
+            first_slid: None,
+            pictured: None,
+        }
+    }
+
+    /// Where it stands at `now`, its first row's place `head` on a frame of
+    /// rows `text`, `over` the line nearest over it: the same place below
+    /// the line it first stood under as on its first frame, or it slid.
+    fn keeps(&mut self, text: &[String], head: i32, over: Option<&(String, i32)>, now: Duration) {
+        let Some((line, below)) = &self.kept else {
+            self.kept = over.map(|(l, y)| (l.clone(), head - y));
+            return;
+        };
+        let mut at = text.iter().enumerate().filter(|(_, t)| *t == line);
+        let (Some((y, _)), None) = (at.next(), at.next()) else {
+            return;
+        };
+        let now_below = head - i32::try_from(y).unwrap_or(0);
+        if now_below != *below {
+            self.slid += 1;
+            self.first_slid.get_or_insert_with(|| {
+                format!(
+                    "{} ms: {now_below} rows under {line:?}, first {below}",
+                    now.as_millis()
+                )
+            });
         }
     }
 
@@ -437,7 +498,19 @@ impl Arrival {
     /// that, until a row of its block is on the `agent`'s screen (from
     /// then on the card's place is its block's, which the drift and away
     /// counts judge).
-    fn stands(&mut self, agent: &vt100::Parser, over: Option<(&str, i32)>, now: Duration) {
+    ///
+    /// Where it stands is also judged against the line it first stood
+    /// under, its first row at `head` on a frame of rows `text`
+    /// ([`Arrival::keeps`]).
+    fn stands(
+        &mut self,
+        agent: &vt100::Parser,
+        over: Option<&(String, i32)>,
+        (text, head): (&[String], i32),
+        now: Duration,
+    ) {
+        self.keeps(text, head, over, now);
+        let over = over.map(|(l, y)| (l.as_str(), *y));
         let typed = !token_rows(agent, self.card).is_empty();
         let Some((l, y)) = over.filter(|_| !typed) else {
             return;
@@ -469,9 +542,12 @@ impl Arrival {
 
     /// Whether a row of its block is on the `agent`'s screen now; and
     /// whether one has been, since.
-    fn saw(&mut self, agent: &vt100::Parser) -> bool {
+    fn saw(&mut self, agent: &vt100::Parser, now: Duration) -> bool {
         let on = !token_rows(agent, self.card).is_empty();
         self.typed_seen |= on;
+        if on {
+            self.typed_at.get_or_insert(now);
+        }
         on
     }
 
@@ -487,6 +563,16 @@ impl Arrival {
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             format!("{} ms: {rows} rows from row {top}", now.as_millis())
         });
+    }
+
+    /// It shows none of its rows at `now`, a row of its block on the
+    /// agent's screen or not (`on_agent`): gone, if it showed before; and
+    /// left before its block, if no row of the block has been on the screen.
+    fn off(&mut self, on_agent: bool, now: Duration) {
+        self.gone.extend(self.first.map(|_| now));
+        if !on_agent && !self.typed_seen {
+            self.left.extend(self.first.map(|_| now));
+        }
     }
 
     /// When it first stood whole, and the frames before or after with it
@@ -535,7 +621,14 @@ impl Lab {
     fn run(&mut self, until: Duration) {
         while let Some(due) = self.pipe.due().filter(|d| *d < until) {
             self.now = self.now.max(due);
-            self.pipe.frame(&mut self.cards, self.now);
+            let out = self.pipe.frame(&mut self.cards, self.now);
+            if places(&out) {
+                for a in &mut self.arrivals {
+                    if self.now >= a.made {
+                        a.pictured.get_or_insert(self.now);
+                    }
+                }
+            }
             self.look(self.now);
             if self.pipe.due() == Some(due) {
                 break;
@@ -673,11 +766,11 @@ impl Lab {
             if Some(i) == latest {
                 a.count(&self.agent, twice.as_deref(), drift.as_deref(), now);
             }
-            let on_agent = a.saw(&self.agent);
+            let on_agent = a.saw(&self.agent, now);
             let bands: Vec<_> = f.bands.iter().filter(|b| b.card == a.card).collect();
             let rows: u16 = bands.iter().map(|b| b.rows).sum();
             if rows == 0 {
-                a.gone.extend(a.first.map(|_| now));
+                a.off(on_agent, now);
                 continue;
             }
             a.away(on_agent, &bands, now);
@@ -764,8 +857,7 @@ impl Lab {
             let between = anchor.as_ref().map_or(0, |(_, y)| {
                 lines_between(&text, usize::try_from(*y).unwrap_or(0), top)
             });
-            let over = anchor.as_ref().map(|(l, y)| (l.as_str(), *y));
-            a.stands(&self.agent, over, now);
+            a.stands(&self.agent, anchor.as_ref(), (&text, head), now);
             a.place = Some((head, anchor, between));
             a.covers(covered.as_deref(), now);
         }
@@ -774,12 +866,47 @@ impl Lab {
     }
 }
 
+/// Whether a frame's bytes place a kitty picture: a graphics command
+/// whose keys hold `a=T` (sent and placed) or `a=p` (placed).
+fn places(out: &[u8]) -> bool {
+    out.windows(3)
+        .enumerate()
+        .filter(|(_, w)| *w == b"\x1b_G")
+        .any(|(i, _)| {
+            let keys = &out[i + 3..];
+            let end = keys
+                .iter()
+                .position(|b| *b == b';' || *b == 0x1b)
+                .unwrap_or(keys.len());
+            keys[..end]
+                .split(|b| *b == b',')
+                .any(|k| k == b"a=T" || k == b"a=p")
+        })
+}
+
 /// Moves the row each of `arrivals` first stood under with the frame's
-/// lines, from `before` to `now`.
+/// lines, from `before` to `now`: with that line itself where it stands
+/// once on both, else with the most of them. Lines that stay put, the box's
+/// and `OpenCode`'s queued-prompt dock, can outnumber the few of the
+/// conversation left over cards made ahead.
 fn follow(arrivals: &mut [Arrival], before: &[String], now: &[String]) {
     let moved = shift(before, now);
+    let once = |v: &[String], l: &str| {
+        let mut at = v
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| *t == l)
+            .map(|(y, _)| y);
+        at.next()
+            .filter(|_| at.next().is_none())
+            .and_then(|y| i32::try_from(y).ok())
+    };
     for a in arrivals {
-        match moved {
+        let own = a.stood.as_ref().and_then(|(l, _)| {
+            let was = once(before, l)?;
+            Some(was - once(now, l)?)
+        });
+        match own.or(moved) {
             Some(moved) => {
                 if let Some((_, row)) = &mut a.stood {
                     *row -= moved;
@@ -862,16 +989,18 @@ fn returned(mut recs: Vec<(u64, Rec<'_>)>) -> Vec<(u64, Rec<'_>)> {
 /// `bytes` through the pipe, every record after each card's own put off by
 /// `slow`: the model's wait before it types the block.
 fn replay(bytes: &[u8], when: When, slow: Duration, panel: Option<(u16, u16)>) -> Vec<Arrival> {
-    replay_on(bytes, when, slow, panel, Sink::PlaceholderKitty)
+    let reading = std::env::var("TILES_ARRIVE_READING").as_deref() == Ok("1");
+    replay_on(bytes, when, slow, panel, (Sink::PlaceholderKitty, reading))
 }
 
-/// [`replay`] through the picture sink `which`, as its route sets it up.
+/// [`replay`], drawn by `sink`, its cards placed in reading order or not
+/// (`Scene::reading_order`).
 fn replay_on(
     bytes: &[u8],
     when: When,
     slow: Duration,
     panel: Option<(u16, u16)>,
-    which: Sink,
+    (sink, reading): (Sink, bool),
 ) -> Vec<Arrival> {
     PANEL.set(panel);
     let mut late = Duration::ZERO;
@@ -897,13 +1026,14 @@ fn replay_on(
             _ => None,
         })
         .expect("a size");
-    let made = sink::make(which, 10, &facts);
+    let made = sink::make(sink, 10, &facts);
     let (entrance, steps) = sink::entrance(made.as_ref(), Some((10, 50)));
     let mut pipe = Pipe::new(size, facts, made, panel);
     pipe.scene.entrance(entrance, steps);
     pipe.scene.early(when);
     pipe.scene
         .ahead_cards(std::env::var("TILES_ARRIVE_AHEAD").as_deref() != Ok("0"));
+    pipe.scene.reading_order(reading);
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
@@ -1019,6 +1149,9 @@ struct Script {
     queued: bool,
     /// The person's text in the box, a line a row.
     typed: Vec<String>,
+    /// The command `OpenCode` asks the person to allow, while it asks: its
+    /// ask stands on the rows of its input box until it is answered.
+    asking: Option<&'static str>,
     /// The window's rows and columns.
     tall: usize,
     wide: usize,
@@ -1028,6 +1161,25 @@ struct Script {
 
 const TALL: usize = 40;
 const WIDE: usize = 80;
+
+thread_local! {
+    /// Whether the `OpenCode` scripts made on this thread have a prompt
+    /// queued on every screen ([`queued`]).
+    static QUEUED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What `make` gives with a prompt queued on every screen of the `OpenCode`
+/// scripts it makes: `OpenCode`'s queued-prompt dock stands between the
+/// conversation and the box all along.
+fn queued<T>(make: impl FnOnce() -> T) -> T {
+    QUEUED.with(|q| q.set(true));
+    let out = make();
+    QUEUED.with(|q| q.set(false));
+    out
+}
+
+/// A scripted session: its harness, its name and what makes its log.
+type Scripted = (Harness, &'static str, fn() -> Vec<u8>);
 
 impl Script {
     /// A long chat: six exchanges before, the last turn ended.
@@ -1058,8 +1210,9 @@ impl Script {
             claude,
             mark: None,
             list: None,
-            queued: false,
+            queued: !claude && QUEUED.with(Cell::get),
             typed: Vec::new(),
+            asking: None,
             tall: TALL,
             wide: WIDE,
             back: None,
@@ -1172,6 +1325,13 @@ impl Script {
         if self.queued {
             rows.extend(["  ┃", "  ┃  1 queued · and one of costs", "  ┃", ""].map(String::from));
         }
+        if let Some(command) = self.asking {
+            rows.extend(ask(command));
+            rows.truncate(tall - 1);
+            rows.push(String::new());
+            self.frame(&rows, tall);
+            return;
+        }
         rows.push("  ┃".into());
         if self.typed.is_empty() {
             rows.push("  ┃".into());
@@ -1181,6 +1341,12 @@ impl Script {
         rows.push(format!("  ╹{}", "▀".repeat(wide - 5)));
         rows.push(if self.working { "   esc interrupt" } else { "" }.into());
         rows.push(String::new());
+        self.frame(&rows, tall);
+    }
+
+    /// `rows` drawn as the screen in one synchronized update, the cursor in
+    /// the box's rows of a screen `tall` rows high.
+    fn frame(&mut self, rows: &[String], tall: usize) {
         let mut out = String::new();
         if self.recs.is_empty() {
             out.push_str("\x1b[?1049h");
@@ -1280,6 +1446,24 @@ impl Script {
             self.lines.push(typed);
             self.draw();
         }
+    }
+
+    /// The model asks to run a shell command: `OpenCode` writes its tool
+    /// in a bordered block and asks the person to allow it on the rows of
+    /// its box; the person answers `ms` later and the tool runs.
+    fn ask_to_run(&mut self, ms: u64) {
+        self.wait(200);
+        self.lines.push(String::new());
+        self.lines
+            .extend(["  ┃", "  ┃  ⠼ echo hello", "  ┃"].map(String::from));
+        self.asking = Some("echo hello");
+        self.draw();
+        self.wait(ms);
+        self.asking = None;
+        let at = self.lines.len() - 2;
+        self.lines[at] = "  ┃  $ echo hello".into();
+        self.lines.insert(at + 1, "  ┃  hello".into());
+        self.draw();
     }
 
     /// The person stops the turn: `OpenCode` writes its line, the turn
@@ -1474,6 +1658,43 @@ fn two_in_one_turn() -> Vec<u8> {
     s.end();
     s.log()
 }
+
+/// `OpenCode`'s ask to allow `command`, as recorded (2.6.6): its side down
+/// to the screen's last rows, no foot under it, over the box's rows.
+fn ask(command: &str) -> [String; 6] {
+    [
+        "  ┃".into(),
+        "  ┃  △ Permission required".into(),
+        format!("  ┃  $ {command}"),
+        "  ┃".into(),
+        "  ┃   Allow once   Always allow   Reject".into(),
+        "  ┃".into(),
+    ]
+}
+
+/// After the chart tool returned, the model asks three times to run a shell
+/// command, and `OpenCode`'s ask takes its box's rows until the person
+/// answers, 2.1, 0.7 and 0.6 s later, as the person whose card and room
+/// went away and came back three times saw it.
+fn asked_to_run_after_the_card() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart it and look at the data");
+    s.say("Let me chart it.");
+    s.card(0x00a5_0001, 12);
+    s.wait(400);
+    for ms in [2100, 700, 600] {
+        s.ask_to_run(ms);
+        s.wait(300);
+    }
+    s.say("Here is the chart.");
+    s.block(0x00a5_0001, 12);
+    s.say("Signups rose.");
+    s.end();
+    s.log()
+}
+
+/// The session whose model asks to run a tool after its card is made.
+const ASKED_TO_RUN: &str = "scripted/asked-to-run-after-the-card";
 
 /// A turn ends with no block, its card made; the next turn charts again.
 fn turn_without_block() -> Vec<u8> {
@@ -1679,6 +1900,35 @@ fn clicked_back() -> (Vec<u8>, u64) {
     (s.log(), back)
 }
 
+/// A turn as `OpenCode`'s models write it: the chart tool returns, the
+/// model takes its time to its first token, then streams its words over
+/// the block a line at a time, then the block, then words under it. The
+/// words over the block come only after the tool returned, so where the
+/// block will stand is not known before them.
+fn text_lands_above() -> Vec<u8> {
+    let mut s = Script::new();
+    s.ask("chart weekly signups, with a few words before and after");
+    s.card(0x00a1_d7e8, 12);
+    s.wait(2500);
+    s.lines.push(String::new());
+    for line in [
+        "I'll chart weekly signups over eight weeks, paid against organic,",
+        "so the pace of each and the gap between them read at a glance.",
+        "The paid line starts lower and climbs faster.",
+    ] {
+        s.wait(150);
+        let said = s.said(line);
+        s.lines.push(said);
+        s.draw();
+    }
+    s.wait(100);
+    s.block(0x00a1_d7e8, 12);
+    s.say("Paid signups climbed steadily through the period.");
+    s.say("Organic grew more slowly, so paid overtook it by week six.");
+    s.end();
+    s.log()
+}
+
 /// A recorded session under `fixtures/compose/`.
 fn fixture(path: &str) -> Vec<u8> {
     let path = format!(
@@ -1705,79 +1955,79 @@ fn sessions() -> Vec<(Harness, String, Vec<u8>)> {
     ]
     .into_iter()
     .map(|(h, n)| (h, n.to_string(), fixture(n)))
-    .chain([
+    .collect();
+    let scripted: [Scripted; 15] = [
         (
             Harness::OpenCode,
-            "scripted/two-in-one-turn".to_string(),
-            two_in_one_turn(),
+            "scripted/two-in-one-turn",
+            two_in_one_turn,
         ),
         (
             Harness::OpenCode,
-            "scripted/turn-without-block".to_string(),
-            turn_without_block(),
+            "scripted/turn-without-block",
+            turn_without_block,
+        ),
+        (Harness::OpenCode, ASKED_TO_RUN, asked_to_run_after_the_card),
+        (
+            Harness::OpenCode,
+            "scripted/wheeled-before-block",
+            wheeled_before_block,
         ),
         (
             Harness::OpenCode,
-            "scripted/wheeled-before-block".to_string(),
-            wheeled_before_block(),
+            WHEELED_UP_BEFORE_RETURN,
+            wheeled_up_before_return,
         ),
         (
             Harness::OpenCode,
-            WHEELED_UP_BEFORE_RETURN.to_string(),
-            wheeled_up_before_return(),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/stopped-then-long-talk".to_string(),
-            stopped_then_long_talk(),
+            "scripted/stopped-then-long-talk",
+            stopped_then_long_talk,
         ),
         (
             Harness::Claude,
-            "scripted/claude-with-a-tip".to_string(),
-            claude_with_a_tip(),
+            "scripted/claude-with-a-tip",
+            claude_with_a_tip,
         ),
         (
             Harness::OpenCode,
-            "scripted/scroll-keys-before-block".to_string(),
-            scroll_keys_before_block(),
+            "scripted/scroll-keys-before-block",
+            scroll_keys_before_block,
+        ),
+        (Harness::OpenCode, "scripted/long-output-while-up", || {
+            long_output_while_up(false).0
+        }),
+        (Harness::OpenCode, "scripted/wheeled-past-the-end", || {
+            long_output_while_up(true).0
+        }),
+        (Harness::OpenCode, "scripted/typed-while-up", || {
+            changed_while_up(true, false)
+        }),
+        (Harness::OpenCode, "scripted/resized-while-up", || {
+            changed_while_up(true, true)
+        }),
+        (
+            Harness::OpenCode,
+            "scripted/typed-while-up-opencode-1",
+            || changed_while_up(false, false),
         ),
         (
             Harness::OpenCode,
-            "scripted/long-output-while-up".to_string(),
-            long_output_while_up(false).0,
+            "scripted/resized-while-up-opencode-1",
+            || changed_while_up(false, true),
         ),
-        (
-            Harness::OpenCode,
-            "scripted/wheeled-past-the-end".to_string(),
-            long_output_while_up(true).0,
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/typed-while-up".to_string(),
-            changed_while_up(true, false),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/resized-while-up".to_string(),
-            changed_while_up(true, true),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/typed-while-up-opencode-1".to_string(),
-            changed_while_up(false, false),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/resized-while-up-opencode-1".to_string(),
-            changed_while_up(false, true),
-        ),
-        (
-            Harness::OpenCode,
-            "scripted/clicked-back".to_string(),
-            clicked_back().0,
-        ),
-    ])
-    .collect();
+        (Harness::OpenCode, "scripted/clicked-back", || {
+            clicked_back().0
+        }),
+    ];
+    for (h, name, make) in scripted {
+        out.push((h, name.to_string(), make()));
+    }
+    // Again with a prompt queued on every `OpenCode` screen.
+    for (h, name, make) in scripted {
+        if h == Harness::OpenCode {
+            out.push((h, format!("queued/{name}"), queued(make)));
+        }
+    }
     if let Ok(only) = std::env::var("TILES_ARRIVE_ONLY") {
         out.retain(|(_, name, _)| name == &only);
     }
@@ -1807,7 +2057,7 @@ fn measured() -> Vec<(String, Duration, Arrival)> {
         for slow in [Duration::ZERO, SLOW] {
             // The model's wait put after the card would put the person's
             // wheel back down off with it.
-            if name == WHEELED_UP_BEFORE_RETURN && slow > Duration::ZERO {
+            if name.ends_with(WHEELED_UP_BEFORE_RETURN) && slow > Duration::ZERO {
                 continue;
             }
             if std::env::var("TILES_ARRIVE_SLOW").is_ok_and(|w| w != slow.as_secs().to_string()) {
@@ -2034,12 +2284,17 @@ fn no_card_stands_away_from_its_block() {
 /// A card whose tool returned while the person read above stands under
 /// none of the lines of the earlier talk that the view showed then: only
 /// under what the model wrote in its turn, once the view is back at the
-/// bottom.
+/// bottom; nor under `OpenCode`'s queued-prompt dock, with a prompt queued.
 #[test]
 fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
     stands_under_no_old_message(
         "wheeled up before the return",
         &wheeled_up_before_return(),
+        &["Let me fetch the data.", "Here it is."],
+    );
+    stands_under_no_old_message(
+        "wheeled up before the return, a prompt queued",
+        &queued(wheeled_up_before_return),
         &["Let me fetch the data.", "Here it is."],
     );
 }
@@ -2048,25 +2303,32 @@ fn a_card_due_while_the_view_is_up_stands_under_no_old_message() {
 /// is resized: the view's last line changes with nothing written, and the
 /// card is never put under it, on `OpenCode` 2, which marks the view that is
 /// up, or 1, which does not. Nor after more than a screen written while up.
+/// Nor under `OpenCode`'s queued-prompt dock, with a prompt queued.
 #[test]
 fn a_box_grown_or_a_resize_while_the_view_is_up_puts_no_card_under_an_old_message() {
-    let mut runs = Vec::new();
-    for marks in [true, false] {
-        for resize in [false, true] {
-            let name = format!("OpenCode {}, resize {resize}", if marks { 2 } else { 1 });
-            runs.push((name, changed_while_up(marks, resize)));
-        }
-    }
-    for (name, bytes) in runs {
-        stands_under_no_old_message(&name, &bytes, &["Here it is.", "The chart:"]);
-    }
     let lines: Vec<String> = (1..=25)
         .map(|k| format!("Before the chart, line {k} of it."))
         .collect();
-    let mut said: Vec<&str> = lines.iter().map(String::as_str).collect();
-    said.extend(["Here it is.", "The chart:"]);
-    stands_under_no_old_message("long output", &long_output_while_up(false).0, &said);
-    stands_under_no_old_message("past the end", &long_output_while_up(true).0, &said);
+    let mut long: Vec<&str> = lines.iter().map(String::as_str).collect();
+    long.extend(["Here it is.", "The chart:"]);
+    for q in [false, true] {
+        let make = |f: &dyn Fn() -> Vec<u8>| if q { queued(f) } else { f() };
+        let queue = if q { ", a prompt queued" } else { "" };
+        for marks in [true, false] {
+            for resize in [false, true] {
+                let name = format!(
+                    "OpenCode {}, resize {resize}{queue}",
+                    if marks { 2 } else { 1 }
+                );
+                let bytes = make(&|| changed_while_up(marks, resize));
+                stands_under_no_old_message(&name, &bytes, &["Here it is.", "The chart:"]);
+            }
+        }
+        let bytes = make(&|| long_output_while_up(false).0);
+        stands_under_no_old_message(&format!("long output{queue}"), &bytes, &long);
+        let bytes = make(&|| long_output_while_up(true).0);
+        stands_under_no_old_message(&format!("past the end{queue}"), &bytes, &long);
+    }
 }
 
 /// Every card of `OpenCode` session `bytes` stands under none but the
@@ -2238,13 +2500,23 @@ fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
             if !ENTERS.contains(&name.as_str()) {
                 continue;
             }
-            for slow in [Duration::ZERO, SLOW] {
-                for a in replay_on(&bytes, h.when(), slow, h.panel(), which) {
+            for (slow, reading) in [
+                (Duration::ZERO, false),
+                (SLOW, false),
+                (Duration::ZERO, true),
+                (SLOW, true),
+            ] {
+                // In reading order a turn with no block shows no card
+                // (ADR-246), so it has no entrance to judge.
+                if reading && name == "scripted/turn-without-block" {
+                    continue;
+                }
+                for a in replay_on(&bytes, h.when(), slow, h.panel(), (which, reading)) {
                     judged += 1;
                     let (states, settled) = a.entrance();
                     if states < STATES || settled.is_none_or(|s| !ENTRANCE.contains(&s)) {
                         faults.push(format!(
-                            "{which:?} {name} (model wait {} s): card {:06x} first shown at {:?} ms, {states} states, settled after {:?}",
+                            "{which:?} {name} (model wait {} s, reading order {reading}): card {:06x} first shown at {:?} ms, {states} states, settled after {:?}",
                             slow.as_secs(),
                             a.card,
                             a.first.map(|f| f.as_millis()),
@@ -2262,4 +2534,95 @@ fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
         faults.len(),
         faults.join("\n")
     );
+}
+
+/// Reading order (F5): a card shows once the words over its block are in
+/// place, at its block's first row, whole, and never moves under the line
+/// it first stood under; on every picture sink, Rex's pre-cut one included.
+#[test]
+fn a_card_shows_in_reading_order_and_never_moves_under_its_text() {
+    let mut faults = Vec::new();
+    for sink in [
+        Sink::PlaceholderKitty,
+        Sink::PlaceholderSteps,
+        Sink::Precut,
+        Sink::Sixel,
+    ] {
+        let h = Harness::OpenCode;
+        for a in replay_on(
+            &text_lands_above(),
+            h.when(),
+            Duration::ZERO,
+            h.panel(),
+            (sink, true),
+        ) {
+            let card = format!("{sink:?}: card {:06x}", a.card);
+            if let Some(early) = &a.early {
+                faults.push(format!("{card} shown at {early}"));
+            }
+            if a.slid > 0 {
+                faults.push(format!(
+                    "{card} moved under its text on {} frames, first at {}",
+                    a.slid,
+                    a.first_slid.clone().unwrap_or_default()
+                ));
+            }
+            match (a.typed_at, a.whole) {
+                (Some(typed), Some(whole)) if whole <= typed + 2 * POLL => {}
+                (typed, whole) => faults.push(format!(
+                    "{card}: its block's first row typed at {:?} ms, the card whole at {:?} ms",
+                    typed.map(|t| t.as_millis()),
+                    whole.map(|w| w.as_millis())
+                )),
+            }
+            // The pre-cut sink (Rex, Warp, WezTerm, VS Code) places each
+            // picture itself: none before the words over the block.
+            if sink == Sink::Precut {
+                match (a.typed_at, a.pictured) {
+                    (Some(typed), Some(at)) if at >= typed => {}
+                    (typed, at) => faults.push(format!(
+                        "{card}: its block's first row typed at {:?} ms, its picture first placed at {:?} ms",
+                        typed.map(|t| t.as_millis()),
+                        at.map(|p| p.as_millis())
+                    )),
+                }
+            }
+            if a.partial > 0 {
+                faults.push(format!(
+                    "{card} in part on {} frames, first at {}",
+                    a.partial,
+                    a.first_partial.clone().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
+
+/// A card made ahead stays on every frame until its block is typed while
+/// `OpenCode` asks the person to allow a tool, as it does when the model
+/// runs a shell command after its chart: the ask stands on the rows of the
+/// box, and the card and its room stay where they stood (F4).
+#[test]
+fn a_card_stays_while_the_agent_asks_to_run_a_tool() {
+    let h = Harness::OpenCode;
+    for slow in [Duration::ZERO, SLOW] {
+        let arrivals = replay(&asked_to_run_after_the_card(), h.when(), slow, h.panel());
+        assert_eq!(arrivals.len(), 1);
+        let a = &arrivals[0];
+        assert!(a.first.is_some(), "card {:06x} never shown", a.card);
+        let left: Vec<u128> = a.left.iter().map(Duration::as_millis).collect();
+        assert!(
+            left.is_empty(),
+            "{ASKED_TO_RUN} (model wait {} s): card {:06x} shown at {:?} ms, off before its block at {left:?} ms",
+            slow.as_secs(),
+            a.card,
+            a.first.map(|f| f.as_millis())
+        );
+    }
 }
