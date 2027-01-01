@@ -1335,10 +1335,11 @@ fn the_ported_scripts_carry_their_notice() {
 }
 
 // ADR-197: Tiles splits only the terminals whose split was seen working
-// live: herdr, kitty, Ghostty and iTerm2. WezTerm and Rex, whose openers
-// split under the same environment, get the command and are asked nothing,
-// `ps` included; every other place runs nothing, as before. Each place is
-// opened under one environment in which every opener splits.
+// live: herdr, kitty, Ghostty, iTerm2 and, since its amendment of 29 December
+// 2026, Rex. WezTerm, whose opener splits under the same environment, gets
+// the command and is asked nothing, `ps` included; every other place runs
+// nothing, as before. Each place is opened under one environment in which
+// every opener splits.
 #[test]
 fn only_the_terminals_seen_splitting_live_are_split() {
     let pairs = [
@@ -1384,8 +1385,7 @@ fn only_the_terminals_seen_splitting_live_are_split() {
         }
         assert!(matches!(how, Opened::ByHand(_)), "{place:?}: {how:?}");
         assert_eq!(*ran.borrow(), [], "{place:?} ran a command");
-        let unseen = matches!(place, Place::Terminal(Terminal::Wezterm | Terminal::Rex));
-        if unseen {
+        if place == Place::Terminal(Terminal::Wezterm) {
             assert_eq!(by_hand(how), NOT_SEEN, "{place:?}");
             assert_eq!(
                 split(place, &start, &env, &run, PID),
@@ -1403,8 +1403,46 @@ fn only_the_terminals_seen_splitting_live_are_split() {
             Place::Terminal(Terminal::Kitty),
             Place::Terminal(Terminal::Ghostty),
             Place::Terminal(Terminal::Iterm2),
+            Place::Terminal(Terminal::Rex),
         ]
     );
+}
+
+// ADR-197's amendment of 29 December 2026: Rex was seen splitting live, so
+// `open` runs its opener, and the session gets the split and no command. On
+// macOS Rex names in `REX_BIN_DIR` a folder of its server's bundle, whose
+// path holds spaces: the program is that folder's `rex`, as one word.
+// WezTerm, not seen live, still gets the command and is asked nothing.
+#[test]
+fn rex_is_split_by_itself_and_wezterm_still_gets_the_command() {
+    const DIR: &str = "/Library/Application Support/Rex/Rex Server.app/Contents/MacOS";
+    let start = start(&["/opt/tiles", "pane", "a1b2c3"]);
+    let ran = RefCell::new(Vec::new());
+    let run = |cmd: &Cmd| {
+        ran.borrow_mut().push(cmd.clone());
+        Ok(String::new())
+    };
+    let rex = env(&[
+        ("TERM_PROGRAM", "rex"),
+        ("REX_BLOCK", "block:1"),
+        ("REX_BIN_DIR", DIR),
+    ]);
+    let place = Place::of(&rex).unwrap();
+    assert_eq!(place, Place::Terminal(Terminal::Rex));
+    assert_eq!(open(place, &start, &rex, &run, PID), Opened::Split);
+    let asked: Vec<String> = ran.take().iter().map(spelled).collect();
+    assert_eq!(
+        asked,
+        [format!(
+            "{DIR}/rex | split | --block | block:1 | --split | right | -- | /opt/tiles | pane | \
+             a1b2c3 | --agent | /dev/pts/7"
+        )]
+    );
+    let wezterm = env(&WEZTERM);
+    let place = Place::of(&wezterm).unwrap();
+    assert_eq!(place, Place::Terminal(Terminal::Wezterm));
+    assert_eq!(by_hand(open(place, &start, &wezterm, &run, PID)), NOT_SEEN);
+    assert_eq!(*ran.borrow(), [], "WezTerm was asked");
 }
 
 // A long path of the terminal's program or of `tiles run` is listed whole:

@@ -193,8 +193,9 @@ pub fn session(
          row, further rows under rows (scorecards together in one row, a wider chart such as a \
          line over months in its own row), and always dashboard {{title, note}} with the shared title and, when there \
          is one, a note (data source, date range). Give every scorecard the metric's \
-         recent periods (12 months for a year), not one value, so it shows its change and \
-         trend. Title each card with a short metric label of a few words, such as Monthly \
+         recent periods (12 months for a year), not one value, so it shows its trend and its \
+         change, which is the last row against the row before it: for a change over a \
+         quarter, send quarters. Title each card with a short metric label of a few words, such as Monthly \
          revenue, and give it no subtitle; the dashboard title \
          and note are written once, so do not repeat them on every card. Do not build an \
          Artifact, web dashboard, web page, HTML or image file, or an ASCII chart for it, \
@@ -472,6 +473,28 @@ mod tests {
             .collect();
         for name in ["multi-line", "matrix", "calendar-heatmap"] {
             assert!(forms.contains(&name), "{name} is not a form");
+        }
+    }
+
+    /// A scorecard's change is its last row against the row before it, and
+    /// the session text says so beside the ask for its recent periods, with
+    /// how to show the change over a quarter. Asked for that change, a model
+    /// sent twelve months and wrote a dashboard note of September against
+    /// December over scorecards that each said "vs Nov". Only the phrases
+    /// that carry the point are matched.
+    #[test]
+    fn a_scorecards_change_is_said_to_be_against_the_row_before() {
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            let t = session(draw, &Reach::default());
+            let said = t
+                .split(". ")
+                .find(|s| s.contains("Give every scorecard the metric's recent periods"));
+            assert!(
+                said.is_some_and(|s| s
+                    .contains("its change, which is the last row against the row before it")
+                    && s.contains("for a change over a quarter, send quarters")),
+                "{t}"
+            );
         }
     }
 

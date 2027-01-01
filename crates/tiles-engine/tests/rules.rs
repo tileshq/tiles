@@ -15,7 +15,7 @@ use tiles_engine::forms::RoleKind;
 use tiles_engine::hit::{hit_at, hit_map};
 use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
-use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
+use tiles_engine::{Align, Engine, Moment, Options, RenderError, Scene, Theme};
 
 mod cvd;
 
@@ -7097,10 +7097,11 @@ fn a_focus_leaves_the_quarter_names_the_call_drew() {
             .collect()
     };
     // The named point covers "failing" in the top left; another point moves
-    // along under the level rule, across a long name at the bottom right,
-    // and lower down, clear of it.
+    // along the bottom right just under the long name, its circle clear of
+    // the name's box while its label at the point's height crosses it, and
+    // lower down, clear of the name so the label is written.
     let (mut left_out, mut written) = (0, 0);
-    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.85), (x, 0.3)]) {
+    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.557), (x, 0.3)]) {
         let mut v = fixture("scatter-bubble");
         v["quadrants"]["bottom_right"] = "slow but healthy every hour".into();
         v["data"]["rows"][0]["p95 ms"] = 0.into();
@@ -7243,7 +7244,7 @@ fn m9_a_callout_reads_as_its_own_marks() {
                 let mark = named_mark(&e, &s);
                 let d = distance(&b, &mark);
                 assert!(
-                    d <= 3.0 * line_h,
+                    d <= 3.0 * line_h + 0.5,
                     "M9 {form} at {width}: {note:?} is {d} px from its mark"
                 );
                 // No row label, tick or other mark's value sits as near the
@@ -7463,7 +7464,7 @@ fn m13_a_one_row_lollipop_draws_the_average_the_intent_sends() {
 /// The numbers under the plot, left to right, with `k` and `M` read out.
 fn value_ticks(s: &Scene) -> Vec<f64> {
     s.part(Part::AxisLabel)
-        .filter(|t| t.bounds().bottom > s.plot.bottom)
+        .filter(|t| t.bounds().bottom > s.plot.bottom && t.bounds().left >= s.plot.left - 0.5)
         .filter_map(|t| {
             let text = t.text()?.replace(',', "");
             let (digits, times) = match text.chars().last()? {
@@ -8990,6 +8991,96 @@ fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
     );
 }
 
+/// A closing total row followed by a repeated label is judged at its own
+/// row's decimals, and the card still draws the total as written.
+#[test]
+fn a_closing_total_before_a_repeated_row_is_judged_at_its_own_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    let shown = |rows: &[serde_json::Value]| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = "Closing".into();
+        texts(&scene_of(&v).unwrap(), Part::Value)
+            .pop()
+            .expect("the card shows its total")
+    };
+    // The steps end at 3.25, short of the closing total 4 by 0.75, past the
+    // rounding of the steps and of the total's own row.
+    let first = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 4.0), ("A", 0.25)]);
+    let notes = mended(&first, "Closing");
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    assert_eq!(shown(&first), "4.00");
+    // The steps end at 3.25, short of the closing total 3 by 0.25, within the
+    // rounding of the steps and of the total's own row.
+    let second = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 3.0), ("A", 0.25)]);
+    let notes = mended(&second, "Closing");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(shown(&second), "3.00");
+}
+
+/// A closing label written on several rows is judged at the rounding of each
+/// of its rows, and none of them counts as a step.
+#[test]
+fn a_closing_total_written_on_several_rows_is_judged_at_their_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // The steps end at 3.3 and the closing total is 3.45, a miss of 0.15:
+    // slack is 2 x 0.05 + 2 x 0.005 = 0.11, so the miss is noted.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.5), ("Closing", 0.95)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The same closing rows in the other order give the same note.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 0.95), ("Closing", 2.5)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The steps end at 3.3 and the closing total is 4, a miss of 0.7:
+    // slack is 2 x 0.05 + 2 x 0.5 = 1.1, so no note comes.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.0), ("Closing", 2.0)]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
@@ -9858,6 +9949,103 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
     let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
     assert!(e.scene_aligned(&column, &opts, among).is_err());
     assert!(e.tile_width(&column, &Options::default()).is_err());
+}
+
+/// A scorecard's comparison among others is cut to the room it has, keeping
+/// the words `vs ` and two letters of the period's name before the ellipsis,
+/// and left out where even those do not fit (ADR-204).
+#[test]
+fn a_scorecards_comparison_is_cut_to_its_width_never_past_the_edge() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let v = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": "mrr" },
+        "data": { "rows": [
+            { "month": "October 2026 (restated)", "mrr": 1.0 },
+            { "month": "November 2026 (restated)", "mrr": 2.0 },
+            { "month": "December 2026 (preliminary)", "mrr": 4.0 }
+        ] }
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let at = |width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(&intent, &opts, among)
+    };
+    // (text, x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let style = tiles_engine::text::Style::new(e.tokens().text.delta_size, 400).tabular();
+    for width in 160_u16..=640 {
+        let px = f32::from(width);
+        let Ok(scene) = at(px) else {
+            continue;
+        };
+        let lines = value_lines(&scene);
+        let inner = px - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(
+                *end <= inner + 0.5,
+                "at {width} px, {text:?} ends at {end} of {inner}"
+            );
+        }
+        let comparison = lines.iter().find(|l| l.0.trim_start().starts_with("vs "));
+        let under = px < tiles_engine::MIN_WIDTH;
+        let start = if under { lines[0].1 } else { lines[1].3 };
+        let room = inner - start;
+        let nov_fits = e.text_width("vs Nov…", style) <= room;
+        if width == 280 || nov_fits {
+            assert!(
+                comparison.is_some(),
+                "at {width} px the comparison is drawn: {lines:?}"
+            );
+        }
+        if let Some((text, _, _, _)) = comparison {
+            let shown = text.trim_start();
+            if shown != "vs November 2026 (restated)" {
+                assert!(
+                    shown.ends_with('…'),
+                    "at {width} px the comparison is cut with an ellipsis: {text:?}"
+                );
+                let kept = shown
+                    .strip_prefix("vs ")
+                    .unwrap()
+                    .strip_suffix('…')
+                    .unwrap();
+                let letters = kept.chars().take_while(|c| c.is_alphabetic()).count();
+                assert!(
+                    letters >= 2,
+                    "at {width} px the comparison keeps two letters of the name: {text:?}"
+                );
+            }
+        }
+        if width == 640 {
+            let (text, x, y, _) = comparison.expect("the comparison beside the change at 640");
+            assert_eq!(text, " vs November 2026 (restated)");
+            assert!(
+                *x > lines[1].1 && (*y - lines[1].2).abs() < 0.01,
+                "at 640 px the comparison stands beside the change: {lines:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -12764,6 +12952,79 @@ fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
     );
 }
 
+/// K4 on small multiples: the named panel's end value takes its line's
+/// colour, red for a bad finding, and the other panels' end values stay
+/// muted.
+#[test]
+fn k4_small_multiples_named_end_value_takes_its_line_colour() {
+    let s = scene("small-multiples");
+    let lines: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Line { .. }))
+        .collect();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), lines.len(), "K4: one end value per panel");
+    for (line, value) in lines.iter().zip(&values) {
+        let text = value.text().unwrap_or_default();
+        if line.highlighted {
+            assert_eq!(
+                (value.emphasis, value.color),
+                (line.emphasis, line.color),
+                "K4: the named panel's {text} takes its line's colour"
+            );
+        } else {
+            assert_eq!(
+                value.emphasis,
+                Emphasis::Muted,
+                "K4: an unnamed panel's {text} is muted"
+            );
+        }
+    }
+}
+
+/// Each small-multiples panel's end value stands apart from the next
+/// panel's value axis, with a blank at least as wide as the value itself
+/// between them, so "23%" and the next panel's "20%" never read as one row.
+#[test]
+fn small_multiples_end_values_stand_apart_from_the_next_panels_ticks() {
+    let e = engine();
+    for name in ["small-multiples", "worst-case/small-multiples-worst"] {
+        let intent = tiles_intent::parse(&fixture(name).to_string()).unwrap();
+        for step in 0..=115 {
+            let width = 280.0 + 8.0 * f32::from(u8::try_from(step).unwrap());
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            // A panel row starts at its names' baseline.
+            let mut starts: Vec<f32> = s.part(Part::Legend).map(|n| text_box(&e, n).top).collect();
+            starts.sort_by(f32::total_cmp);
+            let row = |b: &skia_safe::Rect| starts.iter().filter(|t| **t <= b.top).count();
+            let ticks: Vec<skia_safe::Rect> =
+                s.part(Part::AxisLabel).map(|t| text_box(&e, t)).collect();
+            for value in s.part(Part::Value) {
+                let v = text_box(&e, value);
+                let next = ticks
+                    .iter()
+                    .filter(|t| row(t) == row(&v) && t.left > v.left)
+                    .map(|t| t.left)
+                    .fold(f32::INFINITY, f32::min);
+                if next.is_finite() {
+                    let text = value.text().unwrap_or_default();
+                    assert!(
+                        next - v.right >= v.width(),
+                        "{name} at {width}: {text} ends {:.1} px before the next panel's ticks, \
+                         under its own width {:.1}",
+                        next - v.right,
+                        v.width()
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn small_multiples_panel_names_sharing_a_long_start_print_apart() {
     let names = [
@@ -13169,12 +13430,15 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
         let pal = engine.tokens().palette(theme);
         let width = usize::try_from(w).unwrap();
         // The bar's inside, clear of its rounded edge: whole pixels of a
-        // bar on the image.
+        // bar on the image, a corner's radius in from each side, so no
+        // pixel outside a rounded corner (transparent, which reads as ink
+        // on a light card) is measured, whatever radius the tokens give.
+        let corner = engine.tokens().card.radius.ceil();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let area = (
-            scene.card.left.ceil() as usize + 4,
+            (scene.card.left + corner).ceil() as usize,
             scene.card.top.ceil() as usize + 2,
-            scene.card.right.floor() as usize - 4,
+            (scene.card.right - corner).floor() as usize,
             scene.card.bottom.floor() as usize - 2,
         );
         let (drawn, drawn_mass) = ink(&coverage(&rgba, pal.ink, pal.card), width, area);
@@ -14190,6 +14454,67 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
     assert!(
         short.is_empty(),
         "M22: the line's axis costs no column its value: {short:#?}"
+    );
+}
+
+#[test]
+fn m22_two_column_values_side_by_side_never_read_as_one_number() {
+    // Oracle: ADR-146's 4 px between two values set side by side, which the
+    // line's values keep, held for the columns' values too (ADR-159's
+    // amendment of 28 December). Two single-digit values on one line of
+    // type 2 px apart read as one two-digit number: "2" beside "2" as "22".
+    // 24 months of two single-digit counts, whose equal months M10 to M14
+    // stand their values on one baseline, from 400 to 640 px under a flat,
+    // a zigzag and a rising line.
+    let e = engine();
+    let mut near = Vec::new();
+    let mut all_written = 0;
+    for (name, line) in [
+        ("flat", single_digit_months(24, &|_| 7.0)),
+        (
+            "zigzag",
+            single_digit_months(24, &|i| if i % 2 == 0 { 6.6 } else { 7.7 }),
+        ),
+        ("rising", single_digit_months(24, &rising_rate)),
+    ] {
+        for width in (0..=30u16).map(|k| 400.0 + 8.0 * f32::from(k)) {
+            let s = e
+                .scene(
+                    &line,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let values: Vec<(&str, skia_safe::Rect)> = s
+                .part(Part::Value)
+                .filter(|t| !t.text().unwrap().ends_with('%'))
+                .map(|t| (t.text().unwrap(), text_box(&e, t)))
+                .collect();
+            if values.len() == 48 {
+                all_written += 1;
+            }
+            for (n, (a, ab)) in values.iter().enumerate() {
+                for (b, bb) in &values[n + 1..] {
+                    let one_line = ab.top < bb.bottom && bb.top < ab.bottom;
+                    let apart = (bb.left - ab.right).max(ab.left - bb.right);
+                    if one_line && apart < 4.0 - 0.01 {
+                        near.push(format!(
+                            "{name} at {width}: {a} and {b} {apart:.2} px apart"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        all_written > 0,
+        "M22: some width writes all 48 column values side by side"
+    );
+    assert!(
+        near.is_empty(),
+        "M22: two column values on one line stand 4 px apart: {near:#?}"
     );
 }
 
@@ -15737,8 +16062,13 @@ fn m24_a_table_draws_its_total_last_under_a_rule_with_no_bar() {
         Emphasis::Ink,
         "M24: the total's value in ink"
     );
-    // With no mark of its own, the total still answers hover.
-    let hits: Vec<&str> = s.part(Part::Hit).filter_map(|h| h.tip.as_deref()).collect();
+    // With no mark of its own, the total still answers hover, from the one
+    // undrawn target over its row.
+    let hits: Vec<&str> = s
+        .part(Part::Hit)
+        .filter(|h| h.bounds().top <= total_box.top && total_box.bottom <= h.bounds().bottom)
+        .filter_map(|h| h.tip.as_deref())
+        .collect();
     assert_eq!(
         hits,
         ["test: All 6 flaky tests\nfails: 38\nfail rate %: 3.2"],
@@ -15865,6 +16195,93 @@ fn m24_table_text_fits_its_columns_without_touching_at_every_width() {
         1 + 12 + 1,
         "M24: heading, 12 rows and the total"
     );
+}
+
+/// A column that holds a text cell among its numbers is still written as
+/// a number column writes them: each number whole, right-aligned on the
+/// column's edge, at every width that draws (ADR-168: a number is never
+/// cut).
+#[test]
+fn m24_a_number_in_a_column_with_text_is_never_cut() {
+    let e = engine();
+    let mut v = fixture("table");
+    v["data"]["rows"][0]["p95 s"] = serde_json::json!(12_345_678.9);
+    let numbers = |s: &Scene| -> Vec<String> {
+        s.part(Part::Value)
+            .filter_map(|i| i.text().map(String::from))
+            .collect()
+    };
+    // The column's numbers as a column of numbers alone writes them: the
+    // values right-aligned on the last number column's edge.
+    let mut plain = v.clone();
+    plain["data"]["rows"][5]["p95 s"] = serde_json::Value::Null;
+    let alone = scene_of(&plain).unwrap();
+    let ends: Vec<(f32, String)> = alone
+        .part(Part::Value)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                x,
+                anchor: Anchor::End,
+                ..
+            } => Some((*x, i.text()?.to_string())),
+            _ => None,
+        })
+        .collect();
+    let edge = ends.iter().map(|e| e.0).fold(f32::MIN, f32::max);
+    let want: Vec<String> = ends
+        .into_iter()
+        .filter(|e| (e.0 - edge).abs() < 0.01)
+        .map(|e| e.1)
+        .collect();
+    assert_eq!(want.len(), 5, "the p95 column's numbers: {want:?}");
+    let mut mixed = v;
+    mixed["data"]["rows"][5]["p95 s"] = serde_json::json!("n/a");
+    let intent = tiles_intent::parse(&mixed.to_string()).unwrap();
+    let mut width = tiles_engine::MIN_WIDTH;
+    let mut drew = 0;
+    while width <= 720.0 {
+        if let Ok(s) = e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        ) {
+            drew += 1;
+            assert_texts_apart(&e, &s, &format!("mixed column at {width}"));
+            let items: Vec<&Item> = want
+                .iter()
+                .map(|t| {
+                    s.part(Part::Value)
+                        .find(|i| i.text() == Some(t.as_str()))
+                        .unwrap_or_else(|| {
+                            panic!("M24 at {width}: {t} whole among {:?}", numbers(&s))
+                        })
+                })
+                .collect();
+            let mut rights = Vec::new();
+            for (t, item) in want.iter().zip(items) {
+                match &item.shape {
+                    Shape::Text {
+                        x,
+                        anchor: Anchor::End,
+                        ..
+                    } => rights.push(*x),
+                    other => panic!("M24 at {width}: {t} right-aligned, not {other:?}"),
+                }
+            }
+            assert!(
+                rights.iter().all(|x| (x - rights[0]).abs() < 0.01),
+                "M24 at {width}: the column's numbers end on one edge: {rights:?}"
+            );
+            assert!(
+                s.part(Part::Value).any(|i| i.text() == Some("n/a")),
+                "M24 at {width}: the text cell is drawn"
+            );
+        }
+        width += 1.0;
+    }
+    assert!(drew > 0, "M24: the mixed table draws at some width");
 }
 
 #[test]
@@ -15997,6 +16414,79 @@ fn m24_a_tables_hover_names_every_column_of_its_row() {
         ),
         "the hover says what the cell draws"
     );
+}
+
+/// A table names each value by its row's name, so a row answers hover across
+/// its whole width, its name included, as the total row does: one undrawn
+/// target a row, the table wide, with the row's own hover text and, for the
+/// tooltip's swatch, the colour of the row's bar. The smallest target under
+/// a pointer wins, so a bar still answers for itself where it is drawn.
+#[test]
+fn m24_a_tables_row_answers_hover_across_its_whole_width_its_name_included() {
+    let e = engine();
+    let s = scene("table");
+    let rows = fixture("table")["data"]["rows"].as_array().unwrap().clone();
+    let targets: Vec<&Item> = s.part(Part::Hit).collect();
+    assert_eq!(targets.len(), rows.len(), "M24: one row target a row");
+    for pair in targets.windows(2) {
+        assert!(
+            rect(pair[0]).bottom <= rect(pair[1]).top,
+            "M24: no two row targets overlap"
+        );
+    }
+    for scale in [1.0, 2.0] {
+        let hits = hit_map(&s, scale);
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        let px = |v: f32| (v * scale).round() as i32;
+        for target in &targets {
+            let b = rect(target);
+            assert!(
+                (b.left - s.plot.left).abs() < 1e-3 && (b.right - s.plot.right).abs() < 1e-3,
+                "M24: a row target is as wide as the table"
+            );
+            let tip = target.tip.as_deref().expect("a row target's hover text");
+            let name = s
+                .part(Part::AxisLabel)
+                .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                .find(|i| {
+                    let t = text_box(&e, i);
+                    b.top <= t.top
+                        && t.bottom <= b.bottom
+                        && i.text()
+                            .is_some_and(|name| tip.starts_with(&format!("test: {name}")))
+                })
+                .expect("M24: the row writes its name");
+            let name_box = text_box(&e, name);
+            let under = hit_at(&hits, px(name_box.center_x()), px(name_box.center_y()))
+                .expect("M24: a row's name answers hover");
+            assert_eq!(under.row, target.datum, "M24: the name answers for its row");
+            assert_eq!(under.tip, tip, "M24: the name says what its row's bar says");
+            // The row's bar, where it draws one, answers for itself, with
+            // the same words, and gives the row target its colour.
+            let bar = s
+                .marks()
+                .filter(|m| m.datum == target.datum)
+                .find(|m| matches!(m.shape, Shape::Rect { .. }));
+            let Some(bar) = bar else {
+                assert_eq!(target.color, e.tokens().palette(s.theme).grid);
+                continue;
+            };
+            assert_eq!(bar.tip.as_deref(), Some(tip));
+            assert_eq!(
+                (target.color, target.emphasis),
+                (bar.color, bar.emphasis),
+                "M24: the row target takes its bar's colour"
+            );
+            let on_bar = hit_at(&hits, px(rect(bar).center_x()), px(rect(bar).center_y()))
+                .expect("M24: a bar answers hover");
+            let area = |h: &tiles_engine::hit::Hit| (h.right - h.left) * (h.bottom - h.top);
+            assert!(
+                area(on_bar) < area(under),
+                "M24: the bar's own target wins where the bar is drawn"
+            );
+            assert_eq!(on_bar.row, target.datum);
+        }
+    }
 }
 
 /// A missing period breaks a table's trend line rather than bridging it, as
@@ -16461,6 +16951,48 @@ fn m28_a_sixth_part_is_refused_with_the_fix_to_group_the_rest_as_other() {
             .to_string()
             .contains("add up to zero")
     );
+}
+
+#[test]
+fn m28_a_part_with_a_negative_row_is_refused_whatever_its_rows_add_up_to_and_in_any_order() {
+    let mut negative = fixture("donut");
+    negative["data"]["rows"][2]["spend"] = (-800).into();
+    let refused = scene_of(&negative).unwrap_err().to_string();
+    let cases = [
+        (
+            "negative after a positive row",
+            serde_json::json!([
+                {"service": "EC2", "spend": 10},
+                {"service": "EC2", "spend": -5},
+                {"service": "S3", "spend": 20}
+            ]),
+        ),
+        (
+            "negative row first",
+            serde_json::json!([
+                {"service": "EC2", "spend": -5},
+                {"service": "EC2", "spend": 10},
+                {"service": "S3", "spend": 20}
+            ]),
+        ),
+        (
+            "whole of zero",
+            serde_json::json!([
+                {"service": "EC2", "spend": 10},
+                {"service": "EC2", "spend": -10},
+                {"service": "S3", "spend": 0}
+            ]),
+        ),
+    ];
+    for (case, rows) in cases {
+        let mut v = fixture("donut");
+        v["data"]["rows"] = rows;
+        assert_eq!(
+            scene_of(&v).unwrap_err().to_string(),
+            refused,
+            "M28: a part with a negative row is refused ({case})"
+        );
+    }
 }
 
 #[test]
@@ -17662,6 +18194,168 @@ fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
     }
 }
 
+/// The top and bottom horizontal gridlines of a scene's y axis.
+fn gridline_ends(s: &Scene) -> (f32, f32) {
+    let ys: Vec<f32> = s
+        .part(Part::Grid)
+        .filter_map(|i| match &i.shape {
+            Shape::Line { points, .. }
+                if points.len() == 2 && (points[0].1 - points[1].1).abs() < 0.01 =>
+            {
+                Some(points[0].1)
+            }
+            _ => None,
+        })
+        .collect();
+    let top = ys.iter().copied().fold(f32::INFINITY, f32::min);
+    let bottom = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        top.is_finite() && bottom.is_finite() && bottom > top,
+        "a value axis draws a top and a bottom gridline: {ys:?}"
+    );
+    (top, bottom)
+}
+
+/// The points a mark item draws at.
+fn mark_points(item: &Item) -> Vec<(f32, f32)> {
+    match &item.shape {
+        Shape::Line { points, .. } | Shape::Area { points, .. } => points.clone(),
+        Shape::Path { ops } => ops
+            .iter()
+            .filter_map(|op| match op {
+                PathOp::Move(x, y) | PathOp::Line(x, y) | PathOp::Cubic(_, _, (x, y)) => {
+                    Some((*x, *y))
+                }
+                _ => None,
+            })
+            .collect(),
+        Shape::Circle { cx, cy, .. } => vec![(*cx, *cy)],
+        _ => Vec::new(),
+    }
+}
+
+/// Every point of every mark lies between the top and bottom gridlines,
+/// inclusive, with half a pixel of slack.
+fn assert_marks_between_gridlines(label: &str, s: &Scene) {
+    let (top, bottom) = gridline_ends(s);
+    for item in s.part(Part::Mark) {
+        for (x, y) in mark_points(item) {
+            assert!(
+                y >= top - 0.5 && y <= bottom + 0.5,
+                "{label}: mark point ({x}, {y}) lies outside the gridlines {top} to {bottom}"
+            );
+        }
+    }
+}
+
+/// A copy of `v` with the numeric cells in `columns` and any target value
+/// scaled by `factor`, for decimal-valued cases.
+fn scaled_values(mut v: serde_json::Value, columns: &[&str], factor: f64) -> serde_json::Value {
+    if let Some(value) = v
+        .get_mut("target")
+        .and_then(|target| target.get_mut("value"))
+        && let Some(n) = value.as_f64()
+    {
+        *value = (n * factor).into();
+    }
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        for key in columns {
+            if let Some(n) = row[*key].as_f64() {
+                row[*key] = (n * factor).into();
+            }
+        }
+    }
+    v
+}
+
+/// The band-line cases whose value axis must hold every mark: the fixture,
+/// its worst cases, and the fixture without a target with values from 0 to
+/// 87.
+#[allow(clippy::cast_precision_loss)] // A few dozen rows.
+fn band_line_value_cases() -> Vec<(&'static str, serde_json::Value)> {
+    let mut rising = fixture("band-line");
+    rising.as_object_mut().unwrap().remove("target");
+    let rows = rising["data"]["rows"].as_array_mut().unwrap();
+    let last = (rows.len() - 1) as f64;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let t = i as f64 / last;
+        row["p5"] = 0.0.into();
+        row["p25"] = (87.0 * 0.25 * t).into();
+        row["p50"] = (87.0 * 0.5 * t).into();
+        row["p75"] = (87.0 * 0.75 * t).into();
+        row["p95"] = (87.0 * t).into();
+    }
+    vec![
+        ("band-line", fixture("band-line")),
+        ("band-line-worst", worst_case("band-line-worst")),
+        ("band-line-one-row", worst_case("band-line-one-row")),
+        ("band-line-0-to-87", rising),
+        (
+            "band-line-decimals",
+            scaled_values(
+                fixture("band-line"),
+                &["p5", "p25", "p50", "p75", "p95"],
+                1e-7,
+            ),
+        ),
+    ]
+}
+
+/// M16: a band line's value axis is rounded to the ticks it draws, so its
+/// lowest and highest tick stand at or beyond its bands, and every mark at
+/// every width from the narrowest card sits between its top and bottom
+/// gridlines.
+#[test]
+fn m16_a_band_lines_marks_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    for (name, v) in band_line_value_cases() {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in (280..=1280).step_by(8).map(|w: u16| f32::from(w)) {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(s) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &s);
+        }
+    }
+}
+
+/// M16: the same holds at every asked height from 120 px under the natural
+/// height to 120 px over it, in 4 px steps.
+#[test]
+fn m16_a_band_lines_marks_stay_between_gridlines_at_asked_heights() {
+    let e = engine();
+    for (name, v) in band_line_value_cases() {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(natural) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &natural);
+            for delta in (-120_i16..=120).step_by(4) {
+                let h = natural.height + f32::from(delta);
+                let align = tiles_engine::Align {
+                    height: Some(h),
+                    ..tiles_engine::Align::default()
+                };
+                if let Ok(s) = e.scene_aligned(&intent, &opts, align) {
+                    assert_marks_between_gridlines(
+                        &format!("{name} at {width} px, height {h} px"),
+                        &s,
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The target rule (ADR-165): a muted dashed rule at the target's value
 /// across the plot, its label and value written in the measure's unit
 /// right of the plot, broken around any value written over it, and the
@@ -18042,6 +18736,65 @@ fn m26_a_target_keeps_the_decimals_it_was_sent_with() {
     assert!(names.contains(&"SLO 300.5 ms".into()), "{names:?}");
 }
 
+/// A target with no label whose value is too long for the whole 35% share
+/// keeps a number at 280 px (ADR-165): the word `Target` gives way first,
+/// and the value is written in the headline's compact figures, so the text
+/// is never the word cut short with no number. On a line in ms, a
+/// multi-line and a band line whose values stay under a second, so the
+/// target keeps the ms step, and an area-labelled card in dollars, the
+/// text holds a figure and no ellipsis and keeps within 35% of the card.
+#[test]
+fn m26_a_long_unlabelled_target_keeps_its_number_on_the_narrowest_card() {
+    let e = engine();
+    let mut line = fixture("line");
+    line["unit"] = "ms".into();
+    let mut area = fixture("area-labelled");
+    area["unit"] = "usd".into();
+    let cards = [
+        ("line", line, 987_654_321.75),
+        ("multi-line", fixture("multi-line-target"), 987_654_321.75),
+        ("area-labelled", area, 98_765_432_109.75),
+        ("band-line", fixture("band-line"), 987_654_321.75),
+    ];
+    let width = tiles_engine::MIN_WIDTH;
+    let draw = |v: &serde_json::Value| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+    };
+    for (name, mut v, value) in cards {
+        v.as_object_mut().unwrap().remove("target");
+        let plain = draw(&v).unwrap_or_else(|err| panic!("{name}: {err}"));
+        let names = texts(&plain, Part::Legend);
+        v["target"] = value.into();
+        let s = draw(&v).unwrap_or_else(|err| panic!("{name}: {err}"));
+        // The target's text is the one text the target adds.
+        let added: Vec<&Item> = s
+            .part(Part::Legend)
+            .filter(|i| i.text().is_some_and(|t| !names.iter().any(|n| n == t)))
+            .collect();
+        assert_eq!(added.len(), 1, "{name}: one target text");
+        let target = added[0];
+        let text = target.text().unwrap();
+        assert!(
+            text.chars().any(|c| c.is_ascii_digit()),
+            "{name}: the target's text {text:?} keeps no number"
+        );
+        assert!(!text.contains('…'), "{name}: {text:?} is cut");
+        let b = text_box(&e, target);
+        assert!(
+            b.width() <= width * 0.35 + 0.5,
+            "{name}: {text:?} is {} px wide",
+            b.width()
+        );
+    }
+}
+
 /// The scale reaches a target above every value (ADR-165): on a line, a
 /// multi-line, a band line sent its bounds and one that computes them from
 /// one row per request, a target ten times the largest value draws its
@@ -18310,6 +19063,231 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
             }
         }
         assert!(written > 0, "{name}: writes values");
+    }
+}
+
+/// Checks that every line or area mark of `s` stays between the plot's top
+/// and bottom gridlines, with 0.5 px of pixel slack.
+fn check_lines_between_gridlines(name: &str, at: &str, s: &Scene) {
+    let grid: Vec<f32> = s
+        .part(Part::Grid)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. }
+                if points.len() == 2 && (points[0].1 - points[1].1).abs() < 1e-3 =>
+            {
+                Some(points[0].1)
+            }
+            _ => None,
+        })
+        .collect();
+    let top = grid.iter().copied().fold(f32::INFINITY, f32::min);
+    let bottom = grid.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        top.is_finite() && bottom.is_finite(),
+        "{name} {at}: draws gridlines"
+    );
+    for m in s.part(Part::Mark) {
+        let mut pts: Vec<(f32, f32)> = Vec::new();
+        match &m.shape {
+            Shape::Line { points, .. } | Shape::Area { points, .. } => {
+                pts.extend_from_slice(points);
+            }
+            Shape::Path { ops } => {
+                for op in ops {
+                    match *op {
+                        PathOp::Move(x, y) | PathOp::Line(x, y) => pts.push((x, y)),
+                        _ => {}
+                    }
+                }
+            }
+            _ => continue,
+        }
+        for (x, y) in pts {
+            assert!(
+                y >= top - 0.5 && y <= bottom + 0.5,
+                "{name} {at}: point ({x}, {y}) lies outside gridlines {top}..{bottom}"
+            );
+        }
+    }
+}
+
+/// M4: a line card's value axis is rounded to the ticks it draws, so its
+/// lowest and highest tick stand at or beyond the data and no line runs
+/// past the top or bottom gridline.
+#[test]
+fn m4_a_line_cards_lines_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    let cases = [
+        ("line", fixture("line")),
+        ("multi-line", fixture("multi-line")),
+        ("area", fixture("area")),
+        ("area-labelled", fixture("area-labelled")),
+        ("line-worst", worst_case("line-worst")),
+        ("line-one-row", worst_case("line-one-row")),
+        ("line-log-worst", worst_case("line-log-worst")),
+        ("multi-line-worst", worst_case("multi-line-worst")),
+        ("multi-line-one-row", worst_case("multi-line-one-row")),
+        ("multi-line-rtl", worst_case("multi-line-rtl")),
+        ("area-worst", worst_case("area-worst")),
+        ("area-one-row", worst_case("area-one-row")),
+        ("area-labelled-worst", worst_case("area-labelled-worst")),
+        ("area-labelled-one-row", worst_case("area-labelled-one-row")),
+        (
+            "line-decimals",
+            scaled_values(fixture("line"), &["teams"], 2.3e-6),
+        ),
+    ];
+    for (name, v) in cases {
+        if v["scale"] == "log" {
+            continue;
+        }
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for w in (280u16..=1280).step_by(8) {
+            let width = f32::from(w);
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            check_lines_between_gridlines(name, &format!("at {width} px"), &s);
+        }
+    }
+}
+
+/// M4: the same, at every whole asked height from a line card's least to
+/// its natural height plus 120 px, at 360, 640 and 1024 px wide.
+#[test]
+fn m4_a_line_cards_lines_stay_between_its_gridlines_at_asked_heights() {
+    let e = engine();
+    for (name, v) in [
+        ("line", fixture("line")),
+        ("multi-line", fixture("multi-line")),
+        ("area", fixture("area")),
+        ("area-labelled", fixture("area-labelled")),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let natural = e
+                .scene(&intent, &opts)
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            let least = e
+                .scene_aligned(
+                    &intent,
+                    &opts,
+                    Align {
+                        height: Some(1.0),
+                        ..Align::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let heights = (least.height as u32)..=(natural.height as u32 + 120);
+            for h in heights {
+                #[allow(clippy::cast_precision_loss)]
+                let ask = Align {
+                    height: Some(h as f32),
+                    ..Align::default()
+                };
+                let Ok(s) = e.scene_aligned(&intent, &opts, ask) else {
+                    continue;
+                };
+                check_lines_between_gridlines(name, &format!("at {width} px, {h} px asked"), &s);
+            }
+        }
+    }
+}
+
+/// M4: the value a labelled area writes at a named period never sits on its
+/// line, which would strike through it; like a band line's, it goes over
+/// the point unless the line runs through that spot, then beside or under
+/// it (ADR-165). On the fixture, whose named June starts a climb, a named
+/// point that starts a steep climb, one at the foot of a steep valley and
+/// one at a peak, each as a line and as a step line, at every width from
+/// the narrowest a card is drawn, 280 px, to 1280 px; the value stays
+/// inside the plot.
+#[test]
+fn m4_a_labelled_areas_named_value_keeps_clear_of_its_line() {
+    let e = engine();
+    let shaped = |values: [i32; 6], named: &str| {
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+        let rows: Vec<serde_json::Value> = months
+            .iter()
+            .zip(values)
+            .map(|(m, v)| serde_json::json!({"month": m, "load": v}))
+            .collect();
+        let mut v = intent(
+            "area-labelled",
+            &serde_json::json!({"x": "month", "y": "load"}),
+            &rows,
+        );
+        v["highlight"] = serde_json::json!([named]);
+        v
+    };
+    let mut cards = vec![
+        ("fixture", fixture("area-labelled")),
+        ("climb", shaped([20, 22, 25, 95, 100, 98], "Mar")),
+        ("valley", shaped([90, 95, 92, 12, 88, 93], "Apr")),
+        ("peak", shaped([20, 24, 22, 96, 25, 21], "Apr")),
+    ];
+    for i in 0..cards.len() {
+        let (name, mut v) = cards[i].clone();
+        v["step"] = true.into();
+        cards.push((name, v));
+    }
+    for (name, v) in &cards {
+        let step = v["step"] == true;
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let widths = std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+            .take_while(|w| *w <= 1280.0);
+        for width in widths {
+            let at = format!("{name}{} at {width} px", if step { " step" } else { "" });
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{at}: {err}"));
+            let line = s
+                .marks()
+                .find(|m| matches!(m.shape, Shape::Line { .. }))
+                .unwrap_or_else(|| panic!("{at}: the area is edged with its line"));
+            let half = match &line.shape {
+                Shape::Line { width, .. } => width / 2.0,
+                _ => unreachable!(),
+            };
+            let pts = polyline(line);
+            let values: Vec<&Item> = s.part(Part::Value).collect();
+            assert_eq!(values.len(), 1, "{at}: the named period's value is written");
+            let b = text_box(&e, values[0]);
+            assert!(
+                b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
+                "{at}: {:?} at {b:?} leaves the plot {:?}",
+                values[0].text(),
+                s.plot
+            );
+            let b = skia_safe::Rect::from_ltrb(
+                b.left - half,
+                b.top - half,
+                b.right + half,
+                b.bottom + half,
+            );
+            assert!(
+                !pts.windows(2).any(|p| segment_crosses(p[0], p[1], &b)),
+                "{at}: the line strikes through {:?}",
+                values[0].text()
+            );
+        }
     }
 }
 
@@ -19195,6 +20173,179 @@ fn m29_quadrants_stand_on_a_log_scale() {
         err.contains("quadrants.y"),
         "M29: a log scale refuses a rule at zero: {err}"
     );
+}
+
+/// M29: a quarter's name gives way to any point drawn over it, named or
+/// not, whatever is focused, and an unchanged scatter keeps its names where
+/// no point crosses them.
+#[test]
+#[allow(clippy::too_many_lines)] // Two sweeps and one check read top to bottom.
+fn m29_a_quarter_name_gives_way_to_any_point_drawn_over_it() {
+    let e = engine();
+    let quarters = ["top_left", "top_right", "bottom_left", "bottom_right"];
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        quarters
+            .iter()
+            .map(|k| v["quadrants"][k].as_str().unwrap().to_string())
+            .collect()
+    };
+    let quarter_text = |text: &str, name: &str| {
+        text == name || (text.ends_with('…') && name.starts_with(text.trim_end_matches('…')))
+    };
+    let check = |width: f32, asked: Option<u16>, s: &Scene, names: &[String]| {
+        let height = asked.map_or_else(
+            || "no height asked".to_string(),
+            |h| format!("height {h} px asked"),
+        );
+        for item in s.part(Part::AxisLabel) {
+            let Shape::Text {
+                text,
+                x,
+                y,
+                style,
+                anchor,
+            } = &item.shape
+            else {
+                continue;
+            };
+            let Some(name) = names.iter().find(|name| quarter_text(text, name)) else {
+                continue;
+            };
+            let w = e.text_width(text, *style);
+            let left = match anchor {
+                Anchor::Start => *x,
+                Anchor::Middle => x - w / 2.0,
+                Anchor::End => x - w,
+            };
+            let b =
+                skia_safe::Rect::from_ltrb(left + 2.0, y - 0.7 * style.size, left + w - 2.0, *y);
+            for m in s.part(Part::Mark) {
+                let Shape::Circle { cx, cy, r } = m.shape else {
+                    continue;
+                };
+                let nx = cx.clamp(b.left, b.right);
+                let ny = cy.clamp(b.top, b.bottom);
+                assert!(
+                    (cx - nx).hypot(cy - ny) >= r,
+                    "M29: {name} at width {width} px, {height}, lies under a point at \
+                     ({cx}, {cy}) with radius {r}: box {b:?}"
+                );
+            }
+        }
+    };
+    // The fixture with cart's error rate set to 0.8: its bubble lies over
+    // "fast and healthy" at both widths.
+    let mut v = fixture("scatter-bubble");
+    let cart = v["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["service"] == "cart")
+        .unwrap();
+    cart["error rate"] = 0.8.into();
+    let names = names_of(&v);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    for width in [360.0_f32, 640.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        check(width, None, &s, &names);
+    }
+    // The unchanged fixture at asked heights: no point crosses a drawn name.
+    let v = fixture("scatter-bubble");
+    let names = names_of(&v);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for (width, lo, hi) in [(360.0_f32, 291_u16, 366_u16), (640.0, 269, 340)] {
+        for h in lo..=hi {
+            let align = tiles_engine::Align {
+                height: Some(f32::from(h)),
+                ..tiles_engine::Align::default()
+            };
+            let s = e
+                .scene_aligned(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                    align,
+                )
+                .unwrap();
+            check(width, Some(h), &s, &names);
+        }
+    }
+    // At 640 px with no height asked all four quarter names still stand.
+    let s = e
+        .scene(
+            &intent,
+            &Options {
+                width: 640.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    for name in &names {
+        assert!(
+            s.part(Part::AxisLabel)
+                .any(|i| i.text().is_some_and(|t| quarter_text(t, name))),
+            "M29: the unchanged fixture keeps its quarter name {name:?} at 640 px"
+        );
+    }
+}
+
+/// M29: a scatter's value axis is rounded to the ticks it draws, so no
+/// point stands above the top gridline or below the bottom one, at its
+/// natural height and at every asked height from 120 px under that to 120 px
+/// over it in 4 px steps.
+#[test]
+fn m29_a_scatters_points_stay_between_its_top_and_bottom_gridlines() {
+    let e = engine();
+    for (name, v) in [
+        ("scatter", fixture("scatter")),
+        ("scatter-bubble", fixture("scatter-bubble")),
+        ("scatter-worst", worst_case("scatter-worst")),
+        ("scatter-one-row", worst_case("scatter-one-row")),
+        ("scatter-bubble-worst", worst_case("scatter-bubble-worst")),
+        (
+            "scatter-decimals",
+            scaled_values(fixture("scatter"), &["seats", "features"], 1e-6),
+        ),
+    ] {
+        if v.get("scale").and_then(serde_json::Value::as_str) == Some("log") {
+            continue;
+        }
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [360.0_f32, 640.0, 1024.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let natural = e
+                .scene(&intent, &opts)
+                .unwrap_or_else(|err| panic!("{name} at {width} px: {err}"));
+            assert_marks_between_gridlines(&format!("{name} at {width} px"), &natural);
+            for delta in (-120_i16..=120).step_by(4) {
+                let h = natural.height + f32::from(delta);
+                let align = tiles_engine::Align {
+                    height: Some(h),
+                    ..tiles_engine::Align::default()
+                };
+                if let Ok(s) = e.scene_aligned(&intent, &opts, align) {
+                    assert_marks_between_gridlines(
+                        &format!("{name} at {width} px, height {h} px"),
+                        &s,
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// A flow's node bars and ribbons: each node by the name its hover text

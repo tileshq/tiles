@@ -31,8 +31,6 @@
 //!   a row, and no picture: besides the row, only the commands that free
 //!   pictures the terminal still holds, each once
 //!   (`a-rewritten-row-writes-a-row`);
-//!   On the cut protocol alone, a known fault is masked
-//!   ([`CUT_AT_THE_NEXT_ROW`]);
 //! - a scroll of such a screen asks for no picture row that was in view
 //!   before it, where the terminal keeps each card's whole picture
 //!   (`a-scroll-asks-for-no-row-in-view`);
@@ -89,18 +87,6 @@ const STILL_AFTER: Duration = Duration::from_secs(12);
 const MOST_FRAMES: usize = 4000;
 /// The stand-in bytes of one row of a card's picture as PNG.
 const PNG_ROW: usize = 256;
-
-/// A known fault, masked: on the cut protocol, a block typed in pieces whose
-/// card showed early (its stall) and whose last rows came in one read that
-/// scrolled the screen leaves the early cut placed where the block's first
-/// rows were before that scroll, over its last rows; the card is cut for its
-/// place only when the agent next writes a row, however long the screen was
-/// still. Only at the agent's first write after that sequence, which the
-/// session follows, and only where the rewritten row's frames ask for card
-/// rows that were all in view before it, and write no more than the row and
-/// those rows' pictures. The trial ends there; `--masks run` shows it.
-/// Token: `tpbt1_VFBCVAEBOsjexMOfmiQJAAABAAMAZQAAKQACBAABAAADAAABCAABABQAAQAAAQAAAggAAwADAAADAAAEAAMAAAMDAAEDAQEAAAMIAAABAAAAAAAHCAABAgMAAgAAAQMAAQAAAggAAwADAAADAAAEAAMAAAMDAAEDAQEAAAIIAAMAAwAAAwADBAADAAADAwABAwEBAAAHCAABAgMAAgAAAQMAAQAAAwgAAAEAAAAAmurl5w`
-const CUT_AT_THE_NEXT_ROW: &str = "a-cut-card-is-cut-for-its-place-at-the-next-row";
 
 /// The bounds. Each is a count the model reads, never a time.
 mod budget {
@@ -311,8 +297,6 @@ struct Session {
     /// when the screen's edge takes more or fewer of them, and sixel draws
     /// into the cells.
     whole: bool,
-    /// The cut protocol.
-    cut: bool,
     deck: Deck,
     now: Duration,
     /// When the screen last changed by anything but a rewritten row.
@@ -322,10 +306,6 @@ struct Session {
     /// The window took a size the agent has written nothing since: what it
     /// writes next is its drawing for that size.
     unanswered: bool,
-    /// A block whose card showed early ended in a read that scrolled the
-    /// screen, and the agent has written nothing since: the known fault's
-    /// sequence ([`CUT_AT_THE_NEXT_ROW`]).
-    cut_left: bool,
     /// What the process held when the session began.
     held: Option<u64>,
     /// Bytes of pictures the deck was asked for and the terminal has not
@@ -443,7 +423,6 @@ impl Session {
         Self {
             pipe,
             whole: matches!(which, Sink::PlaceholderKitty | Sink::PlaceholderSteps),
-            cut: which == Sink::Precut,
             deck: Deck {
                 known: BTreeMap::new(),
                 fresh: Vec::new(),
@@ -455,7 +434,6 @@ impl Session {
             block: None,
             spun: 0,
             unanswered: false,
-            cut_left: false,
             held: held_kib(),
             owed: 0,
             pictures: BTreeSet::new(),
@@ -624,9 +602,6 @@ impl Session {
                 | FrameAction::Spin
         );
         let answers = writes && std::mem::take(&mut self.unanswered);
-        let cut_left = writes && std::mem::take(&mut self.cut_left);
-        let open = self.block.as_ref().and_then(|b| card_id(&b.id));
-        let left_before = self.pipe.lines_left();
         let step = match action {
             FrameAction::Start { .. } => Step::default(),
             FrameAction::Say { lines } => {
@@ -643,11 +618,7 @@ impl Session {
             }
             FrameAction::Grow { rows, of, cols } => {
                 let bytes = self.grow(rows, of, cols);
-                let step = self.write(&bytes, 30)?;
-                let ended = open.filter(|_| self.block.is_none());
-                let showed = ended.is_some_and(|card| shown.iter().any(|(c, _)| *c == card));
-                self.cut_left = showed && self.pipe.lines_left() > left_before;
-                step
+                self.write(&bytes, 30)?
             }
             FrameAction::Spin => {
                 self.spun += 1;
@@ -683,7 +654,7 @@ impl Session {
             // resize's work.
             FrameAction::Spin if self.block.is_some() || answers => self.changed = self.now,
             FrameAction::Tick { .. } if still => self.still(step)?,
-            FrameAction::Spin if still => self.rewritten(step, &shown, cut_left)?,
+            FrameAction::Spin if still => self.rewritten(step)?,
             FrameAction::Tick { .. } | FrameAction::Spin => {}
             FrameAction::Scroll { .. } => {
                 if still && self.whole {
@@ -737,24 +708,11 @@ impl Session {
         Ok(())
     }
 
-    /// The agent rewrote one row of a still screen, which showed the card
-    /// rows `shown` before it; `cut_left` after the known fault's sequence.
-    fn rewritten(
-        &self,
-        step: Step,
-        shown: &BTreeSet<(CardId, u16)>,
-        cut_left: bool,
-    ) -> Result<(), Failure> {
+    /// The agent rewrote one row of a still screen.
+    fn rewritten(&self, step: Step) -> Result<(), Failure> {
         let (_, cols) = self.pipe.size();
         let most = budget::ROW + budget::ROW_CELL * usize::from(cols);
         let wrote = step.bytes - step.frees;
-        // The known fault, after its sequence, cuts rows that were in view,
-        // and writes nothing else beyond the row.
-        let owed = !self.deck.rows.is_empty() && self.deck.rows.is_subset(shown);
-        let beyond = wrote.saturating_sub(budget::PICTURE * step.asked);
-        if self.cut && cut_left && owed && beyond <= most {
-            return Err(Failure::known_bug(CUT_AT_THE_NEXT_ROW));
-        }
         if wrote > most || step.rows > 0 {
             return Err(Failure::assert(
                 "a-rewritten-row-writes-a-row",
@@ -1052,11 +1010,12 @@ mod tests {
         }
     }
 
-    /// The cut protocol's known fault is masked on that protocol alone, and
-    /// only for the stalled block whose last rows scrolled the screen: the
-    /// other protocols write a row there.
+    /// A stalled block whose last rows scrolled the screen leaves no cut
+    /// where its first rows were: the cut protocol moves the card with its
+    /// text in that frame, so the agent's next row writes a row there, as on
+    /// the other protocols (ADR-237).
     #[test]
-    fn a_cut_left_where_a_stalled_block_began_is_the_known_fault() {
+    fn a_stalled_block_whose_last_rows_scroll_leaves_no_cut_behind() {
         let grow = |rows| FrameAction::Grow {
             rows,
             of: 6,
@@ -1080,12 +1039,7 @@ mod tests {
                     panic!("sink {sink}, {action:?}: {f:?}");
                 }
             }
-            let spun = s.act(FrameAction::Spin);
-            if super::SINKS[sink] == super::Sink::Precut {
-                let f = spun.expect_err("the known fault shows");
-                assert!(f.known_bug, "{f:?}");
-                assert_eq!(f.name.as_deref(), Some(super::CUT_AT_THE_NEXT_ROW));
-            } else if let Err(f) = spun {
+            if let Err(f) = s.act(FrameAction::Spin) {
                 panic!("sink {sink}: {f:?}");
             }
         }

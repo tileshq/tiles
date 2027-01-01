@@ -17,8 +17,11 @@ reference must name something that exists:
 
 References are separated by " · ". Relative links in README.md, CONTRIBUTING.md,
 SECURITY.md, CODE_OF_CONDUCT.md and docs/ must also resolve, the Claude Code version CI's adapters job installs must
-be the newest in Claude's row of crates/tiles-cli/src/proved.rs, and
-scripts/adr_index.py must be able to print every record in docs/adr/. Run from
+be the newest in Claude's row of crates/tiles-cli/src/proved.rs, no page
+directly under docs/ may tell the user to run `tiles check --tag` with one
+release's tag (it fails on every other install; the records in docs/adr/ are
+history and keep theirs), and scripts/adr_index.py must be able to print every
+record in docs/adr/. Run from
 anywhere; paths are relative to the repo.
 """
 
@@ -45,6 +48,7 @@ CARD_RULES = "docs/card-rules.md"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 CLAUDE_INSTALL = re.compile(r"@anthropic-ai/claude-code@(\S+)")
 CLAUDE_ROW = re.compile(r"harness: Harness::Claude,.*?versions: &\[(.*?)\]", re.S)
+PINNED_TAG = re.compile(r"\btiles check --tag v\d")
 ADAPTERS_JOB = re.compile(r"^ {2}adapters:\s*\n(.*?)(?=^ {2}[a-z][\w-]*:\s*$|\Z)", re.M | re.S)
 
 
@@ -185,6 +189,20 @@ def check_claude_pin(root: Path, problems: list[str]) -> None:
         )
 
 
+def check_pinned_tags(root: Path, problems: list[str]) -> None:
+    for path in sorted((root / "docs").glob("*.md")):
+        try:
+            lines = path.read_text(encoding="utf-8").split("\n")
+        except (OSError, UnicodeDecodeError):
+            continue  # check_links names it
+        for number, line in enumerate(lines, 1):
+            if PINNED_TAG.search(line):
+                problems.append(
+                    f"{path.relative_to(root)}:{number}: `tiles check --tag` names one release's tag, "
+                    "so it fails on every other install; leave the tag out"
+                )
+
+
 def run(root: Path) -> list[str]:
     problems: list[str] = []
     known = {"ci": ci_jobs(root), "lint": lints(root), "deny": deny_sections(root)}
@@ -194,6 +212,7 @@ def run(root: Path) -> list[str]:
         problems.append("found no points or no rules; has the format changed?")
     check_links(root, problems)
     check_claude_pin(root, problems)
+    check_pinned_tags(root, problems)
     problems.extend(adr_index.check(root))
     return problems
 
@@ -205,7 +224,7 @@ def main() -> int:
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print("Every definition-of-done point and card rule names a check that exists; every doc link resolves; CI tests the mod on the newest proved Claude Code; every decision record prints in the index.")
+    print("Every definition-of-done point and card rule names a check that exists; every doc link resolves; CI tests the mod on the newest proved Claude Code; no doc pins tiles check to one release; every decision record prints in the index.")
     return 0
 
 

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use skia_safe::Rect;
 use tiles_intent::Scale;
 
+use super::bandline::clear_of_line;
 use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, overlaps, series_colors, spread};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
@@ -126,15 +127,15 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let (min, max) = c
         .reach
         .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));
+    let h = c.plot_height(c.t.marks.plot_height);
+    let count = (h / c.t.marks.tick_spacing).ceil();
     let (lo, hi) = if log {
         log_domain(min, max)
     } else if area {
-        nice(min.min(0.0), max.max(0.0), 10.0)
+        nice(min.min(0.0), max.max(0.0), f64::from(count))
     } else {
-        nice(min, max, 10.0)
+        nice(min, max, f64::from(count))
     };
-    let h = c.plot_height(c.t.marks.plot_height);
-    let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = if log {
         c.log_tick_label_width(lo, hi, h)
     } else {
@@ -181,7 +182,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     if log {
         c.log_y_axis(&y, left, right);
     } else {
-        c.y_axis(&y, None, left, right);
+        c.y_axis(&y, Some(count), left, right);
     }
     // Half a step pads the plot's left; when plain lines over two periods or
     // more are named at their ends, the last period sits at the plot's right
@@ -228,6 +229,12 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         };
         let (e, col) = colors[si];
         let lift = c.lifts(series_hl[si]);
+        let path = pts.clone();
+        let width = match (spotlight, series_hl[si]) {
+            (true, true) => c.t.marks.line_width_named,
+            (true, false) => c.t.marks.line_width_rest,
+            _ => c.t.marks.line_width,
+        };
         if area {
             let shape = Shape::Area {
                 points: pts.clone(),
@@ -252,11 +259,6 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 1.0
             } else {
                 c.t.marks.line_opacity
-            };
-            let width = match (spotlight, series_hl[si]) {
-                (true, true) => c.t.marks.line_width_named,
-                (true, false) => c.t.marks.line_width_rest,
-                _ => c.t.marks.line_width,
             };
             let shape = Shape::Line { points: pts, width };
             let mut item = Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
@@ -331,21 +333,23 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 c.items.push(item);
             }
             c.items.extend(kept);
+            // Over the point, unless its line runs through that spot; then
+            // beside or under it, as a band line's named value (ADR-165).
             if named_point && labelled {
-                let r = c.t.marks.point_radius_highlight;
                 let (pe, pc) = c.named();
                 let vs = c.value_style();
                 let at = c.items.len();
-                let vy = ymap(*v) - r - c.t.marks.value_offset + (MIDDLE * vs.size).round();
-                c.text(
-                    Part::Value,
-                    nf.format(*v),
-                    xpos[xi],
-                    vy,
-                    vs,
-                    Anchor::Middle,
-                    (pe, pc),
+                let text = nf.format(*v);
+                let (x, y, anchor) = clear_of_line(
+                    &path,
+                    (xpos[xi], ymap(*v)),
+                    c.width_of(&text, vs),
+                    vs.size,
+                    c.t.marks.point_radius_highlight + c.t.marks.value_offset,
+                    width / 2.0 + 1.0,
+                    (left, right),
                 );
+                c.text(Part::Value, text, x, y, vs, anchor, (pe, pc));
                 c.items[at].grow = Grow::Fade;
             }
         }

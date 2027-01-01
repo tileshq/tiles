@@ -1,6 +1,6 @@
 # ADR-148: State-machine properties shrink with proptest, a fixed count on pull requests and more nightly
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter (`crates/tiles-cli/src/wrap/paint.rs`) was removed with the older path in pull request 271, so what this record names of it, its code and its tests, describes no code on main
 - Date: 2026-12-14
 - Decision: The pane's input and interaction state, the painter around a card drawn again, and the intent round trip are checked as proptest properties that shrink a failure to its smallest case, try a fixed 256 cases from a fixed seed on every pull request and 8,192 from a new seed nightly, and keep each failing seed as a regression case.
 

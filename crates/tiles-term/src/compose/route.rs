@@ -20,8 +20,8 @@ pub enum Sink {
     Precut,
     /// Sixel.
     Sixel,
-    /// No picture: each card's title, values and saved picture's path,
-    /// a line a row, drawn in the cells its picture would take.
+    /// No picture: each card as text in its block's place, one line of its
+    /// title and where it is (ADR-244).
     Text,
 }
 
@@ -64,14 +64,8 @@ pub fn route(harness: &str, detected: &Detected, facts: &Facts) -> Choice {
 /// [`route`] over a given cut list, so the rule is tested apart from what
 /// the list holds tonight.
 fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: bool) -> Choice {
-    // Pictures through a multiplexer are not tried yet: herdr passes kitty
-    // graphics, but no pre-cut card was drawn through it on this screen.
-    if let Some(between) = detected.multiplexer {
-        return Choice::Text(match between {
-            Multiplexer::Tmux => "tmux is between Tiles and the terminal",
-            Multiplexer::Screen => "screen is between Tiles and the terminal",
-            Multiplexer::Herdr => "herdr is between Tiles and the terminal",
-        });
+    if let Some(why) = held(detected) {
+        return Choice::Text(why);
     }
     let (terminal, native) = (detected.terminal, detected.terminal.native_route());
     let unknown = terminal == Terminal::Unknown;
@@ -103,6 +97,34 @@ fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: b
         .iter()
         .find(|(h, t, _)| h.is_none_or(|h| h == harness) && t.is_none_or(|t| t == terminal));
     off.map_or(Choice::Compose(sink), |(.., why)| Choice::Text(why))
+}
+
+/// Why the multiplexer between Tiles and the terminal holds the pictures
+/// back, or `None` where none is between or they pass (ADR-236). herdr
+/// passes kitty graphics on, as cut pictures: [`detect`](crate::detect::detect)
+/// names the terminal behind it by the variables herdr leaves, since herdr
+/// answers its questions itself, and holds them back only where that terminal
+/// draws no kitty graphics or herdr's own are off. tmux passes pictures only
+/// with `allow-passthrough` and GNU screen none, so Tiles sends them none.
+#[must_use]
+pub fn held(detected: &Detected) -> Option<&'static str> {
+    match detected.multiplexer? {
+        Multiplexer::Tmux => Some("tmux is between Tiles and the terminal"),
+        Multiplexer::Screen => Some("screen is between Tiles and the terminal"),
+        Multiplexer::Herdr => match detected.route {
+            Route::KittyPrecut => None,
+            Route::KittyPlaceholders => Some("herdr ignores the placeholder cells' row mark"),
+            Route::Sixel => Some("herdr passes no sixel"),
+            Route::Text if forced(detected) => Some("the terminal shows no pictures"),
+            Route::Text => Some(match detected.terminal.native_route() {
+                Route::Text if detected.terminal != Terminal::Unknown => {
+                    "the terminal herdr runs in shows no pictures"
+                }
+                Route::Sixel => "herdr passes no sixel",
+                _ => "herdr's own kitty graphics are off",
+            }),
+        },
+    }
 }
 
 /// Whether the person forced the route.

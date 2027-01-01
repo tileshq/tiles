@@ -2872,6 +2872,53 @@ fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
 }
 
 #[test]
+fn declined_the_zsh_path_hint_names_the_zshrc_in_zdotdir() {
+    let dirs = dirs("shell-zdotdir-hint");
+    let zdotdir = dirs.home.join(".config/zsh");
+    std::fs::create_dir_all(&zdotdir).unwrap();
+    let env = |k: &str| match k {
+        "SHELL" => Some("/bin/zsh".into()),
+        "PATH" => Some("/usr/bin:/bin".into()),
+        "ZDOTDIR" => Some(zdotdir.display().to_string()),
+        _ => None,
+    };
+    let places = crate::shell::Places::new(&dirs, &env);
+    assert_eq!(places.zshrc, zdotdir.join(".zshrc"));
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &env,
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let dir = bin.display();
+    let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.config/zsh/.zshrc)\n"
+        )),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
 fn with_no_harness_a_no_still_says_what_to_install() {
     let dirs = dirs("shell-no-harness-no");
     std::fs::create_dir_all(&dirs.home).unwrap();

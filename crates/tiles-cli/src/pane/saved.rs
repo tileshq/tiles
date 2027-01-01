@@ -199,6 +199,9 @@ impl Saving {
 /// A name being typed after `w`, for the dashboard `doc`.
 struct Prompt {
     name: String,
+    /// The name is the one offered and no key or paste has changed it yet:
+    /// pasted text then takes its place.
+    offered: bool,
     doc: Document,
     /// Enter writes over another dashboard saved under this name.
     replaces: bool,
@@ -283,6 +286,7 @@ impl Keep {
         };
         self.prompt = Some(Prompt {
             name: self.name.clone().unwrap_or_default(),
+            offered: self.name.is_some(),
             doc,
             replaces: false,
         });
@@ -302,6 +306,32 @@ impl Keep {
             return false;
         }
         prompt.name.push(c);
+        prompt.offered = false;
+        true
+    }
+
+    /// Puts pasted `text` into the name being typed, whole or not at all:
+    /// in place of an offered name no key or paste has changed yet, else
+    /// after what is typed. Line ends at its end are no part of it.
+    /// `false`, with the name as it was, where the name would then hold a
+    /// character it cannot, start with `-` or be too long, and for a paste
+    /// the terminal sent `cut` short, whose end is not known.
+    pub fn paste(&mut self, text: &str, cut: bool) -> bool {
+        let Some(prompt) = &mut self.prompt else {
+            return false;
+        };
+        prompt.replaces = false;
+        let text = text.trim_end_matches(['\r', '\n']);
+        if text.is_empty() && !cut {
+            return true;
+        }
+        let before = if prompt.offered { "" } else { &prompt.name };
+        let name = format!("{before}{text}");
+        if cut || !is_name(&name) {
+            return false;
+        }
+        prompt.name = name;
+        prompt.offered = false;
         true
     }
 
@@ -309,6 +339,7 @@ impl Keep {
     pub fn pop(&mut self) {
         if let Some(prompt) = &mut self.prompt {
             prompt.replaces = false;
+            prompt.offered = false;
             prompt.name.pop();
         }
     }
@@ -430,8 +461,8 @@ mod tests {
 
     use super::super::own::{Known, Own};
     use super::{
-        Keep, NAME_RULE, Saving, dated, file_of, is_document, is_name, name_of, new_id, state_of,
-        view_of,
+        Keep, MAX_NAME_CHARS, NAME_RULE, Saving, dated, file_of, is_document, is_name, name_of,
+        new_id, state_of, view_of,
     };
     use crate::pane::board::Selection;
     use crate::pane::state::State;
@@ -562,6 +593,91 @@ mod tests {
         assert!(keep.typing().is_some(), "the name is still asked for");
         keep.cancel();
         assert_eq!(keep.typing(), None);
+    }
+
+    // ADR-198: pasted text goes into the name whole or not at all, in place
+    // of an offered name nothing has changed yet and after one a key or a
+    // paste has; line ends at its end are no part of it; and a paste, taken
+    // or not, makes the next Enter ask again before another is replaced.
+    #[test]
+    fn pasted_text_goes_into_a_name_whole_or_not_at_all() {
+        let dir = dir("pasted");
+        let mut keep = Keep::new(fixture(), None, None, dir.clone());
+        save_as(&mut keep, "monday").unwrap();
+        let mut other = Keep::new(fixture(), None, None, dir.clone());
+        save_as(&mut other, "weekly").unwrap();
+
+        // Over the offered name, as it came.
+        keep.ask().unwrap();
+        assert_eq!(keep.typing(), Some("monday"));
+        assert!(keep.paste("weekly", false));
+        assert_eq!(keep.typing(), Some("weekly"));
+        // No longer the one offered: the next paste goes after it.
+        assert!(keep.paste("-2\r\n", false));
+        assert_eq!(keep.typing(), Some("weekly-2"));
+        keep.cancel();
+
+        // A key that changed the offered name: a paste goes after it.
+        for change in ["push", "pop"] {
+            keep.ask().unwrap();
+            let typed = if change == "push" {
+                assert!(keep.push('s'));
+                "mondays"
+            } else {
+                keep.pop();
+                "monda"
+            };
+            assert!(keep.paste("x", false), "{change}");
+            assert_eq!(keep.typing(), Some(format!("{typed}x").as_str()));
+            keep.cancel();
+        }
+
+        // What a name cannot hold changes nothing, and the name is still
+        // the one offered: neither a refused key nor a refused paste, nor
+        // one of line ends alone, changed it.
+        keep.ask().unwrap();
+        assert!(!keep.push('/'));
+        let long = "n".repeat(MAX_NAME_CHARS + 1);
+        for text in ["week 1", "a\nb", "-x", "a/b", "", "\u{fffd}", long.as_str()] {
+            let cut = text.is_empty();
+            assert!(!keep.paste(text, cut), "{text:?}");
+            assert_eq!(keep.typing(), Some("monday"), "{text:?}");
+        }
+        assert!(keep.paste("\r\n", false), "line ends alone are nothing");
+        assert_eq!(keep.typing(), Some("monday"));
+        // A paste the terminal cut short is refused, whatever is left of it.
+        assert!(!keep.paste("weekly", true));
+        assert!(!keep.paste("weekly\n\n", true));
+        assert_eq!(keep.typing(), Some("monday"));
+        assert!(keep.paste("weekly\n", false));
+        assert_eq!(keep.typing(), Some("weekly"));
+
+        // Typed after a name, a paste may fill it and not pass its length.
+        keep.cancel();
+        keep.ask().unwrap();
+        keep.pop();
+        assert!(!keep.paste(&"n".repeat(MAX_NAME_CHARS - 4), false));
+        assert!(keep.paste(&"n".repeat(MAX_NAME_CHARS - 5), false));
+        assert_eq!(
+            keep.typing().map(|n| n.chars().count()),
+            Some(MAX_NAME_CHARS)
+        );
+        keep.cancel();
+
+        // Another dashboard is saved as weekly: Enter asks, and after a
+        // paste, taken or refused, it asks again before it replaces.
+        keep.ask().unwrap();
+        assert!(keep.paste("weekly", false));
+        let asked = keep.save(&State::default()).unwrap_err();
+        assert!(asked.contains("weekly is another dashboard"), "{asked}");
+        for (text, taken) in [("a b", false), ("\n", true)] {
+            assert_eq!(keep.paste(text, false), taken, "{text:?}");
+            assert_eq!(keep.typing(), Some("weekly"));
+            let asked = keep.save(&State::default()).unwrap_err();
+            assert!(asked.contains("weekly is another dashboard"), "{asked}");
+        }
+        keep.save(&State::default()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ADR-198: `w` and a name write `<name>.tiles` in the working folder,

@@ -489,7 +489,7 @@ fn a_height_a_note_does_not_fit_at_is_passed_over_for_one_it_does() {
             .scene_aligned(&intent, &opts, asked(natural.height))
             .is_ok()
     );
-    let asked_for = natural.height - 110.0;
+    let asked_for = natural.height - 130.0;
     let s = at(&engine, &intent, &opts, asked_for);
     assert!(noted(&s), "shorter: the note is not drawn");
     assert_eq!(s.fit, Some(Fit::Least), "shorter: {} px drawn", s.height);

@@ -2441,8 +2441,7 @@ fn kitty_env<'a>(path: &'a str, socket: &'a str) -> [(&'a str, &'a str); 5] {
 // may have split all the same (iTerm2 did, behind a sheet of its own). The
 // pane that starts in that split is what says so: the agent is told it is
 // open, and is not given a command for a second one. kitty stands for such
-// a terminal here: its command is found on PATH, and Rex, which stood here
-// before, gets the command and no split (ADR-197).
+// a terminal here: its command is found on PATH.
 #[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
@@ -4133,6 +4132,30 @@ fn a_key_typed_after_escape_acts_and_alt_q_does_not_quit() {
     assert!(out.ends_with(LEAVE));
 }
 
+// ADR-210: Alt-] and Alt-P (ESC and that byte) are characters typed with Alt
+// held, not the start of a string the pane then reads for ever: the pointer
+// and the keys after them still act.
+#[test]
+fn the_pane_reads_on_after_alt_and_a_byte_that_could_begin_a_string() {
+    let board = Dashboard::new();
+    let (bar_x, bar_y) = first_mark(&board, "bar");
+    let mut pane = Pane::start("alt-string", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    // Alt-P with the pointer's move right behind it, in one read: only a
+    // pane that still reads draws the hover.
+    pane.send(&[b"\x1bP", &report(35, bar_x, bar_y, 'M')[..]].concat());
+    pane.wait_trace_alive("kind=hover bytes", 1);
+    // Alt-] and then nothing for a while: the `0` after it, which an OSC
+    // would go on with, is a key by then, and so is the `q`.
+    pane.send(b"\x1b]");
+    pane.wait_trace_alive(" alt waited_ms=", 1);
+    pane.send(b"0q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first", "hover"]);
+    assert!(out.ends_with(LEAVE));
+}
+
 // ADR-013: a refusal of a fetched card may quote a row, so the server is told
 // only that there was one; the user reads the rest on the pane's terminal.
 #[cfg(any(debug_assertions, feature = "nightly"))]
@@ -4259,7 +4282,7 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
             said,
             ["https://acme.omniapp.co", KEY, ""],
             "tiles run started this session without Omni, so Omni stays off in it; set Omni up \
-             where tiles run sees it (docs/omni.md) and start the session again",
+             where tiles run sees it (tiles omni --help) and start the session again",
         ),
     ];
     // A Mac's login Keychain may hold a login of its own.

@@ -169,6 +169,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "install <tag> even when it is older than the Tiles you have",
                 ),
                 opt(
+                    "--channel stable|nightly",
+                    "follow nightly builds of main from now on, or go back to releases",
+                ),
+                opt(
                     "<tag>",
                     "the release to install, such as v0.3.0; the latest by default",
                 ),
@@ -262,7 +266,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     saves it with the URL in your Mac's Keychain; from then on your coding \
                     tool asks you before each Omni query. Instead of set-key, you can set \
                     TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and \
-                    OMNI_API_TOKEN (docs/omni.md)."
+                    OMNI_API_TOKEN."
                 .into(),
             usage: crate::omni::USAGE.iter().map(ToString::to_string).collect(),
             options: vec![
