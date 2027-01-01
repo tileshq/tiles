@@ -57,7 +57,8 @@
 //! too, never sent again (ADR-248). Behind herdr a copy the terminal holds is
 //! moved (taken away with `d=i`, placed again), never sent again, and a copy
 //! whose rows lie inside a band not made yet stands where its rows are until
-//! the new cut has been in a tick (ADR-249). Warp keeps the rules above.
+//! the new cut can have been decoded, `HELD` after it came in (ADR-249).
+//! Warp keeps the rules above.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -213,7 +214,7 @@ impl Placed {
 }
 
 /// A replaced picture: it goes once a copy of its card at its spot has been
-/// in the terminal a tick.
+/// in the terminal a tick, [`HELD`] behind herdr.
 struct Doomed {
     image: u32,
     card: CardId,
