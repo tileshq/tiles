@@ -485,7 +485,7 @@ impl Hover {
 
     /// Offers `buttons` over the card under the pointer, left to right;
     /// [`offered`] from the start.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn offer(&mut self, buttons: &[Button]) {
         self.offered = buttons.to_vec();
         if self.over.is_some() {
@@ -495,9 +495,9 @@ impl Hover {
 
     /// The buttons shown over the card under the pointer, each with the
     /// screen cell (column, row) of its left edge; none where none shows.
-    /// The loop hands them to the input, which keeps a press on one from
-    /// the agent ([`crate::wrap::compose::input::Input::buttons`]).
-    #[allow(dead_code)]
+    /// The loop hands the input those the frame shows
+    /// ([`Pipe::buttons_at`]).
+    #[cfg(test)]
     #[must_use]
     pub fn buttons(&self) -> Vec<(Button, u16, u16)> {
         self.over

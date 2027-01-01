@@ -176,6 +176,8 @@ struct Report {
 }
 
 /// The input's state between reads.
+// Each flag is one fact a later read needs; they change apart.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 pub struct Input {
     /// The start of a sequence the last read cut.
@@ -489,7 +491,8 @@ impl Input {
                 self.kept = false;
                 return;
             }
-            if motion && report.button & 3 == 0 && report.button & 64 == 0 {
+            // The left button's drag: no other button, no wheel.
+            if motion && report.button & (64 | 3) == 0 {
                 return;
             }
         }

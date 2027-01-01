@@ -8,8 +8,6 @@
 
 pub mod art;
 pub mod guard;
-#[allow(clippy::struct_excessive_bools, clippy::verbose_bit_mask)]
-// One flag each; mouse buttons are a bit pattern.
 pub mod input;
 pub mod life;
 pub mod refit;

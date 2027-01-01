@@ -404,7 +404,7 @@ fn a_cards_button_takes_the_card_as_the_command_does_and_is_the_persons_own() {
     // `take`, the same finding and acting `tiles copy <id>` and
     // `tiles save <id>` run after their id and session checks.
     let dir = scratch("take");
-    let cache = cache_with(&dir, "a1b2c3", "Orders by week", "obsidian");
+    let cache = cache_with(&dir, "a1b2c3", "Orders by week", Theme::default().name());
     // Drawn from fetched rows: a click is the person's own, as their
     // command in their own terminal is, so it is taken even where the
     // session's variables are set.
