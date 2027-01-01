@@ -11118,3 +11118,59 @@ fn a_card_stays_due_through_a_long_think_before_its_first_token() {
         );
     }
 }
+
+/// The person scrolls the view up while the model thinks, so the line that
+/// shows the agent working is off the view: the card stays due, as the
+/// turn may be going on, and shows at its block's first row once the view
+/// is back.
+#[test]
+fn a_card_stays_due_while_the_view_is_up_in_a_think() {
+    const CARD: u32 = 0x00a1_b2c3;
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    lab.scene.expect(CARD);
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    // Tiles' own scroll, then the person's wheel, each for three seconds:
+    // the view shows older lines and no sign of work.
+    let older: Vec<String> = (1..=12).map(|i| format!("  older line {i}")).collect();
+    for scrolled in [true, false] {
+        lab.up = u32::from(scrolled) * 3;
+        let up = lab.now;
+        while lab.now < up + Duration::from_secs(3) {
+            if !scrolled {
+                lab.scene.wheel(lab.now);
+            }
+            frame(&mut lab, &older, false);
+            let at = (lab.now - up).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "scrolled {scrolled}: not due at {at} ms"
+            );
+            assert!(
+                lab.scene.expected.contains(&CARD),
+                "scrolled {scrolled}: not expected at {at} ms"
+            );
+        }
+    }
+    lab.up = 0;
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+    frame(&mut lab, &talk, true);
+    talk.push("  [tile:a1b2c3 01/04]".into());
+    let first = frame(&mut lab, &talk, true);
+    assert!(
+        first.bands.iter().any(|b| b.0 == CARD),
+        "no card at its block's first row: {:#?}",
+        first.text
+    );
+}
