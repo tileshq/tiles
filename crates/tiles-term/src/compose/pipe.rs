@@ -621,6 +621,17 @@ impl Pipe {
         }
     }
 
+    /// The buttons on screen now, each with the screen cell (column, row) of
+    /// its left edge: where a press is kept from the agent (ADR-245).
+    #[must_use]
+    pub fn buttons_at(&self) -> Vec<(super::buttons::Button, u16, u16)> {
+        self.encoder
+            .buttons_ref()
+            .shown()
+            .map(|b| b.at.iter().map(|s| (s.button, s.col, s.row)).collect())
+            .unwrap_or_default()
+    }
+
     /// Whether a picture waits to be made: ahead, so that a step of an
     /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
     /// `Some(true)` where a frame owes it or the next step writes it,

@@ -8,6 +8,8 @@
 
 pub mod art;
 pub mod guard;
+#[allow(clippy::struct_excessive_bools, clippy::verbose_bit_mask)]
+// One flag each; mouse buttons are a bit pattern.
 pub mod input;
 pub mod life;
 pub mod refit;
@@ -789,6 +791,11 @@ pub fn run(
                 }
             }
             if let Some(hover) = &mut hover
+                && let Some(button) = input.clicked()
+            {
+                hover.click(&mut screen.pipe, button);
+            }
+            if let Some(hover) = &mut hover
                 && let Some((col, row)) = input.pointed()
             {
                 hover.pointer(&mut screen.pipe, col, row, Instant::now);
@@ -808,6 +815,8 @@ pub fn run(
             }
         }
         let now = started.elapsed();
+        // A press is kept only on the buttons the terminal shows (ADR-245).
+        input.buttons(&screen.pipe.buttons_at());
         let bytes = input.take(&[], &mut screen.pipe, now);
         let mut show = Some((
             &mut screen.out as &mut dyn Write,
@@ -818,6 +827,11 @@ pub fn run(
             || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
         {
             break;
+        }
+        if let Some(hover) = &mut hover
+            && let Some(button) = input.clicked()
+        {
+            hover.click(&mut screen.pipe, button);
         }
         if let Some(hover) = &mut hover
             && let Some((col, row)) = input.pointed()

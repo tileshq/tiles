@@ -150,10 +150,27 @@ pub fn find(
     unknown: card::Theme,
 ) -> Result<Picture, String> {
     let id = id.trim();
-    let drawn_in = tiles_term::block::is_card_id(id)
+    let meta = tiles_term::block::is_card_id(id)
         .then(|| cache.read_meta(id))
-        .flatten()
+        .flatten();
+    let drawn_in = meta
+        .as_ref()
         .and_then(|m| m.get("theme")?.as_str().and_then(card::Theme::from_name));
+    if drawn_in.is_none() && card::needs_its_session(cache, id) {
+        let path = cache.card_path(id);
+        if path.is_file() {
+            return Ok(Picture {
+                id: id.to_string(),
+                path,
+                title: meta
+                    .as_ref()
+                    .and_then(|m| m.get("title"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            });
+        }
+    }
     let shown = card::shown(id, painter, cache, drawn_in.unwrap_or(unknown))?;
     Ok(Picture {
         id: shown.id,
@@ -321,15 +338,16 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
 ///
 /// For a bad or unknown id, and when the action fails.
 pub fn take(
-    _action: Action,
-    _id: &str,
-    _cache: &Cache,
-    _painter: &dyn Painter,
-    _unknown: card::Theme,
-    _env: Env<'_>,
-    _clipboard: &dyn Clipboard,
+    action: Action,
+    id: &str,
+    cache: &Cache,
+    painter: &dyn Painter,
+    unknown: card::Theme,
+    env: Env<'_>,
+    clipboard: &dyn Clipboard,
 ) -> Result<String, String> {
-    todo!("ADR-245")
+    let picture = find(id, cache, painter, unknown)?;
+    act(action, &picture, env, clipboard)
 }
 
 /// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names, when
@@ -346,8 +364,15 @@ pub fn main(action: Action, id: Option<&str>) -> Result<String, String> {
     let id = which(id, &cache, &env)?;
     allowed(action, &id, &cache, &env)?;
     let painter = card::EnginePainter::new()?;
-    let picture = find(&id, &cache, &painter, crate::serve::look().theme)?;
-    act(action, &picture, &env, &System)
+    take(
+        action,
+        &id,
+        &cache,
+        &painter,
+        crate::serve::look().theme,
+        &env,
+        &System,
+    )
 }
 
 #[cfg(test)]
