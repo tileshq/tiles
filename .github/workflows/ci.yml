@@ -85,9 +85,11 @@ jobs:
   # docs text and add-ons alone skips tear, formal and frame-model,
   # and an outside pull request without the full-ci label runs only policy
   # and secrets. On a pull request whose changed files none of them can build
-  # or test differently on macOS, the macOS leg skips (ADR-239). It also
-  # names the fuzz targets the fuzz job runs. Only an output of `true` skips
-  # a job, so a crash, which leaves no output, runs everything.
+  # or test differently on macOS, the macOS leg skips (ADR-239). On a pull
+  # request that changes none of the frame model's inputs, the frame model
+  # skips (ADR-026, amended 2026-12-31). It also names the fuzz targets the
+  # fuzz job runs. Only an output of `true` skips a job, so a crash, which
+  # leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -98,6 +100,7 @@ jobs:
       skip-build: ${{ steps.decide.outputs.skip-build }}
       skip-deep: ${{ steps.decide.outputs.skip-deep }}
       skip-macos: ${{ steps.decide.outputs.skip-macos }}
+      skip-frame-model: ${{ steps.decide.outputs.skip-frame-model }}
       fuzz-targets: ${{ steps.decide.outputs.fuzz-targets }}
     steps:
       # Two commits: a pull request's merge commit and main, its first parent.
@@ -730,11 +733,14 @@ jobs:
   # they must catch. It runs apart from the proofs job and its Kani install,
   # and uses the runner's own Java. Its bounds are the same states on every
   # run, but the runners differ in speed: they take 21 to 41 minutes, so the
-  # limit is half again the slowest.
+  # limit is half again the slowest. On a pull request it runs only when one
+  # of its inputs changed, as scripts/ci-plan.py lists them; a push to main
+  # runs it whatever the main gate finds, and the daily run and a run by hand
+  # keep their rules (ADR-026, amended 2026-12-31).
   frame-model:
     name: frame model
     needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-deep != 'true' && needs.plan.outputs.skip-frame-model != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -913,7 +919,8 @@ jobs:
   # the event, which a re-run of a draft's run replays after the pull
   # request is ready, and fails when it cannot read it. A draft run's green
   # check can still stand on a pull request marked ready with no new push
-  # until the ready run's own finishes (ADR-191).
+  # until the ready run's own finishes (ADR-191). On any pull request, the
+  # frame model may skip only by the plan (ADR-026, amended 2026-12-31).
   # On a pull request, a macOS job GitHub refused a runner passes only when the
   # run is still its open pull request's newest run at that pull request's
   # head, and a `mac-verdict` commit status on the run's head commit is
@@ -975,6 +982,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SKIP_MACOS: ${{ needs.plan.outputs.skip-macos }}
           MACOS: lint and test (macOS)
+          SKIP_FRAME_MODEL: ${{ needs.plan.outputs.skip-frame-model }}
+          FRAME_MODEL: frame model
         run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than its budget (ADR-064): three

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Decide which of CI's jobs a run may skip (ADR-064, ADR-239).
+"""Decide which of CI's jobs a run may skip (ADR-064, ADR-239, ADR-026).
 
-Writes four outputs to GITHUB_OUTPUT, each `true` or `false`, and a fifth,
+Writes five outputs to GITHUB_OUTPUT, each `true` or `false`, and a sixth,
 fuzz-targets, below:
 
   outside     A pull request from a fork whose author has no write access and
@@ -20,6 +20,13 @@ fuzz-targets, below:
               daily run and a run by hand write `false` unless skip-build is
               `true`, so main keeps its Apple-silicon verdict. Whenever
               skip-build is `true`, this is too.
+  skip-frame-model
+              the frame model, TLC on the composed screen's TLA+ model,
+              skips on a pull request (ADR-026, amended 2026-12-31): no
+              changed file is one of its inputs (see reaches_frame_model).
+              A push, the daily run and a run by hand write `false` unless
+              skip-deep is `true`, so main keeps its verdict on every tree.
+              Whenever skip-deep is `true`, this is too.
   fuzz-targets
               the fuzz targets the fuzz job runs, one space between
               (ADR-064, amended 2026-12-31): on a pull request the security
@@ -86,6 +93,21 @@ MACOS_NAMES = frozenset({"Cargo.toml", "Cargo.lock", "build.rs"})
 # `target_os = "macos"` and `worst-case-macos/` all count.
 MACOS_WORDS = (b"macos", b"darwin", b"apple", b"target_os", b"target_vendor", b"consts::os")
 
+# The frame model's inputs (ADR-026, amended 2026-12-31): the job runs
+# verify/formal/pipe/check.sh, which runs TLC on Pipe.tla with the folder's
+# configs and fetches the pinned tla2tools.jar through scripts/fetch-tla2tools.sh.
+# ci.yml defines the job and pins its runner, and this script decides whether
+# it runs, so a change to either runs it too. TLC compiles and reads no Rust,
+# so the code the model describes is not an input: a change there cannot
+# change the verdict.
+FRAME_MODEL_DIRS = ("verify/formal/pipe/",)
+FRAME_MODEL_FILES = frozenset(
+    {
+        "scripts/fetch-tla2tools.sh",
+        ".github/workflows/ci.yml",
+        "scripts/ci-plan.py",
+    }
+)
 # The fuzz job's targets (ADR-064, amended 2026-12-31): what each one
 # compiles, read from its source in fuzz/fuzz_targets/. Every target links
 # tiles-intent, directly or through tiles-term, which reads it; the ones that
@@ -169,6 +191,27 @@ def macos_plan(event: str, changed: list[str] | None, read: Callable[[str], byte
         if reaches_macos(path, read(path)):
             return False, f"The macOS leg runs: {path} can build or test differently on macOS."
     return True, f"The macOS leg skips: none of the {len(changed)} changed files can build or test differently on macOS."
+
+
+def reaches_frame_model(path: str) -> bool:
+    """Whether a changed file is one the frame model job reads."""
+    return path.startswith(FRAME_MODEL_DIRS) or path in FRAME_MODEL_FILES
+
+
+def frame_model_plan(event: str, changed: list[str] | None) -> tuple[bool, str]:
+    """Return skip-frame-model and the log line saying why (ADR-026, amended 2026-12-31).
+
+    Only a pull request's frame model skips, and only on a diff that lists
+    files, none of which is one of its inputs.
+    """
+    if event != "pull_request":
+        return False, "The frame model runs: only a pull request's may skip."
+    if not changed:
+        return False, "The frame model runs: this run has no diff to read."
+    for path in changed:
+        if reaches_frame_model(path):
+            return False, f"The frame model runs: {path} is one of its inputs."
+    return True, f"The frame model skips: none of the {len(changed)} changed files is one of its inputs."
 
 
 def fuzz_reach(path: str) -> frozenset[str] | None:
@@ -315,6 +358,11 @@ def main() -> int:
     else:
         outputs["skip-macos"], macos_line = macos_plan(event, changed, file_text)
         line = f"{line} {macos_line}"
+    if outputs["skip-deep"]:
+        outputs["skip-frame-model"] = True
+    else:
+        outputs["skip-frame-model"], frame_model_line = frame_model_plan(event, changed)
+        line = f"{line} {frame_model_line}"
     targets, fuzz_line = fuzz_plan(event, changed)
     if not outputs["outside"]:
         line = f"{line} {fuzz_line}"

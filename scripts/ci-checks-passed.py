@@ -34,10 +34,17 @@ event: a re-run of a draft's run replays the draft event after the pull
 request is ready. Only the JSON boolean true is a draft, and a pull request
 it cannot read fails the check.
 
+The frame model, named in FRAME_MODEL, may skip on a pull request only when
+the plan skipped it (SKIP_FRAME_MODEL `true`: docs text or add-ons alone,
+ADR-064, or no input of the model changed, ADR-026 amended 2026-12-31). A
+skip the plan did not make fails the check.
+
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
 GITHUB_TOKEN, SELF (this job's name), ADVISORY (one job name a line), EVENT
 (github.event_name), PR_NUMBER (github.event.pull_request.number), SKIP_MACOS
-(the plan's skip-macos output) and MACOS (the macOS job's name).
+(the plan's skip-macos output), MACOS (the macOS job's name), SKIP_FRAME_MODEL
+(the plan's skip-frame-model output) and FRAME_MODEL (the frame model job's
+name).
 """
 
 from __future__ import annotations
@@ -55,6 +62,7 @@ Api = Callable[[str], object]
 
 PASSED = {"success", "skipped"}
 MACOS = "lint and test (macOS)"
+FRAME_MODEL = "frame model"
 
 VERDICT = "mac-verdict"
 # A status set with a workflow's token: no run of CI may pass itself.
@@ -132,6 +140,17 @@ def unrun_macos(jobs: list[dict], event: str, draft: object, skip_macos: str, ma
     if not found:
         return [f"{macos} is not in this run attempt's job list, {must}"]
     return [f"{macos} concluded skipped, {must}" for job in found if job["conclusion"] == "skipped"]
+
+
+def unrun_frame_model(jobs: list[dict], event: str, skip_frame_model: str, frame_model: str) -> list[str]:
+    """The line that keeps the check from passing when the frame model skipped but the plan did not skip it; none means pass.
+
+    A frame model that ran and did not pass is `problems`' to report.
+    """
+    if event != "pull_request" or skip_frame_model == "true":
+        return []
+    must = "and it must run on a pull request unless the plan skips it"
+    return [f"{job['name']} concluded skipped, {must}" for job in jobs if job["name"] == frame_model and job["conclusion"] == "skipped"]
 
 
 class MacVerdict:
@@ -260,6 +279,7 @@ def main() -> int:
             print(f"::error::The pull request's draft state could not be read ({type(error).__name__}: {error}).")
             return 1
     found += unrun_macos(jobs, event, draft, env.get("SKIP_MACOS", ""), env.get("MACOS", MACOS))
+    found += unrun_frame_model(jobs, event, env.get("SKIP_FRAME_MODEL", ""), env.get("FRAME_MODEL", FRAME_MODEL))
     for line in found:
         print(f"::error::{line}.")
     if found:
