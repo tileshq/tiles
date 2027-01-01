@@ -382,7 +382,9 @@ impl Lab {
             .collect();
         let inside = |card: CardId, (row, col): (u16, u16)| {
             bands.iter().any(|b| {
-                b.card == card && b.col == col && (b.row..b.row.saturating_add(b.rows)).contains(&row)
+                b.card == card
+                    && b.col == col
+                    && (b.row..b.row.saturating_add(b.rows)).contains(&row)
             })
         };
         let astray: Vec<(CardId, (u16, u16))> = self
@@ -497,7 +499,12 @@ impl Lab {
 /// it in the [`WATCH`] after it and when that began, and each picture of a
 /// card the frame shows placed at a cell no band of its card covers, with
 /// when.
-type Widen = (String, Duration, Duration, Vec<(Duration, CardId, (u16, u16))>);
+type Widen = (
+    String,
+    Duration,
+    Duration,
+    Vec<(Duration, CardId, (u16, u16))>,
+);
 
 /// Recording `path` replayed on `route`: each widen in it with a card shown
 /// before it, and what it left.
@@ -579,7 +586,6 @@ fn a_widened_window_never_leaves_a_shown_card_blank() {
     assert!(seen >= 2, "the widens with a card shown: {seen}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
-
 
 /// A pane widened with a chart on screen behind a multiplexer that passes
 /// kitty graphics on, as herdr does, in Rex and in a terminal Tiles does not

@@ -73,6 +73,11 @@ pub(super) const FIRST_IMAGE: u32 = 0x0100_0000;
 pub(super) const LAST_IMAGE: u32 = 0x7fff_fffe;
 /// How long a replaced picture stays under its replacement.
 const TICK: Duration = Duration::from_millis(50);
+/// Behind herdr, how long a replaced picture waits under the copy that
+/// replaces it after that one came in: the terminal decodes a picture only
+/// once herdr has passed it on, up to about 110 ms in a Mac recording
+/// (ADR-249).
+const HELD: Duration = Duration::from_millis(150);
 /// Longest a band waits for its picture made away before its frame makes
 /// it (ADR-199, as ADR-144's): the frame tick, main's 50 ms. A card waits
 /// one make of its own, as measured, and no longer than this before any is
@@ -190,10 +195,10 @@ impl Placed {
             && self.band.card_cols == band.card_cols
     }
 
-    /// When it will have been in the terminal a tick; `None` while the loop
+    /// When it will have been in the terminal `wait`; `None` while the loop
     /// has not said the terminal took it in.
-    fn shown(&self) -> Option<Duration> {
-        self.landed.then(|| self.up.saturating_add(TICK))
+    fn shown(&self, wait: Duration) -> Option<Duration> {
+        self.landed.then(|| self.up.saturating_add(wait))
     }
 }
 
@@ -442,6 +447,12 @@ impl Precut {
     /// Whether a copy the terminal holds is placed again (ADR-248).
     fn replaces(&self) -> bool {
         self.crops && self.again
+    }
+
+    /// How long a replaced copy waits under its replacement: [`HELD`] behind
+    /// herdr, else [`TICK`].
+    fn wait(&self) -> Duration {
+        if self.unplaces { HELD } else { TICK }
     }
 
     /// Sends card `card`'s entrance ahead, whole or not at all: half an
@@ -1049,6 +1060,7 @@ impl Precut {
     /// terminal a tick; `None` while none has landed.
     fn covered(&self, d: &Doomed) -> Option<Duration> {
         let unplaces = self.unplaces;
+        let wait = self.wait();
         let over = self.placed.iter().filter(|p| {
             if unplaces {
                 p.covers_rows(d)
@@ -1056,7 +1068,7 @@ impl Precut {
                 p.covers(d)
             }
         });
-        over.filter_map(Placed::shown).min()
+        over.filter_map(|p| p.shown(wait)).min()
     }
 
     /// Whether `band`'s picture is owed: a thread makes pictures, the
@@ -1429,6 +1441,7 @@ impl BandSink for Precut {
     fn expired(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
         let unplaces = self.unplaces;
+        let wait = self.wait();
         let shown = |up: Duration| up.saturating_add(TICK) <= now;
         let mut keep = Vec::new();
         for d in &self.doomed {
@@ -1437,7 +1450,7 @@ impl BandSink for Precut {
                     p.covers_rows(d)
                 } else {
                     p.covers(d)
-                }) && p.shown().is_some_and(|t| t <= now)
+                }) && p.shown(wait).is_some_and(|t| t <= now)
             };
             if self.placed.iter().any(over) {
                 continue;
@@ -1541,9 +1554,13 @@ impl BandSink for Precut {
         let unplaces = self.unplaces;
         let mut leave = Vec::new();
         self.doomed.retain(|d| {
-            let stays = placed
-                .iter()
-                .any(|p| if unplaces { p.covers_rows(d) } else { p.covers(d) });
+            let stays = placed.iter().any(|p| {
+                if unplaces {
+                    p.covers_rows(d)
+                } else {
+                    p.covers(d)
+                }
+            });
             if !stays {
                 leave.push(d.image);
             }
@@ -1614,12 +1631,16 @@ impl BandSink for Precut {
             .min();
         let drawn = self.placed.iter().any(|p| p.stale);
         let unplaces = self.unplaces;
+        let wait = self.wait();
         let doomed = self.doomed.iter().map(|d| {
-            let over = self
-                .placed
-                .iter()
-                .filter(|p| if unplaces { p.covers_rows(d) } else { p.covers(d) });
-            over.map(|p| p.shown().unwrap_or(tick))
+            let over = self.placed.iter().filter(|p| {
+                if unplaces {
+                    p.covers_rows(d)
+                } else {
+                    p.covers(d)
+                }
+            });
+            over.map(|p| p.shown(wait).unwrap_or(tick))
                 .min()
                 .unwrap_or(tick)
         });
