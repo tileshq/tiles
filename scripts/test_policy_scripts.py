@@ -1269,6 +1269,44 @@ def tool_stubs(root: Path, host: str = "x86_64-apple-darwin") -> Path:
     return bin_dir
 
 
+class TearReplay(unittest.TestCase):
+    """crates/tiles-term/tear/replay.sh replays every token in its list and fails a list with none (ADR-147)."""
+
+    def replay(self, text: str):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        calls = root / "calls"
+        (bin_dir / "tear").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\n')
+        (bin_dir / "tear").chmod(0o755)
+        replays = root / "replays.txt"
+        replays.write_text(text)
+        script = HERE.parent / "crates" / "tiles-term" / "tear" / "replay.sh"
+        env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+        result = subprocess.run(["sh", str(script), "host", str(replays)], env=env, capture_output=True, text=True)
+        return result, calls.read_text().splitlines() if calls.exists() else []
+
+    def test_replays_every_token_in_the_list(self):
+        result, calls = self.replay("# a comment\n\nscreen-frames tpbt1_A what A guards\ncomposed-screen tpbt1_B what B guards\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "test --host host --test screen-frames --replay tpbt1_A",
+                "test --host host --test composed-screen --replay tpbt1_B",
+            ],
+        )
+
+    def test_refuses_a_list_that_holds_no_token(self):
+        for text in ["# only comments\n# and nothing else\n", "\n  \n", ""]:
+            with self.subTest(text=text):
+                result, calls = self.replay(text)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("no replay token", result.stderr)
+                self.assertEqual(calls, [])
+
+
 class CheckBinaryArch(unittest.TestCase):
     """scripts/check-binary-arch.sh passes only a thin binary of its target's architecture (ADR-183)."""
 
