@@ -286,6 +286,32 @@ fn every_row_then_past_the_last_column_again_and_again_is_drawn_a_second_after_t
     assert_eq!(drawn.len(), 10, "{drawn:?}");
 }
 
+/// Before any resize no older width exists, so a cursor placed past the last
+/// column, as by a harness that asks the terminal's size by `CSI 999;999H` as
+/// it starts, holds no frame: the session's first second is drawn as it
+/// comes. The first resize makes the rule hold again.
+#[test]
+fn a_size_probe_before_any_resize_holds_no_frame() {
+    let mut p = pipe();
+    p.feed(b"hello\x1b[999;999H\x1b[6n", ms(0));
+    assert!(p.due().is_some_and(|d| d <= ms(0)), "{:?}", p.due());
+    assert_ne!(p.frame(&mut None_, ms(0)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "hello");
+    for tick in 1..10u64 {
+        let now = ms(50 * tick);
+        let line = format!("\x1b[2;1Hline-{tick}\x1b[K\x1b[999;999H");
+        p.feed(line.as_bytes(), now);
+        assert!(p.due().is_some_and(|d| d <= now), "{tick}: {:?}", p.due());
+        assert_ne!(p.frame(&mut None_, now), b"", "{tick}");
+        assert_eq!(text_of(p.shown().unwrap())[1], format!("line-{tick}"));
+    }
+    p.resize(6, 10, ms(600));
+    p.frame(&mut None_, ms(600));
+    p.feed(b"\x1b[1;15Hwide", ms(610));
+    assert_eq!(p.frame(&mut None_, ms(620)), b"", "held after the resize");
+    assert_eq!(p.due(), Some(ms(610) + SYNC_WAIT));
+}
+
 #[test]
 fn a_resize_ends_a_screen_written_past_its_last_column() {
     let mut p = pipe();
