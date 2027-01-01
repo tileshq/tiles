@@ -2200,7 +2200,14 @@ mod tests {
             acts.extend(input.feed(&bytes[cut..], false, &v));
             acts.extend(input.flush(&v));
             assert_eq!(to_agent(&acts), to_agent(&once), "{round}");
-            assert_eq!(input.pointer, whole.pointer, "{round}");
+            // A key run cut by a read takes the bubble away once per read:
+            // the same, since a second Away changes nothing.
+            let told = |pointer: &[Pointer]| {
+                let mut told = pointer.to_vec();
+                told.dedup_by(|a, b| *a == Pointer::Away && *b == Pointer::Away);
+                told
+            };
+            assert_eq!(told(&input.pointer), told(&whole.pointer), "{round}");
             // Only the buttons' presses, drags and releases are kept: every
             // byte the agent reads is one it would read with none shown.
             let mut plain = Input::default();
