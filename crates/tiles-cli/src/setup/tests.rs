@@ -1575,7 +1575,7 @@ fn yes_installs_each_harness_and_reports_a_failure_without_stopping() {
         assert!(text.contains("  Claude Code    (configured)\n"), "{text}");
         assert!(
             text.contains(
-                "  Codex          (failed: codex exited with exit status: 1; then tiles setup again)\n"
+                "  Codex          (failed: codex exited with exit status: 1; fix that, then run tiles setup again)\n"
             ),
             "{text}"
         );
@@ -1593,7 +1593,7 @@ fn a_failed_line_gets_the_fix_unless_it_already_ends_with_one() {
     let state = |e: &str| harness_row(&r, Harness::Codex, &plan, Change::Failed(e)).state;
     assert_eq!(
         state("codex said: run tiles setup with care"),
-        "failed: codex said: run tiles setup with care; then tiles setup again"
+        "failed: codex said: run tiles setup with care; fix that, then run tiles setup again"
     );
     let fixed = format!("claude failed; {CLAUDE_FIX}");
     assert_eq!(state(&fixed), format!("failed: {fixed}"));
@@ -2440,6 +2440,24 @@ Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> 
         std::fs::read_to_string(&places.script).unwrap(),
         crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL, None)
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_shell_that_cannot_be_written_says_to_fix_that_then_run_setup_again() {
+    let (root, places, r) = zsh_machine("shell-fails");
+    std::fs::create_dir_all(&places.script).unwrap();
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(!ok, "{text}");
+    let row = text
+        .lines()
+        .find(|l| l.starts_with("  Shell          (failed: "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        row.ends_with("; fix that, then run tiles setup again)"),
+        "{text}"
+    );
+    assert!(!row.contains("; then tiles setup again"), "{text}");
     let _ = std::fs::remove_dir_all(root);
 }
 
