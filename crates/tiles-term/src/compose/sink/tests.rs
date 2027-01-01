@@ -1087,7 +1087,8 @@ fn leaving_mid_entrance_deletes_every_frame_sent_ahead() {
 struct Kitty {
     /// A free frees only the picture it names, as a terminal on the same
     /// route may (Warp, Rex): nothing else goes with it. And `d=i` takes no
-    /// placement away, as Warp's does not (ADR-237).
+    /// placement away, as Warp's does not (ADR-237); what Rex's does is not
+    /// recorded, so a test that names Rex here models Warp's `d=i`.
     by_id: bool,
     /// Row and column of the cursor, from 0.
     at: (u16, u16),
@@ -1388,7 +1389,8 @@ fn a_forced_free_mid_entrance_sends_the_rest_again() {
 /// forced free mid-entrance still leaves none of the pictures sent ahead:
 /// the reel's frames not placed and its settled card, sent again under new
 /// ids, are freed by their own ids, so no full-card picture is kept for the
-/// session. Every step still shows.
+/// session. Every step still shows. Its `d=i` is Warp's, which takes no
+/// placement away (ADR-237); Rex's is not recorded.
 #[test]
 fn a_forced_free_mid_entrance_frees_the_pictures_sent_ahead_by_their_ids() {
     let mut sink = Precut::new(STEPS);

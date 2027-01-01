@@ -36,12 +36,11 @@
 //! that update, and the settled card ends it. A covered copy's free waits
 //! while an entrance has a picture sent ahead unplaced, since kitty frees
 //! every unplaced picture with a free: its data is freed once nothing sent
-//! ahead waits. Meanwhile it is taken off the screen at its tick (`d=i`),
-//! which leaves it on a terminal that honours that; Warp takes no placement
-//! away with `d=i` (ADR-237), so there covered steps stay under the current
-//! step until the entrance ends. A free forced
-//! mid-entrance loses the reel, which sends each later frame and the settled
-//! card again as it is placed (ADR-122).
+//! ahead waits. Meanwhile, on a terminal that honours `d=i`, it is taken off
+//! the screen at its tick; Warp takes no placement away with `d=i`
+//! (ADR-237), so there covered steps stay under the current step until the
+//! entrance ends. A free forced mid-entrance loses the reel, which sends
+//! each later frame and the settled card again as it is placed (ADR-122).
 //!
 //! A band that is not the whole card, as a card standing in its block from
 //! the block's second row (ADR-137), is a picture of its own, decoded, cut
