@@ -326,7 +326,7 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
 /// its grid says is `said`.
-fn working(said: &[Says]) -> bool {
+pub(super) fn working(said: &[Says]) -> bool {
     said.iter().any(|s| s.working)
 }
 
@@ -624,6 +624,38 @@ pub fn end_of(grid: &Grid, edge: u16) -> Option<Anchor> {
 #[must_use]
 pub fn box_row(grid: &Grid, edge: u16) -> Option<u16> {
     fits(grid).then(|| box_of(grid, edge.min(grid.cols)))?
+}
+
+/// Whether the agent's input box is back on `grid` and empty: the box is
+/// found with the cursor in it, nothing but its own marks and spaces stands
+/// left of the cursor, and no numbered answer stands at it.
+pub(super) fn box_back(grid: &Grid, edge: u16) -> bool {
+    if region::input(grid).is_none() || grid.cursor.row >= grid.rows {
+        return false;
+    }
+    let row = grid.row(grid.cursor.row);
+    let cursor = usize::from(grid.cursor.col);
+    let mark =
+        |c: &Cell| c.text.is_blank() || matches!(c.text.as_str(), "┃" | "│" | "❯" | "›" | ">");
+    if !row.iter().take(cursor).all(mark) {
+        return false;
+    }
+    let edge = usize::from(edge.min(grid.cols));
+    let right: String = row
+        .iter()
+        .skip(cursor)
+        .take(edge.saturating_sub(cursor))
+        .map(|c| {
+            if c.text.is_blank() {
+                " "
+            } else {
+                c.text.as_str()
+            }
+        })
+        .collect();
+    let right = right.trim_start();
+    let digits = right.chars().take_while(char::is_ascii_digit).count();
+    !(digits > 0 && right[digits..].starts_with(". "))
 }
 
 /// [`shows`] over the agent's box whose first row is `top` (from [`box_row`]).
