@@ -62,7 +62,9 @@ const SORTED: &str = " ↓";
 enum Kind {
     /// Numbers, right-aligned.
     Numbers,
-    /// Text, left-aligned.
+    /// Text, left-aligned and cut to the column; a number among it is
+    /// still written as a number column writes it, right-aligned and
+    /// whole, since a number is never cut.
     Text,
 }
 
@@ -335,7 +337,7 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
         .collect();
     let cell_text = |col: usize, k: usize, r: usize| match (&intent.table.rows[r][col], kinds[k].0)
     {
-        (Cell::Number(n), Kind::Numbers) => kinds[k].1.format(*n),
+        (Cell::Number(n), _) => kinds[k].1.format(*n),
         (cell, _) => cell.label(),
     };
     let header = |col: usize| tiles_intent::text::drawable(&intent.table.columns[col]);
@@ -375,10 +377,18 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
                     width: cells.max(head),
                     least: cells.max(c.width_of("…", ls)),
                 },
-                Kind::Text => Col {
-                    width: cells.max(head),
-                    least: cells.max(head).min(TEXT_MIN),
-                },
+                Kind::Text => {
+                    let numbers = widest(
+                        &mut shown
+                            .iter()
+                            .filter(|&&r| matches!(intent.table.rows[r][col], Cell::Number(_)))
+                            .map(|&r| (cell_text(col, k, r), vs)),
+                    );
+                    Col {
+                        width: cells.max(head),
+                        least: cells.max(head).min(TEXT_MIN).max(numbers),
+                    }
+                }
             }
         })
         .collect();
@@ -654,9 +664,11 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
             if matches!(cells[col], Cell::Null) {
                 continue;
             }
-            let (text, anchor, x) = match kinds[k].0 {
-                Kind::Numbers => (cell_text(col, k, r), Anchor::End, right(i)),
-                Kind::Text => (
+            let (text, anchor, x) = match (kinds[k].0, &cells[col]) {
+                (Kind::Numbers, _) | (Kind::Text, Cell::Number(_)) => {
+                    (cell_text(col, k, r), Anchor::End, right(i))
+                }
+                (Kind::Text, _) => (
                     fit(c, &cell_text(col, k, r), vs, cols[i].width),
                     Anchor::Start,
                     lefts[i],
@@ -770,19 +782,27 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
                 fade(c);
             }
         }
-        // A row that draws no mark, such as the total, still answers hover
-        // and lists its values for the result, from an undrawn target over
-        // the row.
-        if !c.items[marks_from..].iter().any(|m| m.part == Part::Mark) {
-            let shape = Shape::Rect {
-                rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
-                radius: 0.0,
-                corners: Corners::All,
-            };
-            c.items.push(
-                Item::new(Part::Hit, shape, Emphasis::Grid, c.pal.grid).datum(r, tip.clone()),
-            );
-        }
+        // Every row answers hover across its whole width, from an undrawn
+        // target over the row: a table names each value by its row's name,
+        // so the name answers as the value does, and a row that draws no
+        // mark, such as the total, still answers and lists its values for
+        // the result. The smallest target under a pointer wins
+        // (`hit::hit_at`), so a bar and a trend line still answer where
+        // they are drawn. The target is in its row's mark colour, which the
+        // tooltip's swatch takes; a row with no mark has none to give.
+        let marked = c.items[marks_from..].iter().any(|m| m.part == Part::Mark);
+        let (e, col) = if marked {
+            c.mark_color(hl)
+        } else {
+            (Emphasis::Grid, c.pal.grid)
+        };
+        let shape = Shape::Rect {
+            rect: Rect::from_ltrb(c.left, y0, c.left + c.width, y0 + row),
+            radius: 0.0,
+            corners: Corners::All,
+        };
+        c.items
+            .push(Item::new(Part::Hit, shape, e, col).datum(r, tip.clone()));
     }
     let height = head_h + row * f(shown.len());
     c.plot = Rect::from_xywh(c.left, top, c.width, height);

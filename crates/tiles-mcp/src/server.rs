@@ -624,9 +624,11 @@ impl Server<'_> {
             return crate::pane::chart(&call, panes, self, cache, log);
         }
         let json = call.to_string();
-        match card::make(&json, self.painter, self.fetch, cache, &(self.look)()) {
+        let look = (self.look)();
+        match card::make(&json, self.painter, self.fetch, cache, &look) {
             Ok(mut card) => {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
+                let draw = card::after_give_up(&mut card, self.draw, cache, look.session);
                 self.drawn.borrow_mut().insert(card.id.clone());
                 if for_pane {
                     let note = if cfg!(any(debug_assertions, feature = "nightly"))
@@ -641,7 +643,7 @@ impl Server<'_> {
                 tool_text(
                     card::text_result(
                         &card,
-                        self.draw,
+                        draw,
                         crate::companion_from_env(self.env),
                         &self.shared,
                         self.reader(),

@@ -7,7 +7,7 @@
 use tiles_engine::hit::Hit;
 use tiles_engine::pane::LegendHit;
 use tiles_engine::{Form, Scene};
-use tiles_intent::{Cell, Intent, Lead, Tone};
+use tiles_intent::{Cell, Intent, Lead, Tone, Total};
 
 /// The roles whose column a click selects by, in the order tried: a
 /// series first, since a series is what other cards break down by, then
@@ -50,7 +50,8 @@ pub struct Slot {
 /// [`SELECT_ROLES`] whose cell is text and whose column another card's
 /// table also holds; else the first such text cell its form highlights
 /// by, which highlights the card and filters nothing. `None` for a row
-/// with no text cell in those roles, such as a scorecard's.
+/// with no text cell in those roles, such as a scorecard's, and for a
+/// table's total row ([`is_total`]).
 #[must_use]
 pub fn choose(
     intent: &Intent,
@@ -59,6 +60,9 @@ pub fn choose(
     card: usize,
     forms: &[Form],
 ) -> Option<Selection> {
+    if is_total(intent, row, forms) {
+        return None;
+    }
     let cells = intent.table.rows.get(row)?;
     let mut first = None;
     for role in SELECT_ROLES {
@@ -84,6 +88,31 @@ pub fn choose(
         }
     }
     first
+}
+
+/// What the status line says of a click on a table's total row.
+pub const TOTAL_ROW: &str = "the total row takes no highlight";
+
+/// Whether `row` of `intent` is a table's total row (ADR-168): it adds up
+/// the rows above it and names none of them, so the table refuses it as a
+/// highlight and a click on it selects nothing. A waterfall's closing
+/// total is a bar of its own, which a highlight may name.
+#[must_use]
+pub fn is_total(intent: &Intent, row: usize, forms: &[Form]) -> bool {
+    let (Some(Total::Row(total)), Some(x)) = (&intent.total, intent.column("x")) else {
+        return false;
+    };
+    let table = forms
+        .iter()
+        .find(|f| f.name == intent.form)
+        .is_some_and(Form::is_table);
+    table
+        && intent
+            .table
+            .rows
+            .get(row)
+            .and_then(|cells| cells.get(x))
+            .is_some_and(|cell| cell.label() == *total)
 }
 
 /// Whether the form of `intent`, found in `forms`, colours the values in
@@ -131,17 +160,15 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 }
 
 /// Whether `intent` takes `value` as its highlight ([`highlighted`]): its
-/// form, found in `forms`, highlights by `column` and its rows hold `value`
-/// there.
+/// form, found in `forms`, highlights by `column` and a row other than a
+/// table's total row ([`is_total`]) holds `value` there.
 #[must_use]
 pub fn takes(intent: &Intent, forms: &[Form], column: &str, value: &str) -> bool {
     intent.table.index(column).is_some_and(|c| {
         colours(intent, forms, c)
-            && intent
-                .table
-                .rows
-                .iter()
-                .any(|r| r.get(c).is_some_and(|v| v.label() == value))
+            && intent.table.rows.iter().enumerate().any(|(i, r)| {
+                r.get(c).is_some_and(|v| v.label() == value) && !is_total(intent, i, forms)
+            })
     })
 }
 
@@ -218,9 +245,52 @@ pub fn legend_index(legend: &[LegendHit], x: i32, y: i32) -> Option<usize> {
     legend.iter().position(|l| l.contains(x, y))
 }
 
+/// Where a pointer is taken to be when the terminal names only its cell
+/// (no mode 1016): `middle`, the cell's middle pixel, when a hover target
+/// or a legend entry is under it; else the pixel nearest `middle` on the
+/// one the cell covers most of, the smaller where it covers two alike;
+/// and `middle` when the cell touches none. `cell` is the cell's left,
+/// top, right and bottom, in device pixels from the card's top left as
+/// the targets are.
+#[must_use]
+pub fn point_in_cell(
+    hits: &[Hit],
+    legend: &[LegendHit],
+    cell: [i32; 4],
+    middle: (i32, i32),
+) -> (i32, i32) {
+    let (x, y) = middle;
+    if hit_index(hits, x, y).is_some() || legend_index(legend, x, y).is_some() {
+        return middle;
+    }
+    let area = |b: &[i32; 4]| i64::from(b[2] - b[0]) * i64::from(b[3] - b[1]);
+    // The part of a box that is in the cell, where any is.
+    let within = |b: [i32; 4]| {
+        let part = [
+            b[0].max(cell[0]),
+            b[1].max(cell[1]),
+            b[2].min(cell[2]),
+            b[3].min(cell[3]),
+        ];
+        (part[0] < part[2] && part[1] < part[3]).then_some((part, b))
+    };
+    let marks = hits.iter().map(|h| [h.left, h.top, h.right, h.bottom]);
+    let entries = legend.iter().map(|l| [l.left, l.top, l.right, l.bottom]);
+    marks
+        .chain(entries)
+        .filter_map(within)
+        .max_by_key(|(part, b)| (area(part), std::cmp::Reverse(area(b))))
+        .map_or(middle, |(part, _)| {
+            (x.clamp(part[0], part[2] - 1), y.clamp(part[1], part[3] - 1))
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Selection, Slot, apply, choose, focused, hit_index, legend_index, pick, slot_at};
+    use super::{
+        Selection, Slot, apply, choose, focused, hit_index, legend_index, pick, point_in_cell,
+        slot_at,
+    };
     use tiles_engine::Form;
     use tiles_engine::hit::Hit;
     use tiles_intent::Intent;
@@ -471,6 +541,98 @@ mod tests {
         let legend = [entry(0, "Espresso"), entry(50, "Filter")];
         assert_eq!(legend_index(&legend, 60, 10), Some(1));
         assert_eq!(legend_index(&legend, 45, 10), None, "between entries");
+    }
+
+    // Without pixel reports a pointer is known only to its cell: its middle
+    // stands for it where a target is there, and else the pixel nearest
+    // the middle on the target or legend entry the cell covers most of.
+    #[test]
+    fn a_cell_stands_for_the_target_it_covers_when_its_middle_is_on_none() {
+        let hit = |left, top, right, bottom| Hit {
+            left,
+            top,
+            right,
+            bottom,
+            row: Some(0),
+            tip: String::new(),
+        };
+        // Two bars 28 px tall, 16 px apart, and cells of 7 by 17 px.
+        let bars = [hit(103, 69, 236, 97), hit(103, 113, 195, 141)];
+        let cell = |col: i32, row: i32| [col * 7, row * 17, col * 7 + 7, row * 17 + 17];
+        let middle = |col: i32, row: i32| (col * 7 + 3, row * 17 + 8);
+        let at = |hits: &[Hit], legend: &[_], col, row| {
+            point_in_cell(hits, legend, cell(col, row), middle(col, row))
+        };
+        // The middle is on the first bar: the middle it is.
+        assert_eq!(at(&bars, &[], 20, 5), (143, 93));
+        // Rows 102 to 118 hold the second bar's first 6 rows, and the
+        // middle, row 110, is above it: the bar's first row, same column.
+        assert_eq!(hit_index(&bars, 143, 110), None);
+        assert_eq!(at(&bars, &[], 20, 6), (143, 113));
+        assert_eq!(hit_index(&bars, 143, 113), Some(1));
+        // Columns 98 to 104 hold the bars' first 2 columns: the nearest.
+        assert_eq!(at(&bars, &[], 14, 7), (103, 127));
+        // A cell that holds a corner of a bar: the corner's pixel.
+        assert_eq!(at(&bars, &[], 14, 8), (103, 140));
+        // No part of a bar: the middle, on nothing.
+        assert_eq!(at(&bars, &[], 13, 7), (94, 127));
+        assert_eq!(at(&bars, &[], 20, 9), (143, 161));
+        assert_eq!(at(&[], &[], 20, 6), (143, 110));
+
+        // Rows 80 to 96 hold 8 rows of the first box and 7 of the second,
+        // so the first; and of boxes it holds alike, the smallest.
+        let near = [hit(0, 40, 50, 88), hit(0, 90, 50, 130)];
+        assert_eq!(point_in_cell(&near, &[], [0, 80, 7, 97], (3, 88)), (3, 87));
+        let alike = [hit(0, 0, 50, 3), hit(0, 14, 7, 30), hit(0, 14, 90, 40)];
+        assert_eq!(point_in_cell(&alike, &[], [0, 0, 7, 17], (3, 8)), (3, 14));
+        assert_eq!(hit_index(&alike, 3, 14), Some(1));
+
+        // By pixels held, not by width or height alone: one column of 17
+        // rows is less than four columns of 5.
+        let shapes = [hit(16, 0, 40, 17), hit(10, 12, 14, 40)];
+        let held = point_in_cell(&shapes, &[], [10, 0, 17, 17], (13, 8));
+        assert_eq!(held, (13, 12));
+        // The middle comes first, though the cell holds more of another.
+        let under = [hit(0, 8, 7, 10), hit(0, 11, 7, 30)];
+        assert_eq!(point_in_cell(&under, &[], [0, 0, 7, 17], (3, 8)), (3, 8));
+        // A box that ends where the cell starts, or starts where it ends,
+        // is no part of it; and one left of the middle is met at its last
+        // column.
+        let beside = [hit(7, 0, 20, 17), hit(0, 17, 7, 30), hit(-9, -9, 0, 0)];
+        assert_eq!(point_in_cell(&beside, &[], [0, 0, 7, 17], (3, 8)), (3, 8));
+        let left = [hit(-5, 0, 2, 17)];
+        assert_eq!(point_in_cell(&left, &[], [0, 0, 7, 17], (3, 8)), (1, 8));
+
+        // A legend entry is found the same way, beside a mark: whichever
+        // the cell holds more of.
+        let entry = tiles_engine::pane::LegendHit {
+            left: 34,
+            top: 55,
+            right: 73,
+            bottom: 70,
+            label: "Card".into(),
+        };
+        let legend = [entry];
+        assert_eq!(at(&[], &legend, 6, 4), (45, 69));
+        assert_eq!(legend_index(&legend, 45, 69), Some(0));
+        assert_eq!(at(&[], &legend, 6, 3), (45, 59), "its middle is on it");
+        let mark = [hit(40, 72, 60, 100)];
+        assert_eq!(at(&mark, &legend, 6, 4), (45, 76), "its middle is on it");
+        let (entrys, marks) = ([42, 62, 49, 79], [42, 63, 49, 80]);
+        assert_eq!(point_in_cell(&mark, &legend, entrys, (45, 70)), (45, 69));
+        assert_eq!(point_in_cell(&mark, &legend, marks, (45, 71)), (45, 72));
+        // The middle on an entry comes first too, though the cell holds
+        // more of the mark under it.
+        let thin = [tiles_engine::pane::LegendHit {
+            left: 45,
+            top: 55,
+            right: 46,
+            bottom: 70,
+            label: "Card".into(),
+        }];
+        let low = [hit(42, 63, 49, 100)];
+        let on_entry = point_in_cell(&low, &thin, [42, 53, 49, 70], (45, 61));
+        assert_eq!(on_entry, (45, 61));
     }
 
     /// `form` with the rows W1 to W5, the values `named` highlighted, and

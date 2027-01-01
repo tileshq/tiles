@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tiles_mcp::card::Asks;
@@ -63,6 +64,10 @@ fn guest(cmd: &Cmd) -> Guest {
 /// How long a pane a test plays is busy: past what it is asked within.
 const FREE: Duration = Duration::from_millis(1300);
 
+/// Set by the one test that plays a [`Takes::Drills`] pane once the server
+/// has said that pane is loading its next card, which it draws only then.
+static DRAW: AtomicBool = AtomicBool::new(false);
+
 /// What a pane a test plays does with another card.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Takes {
@@ -76,7 +81,10 @@ enum Takes {
     Once,
     /// The same, and shows the next at once.
     First,
-    /// The same, and takes a while to answer the next question of its picks.
+    /// Reads that it should, shows it only once [`DRAW`] is set, and never
+    /// answers the next question of its picks: the server's waits for both
+    /// end unheard however late its clock runs, and the question after that
+    /// is answered.
     Drills,
     /// Reads that it should, refuses it only after a while, and shows the
     /// next.
@@ -97,6 +105,8 @@ enum Takes {
     Nothing,
     /// Reads that it should, and is gone.
     Dies,
+    /// Nothing, and its first frame comes a while after it starts.
+    Late,
 }
 
 /// A pane run by `line` that answers until it is told to close, and hands
@@ -121,6 +131,9 @@ fn pane_that(
         } else {
             Guest::open_as(&address, &card, pid).unwrap()
         };
+        if takes == Takes::Late {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         guest.say(&Say::Ready);
         let start = Instant::now();
         let mut asks = Vec::new();
@@ -140,7 +153,7 @@ fn pane_that(
                     Ask::State { n, .. } => {
                         if takes == Takes::Drills && before.is_some() {
                             takes = Takes::Shows;
-                            std::thread::sleep(FREE);
+                            continue;
                         }
                         // A late answer to an earlier question comes first.
                         guest.say(&Say::State {
@@ -187,7 +200,13 @@ fn pane_that(
                                 elsewhere: false,
                             });
                             guest.say(&Say::Shown { n: n + 1 });
-                            if !matches!(takes, Takes::Shows | Takes::Lags) {
+                            if takes == Takes::Drills {
+                                while !DRAW.load(Ordering::SeqCst)
+                                    && start.elapsed() < Duration::from_secs(20)
+                                {
+                                    std::thread::sleep(Duration::from_millis(5));
+                                }
+                            } else if !matches!(takes, Takes::Shows | Takes::Lags) {
                                 std::thread::sleep(super::READY_WAIT + Duration::from_millis(300));
                             }
                             match takes {
@@ -235,7 +254,7 @@ fn pane_that(
                                 elsewhere: takes == Takes::Cannot,
                             });
                         }
-                        Takes::Nothing | Takes::Busy => {}
+                        Takes::Nothing | Takes::Busy | Takes::Late => {}
                         Takes::Dies => {
                             guest.say(&Say::Taken { n });
                             let _ = std::process::Command::new("kill")
@@ -256,6 +275,42 @@ fn pane_that(
         }
         asks
     })
+}
+
+/// Whether a read says the pane is not there to be read yet: it has not
+/// started, it is loading, or it did not answer in time.
+fn waits(said: &str) -> bool {
+    ["has not started", "loading", "is busy, perhaps"]
+        .iter()
+        .any(|w| said.contains(w))
+}
+
+/// How long a test waits for a pane it plays to start, load and be free.
+const SETTLE: Duration = Duration::from_secs(10);
+
+/// What the pane says once it has started, has loaded and is free; a test
+/// fails if it is not by [`SETTLE`]. A read waits for nothing: one made
+/// between a pane's hello and its first frame says the pane is still
+/// loading, and one the pane is slow to answer says it is busy, so a test
+/// asks again past all three.
+fn settled(
+    agent: &Agent<'_>,
+    card: Option<&str>,
+    shared: &[String],
+) -> (String, Option<serde_json::Value>) {
+    let start = Instant::now();
+    loop {
+        let read = agent.state(card, shared).unwrap();
+        if !waits(&read.0) {
+            return read;
+        }
+        assert!(
+            start.elapsed() < SETTLE,
+            "the pane had not started, loaded and answered after {SETTLE:?}; it last said: {}",
+            read.0
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn focus() -> Report {
@@ -390,7 +445,7 @@ fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
     };
     let agent = Agent::new(&herdr, &start, tiles(), None);
     agent.open(ID, ROWS, &[]).unwrap();
-    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    let (said, json) = settled(&agent, Some(ID), &["Omni".to_string()]);
     let card = &json.unwrap()[ID];
     let shown = card["hidden"].as_array().unwrap();
     let left_out = usize::try_from(card["left_out"].as_u64().unwrap()).unwrap();
@@ -427,7 +482,7 @@ fn read_once(report: &Report) -> (String, serde_json::Value) {
     };
     let agent = Agent::new(&herdr, &start, tiles(), None);
     agent.open(ID, ROWS, &[]).unwrap();
-    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    let (said, json) = settled(&agent, Some(ID), &["Omni".to_string()]);
     drop(agent);
     panes.borrow_mut().remove(0).join().unwrap();
     (said, json.unwrap()[ID].clone())
@@ -853,14 +908,22 @@ fn a_card_that_takes_long_is_said_to_load_while_the_old_one_stays() {
         let start = Instant::now();
         let said = loop {
             let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
+            if !waits(&said) {
                 break said;
             }
-            assert_eq!(
-                said,
-                "The pane is loading card d4e5f6, and shows card a1b2c3 until it is drawn; ask \
-                 again in a moment."
+            assert!(
+                start.elapsed() < SETTLE,
+                "the pane had not shown card d4e5f6 after {SETTLE:?}; it last said: {said}"
             );
+            // A pane late with an answer is busy; one that loads says so
+            // in these words.
+            if said.contains("loading") {
+                assert_eq!(
+                    said,
+                    "The pane is loading card d4e5f6, and shows card a1b2c3 until it is drawn; \
+                     ask again in a moment."
+                );
+            }
         };
         assert!(
             said.starts_with(OLD_PICKS)
@@ -883,13 +946,7 @@ fn picks_told_once_come_before_the_words_of_a_long_shown_card() {
     in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
         agent.open(ID, ROWS, &[]).unwrap();
         agent.open("d4e5f6", ROWS, &[]).unwrap();
-        let start = Instant::now();
-        let said = loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-        };
+        let said = settled(agent, None, &[]).0;
         let shown = said
             .find("The pane is open on card d4e5f6")
             .unwrap_or_else(|| panic!("{said}"));
@@ -916,15 +973,7 @@ const MORE: &str = "\n(The rest comes with the next pane_state.)";
 // shows follow each time.
 #[test]
 fn picks_told_once_longer_than_a_result_are_told_whole_over_reads_under_their_card() {
-    let read = |agent: &Agent<'_>| {
-        let start = Instant::now();
-        loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-        }
-    };
+    let read = |agent: &Agent<'_>| settled(agent, None, &[]).0;
     in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
         agent.open(ID, ROWS, &[]).unwrap();
         agent.open("d4e5f6", ROWS, &[]).unwrap();
@@ -1253,13 +1302,18 @@ fn a_card_that_still_loads_is_not_overtaken() {
     });
 }
 
-// Not read, a pick would go with the card that goes next.
+// Not read, a pick would go with the card that goes next. The next card waits
+// for the pane to draw the one it is loading, and the pane then leaves the
+// question of its picks unanswered.
 #[test]
 fn picks_not_yet_told_are_not_risked_on_a_pane_that_does_not_answer() {
     in_herdr(&[Takes::Drills], std::process::id(), |agent, panes| {
         agent.open(ID, ROWS, &[]).unwrap();
-        agent.open("d4e5f6", ROWS, &[]).unwrap();
-        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(
+            agent.open("d4e5f6", ROWS, &[]).unwrap(),
+            "The pane is loading card d4e5f6, and shows card a1b2c3 until it is drawn."
+        );
+        DRAW.store(true, Ordering::SeqCst);
         let said = agent.open("c0ffee", ROWS, &[]).unwrap();
         assert!(
             said.starts_with("The open pane could not take card c0ffee: it did not answer."),
@@ -1710,14 +1764,26 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
     assert!(said.contains("has not started"), "{said}");
     // The user runs it.
     let user = pane(line, focus());
-    let start = Instant::now();
-    let said = loop {
-        let said = agent.state(None, &[]).unwrap().0;
-        if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-            break said;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let said = settled(&agent, None, &[]).0;
+    assert!(said.contains("highlighted a value by region"), "{said}");
+    drop(agent);
+    user.join().unwrap();
+}
+
+// A read waits for nothing, so one made after a pane said hello and before
+// its first frame says the pane is still loading: a test that reads a pane
+// it just started asks again until that pane has loaded.
+#[test]
+fn a_pane_whose_first_frame_comes_late_is_read_once_it_has_loaded() {
+    let never = |_: &Cmd| -> Result<String, String> { panic!("ran") };
+    let agent = Agent::new(&vscode, &never, tiles(), None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    let line = said
+        .lines()
+        .find(|l| l.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"))
+        .unwrap_or_else(|| panic!("no command in {said}"));
+    let user = pane_that(line, focus(), Takes::Late, std::process::id());
+    let said = settled(&agent, None, &[]).0;
     assert!(said.contains("highlighted a value by region"), "{said}");
     drop(agent);
     user.join().unwrap();
@@ -1776,16 +1842,7 @@ fn a_pane_shows_a_card_only_once_it_is_up_beside_the_terminal() {
         .find(|l| l.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"))
         .unwrap();
     let user = pane(line, focus());
-    let start = Instant::now();
-    while agent
-        .state(None, &[])
-        .unwrap()
-        .0
-        .contains("has not started")
-    {
-        assert!(start.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    settled(&agent, None, &[]);
     assert!(agent.shows(ID));
     drop(agent);
     user.join().unwrap();
@@ -1845,14 +1902,7 @@ fn a_split_that_did_not_answer_and_started_no_pane_leaves_the_command() {
             .contains("has not started")
     );
     let user = pane(line, focus());
-    let start = Instant::now();
-    let said = loop {
-        let said = agent.state(None, &[]).unwrap().0;
-        if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-            break said;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let said = settled(&agent, None, &[]).0;
     assert!(said.contains("highlighted a value by region"), "{said}");
     drop(agent);
     user.join().unwrap();
@@ -1896,14 +1946,7 @@ fn in_tmux_nothing_is_run_and_the_reason_comes_before_a_linked_command() {
                 .contains("has not started")
         );
         let user = pane_that(line, focus(), Takes::Shows, std::process::id());
-        let start = Instant::now();
-        let said = loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
+        let said = settled(&agent, None, &[]).0;
         assert!(said.contains("highlighted a value by region"), "{said}");
         // That pane takes another card, with nothing to run.
         let said = agent.open("d4e5f6", ROWS, &[]).unwrap();

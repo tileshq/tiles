@@ -54,7 +54,7 @@ enum State {
     Csi,
     Str(Kind),
     StrEsc(Kind),
-    /// A character an escape ended at, dropped whole.
+    /// A character an escape or a CSI ended at, dropped whole.
     Char,
 }
 
@@ -102,7 +102,9 @@ impl Splitter {
                 if run > 0 {
                     self.keep_run(&bytes[i..i + run], MAX_CSI);
                     i += run;
-                    continue;
+                    if i == bytes.len() {
+                        break;
+                    }
                 }
             }
             self.step(bytes[i], sink);
@@ -192,7 +194,15 @@ impl Splitter {
                         sink(Item::Csi(&self.buf, b));
                     }
                 }
-                0x7f.. => {}
+                0x7f => {}
+                // A character ends the CSI and is dropped with it, as in an
+                // escape: xterm 390 and kitty 0.32.2 act on no CSI that holds
+                // one, so neither does the model.
+                0x80.. => {
+                    self.state = State::Char;
+                    self.buf.clear();
+                    self.drop_char(b);
+                }
             },
             State::Str(kind) => match b {
                 0x1b => self.state = State::StrEsc(kind),

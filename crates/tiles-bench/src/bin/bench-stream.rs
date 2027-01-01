@@ -18,6 +18,7 @@ use tiles_bench::{Settings, bench};
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::sniff::{Item, Splitter};
 use tiles_term::compose::types::{Art, CardId, Rec};
@@ -118,6 +119,10 @@ fn pipe(session: &Session, which: Sink) -> usize {
     let panel = session.name.starts_with("opencode").then_some((120, 42));
     let mut pipe = Pipe::new(session.size, session.facts.clone(), made, panel);
     pipe.scene.entrance(entrance, steps);
+    // As `tiles run` sets the scene: each card's place made when its tool
+    // returns, a block held to its last row where it cannot be (ADR-238).
+    pipe.scene.early(When::Never);
+    pipe.scene.ahead_cards(true);
     let mut cards = Cards {
         known: BTreeMap::new(),
         fresh: Vec::new(),

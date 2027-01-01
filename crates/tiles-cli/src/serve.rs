@@ -183,14 +183,14 @@ pub(crate) fn file_values() -> bool {
 pub(crate) const IN_CLI_ENV: &str = "in the Omni CLI environment (OMNI_BASE_URL and OMNI_API_TOKEN, together), for sessions tiles run starts and Codex with Tiles installed only";
 
 /// Why a session that may not use the Omni CLI's login has none.
-const NO_LOGIN: &str = "Omni is not configured: run tiles omni set-key <your Omni URL>, or, except under Codex, set TILES_OMNI_URL and TILES_OMNI_API_KEY; the Omni CLI's OMNI_BASE_URL and OMNI_API_TOKEN work only in sessions tiles run starts and in Codex set up by tiles install codex with both set (docs/omni.md)";
+const NO_LOGIN: &str = "Omni is not configured: run tiles omni set-key <your Omni URL>, or, except under Codex, set TILES_OMNI_URL and TILES_OMNI_API_KEY; the Omni CLI's OMNI_BASE_URL and OMNI_API_TOKEN work only in sessions tiles run starts and in Codex set up by tiles install codex with both set (tiles omni --help)";
 
 /// Why a session set up with Omni, by `tiles run` or the Codex install, whose
 /// server got no login has none.
-const LOGIN_ABSENT: &str = "Omni is not configured: this session was set up to use Omni but no login reached its server; run tiles omni set-key <your Omni URL>, or, under Codex, which passes on no login but OMNI_BASE_URL and OMNI_API_TOKEN, start it with both set and TILES_OMNI_URL and TILES_OMNI_API_KEY unset; then start the session again (docs/omni.md)";
+const LOGIN_ABSENT: &str = "Omni is not configured: this session was set up to use Omni but no login reached its server; run tiles omni set-key <your Omni URL>, or, under Codex, which passes on no login but OMNI_BASE_URL and OMNI_API_TOKEN, start it with both set and TILES_OMNI_URL and TILES_OMNI_API_KEY unset; then start the session again (tiles omni --help)";
 
 /// Why a session `tiles run` started without Omni refuses it.
-const WITHOUT_OMNI: &str = "tiles run started this session without Omni, so Omni stays off in it; set Omni up where tiles run sees it (docs/omni.md) and start the session again";
+const WITHOUT_OMNI: &str = "tiles run started this session without Omni, so Omni stays off in it; set Omni up where tiles run sees it (tiles omni --help) and start the session again";
 
 /// The Omni login: `TILES_OMNI_*`, then the Keychain, then, with `cli`, the
 /// Omni CLI's `OMNI_BASE_URL` and `OMNI_API_TOKEN`, which are never read
@@ -709,8 +709,10 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
         // call that sends it is drawn as if it had not, and its result says
         // so (ADR-203).
         let (json, for_pane) = without_pane_key(json)?;
-        card::make(&json, &painter, &fetch, &cache, &look())
+        let look = look();
+        card::make(&json, &painter, &fetch, &cache, &look)
             .map(|mut c| {
+                let draw = card::after_give_up(&mut c, draw, &cache, look.session);
                 if for_pane {
                     c.notes.insert(0, card::no_pane_note(&c));
                 }
@@ -821,10 +823,11 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
             Err(e) => Err(format!("{said}; {e}")),
         };
     }
-    let card = card::reopen(id, &painter, &cache, &look)?;
+    let mut card = card::reopen(id, &painter, &cache, &look)?;
+    let draw = card::after_give_up(&mut card, draw(), &cache, look.session);
     Ok(card::text_result(
         &card,
-        draw(),
+        draw,
         tiles_mcp::companion_from_env(&env),
         &shared(&offered(sources)),
         Reader::ByPath,

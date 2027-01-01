@@ -346,7 +346,9 @@ const PROBE_WAIT: Duration = Duration::from_millis(500);
 const FENCE_WAIT: Duration = Duration::from_millis(500);
 /// How long an ESC with nothing after it waits before it is the Escape key:
 /// an arrow, a mouse report and a character typed with Alt held begin with
-/// the same byte, and a terminal sends the rest of those at once.
+/// the same byte, and a terminal sends the rest of those at once. An ESC
+/// and a byte that could begin a string wait as long before they are that
+/// character typed with Alt held, since a string comes with its body.
 const ESCAPE_WAIT: Duration = Duration::from_millis(50);
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
@@ -2363,6 +2365,19 @@ impl App<'_> {
         })
     }
 
+    /// Whether a table's total row is under device pixel `x`, `y`
+    /// ([`board::is_total`]).
+    fn total_at(&self, x: u32, y: u32) -> bool {
+        let Content::Dashboard { shown, .. } = &self.content else {
+            return false;
+        };
+        self.mark_at(x, y).is_some_and(|(card, row)| {
+            shown
+                .get(card)
+                .is_some_and(|intent| board::is_total(intent, row, self.engine().forms()))
+        })
+    }
+
     /// The card and the series of the legend entry under device pixel `x`,
     /// `y`.
     fn legend_at(&self, x: u32, y: u32) -> Option<(usize, String)> {
@@ -2381,7 +2396,8 @@ impl App<'_> {
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
     /// on a mark, focus its value on every card, or clear the focus when it
     /// is focused already or the click hit no mark, which the status line
-    /// says. A pane too narrow to draw its cards takes no click.
+    /// says, as it says that a table's total row takes no highlight. A pane
+    /// too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let Content::Dashboard {
             call, shown, state, ..
@@ -2404,6 +2420,7 @@ impl App<'_> {
             .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
         let missed = match &picked {
             Some(_) => None,
+            None if self.total_at(x, y) => Some(board::TOTAL_ROW),
             None if self.target(x, y).is_some() => Some("that has no value to highlight"),
             None => Some("no value there"),
         };
@@ -2554,11 +2571,13 @@ impl App<'_> {
     }
 
     /// Acts on `event` where a name is being typed after `w` and the event
-    /// is that prompt's: a character or pasted text goes into the name,
-    /// Backspace takes its last character off, Enter saves the dashboard
-    /// under it and Escape leaves it unsaved. Pasted text is never a key,
-    /// so a line end in it saves nothing. `None` for any other event, which
-    /// acts as it always does.
+    /// is that prompt's: a character goes into the name, Backspace takes
+    /// its last character off, Enter saves the dashboard under it and
+    /// Escape leaves it unsaved. Pasted text is never a key, so a line end
+    /// in it saves nothing: it goes into the name whole, in place of an
+    /// offered name nothing has changed yet, or not at all
+    /// ([`saved::Keep::paste`]). `None` for any other event, which acts as
+    /// it always does.
     fn typed(&mut self, event: &Event) -> Option<Update> {
         self.keeps.typing()?;
         let said = match event {
@@ -2567,13 +2586,10 @@ impl App<'_> {
             }
             Event::Paste(paste) => {
                 self.paste_seen(paste);
+                // Whole or not at all: text a name cannot hold leaves the
+                // name as it was.
                 let text = String::from_utf8_lossy(&paste.bytes);
-                // Every character a name can hold goes in, past one it cannot.
-                let mut all = true;
-                for c in text.chars() {
-                    all &= self.keeps.push(c);
-                }
-                (!all).then(|| Note::from(saved::NAME_RULE))
+                (!self.keeps.paste(&text, paste.cut)).then(|| Note::from(saved::NAME_RULE))
             }
             Event::Key(Key::Backspace) => {
                 self.keeps.pop();
@@ -2877,18 +2893,32 @@ impl App<'_> {
         Ok(())
     }
 
-    /// The pointer position in device pixels: as reported under mode 1016,
-    /// else the middle of the reported cell.
+    /// The pointer position in device pixels: as reported under mode 1016.
+    /// Else the report names a cell and the pointer is somewhere in it: the
+    /// cell's middle where that is on a mark or a legend entry, or where
+    /// the cell holds no part of one; else the pixel nearest the middle on
+    /// the one it holds most of ([`board::point_in_cell`], ADR-232), so a
+    /// click on the edge of a bar is not a click beside it.
     fn pixel(&self, x: u32, y: u32) -> (u32, u32) {
         if self.pixels {
-            (x, y)
-        } else {
-            let (cw, ch) = (u32::from(self.cell.0), u32::from(self.cell.1));
-            (
-                x.saturating_mul(cw).saturating_add(cw / 2),
-                y.saturating_mul(ch).saturating_add(ch / 2),
-            )
+            return (x, y);
         }
+        let (cw, ch) = (u32::from(self.cell.0), u32::from(self.cell.1));
+        let middle = (
+            x.saturating_mul(cw).saturating_add(cw / 2),
+            y.saturating_mul(ch).saturating_add(ch / 2),
+        );
+        // Cards start and end on whole cells, so the cell is in one card.
+        let Some((card, (dx, dy))) = self.slot_at(middle.0, middle.1) else {
+            return middle;
+        };
+        let (wide, tall) = (i32::from(self.cell.0), i32::from(self.cell.1));
+        let (left, top) = (dx - wide / 2, dy - tall / 2);
+        let slot = &self.slots[card];
+        let cell = [left, top, left + wide, top + tall];
+        let (px, py) = board::point_in_cell(&slot.hits, &slot.legend, cell, (dx, dy));
+        let moved = |from: u32, by: i32| from.saturating_add_signed(by);
+        (moved(middle.0, px - dx), moved(middle.1, py - dy))
     }
 
     /// Acts on one batch of events read together. Motion reports coalesce
@@ -3868,17 +3898,17 @@ fn serve(
 ) -> Result<(), String> {
     let mut events = Vec::new();
     let modes = modes(probed);
-    // When the ESC that began nothing yet was read.
+    // When the ESC that began nothing yet was read, or the ESC and the
+    // byte after it that began no string yet.
     let mut lone: Option<Instant> = None;
     loop {
-        lone = parser
-            .escape_waits()
-            .then(|| lone.unwrap_or_else(Instant::now));
+        lone = parser.waits().then(|| lone.unwrap_or_else(Instant::now));
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
             let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
-            // The only timer: while an ESC waits to be the Escape key.
+            // The only timer: while an ESC waits to be the Escape key, or
+            // an ESC and the byte after it to be a character typed with Alt.
             let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
             signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
         };
@@ -3951,12 +3981,14 @@ fn serve(
                 break;
             }
         } else if let (true, Some(waited)) = (ready.quiet, lone.map(|at| at.elapsed())) {
-            // Nothing followed the ESC: it is the Escape key. Input that
-            // came by now was read above instead, and goes on from it.
+            // Nothing followed the ESC: it is the Escape key. Nothing
+            // followed an ESC and a byte that could begin a string: it was
+            // that character typed with Alt held, and says nothing. Input
+            // that came by now was read above instead, and goes on from it.
             events.clear();
             parser.quiet(&mut events);
             app.trace.line(
-                "escape",
+                if events.is_empty() { "alt" } else { "escape" },
                 format_args!("waited_ms={:.1}", waited.as_secs_f64() * 1000.0),
             );
             if !app.handle(&events)? {
@@ -3972,6 +4004,8 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod total_row;
+    mod zoom_at_end;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
@@ -5621,6 +5655,142 @@ mod tests {
             x,
             y,
         })
+    }
+
+    /// The dashboard fixture in a window of 38 rows and 139 columns whose
+    /// cells are 7 by 17 pixels at one pixel a point, and whose terminal
+    /// reports the pointer's cell and no pixel: iTerm2 3.7 at its default
+    /// font.
+    fn with_cell_reports<T>(f: impl FnOnce(&mut App<'_>) -> T) -> T {
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (38, 139), &no_server(), &tty, |app| {
+            app.look.scale = 1.0;
+            app.cell = (7, 17);
+            app.pixels = false;
+            app.lay_out().unwrap();
+            assert!(app.narrow.is_none());
+            f(app)
+        })
+    }
+
+    // ADR-232: a terminal with no pixel mouse reports names the pointer's
+    // cell, and a click is somewhere in it. In iTerm2 a click 4 pixels
+    // under the top edge of France's bar is in a cell whose middle is 3
+    // pixels above the bar: it highlights France, as the clicks on the bars
+    // above and below it do, and says nothing of no value.
+    #[test]
+    fn a_click_in_a_cell_a_bar_only_partly_fills_highlights_the_bar() {
+        with_cell_reports(|app| {
+            // The window's first cell starts 5 pixels in and 65 down the
+            // screen the clicks were measured on.
+            let (left, top) = (5, 65);
+            let cell = |x: u32, y: u32| ((x - left) / 7, (y - top) / 17);
+            let shown = {
+                let france = |h: &&tiles_engine::hit::Hit| h.tip.starts_with("region: France");
+                let bars = app.slots.iter().find(|s| s.hits.iter().any(|h| france(&h)));
+                let bars = bars.unwrap();
+                let bar = bars.hits.iter().find(france).unwrap();
+                let on_screen = |cells: u16, px: u32, edge: i32, from: u32| {
+                    u32::from(cells) * px + u32::try_from(edge).unwrap() + from
+                };
+                (
+                    on_screen(bars.at.0, 7, bar.left, left),
+                    on_screen(bars.at.0, 7, bar.right, left),
+                    on_screen(bars.at.1, 17, bar.top, top),
+                    on_screen(bars.at.1, 17, bar.bottom, top),
+                )
+            };
+            assert_eq!(
+                shown,
+                (759, 851, 450, 478),
+                "France's bar is where the screen showed it"
+            );
+
+            // Germany's bar and the Netherlands', as clicked there.
+            for (at, region) in [((820, 420), "Germany"), ((790, 498), "Netherlands")] {
+                let (x, y) = cell(at.0, at.1);
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app).as_deref(), Some(region), "{at:?}");
+            }
+            // France's, at both places clicked: column 113 and 109 of row
+            // 22, whose middle pixel is above the bar.
+            for at in [(800, 454), (770, 454)] {
+                let (x, y) = cell(at.0, at.1);
+                assert_eq!(y, 22, "{at:?}");
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app).as_deref(), Some("France"), "{at:?}");
+                assert!(!line(app).contains("no value there"), "{}", line(app));
+                // A second click there clears it, as on any mark.
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app), None, "{at:?}");
+            }
+            // The pointer over that cell shows France's tooltip, so the
+            // tooltip and the click agree.
+            let (x, y) = cell(800, 454);
+            app.handle(&[move_to(x, y)]).unwrap();
+            let (slot, hit) = app.pointed().unwrap();
+            assert!(
+                app.slots[slot].hits[hit].tip.starts_with("region: France"),
+                "{}",
+                app.slots[slot].hits[hit].tip
+            );
+            // A cell that holds no part of a mark still says so.
+            let (x, y) = cell(900, 454);
+            app.handle(&[press(x, y)]).unwrap();
+            assert!(line(app).contains("no value there"), "{}", line(app));
+        });
+    }
+
+    // ADR-232: with no pixel mouse reports, every cell that holds a part of
+    // a mark or of a legend entry answers for one, on every card in view;
+    // and a cell whose middle is on one answers for that one, as before.
+    #[test]
+    fn every_cell_that_holds_part_of_a_target_answers_for_one() {
+        with_cell_reports(|app| {
+            let (mut held, mut edges) = (0, 0);
+            for row in 0..app.card_rows() {
+                for col in 0..app.size.1 {
+                    let (cw, ch) = (i32::from(app.cell.0), i32::from(app.cell.1));
+                    let middle = (u32::from(col) * 7 + 3, u32::from(row) * 17 + 8);
+                    let Some((card, (dx, dy))) = app.slot_at(middle.0, middle.1) else {
+                        continue;
+                    };
+                    let slot = &app.slots[card];
+                    let (left, top) = (dx - cw / 2, dy - ch / 2);
+                    let holds = |b: [i32; 4]| {
+                        b[0] < left + cw && b[2] > left && b[1] < top + ch && b[3] > top
+                    };
+                    let marks = slot.hits.iter().map(|h| [h.left, h.top, h.right, h.bottom]);
+                    let entries = slot
+                        .legend
+                        .iter()
+                        .map(|e| [e.left, e.top, e.right, e.bottom]);
+                    if !marks.chain(entries).any(holds) {
+                        continue;
+                    }
+                    held += 1;
+                    let (x, y) = app.pixel(u32::from(col), u32::from(row));
+                    let answers = app.target(x, y).is_some() || app.legend_at(x, y).is_some();
+                    assert!(answers, "cell {col}, {row} of slot {card}");
+                    let on_middle = app.target(middle.0, middle.1).is_some()
+                        || app.legend_at(middle.0, middle.1).is_some();
+                    if on_middle {
+                        assert_eq!((x, y), middle, "cell {col}, {row}");
+                    } else {
+                        edges += 1;
+                        let inside = (x / 7, y / 17) == (u32::from(col), u32::from(row));
+                        assert!(inside, "cell {col}, {row}: {x}, {y}");
+                    }
+                }
+            }
+            // Most of them hold a part with their middle beside it: before
+            // ADR-232 those answered for nothing.
+            assert!(
+                held > 300 && edges > 150,
+                "{held} cells, {edges} by an edge"
+            );
+        });
     }
 
     /// The middle of the first mark on the pane.
@@ -7618,8 +7788,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // ADR-198 and ADR-210: pasted text goes into the name as text, never as
-    // keys, so a line end in it saves nothing; and the cards of another
+    fn pasted(text: &str) -> Event {
+        Event::Paste(Paste {
+            bytes: text.as_bytes().to_vec(),
+            cut: false,
+        })
+    }
+
+    // ADR-198 and ADR-210: pasted text is never keys, so a line end and a
+    // `q` in it save and close nothing, and text a name cannot hold is
+    // refused whole, with none of it in the name; and the cards of another
     // call end the prompt, which was for the cards before.
     #[test]
     fn a_paste_into_the_name_is_text_and_another_card_ends_the_prompt() {
@@ -7630,13 +7808,9 @@ mod tests {
         };
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
             app.handle(&keys("w")).unwrap();
-            let paste = Event::Paste(Paste {
-                bytes: b"week 1\rq".to_vec(),
-                cut: false,
-            });
-            assert!(app.handle(&[paste]).unwrap());
+            assert!(app.handle(&[pasted("week 1\rq")]).unwrap());
             assert!(
-                line(app).contains("save as week1q\u{258f}"),
+                line(app).contains("save as \u{258f}   a name is letters"),
                 "{}",
                 line(app)
             );
@@ -7659,6 +7833,149 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("weeks.tiles")).unwrap();
         assert!(text.contains("Orders by week"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: pasted text takes the place of the name `w` offers while no
+    // key or paste has changed it, as text typed over a selected name does,
+    // and goes after the name once one has. Another dashboard saved under
+    // the pasted name still waits for a second Enter.
+    #[test]
+    fn a_paste_takes_the_place_of_an_offered_name_nothing_has_changed() {
+        let dir = scratch("w-paste-offered");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        // Another dashboard is saved here as weekly.
+        let mut other = super::saved::Keep::new(OTHER.into(), None, None, dir.clone());
+        other.ask().unwrap();
+        assert!("weekly".chars().all(|c| other.push(c)));
+        other.save(&State::default()).unwrap();
+        let theirs = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let name = |app: &App<'_>| app.keeps.typing().map(str::to_string);
+            app.handle(&keys("wmonday")).unwrap();
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            assert!(line(app).contains("saved as monday"), "{}", line(app));
+
+            // A key changed the offered name: the paste goes after it.
+            app.handle(&keys("w")).unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday"), "offered");
+            app.handle(&[Event::Key(Key::Backspace), pasted("y2")])
+                .unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday2"));
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+
+            // Nothing changed it: the paste takes its place, a line end at
+            // its end left out, and the next paste goes after that.
+            app.handle(&keys("w")).unwrap();
+            app.handle(&[pasted("weekly\n")]).unwrap();
+            let said = line(app);
+            assert!(said.contains("save as weekly\u{258f}"), "{said}");
+            assert!(!said.contains("monday") && !said.contains("a name is"));
+            app.handle(&[pasted("-2")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("weekly-2"));
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+
+            // A key or a paste the name cannot hold changed nothing, so the
+            // name is still the one offered.
+            app.handle(&keys("w/")).unwrap();
+            app.handle(&[pasted("week 1")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday"));
+            app.handle(&[pasted("weekly")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("weekly"));
+
+            // The first Enter says another dashboard has the name.
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            let said = line(app);
+            assert!(
+                said.contains("weekly is another dashboard saved here; Enter again replaces it"),
+                "{said}"
+            );
+            let kept = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+            assert_eq!(kept, theirs, "nothing is written yet");
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            assert!(line(app).contains("saved as weekly"), "{}", line(app));
+        });
+        let text = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+        assert!(text.contains("Orders by day"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: a line end at the end of pasted text is no part of the name
+    // and is not Enter: the rest goes in, nothing is said against it, and
+    // nothing is saved until Enter is pressed.
+    #[test]
+    fn a_line_end_that_ends_a_paste_is_left_out_and_saves_nothing() {
+        let dir = scratch("w-paste-line-end");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            for end in ["\n", "\r", "\r\n", "\n\n"] {
+                app.handle(&keys("w")).unwrap();
+                assert!(app.handle(&[pasted(&format!("weekly{end}"))]).unwrap());
+                let said = line(app);
+                assert!(said.contains("save as weekly\u{258f}"), "{end:?}: {said}");
+                assert!(!said.contains("a name is"), "{end:?}: {said}");
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{end:?}");
+                app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            }
+            // Line ends alone change nothing and say nothing.
+            app.handle(&keys("wmon")).unwrap();
+            app.handle(&[pasted("\r\n")]).unwrap();
+            let said = line(app);
+            assert!(said.contains("save as mon\u{258f}"), "{said}");
+            assert!(!said.contains("a name is"), "{said}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: pasted text with a character a name cannot hold, or that
+    // would make the name too long or start it with `-`, is refused whole:
+    // the name stays as it was and the status line says what a name is. So
+    // is a paste the terminal cut short.
+    #[test]
+    fn a_paste_a_name_cannot_hold_is_refused_whole() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let long = "n".repeat(super::saved::MAX_NAME_CHARS - 2);
+            app.handle(&keys("wmon")).unwrap();
+            for text in ["week 1", "day\nnight", "a/b", "day.tiles", long.as_str()] {
+                assert!(app.handle(&[pasted(text)]).unwrap());
+                assert!(
+                    line(app).contains("save as mon\u{258f}   a name is letters"),
+                    "{text:?}: {}",
+                    line(app)
+                );
+                // A key that fits clears the line and goes in as before.
+                app.handle(&keys("x")).unwrap();
+                assert!(!line(app).contains("a name is"), "{}", line(app));
+                app.handle(&[Event::Key(Key::Backspace)]).unwrap();
+            }
+            let cut = Event::Paste(Paste {
+                bytes: b"day".to_vec(),
+                cut: true,
+            });
+            app.handle(&[cut]).unwrap();
+            assert!(
+                line(app).contains("save as mon\u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+            // A name cannot start with `-`, pasted or typed.
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            app.handle(&keys("w")).unwrap();
+            app.handle(&[pasted("-x")]).unwrap();
+            assert!(
+                line(app).contains("save as \u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+        });
     }
 
     // ADR-198, ADR-197: while a name is asked for, every key that prints
