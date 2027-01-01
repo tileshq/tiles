@@ -1,0 +1,6 @@
+{"ask":"split","ghostty":9,"terminal":"5F1C0E0A-7B1D-4E55-9C3A-0D2B6A1F9E77"}
+{"ask":"split","ghostty":0,"terminal":""}
+{"ask":"split","ghostty":4294967296,"terminal":"a"}
+{"ask":"split","ghostty":9,"terminal":"$(id)","more":1}
+{"ask":"split","ghostty":9}
+{"ask":"close"}

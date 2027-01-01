@@ -35,6 +35,7 @@ use rustix::pty::OpenptFlags;
 use rustix::termios::{OptionalActions, Winsize};
 use serde::{Deserialize, Serialize};
 
+use super::open::Kept;
 use super::wire::{Ask, Lines, MAX_LINE, Omni, Say};
 
 /// Why a pane has no line.
@@ -241,6 +242,8 @@ pub struct Guest {
     /// The last message stopped partway.
     torn: Cell<bool>,
     omni: Option<Omni>,
+    /// The split this pane is in, where that stays open after it.
+    kept: Option<Kept>,
 }
 
 impl Guest {
@@ -281,10 +284,11 @@ impl Guest {
             lines: Lines::default(),
             torn: Cell::new(false),
             omni: None,
+            kept: None,
         };
         guest.omni = guest.read().said.into_iter().find_map(|ask| match ask {
             Ask::Omni(omni) => Some(omni),
-            Ask::State { .. } | Ask::Show { .. } | Ask::Close => None,
+            Ask::State { .. } | Ask::Show { .. } | Ask::Close | Ask::Split { .. } => None,
         });
         guest.say(&Say::Hello {
             pid,
@@ -311,9 +315,26 @@ impl Guest {
         );
     }
 
-    /// What the server asked since the last read.
+    /// The split this pane is in, where the server said it stays open after
+    /// the pane ([`Ask::Split`]): the pane closes it as it ends.
+    #[must_use]
+    pub fn kept(&self) -> Option<&Kept> {
+        self.kept.as_ref()
+    }
+
+    /// What the server asked since the last read. The split the pane is in
+    /// is kept as it passes; the first one that names a split stands, so no
+    /// later line names another terminal to close.
     pub fn read(&mut self) -> Read<Ask> {
-        read_all(self.line.as_fd(), &mut self.lines)
+        let read: Read<Ask> = read_all(self.line.as_fd(), &mut self.lines);
+        for ask in &read.said {
+            if let Ask::Split { ghostty, terminal } = ask
+                && self.kept.is_none()
+            {
+                self.kept = Kept::new(*ghostty, terminal);
+            }
+        }
+        read
     }
 }
 
