@@ -1,6 +1,6 @@
 # ADR-163: The house series after the accent use a blue-to-violet palette, sealed as design pack 3
 
-- Status: Accepted; changes the house categorical slots 2 to 5 that [ADR-042](ADR-042-house-greys-meet-three-to-one.md) and [ADR-047](ADR-047-context-greys-and-no-red-category.md) set, and moves the release from design pack 1 to design pack 3 ([ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md), [ADR-059](ADR-059-public-cut.md))
+- Status: Accepted; changes the house categorical slots 2 to 5 that [ADR-042](ADR-042-house-greys-meet-three-to-one.md) and [ADR-047](ADR-047-context-greys-and-no-red-category.md) set, and moves the release from design pack 1 to design pack 3 ([ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md), [ADR-059](ADR-059-public-cut.md)); its blue-to-violet band and its line over the accent are superseded by [ADR-241](ADR-241-house-series-take-six-categories-with-warm-ones-apart-from-the-bad-red.md), which moves the release to design pack 4
 - Date: 2026-12-24
 - Decision: Obsidian, light and dark keep the accent as series 1 and use palette A4 for series 2 to 5, with A5 as the fallback if A4 fails a check (blue to violet, hue about 212 to 312 degrees, the line apart from its columns by hue and from the accent by lightness); the colours live only in design pack 3, which official builds now take
 

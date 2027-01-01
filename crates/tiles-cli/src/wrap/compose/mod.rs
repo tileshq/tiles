@@ -173,6 +173,7 @@ pub fn choose(
     {
         let _ = writeln!(file, "compose: as text, {why}");
     }
+    facts.source_rect = tiles_term::compose::route::source_rect(detected);
     let mut composed = Composed {
         facts,
         sink: choice.sink(),

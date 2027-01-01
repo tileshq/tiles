@@ -96,7 +96,8 @@ pub fn cell_px_from(v: &str) -> Option<(f32, f32)> {
 /// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
 /// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
-/// card's block to its text, [`TEXT_BLOCK_ENV`]) and `TILES_SESSION` (the
+/// card's block to its text, [`TEXT_BLOCK_ENV`]), `TILES_WINDOW` (`off` keeps
+/// `tiles open`'s window shut, [`window_on`]) and `TILES_SESSION` (the
 /// `tiles run` session's hex token), each ignored when absent or out of range.
 #[must_use]
 pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
@@ -136,6 +137,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     }
     look.text = env(TEXT_BLOCK_ENV).as_deref() == Some("1");
     look.companion = companion_from_env(env);
+    look.window = card::WINDOW && window_on(env);
     {
         look.beside = env(BESIDE_ENV).as_deref() == Some("1");
         if env(FPS_ENV).as_deref() == Some("60") {
@@ -181,6 +183,22 @@ pub const COMPANION_ENV: &str = "TILES_COMPANION";
 #[must_use]
 pub fn companion_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(COMPANION_ENV).as_deref() == Some("1")
+}
+
+/// The variable that, set to `off`, `0`, `false` or `no`, keeps `tiles open`
+/// and `tiles run` from opening a window (ADR-023, ADR-046).
+pub const WINDOW_ENV: &str = "TILES_WINDOW";
+
+/// Whether [`WINDOW_ENV`] leaves windows on: unset, or anything but `off`,
+/// `0`, `false` or `no` in any case.
+#[must_use]
+pub fn window_on(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(WINDOW_ENV).is_none_or(|v| {
+        !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "off" | "0" | "false" | "no"
+        )
+    })
 }
 
 /// Who reads the server's chart results, by [`HARNESS_ENV`].
@@ -342,6 +360,17 @@ mod tests {
             look_from_env(&|_| None).entrance,
             tiles_engine::Entrance::Full
         );
+    }
+
+    #[test]
+    fn tiles_window_off_leaves_no_window_for_tiles_open() {
+        for off in ["off", "0", "false", "no", " OFF "] {
+            let env = |k: &str| (k == "TILES_WINDOW").then(|| off.to_string());
+            assert!(!look_from_env(&env).window, "{off:?}");
+        }
+        let on = |k: &str| (k == "TILES_WINDOW").then(|| "on".to_string());
+        assert_eq!(look_from_env(&on).window, cfg!(target_os = "macos"));
+        assert_eq!(look_from_env(&|_| None).window, cfg!(target_os = "macos"));
     }
 
     #[test]
