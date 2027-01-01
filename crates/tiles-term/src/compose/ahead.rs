@@ -13,7 +13,7 @@
 //! its rows to come follow its typed ones; once it is whole the agent's
 //! grid shows as it is.
 
-use super::frame::{Look, Row, page_of};
+use super::frame::{Look, Row};
 use super::region::{self, Shape};
 use super::types::{CardId, Cell, Colour, Grid, Text, logged_ids};
 use crate::block;
@@ -133,7 +133,7 @@ pub enum From {
 /// same there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawn {
-    /// The colour of the agent's blank rows the rows made ahead come from.
+    /// The colour the rows made ahead stand on (`ground`).
     pub page: Colour,
     /// The block's id, its rows and the column its tokens start at.
     pub block: (String, u16, u16),
@@ -772,7 +772,7 @@ pub fn make_in(
         .and_then(|y| u16::try_from(y).ok());
     let total = pieces.last().map_or(due.rows, |b| b.total);
     let ended = place.ended;
-    let ground = ground(grid, &order, place.at, edge);
+    let ground = ground(grid, place.at, edge);
     build(
         grid,
         &order,
@@ -990,15 +990,61 @@ fn order(grid: &Grid, edge: u16, place: &Place) -> Vec<From> {
     order
 }
 
-/// The colour the rows made ahead stand on: the colour of the agent's
-/// blank rows they are made from, or, with none taken, the colour beside
-/// the line the place goes under.
-fn ground(grid: &Grid, order: &[From], at: u16, edge: u16) -> Colour {
+/// The colour row `y` is on, left of `edge`: `None` when its cells are not
+/// all on one colour.
+fn row_colour(grid: &Grid, y: u16, edge: u16) -> Option<Colour> {
+    let mut cells = grid.row(y).iter().take(usize::from(edge));
+    let colour = cells.next()?.style.bg;
+    cells.all(|c| c.style.bg == colour).then_some(colour)
+}
+
+/// Whether blank row `y` is inside an agent's own box: a band of one colour
+/// whose first and last rows are blank, not blank between, with a row over
+/// and a row under it off that colour.
+fn inside_box(grid: &Grid, y: u16, edge: u16) -> bool {
+    let Some(colour) = row_colour(grid, y, edge) else {
+        return false;
+    };
+    let mut top = y;
+    while top > 0 && row_colour(grid, top - 1, edge) == Some(colour) {
+        top -= 1;
+    }
+    let mut bottom = y;
+    while bottom + 1 < grid.rows && row_colour(grid, bottom + 1, edge) == Some(colour) {
+        bottom += 1;
+    }
+    if top == 0 || bottom + 1 >= grid.rows || bottom <= top + 1 {
+        return false;
+    }
+    if !blank(grid, top, edge) || !blank(grid, bottom, edge) {
+        return false;
+    }
+    if (top + 1..bottom).any(|y| blank(grid, y, edge)) {
+        return false;
+    }
+    row_colour(grid, top - 1, edge) != Some(colour)
+        && row_colour(grid, bottom + 1, edge) != Some(colour)
+}
+
+/// The colour the rows made ahead stand on: the colour of the first blank
+/// row from `at` down, or with none the nearest blank row above `at`, that
+/// is on one colour and not inside an agent's own box. With none, the
+/// colour of the last cell left of `edge` on row `at - 1`, `Colour::Default`
+/// with none.
+fn ground(grid: &Grid, at: u16, edge: u16) -> Colour {
     let edge = edge.min(grid.cols);
-    let blank_row =
-        (at..grid.rows).find(|y| !order.contains(&From::Live(*y)) && blank(grid, *y, edge));
-    if let Some(y) = blank_row {
-        return page_of(&grid.row(y)[..usize::from(edge)]);
+    let page = |y: u16| {
+        if !blank(grid, y, edge) {
+            return None;
+        }
+        let colour = row_colour(grid, y, edge)?;
+        (!inside_box(grid, y, edge)).then_some(colour)
+    };
+    if let Some(colour) = (at..grid.rows).find_map(page) {
+        return colour;
+    }
+    if let Some(colour) = (0..at.min(grid.rows)).rev().find_map(page) {
+        return colour;
     }
     grid.row(at.saturating_sub(1))
         .get(..usize::from(edge))

@@ -2755,3 +2755,194 @@ fn rows_made_ahead_with_no_blank_row_taken_are_on_the_colour_beside_their_line()
         );
     }
 }
+
+/// `grid`'s rows by colour: each row `y` for which `bg` gives a colour has
+/// all its cells on it, every other row stays on the terminal's own.
+fn paint(grid: &mut Grid, bg: impl Fn(usize) -> Option<Colour>) {
+    let cols = usize::from(grid.cols);
+    for (i, cell) in grid.cells.iter_mut().enumerate() {
+        if let Some(colour) = bg(i / cols) {
+            cell.style.bg = colour;
+        }
+    }
+}
+
+/// The place made for a due card of `rows` on `grid`: every row made ahead
+/// stands on `page`, the colour the card is drawn on with them.
+fn made_on(grid: &Grid, rows: u16, lay: Lay, page: Colour) {
+    let made = make(
+        grid,
+        &look(grid, grid.cols, rows),
+        grid.cols,
+        &due(rows),
+        Near {
+            lay: Some(lay),
+            ..Near::default()
+        },
+    )
+    .expect("made")
+    .expect("a place");
+    let text = text(&made.grid, made.grid.cols);
+    assert!(
+        text.contains(&token(rows, rows, usize::from(lay.col))),
+        "{text:#?}"
+    );
+    assert_eq!(made.drawn.page, page, "{text:#?}");
+    for (y, from) in made.order.iter().enumerate() {
+        if from.is_some() {
+            continue;
+        }
+        let bgs: Vec<Colour> = made
+            .grid
+            .row(u16::try_from(y).unwrap())
+            .iter()
+            .map(|c| c.style.bg)
+            .collect();
+        assert!(
+            bgs.iter().all(|bg| *bg == page),
+            "row {y} made ahead ({:?}) is on {bgs:?}",
+            text[y]
+        );
+    }
+}
+
+/// Codex, as its bench recording stands when its card is due: the prompt
+/// is a box of its own colour, a blank row over and under its `›` line.
+/// The room under it is the terminal's own page, and so are the rows made
+/// ahead, not the box's colour of the blank row under the `›` line.
+#[test]
+fn rows_made_ahead_under_codex_s_prompt_box_are_on_the_terminal_s_page() {
+    let mut lines = vec![
+        "",
+        " >_ OpenAI Codex (v0.172.0)",
+        " ~/work",
+        "",
+        " To get started, describe a task or try one of these commands:",
+        "",
+        " /init - create an AGENTS.md file with instructions for Codex",
+        " /status - show current session configuration",
+        " /permissions - choose what Codex is allowed to do",
+        " /model - choose what model and reasoning effort to use",
+        " /review - review any changes and find issues",
+        "",
+        "",
+        "› chart first please",
+        "",
+    ];
+    lines.extend([""; 22]);
+    lines.extend([
+        "",
+        "› Ask Codex to do anything",
+        "",
+        " scripted default · ~/work",
+        " ← for agents · ? for shortcuts",
+    ]);
+    let mut grid = screen(80, &lines, 38);
+    paint(&mut grid, |y| match y {
+        12..=14 => Some(Colour::Rgb(54, 57, 60)),
+        37..=39 => Some(Colour::Rgb(44, 48, 51)),
+        _ => None,
+    });
+    let lay = Lay {
+        col: 2,
+        over: 1,
+        under: 0,
+    };
+    for rows in [4, 20] {
+        made_on(&grid, rows, lay, Colour::Default);
+    }
+}
+
+/// Pi, as its bench recording stands when its fourth card is due: the
+/// prompt and the chart tool's line are boxes of their own colours, each
+/// with a blank row over and under its line. The rows made ahead stand on
+/// the terminal's page, not the tool box's green.
+#[test]
+fn rows_made_ahead_under_pi_s_tool_box_are_on_the_terminal_s_page() {
+    let working = format!("── ⠴ Working {}", "─".repeat(67));
+    let rule = "─".repeat(80);
+    let mut lines: Vec<&str> = Vec::new();
+    for _ in 0..21 {
+        lines.extend([" The reply goes on, line 1 of it.", ""]);
+    }
+    lines.extend([
+        "",
+        "",
+        " chart later slow please",
+        "",
+        "",
+        "",
+        " tiles line Weekly active teams climbed all year",
+        "",
+        "",
+        &working,
+        "",
+        &rule,
+        "~/work",
+        "↑30 ↓30 0.4%/100k (auto)",
+    ]);
+    let mut grid = screen(80, &lines, 52);
+    let top = lines.len() - 14;
+    paint(&mut grid, |y| match y.checked_sub(top) {
+        Some(1..=3) => Some(Colour::Rgb(38, 41, 68)),
+        Some(5..=7) => Some(Colour::Rgb(28, 50, 27)),
+        _ => None,
+    });
+    let lay = Lay {
+        col: 3,
+        over: 1,
+        under: 0,
+    };
+    for rows in [4, 20] {
+        made_on(&grid, rows, lay, Colour::Default);
+    }
+}
+
+/// `OpenCode` in herdr with its screen full, a tool's output on a panel as
+/// the conversation's last line: no blank row of the page is taken, and
+/// the line the card goes under is a panel's. The rows made ahead still
+/// stand on `OpenCode`'s page.
+#[test]
+fn rows_made_ahead_under_a_tool_panel_on_a_full_screen_are_on_the_agent_s_page() {
+    let mut lines: Vec<String> = Vec::new();
+    for n in 0..4 {
+        lines.push(" ┃".to_owned());
+        lines.push(format!(" ┃ output line {n}"));
+        lines.push(format!(" ┃ more output {n}"));
+    }
+    lines.extend(
+        [
+            "",
+            " ⚙ tiles_tiles_chart [v=1]",
+            "",
+            " ┃",
+            " ┃ $ ls",
+            " ┃ Cargo.toml",
+            "",
+            " ▣ Build · scripted",
+            " ┃",
+            " ┃ Build · scripted loop",
+            " ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+            " ⬝⬝⬝■■■ esc interrupt",
+        ]
+        .map(str::to_owned),
+    );
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut grid = screen(60, &lines, 20);
+    paint(&mut grid, |y| {
+        Some(
+            if y < 12 || (15..18).contains(&y) || (20..22).contains(&y) {
+                PANEL
+            } else {
+                PAGE
+            },
+        )
+    });
+    assert_eq!(frame::page_of(&grid.cells), PANEL);
+    let lay = Lay {
+        col: 5,
+        over: 1,
+        under: 0,
+    };
+    made_on(&grid, 4, lay, PAGE);
+}
