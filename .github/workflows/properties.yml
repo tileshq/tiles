@@ -57,6 +57,8 @@ jobs:
         run: cargo test --locked -p tiles-term --lib -- compose::sink::precut::tests compose::sink::precut_tests
       - name: The bubble over a card
         run: cargo test --locked -p tiles-term --lib -- compose::bubble::tests compose::bubble_tests
+      - name: The buttons over a card
+        run: cargo test --locked -p tiles-term --lib -- compose::buttons::tests compose::buttons_tests
       - name: Keep the failing cases
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
