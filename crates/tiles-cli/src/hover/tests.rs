@@ -156,6 +156,28 @@ fn a_card_laid_out_again_names_the_mark_under_each_cell_and_its_bubble_stays_ins
 }
 
 #[test]
+fn the_drawing_thread_ends_after_the_drawing_it_is_on_once_the_loop_is_gone() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (dir, _cache, made) = drawn("join");
+    let answers = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&answers);
+    let hover = super::Hover::start(&dir.join("cache"), false, move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        false
+    });
+    for card in 0..3 {
+        hover.ask(super::Ask::Build {
+            card,
+            id: made.id.clone(),
+            refitted: None,
+        });
+    }
+    hover.join();
+    assert_eq!(answers.load(Ordering::SeqCst), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_drawing_thread_lays_out_the_card_as_drawn_and_as_drawn_again_for_a_window() {
     use super::{Ask, Asked, Done, Worker};
     let (dir, cache, made) = drawn("worker");

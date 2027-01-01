@@ -598,9 +598,7 @@ pub fn run(
         crate::hover::Hover::start(
             cache,
             std::env::var_os("TILES_TRACE").is_some(),
-            move |done| {
-                let _ = woke.send(Event::Hover(done));
-            },
+            move |done| woke.send(Event::Hover(done)).is_ok(),
         )
     });
     drop(tx);
@@ -1052,6 +1050,10 @@ pub fn run(
         let _ = std::fs::remove_file(&gave_up);
         drop(raw);
         drop(pty);
+        drop(rx);
+        if let Some(hover) = hover {
+            hover.join();
+        }
         eprintln!("{}", why.line());
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
@@ -1067,6 +1069,10 @@ pub fn run(
     // The terminal first: the harness is told its own has gone after it.
     drop(screen);
     drop(pty);
+    drop(rx);
+    if let Some(hover) = hover {
+        hover.join();
+    }
     Ok(code.unwrap_or(1))
 }
 

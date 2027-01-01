@@ -188,21 +188,21 @@ struct Worker {
 
 impl Worker {
     /// A drawing thread reading the cache at `cache_dir`, answering
-    /// through `done`. `None` when the cache cannot be opened or no thread
-    /// had.
+    /// through `done` until `done` says the loop is gone. `None` when the
+    /// cache cannot be opened or no thread had.
     ///
-    /// The painter is built at the first ask, not when the thread starts:
-    /// the thread is never joined, so a session that ends while it is
-    /// still inside Skia runs Skia's exit-time destructors under it, which
-    /// can end the process with a signal. A session that never shows a
-    /// card then never touches Skia here.
+    /// The painter is built at the first ask, not when the thread starts,
+    /// so a session that never shows a card never touches Skia here. The
+    /// session joins the thread before it ends ([`Hover::join`]): one that
+    /// exits while the thread is inside Skia runs Skia's exit-time
+    /// destructors under it, which can end the process with a signal.
     fn start(
         cache_dir: &std::path::Path,
-        done: impl Fn(Done) + Send + 'static,
-    ) -> Option<mpsc::Sender<Ask>> {
+        done: impl Fn(Done) -> bool + Send + 'static,
+    ) -> Option<(mpsc::Sender<Ask>, std::thread::JoinHandle<()>)> {
         let cache = tiles_mcp::cache::Cache::open(cache_dir).ok()?;
         let (tx, rx) = mpsc::channel::<Ask>();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("tiles-hover".into())
             .spawn(move || {
                 let Ok(first) = rx.recv() else {
@@ -227,14 +227,16 @@ impl Worker {
                             continue;
                         }
                         let answer = tiles_term::compose::contained(|| worker.answer(ask));
-                        if let Some(answer) = answer {
-                            done(answer);
+                        if let Some(answer) = answer
+                            && !done(answer)
+                        {
+                            return;
                         }
                     }
                 }
             })
             .ok()?;
-        Some(tx)
+        Some((tx, worker))
     }
 
     fn answer(&mut self, ask: Ask) -> Done {
@@ -321,6 +323,7 @@ struct Standing {
 /// The loop's side.
 pub struct Hover {
     asks: Option<mpsc::Sender<Ask>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     ids: HashMap<CardId, String>,
     known: HashMap<CardId, Known>,
     /// The card and cell last asked for, with the pipe's count of bubbles
@@ -344,18 +347,24 @@ pub struct Hover {
 
 impl Hover {
     /// The loop's side, its drawing thread reading the card cache at
-    /// `cache_dir` and answering through `done`.
+    /// `cache_dir` and answering through `done`, which is false once the
+    /// loop is gone.
     pub fn start(
         cache_dir: &std::path::Path,
         tracing: bool,
-        done: impl Fn(Done) + Send + 'static,
+        done: impl Fn(Done) -> bool + Send + 'static,
     ) -> Self {
-        Self::with(Worker::start(cache_dir, done), tracing)
+        let (asks, worker) = Worker::start(cache_dir, done).unzip();
+        Self {
+            worker,
+            ..Self::with(asks, tracing)
+        }
     }
 
     fn with(asks: Option<mpsc::Sender<Ask>>, tracing: bool) -> Self {
         Self {
             asks,
+            worker: None,
             ids: HashMap::new(),
             known: HashMap::new(),
             last: None,
@@ -366,6 +375,17 @@ impl Hover {
             tracing,
             unheard: None,
             still: std::collections::HashSet::new(),
+        }
+    }
+
+    /// Ends the drawing thread and waits for it: it asks nothing more,
+    /// and stops at its next answer once the loop that took them is gone,
+    /// so this waits at most for the drawing it is on.
+    pub fn join(self) {
+        let Self { asks, worker, .. } = self;
+        drop(asks);
+        if let Some(worker) = worker {
+            let _ = worker.join();
         }
     }
 

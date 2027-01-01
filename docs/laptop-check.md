@@ -86,7 +86,7 @@ These rows check the bubble over a card in the chat ([ADR-173](adr/ADR-173-a-car
 
 **RX-H2, Rex, first, with no agent.** Hover is off in Rex until this row passes: a passing RX-H2 is what turns it on, in a later change. Run it on a build of this branch with Rex added to hover's routes (`hover::off_because`). In Rex, run `tiles run claude`, ask for the signups chart, and rest the pointer on a bar. PASS: a ring sits on the bar and a tooltip of its values over the card, inside the card's own cells, the card unharmed under them; move off the bars and both go cleanly, leaving the card as drawn; rest again and they come back. The trace has `hover: on` and a `placed, … bytes … ms after the report` line. A bubble that shows beside the bar, under the card, or leaves a piece behind is a FAIL: hover stays off in Rex, and Rex gets the bubble drawn into the card instead before it is turned on.
 
-Then, with the rows below, in each of HV-OC-RX (OpenCode in Rex), HV-OC-HD (OpenCode in herdr in Rex), HV-CC-RX, HV-CC-GH, HV-CC-WP and HV-CC-IT (Claude Code's default layout in Rex, Ghostty, Warp and iTerm2):
+Then, with the rows below, in each of HV-OC-GH (OpenCode in Ghostty), HV-OC-RX (OpenCode in Rex), HV-OC-HD (OpenCode in herdr in Rex), HV-CC-RX, HV-CC-GH, HV-CC-WP and HV-CC-IT (Claude Code's default layout in Rex, Ghostty, Warp and iTerm2):
 
 1. Ask for a line chart of weekly signups over eight weeks without asking for its values: the card shows the axis only.
 2. Rest the pointer on a point, then move along the line across five points.
@@ -99,7 +99,9 @@ Then, with the rows below, in each of HV-OC-RX (OpenCode in Rex), HV-OC-HD (Open
 
 PASS, in every row and on every chart: a bubble shows on the first frame after the pointer rests on a mark, and the trace's `… ms after the report` lines are 16 ms or under at the 95th percentile; no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
 
-Where hover is off for the terminal (Rex until RX-H2 passes, and Warp, iTerm2 and herdr until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason (`rex is not yet checked for it` in HV-OC-RX and HV-CC-RX until then); every other rule holds.
+Where hover is off for the terminal (Rex until RX-H2 passes, and Warp, iTerm2 and herdr until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason (`rex is not yet checked for it` in HV-OC-RX and HV-CC-RX until then); every other rule holds. HV-OC-RX and HV-OC-HD are the OpenCode rows with hover off.
+
+HV-OC-GH is the one row where hover is on and the agent asked for the mouse itself, so every report of the pointer reaches OpenCode too. PASS there as well: the bubble shows over a mark of a chart card in the chat, and OpenCode's click, drag-select and wheel work exactly as they do with hover off.
 
 **HV-OFF.** In Ghostty run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
 

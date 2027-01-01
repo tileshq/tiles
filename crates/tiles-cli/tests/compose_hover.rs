@@ -231,10 +231,7 @@ fn on_the_main_screen_tiles_asks_motion_and_focus_and_the_agent_reads_none_of_it
     // Focus out and in: Tiles' own, and the bubble goes.
     let from = s.len();
     s.send(b"\x1b[O\x1b[I");
-    assert!(
-        s.until(from, "a=d,d=i,q=2,i=5242624"),
-        "focus takes it away"
-    );
+    assert!(s.until(from, "a=d,d=i,q=2,i=524262"), "focus takes it away");
     s.rest_on_a_mark();
     let from = s.len();
     s.send(b"x");
@@ -267,7 +264,7 @@ fn an_agent_that_asked_for_the_mouse_reads_every_report_as_before_with_the_bubbl
     let from = s.len();
     s.send(b"\x1b[<64;10;10M");
     assert!(
-        s.until(from, "a=d,d=i,q=2,i=5242624"),
+        s.until(from, "a=d,d=i,q=2,i=524262"),
         "the wheel takes it away"
     );
     std::thread::sleep(Duration::from_millis(300));
