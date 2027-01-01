@@ -10925,3 +10925,196 @@ fn a_row_past_the_cards_last_is_blank() {
     // Its token's cells keep the page's colour.
     assert!(out.row(2).iter().all(|c| c.text.is_blank()));
 }
+
+/// How a turn whose chart tool returned ends with no row of its block on
+/// the agent's screen.
+#[derive(Debug, Clone, Copy)]
+enum NoBlock {
+    /// The person's Escape stops the model before it types the block.
+    Escape,
+    /// The model answers in words and writes no block.
+    Words,
+    /// The model types the block under an id one letter off its card's,
+    /// an id of no card.
+    Misspelled,
+}
+
+/// The card of [`never_typed`]'s turn: its id one letter off `ffffff`, the
+/// [`card`] of no card in the lab.
+const NEVER_TYPED: u32 = 0x00ff_fffe;
+
+/// `OpenCode`'s screen, its box pinned and a status line under the
+/// conversation, with `talk`; while the agent `works`, its foot says how to
+/// stop it.
+fn turn_screen(talk: &[String], works: bool, tick: usize) -> Vec<String> {
+    let l = Layout {
+        said: 0,
+        status: true,
+        ..OPENCODE
+    };
+    let mut rows = screen(l, talk, tick);
+    for row in rows.iter_mut().filter(|r| works && r.starts_with("spin ")) {
+        row.push_str("  esc interrupt");
+    }
+    rows
+}
+
+/// A lab as `tiles run` sets its scene: cards made ahead, in reading
+/// order (ADR-246), on `OpenCode`'s alternate screen, its blocks of four
+/// rows.
+fn reading_lab() -> Lab {
+    let mut lab = Lab::new(40, 60);
+    lab.alternate = true;
+    lab.cursor = (INPUT, true);
+    lab.card_rows = 4;
+    lab.scene.early(When::Never);
+    lab.scene.ahead_cards(true);
+    lab.scene.reading_order(true);
+    lab
+}
+
+/// A chart turn that ends as `ends` says, its block never on the agent's
+/// screen, then a turn with no chart: by then the card is due no more and
+/// expected no more, so that turn's frames read nothing ahead and hold
+/// nothing for a card. The faults found.
+fn never_typed(ends: NoBlock) -> Vec<String> {
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    // The chart tool returned; the model thinks for two seconds.
+    lab.scene.expect(NEVER_TYPED);
+    for _ in 0..45 {
+        frame(&mut lab, &talk, true);
+    }
+    match ends {
+        NoBlock::Escape => talk.push("  ▣ Interrupted".into()),
+        NoBlock::Words => {
+            for line in ["  Sales rose in March,", "  and fell in April."] {
+                talk.push(line.into());
+                frame(&mut lab, &talk, true);
+            }
+        }
+        NoBlock::Misspelled => {
+            talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+            frame(&mut lab, &talk, true);
+            for k in 1..=4 {
+                talk.push(format!("  [tile:ffffff {k:02}/04]"));
+                frame(&mut lab, &talk, true);
+            }
+            talk.push("  ```".into());
+        }
+    }
+    // The turn is over: no sign of work for two seconds.
+    for _ in 0..45 {
+        frame(&mut lab, &talk, false);
+    }
+    // The next prompt, and its turn, with no chart.
+    talk.extend([String::new(), "  ┃  and what of May?".into()]);
+    for _ in 0..10 {
+        frame(&mut lab, &talk, true);
+    }
+    let mut faults = Vec::new();
+    if lab.scene.dues.iter().any(|d| d.0 == NEVER_TYPED) {
+        faults.push("the card is still due".to_owned());
+    }
+    if lab.scene.expected.contains(&NEVER_TYPED) {
+        faults.push("the card is still expected".to_owned());
+    }
+    // No card due: the frame reads no conversation's end ahead.
+    if lab.scene.view_end.is_some() {
+        faults.push("the conversation's end is still read on each frame".to_owned());
+    }
+    // The model opens blank rows under the question: they show at once,
+    // the agent's rows as they are shown.
+    talk.extend([String::new(), String::new()]);
+    let s = frame(&mut lab, &talk, true);
+    let opened = s
+        .text
+        .iter()
+        .zip(s.live.iter().map(|r| agents(r)))
+        .any(|(a, b)| *a != b && !(turns(a) && turns(&b)));
+    if opened {
+        faults.push(format!(
+            "blank rows the agent opened are held: {:#?}",
+            s.text
+        ));
+    }
+    // A reply row that reads `[` is the agent's text, held for no card.
+    talk.truncate(talk.len() - 2);
+    talk.push("  [".into());
+    if frame(&mut lab, &talk, true).held {
+        faults.push("a reply row reading `[` is held".to_owned());
+    }
+    faults
+}
+
+/// The person's Escape stops a chart turn before its block: once the
+/// turn is over the card is due no more, and a later turn with no chart
+/// pays nothing for it.
+#[test]
+fn a_card_whose_turn_is_stopped_before_its_block_is_due_no_more() {
+    let faults = never_typed(NoBlock::Escape);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The model answers a chart turn in words and writes no block: once the
+/// turn is over the card is due no more.
+#[test]
+fn a_card_whose_turn_writes_no_block_is_due_no_more() {
+    let faults = never_typed(NoBlock::Words);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The model types the block under a misspelled id: once the turn is over
+/// the card, none of whose rows was on the screen, is due no more.
+#[test]
+fn a_card_whose_block_is_typed_under_a_misspelled_id_is_due_no_more() {
+    let faults = never_typed(NoBlock::Misspelled);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// A model that thinks 3 to 13 s before its first token: the card stays
+/// due and expected all that while, the agent working, and shows at its
+/// block's first row when the block comes.
+#[test]
+fn a_card_stays_due_through_a_long_think_before_its_first_token() {
+    const CARD: u32 = 0x00a1_b2c3;
+    for think in [3, 13] {
+        let mut lab = reading_lab();
+        let mut tick = 0;
+        let mut frame = |lab: &mut Lab, talk: &[String]| {
+            tick += 1;
+            lab.step(&turn_screen(talk, true, tick))
+        };
+        let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+        frame(&mut lab, &talk);
+        lab.scene.expect(CARD);
+        let returned = lab.now;
+        while lab.now < returned + Duration::from_secs(think) {
+            frame(&mut lab, &talk);
+            let at = (lab.now - returned).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "{think} s: not due at {at} ms"
+            );
+            assert!(
+                lab.scene.expected.contains(&CARD),
+                "{think} s: not expected at {at} ms"
+            );
+        }
+        talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+        frame(&mut lab, &talk);
+        talk.push("  [tile:a1b2c3 01/04]".into());
+        let first = frame(&mut lab, &talk);
+        assert!(
+            first.bands.iter().any(|b| b.0 == CARD),
+            "{think} s: no card at its block's first row: {:#?}",
+            first.text
+        );
+    }
+}
