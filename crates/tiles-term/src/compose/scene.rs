@@ -1042,6 +1042,9 @@ pub struct Scene {
     /// The agent's own grid of the frame before, where that frame showed a
     /// grid made ahead and this one shows the agent's.
     unmade: Option<Grid>,
+    /// What a hold laid out when the window was resized under it, for the
+    /// hold to go on from while the agent's screen is its old one.
+    resize_held: Option<Grid>,
     /// How this agent lays a block out, from its last block seen.
     lay: Option<Lay>,
     /// Cards whose place could not be made ahead, already in the trace.
@@ -1177,6 +1180,7 @@ impl Default for Scene {
             shown_made: None,
             seen: None,
             unmade: None,
+            resize_held: None,
             lay: None,
             ahead_refused: VecDeque::new(),
             at_end: None,
@@ -2353,6 +2357,7 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         self.sized = Some(Sized::Told);
+        self.resize_held = self.still.as_ref().and(self.before.clone());
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized);
             self.note("hold: resized");
@@ -3724,8 +3729,25 @@ impl Scene {
                 shown: None,
             });
         }
+        // A hold the window was resized under goes on from what it laid
+        // out while the agent's box stands on the row it showed it on: the
+        // agent's screen is its old one, and its box, pinned under the
+        // block's rows, did not move with them. After a width change, only
+        // while the rows over the block read as they did: no new wrap.
+        let text = |grid: &Grid, y: u16| {
+            let row: String = grid.chars(y).into_iter().collect();
+            row.trim_end().to_owned()
+        };
+        let kept_held = self.resize_held.take().filter(|_| same).and_then(|s| {
+            let laid = fitted(&s, &[], grid).0;
+            let stands =
+                boxed(&laid, g.from, edge).is_some_and(|b| boxed(grid, g.to, edge) == Some(b));
+            let wrap = s.cols == grid.cols || (0..g.from).all(|y| text(&s, y) == text(grid, y));
+            (stands && wrap).then_some(laid)
+        });
         if self.before.is_none() {
-            self.before = Some(without(grid, g, edge, self.scrolled(g)));
+            self.before =
+                Some(kept_held.unwrap_or_else(|| without(grid, g, edge, self.scrolled(g))));
             self.keys = None;
         }
         self.redrawn(grid, g, edge, now);
