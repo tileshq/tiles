@@ -709,6 +709,12 @@ pub fn run(
             .chain(window.due())
             .chain(screen.pipe.router.due())
             .chain(next_look)
+            .chain(
+                hover
+                    .as_ref()
+                    .and_then(crate::hover::Hover::due)
+                    .map(|due| started.elapsed() + due.saturating_duration_since(Instant::now())),
+            )
             .min()
             .map(|d| d.saturating_sub(started.elapsed()));
         let event = match wake.into_iter().chain(left).chain(cut).min() {
@@ -793,12 +799,15 @@ pub fn run(
             if let Some(hover) = &mut hover
                 && let Some(button) = input.clicked()
             {
-                hover.click(&screen.pipe, button);
+                hover.click(&mut screen.pipe, button);
             }
             if let Some(hover) = &mut hover
                 && let Some((col, row)) = input.pointed()
             {
                 hover.pointer(&mut screen.pipe, col, row, Instant::now);
+            }
+            if let Some(hover) = &mut hover {
+                hover.rest(&screen.pipe, Instant::now());
             }
             if batch.elapsed() >= BATCH {
                 break;
@@ -831,12 +840,15 @@ pub fn run(
         if let Some(hover) = &mut hover
             && let Some(button) = input.clicked()
         {
-            hover.click(&screen.pipe, button);
+            hover.click(&mut screen.pipe, button);
         }
         if let Some(hover) = &mut hover
             && let Some((col, row)) = input.pointed()
         {
             hover.pointer(&mut screen.pipe, col, row, Instant::now);
+        }
+        if let Some(hover) = &mut hover {
+            hover.rest(&screen.pipe, Instant::now());
         }
         // The terminal's theme changed: its colours are asked, then the agent
         // is told.

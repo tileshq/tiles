@@ -42,6 +42,8 @@ pub enum Button {
 pub enum State {
     /// As at first.
     Ready,
+    /// Pressed; its action runs.
+    Pressed,
     /// Its action was done.
     Done,
     /// Its action failed.

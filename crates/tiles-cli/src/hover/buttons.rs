@@ -18,6 +18,7 @@ pub fn picture(button: Button, state: State, cell: (u16, u16)) -> (u32, u32, Vec
 
     let plate = match state {
         State::Ready => [32, 32, 36, 220],
+        State::Pressed => [64, 64, 72, 240],
         State::Done => [22, 101, 52, 235],
         State::Failed => [127, 29, 29, 235],
     };
@@ -61,7 +62,7 @@ fn draw_glyph(rgba: &mut [u8], width: u32, height: u32, button: Button, state: S
     let ink = [240, 240, 240, 255];
 
     match state {
-        State::Ready => match button {
+        State::Ready | State::Pressed => match button {
             Button::Save => {
                 down_arrow(
                     rgba,
