@@ -106,6 +106,15 @@ pub enum Ask {
     },
     /// Close the pane, since another takes its place.
     Close,
+    /// The pane is in a split that stays open after it, which it closes
+    /// itself as it ends: a Ghostty split that was given the pane's command
+    /// (ADR-224).
+    Split {
+        /// Ghostty's process id.
+        ghostty: u32,
+        /// Ghostty's id of the split's terminal.
+        terminal: String,
+    },
 }
 
 /// Which [`Ask::Show`] a pane takes: none that is a replay or comes after a
@@ -134,7 +143,7 @@ impl Order {
                     }
                 }
                 Ask::State { n, .. } => self.last = self.last.max(*n),
-                Ask::Show { .. } | Ask::Omni(_) | Ask::Close => {}
+                Ask::Show { .. } | Ask::Omni(_) | Ask::Close | Ask::Split { .. } => {}
             }
         }
         show.filter(|_| !asks.contains(&Ask::Close))
@@ -299,6 +308,27 @@ mod tests {
         assert_eq!(ask(&[Ask::Close, show(10, "a1b2c3")]), None);
         assert_eq!(ask(&[show(u64::MAX, "a1b2c3")]).unwrap().0, u64::MAX);
         assert_eq!(ask(&[show(0, "a1b2c3"), show(u64::MAX, "d4e5f6")]), None);
+    }
+
+    // ADR-224: the split a pane closes as it ends crosses as two plain
+    // fields, and is no card to show.
+    #[test]
+    fn the_split_a_pane_is_in_crosses_the_line_and_shows_no_card() {
+        const SPLIT: &str = "5F1C0E0A-7B1D-4E55-9C3A-0D2B6A1F9E77";
+        let split = Ask::Split {
+            ghostty: 9,
+            terminal: SPLIT.into(),
+        };
+        let line = serde_json::to_string(&split).unwrap();
+        assert_eq!(
+            line,
+            format!(r#"{{"ask":"split","ghostty":9,"terminal":"{SPLIT}"}}"#)
+        );
+        assert_eq!(serde_json::from_str::<Ask>(&line).unwrap(), split);
+        let no_process = r#"{"ask":"split","ghostty":-1,"terminal":"a"}"#;
+        assert!(serde_json::from_str::<Ask>(no_process).is_err());
+        let mut order = Order::default();
+        assert_eq!(order.show(&[split], |_| true), None);
     }
 
     #[test]
