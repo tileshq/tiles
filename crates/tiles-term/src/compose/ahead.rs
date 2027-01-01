@@ -326,7 +326,7 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
 /// its grid says is `said`.
-fn working(said: &[Says]) -> bool {
+pub(super) fn working(said: &[Says]) -> bool {
     said.iter().any(|s| s.working)
 }
 
@@ -426,6 +426,19 @@ fn row_text(grid: &Grid, y: u16, edge: u16) -> String {
             }
         })
         .collect()
+}
+
+/// Whether row `y` left of `edge` reads `[` alone at column `col`.
+fn lone_bracket_at(grid: &Grid, y: u16, edge: u16, col: u16) -> bool {
+    if y >= grid.rows {
+        return false;
+    }
+    let first = grid
+        .row(y)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank());
+    row_text(grid, y, edge).trim() == "[" && first == Some(usize::from(col))
 }
 
 /// Rows an input box takes at most.
@@ -613,6 +626,38 @@ pub fn box_row(grid: &Grid, edge: u16) -> Option<u16> {
     fits(grid).then(|| box_of(grid, edge.min(grid.cols)))?
 }
 
+/// Whether the agent's input box is back on `grid` and empty: the box is
+/// found with the cursor in it, nothing but its own marks and spaces stands
+/// left of the cursor, and no numbered answer stands at it.
+pub(super) fn box_back(grid: &Grid, edge: u16) -> bool {
+    if region::input(grid).is_none() || grid.cursor.row >= grid.rows {
+        return false;
+    }
+    let row = grid.row(grid.cursor.row);
+    let cursor = usize::from(grid.cursor.col);
+    let mark =
+        |c: &Cell| c.text.is_blank() || matches!(c.text.as_str(), "┃" | "│" | "❯" | "›" | ">");
+    if !row.iter().take(cursor).all(mark) {
+        return false;
+    }
+    let edge = usize::from(edge.min(grid.cols));
+    let right: String = row
+        .iter()
+        .skip(cursor)
+        .take(edge.saturating_sub(cursor))
+        .map(|c| {
+            if c.text.is_blank() {
+                " "
+            } else {
+                c.text.as_str()
+            }
+        })
+        .collect();
+    let right = right.trim_start();
+    let digits = right.chars().take_while(char::is_ascii_digit).count();
+    !(digits > 0 && right[digits..].starts_with(". "))
+}
+
 /// [`shows`] over the agent's box whose first row is `top` (from [`box_row`]).
 #[must_use]
 pub fn shows_at(grid: &Grid, edge: u16, top: u16, anchor: &Anchor) -> bool {
@@ -785,7 +830,11 @@ pub fn make_in(
             return Err(Refuse::Copy);
         }
         let end = b.y + b.count;
-        let half = look.rows.get(usize::from(end)) == Some(&Row::Typing);
+        // The model's stream can stop right after the `[` that opens the
+        // block's next token; `frame.rs` leaves a lone `[` text, as it may
+        // be anything elsewhere, but under the block it is the next row.
+        let half = look.rows.get(usize::from(end)) == Some(&Row::Typing)
+            || lone_bracket_at(grid, end, edge, b.col);
         let has = b.first + b.count;
         Place {
             at: end,

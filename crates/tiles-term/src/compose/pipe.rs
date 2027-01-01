@@ -115,7 +115,8 @@ pub struct Effects {
 /// it is still drawing for an older, wider size; `rows` are the rows it has
 /// placed its cursor on since. Every hold after a resize counts its
 /// `SYNC_WAIT` from the first one's start, so the agent's frames are held
-/// 1 s at most after a resize however its holds end.
+/// 1 s at most after a resize however its holds end. No hold begins before
+/// the first resize.
 struct Past {
     since: Duration,
     rows: Vec<bool>,
@@ -142,13 +143,16 @@ struct Body {
     /// it has placed its cursor on every row, outside a synchronized update,
     /// or at a resize. Every hold after a resize counts its `SYNC_WAIT` from
     /// the first one's start, so the agent's frames are held 1 s at most
-    /// after a resize however its holds end.
+    /// after a resize however its holds end. No hold begins before the first
+    /// resize.
     past: Option<Past>,
     /// A hold of `past` ran out the `SYNC_WAIT` counted from the first hold's
-    /// start since the last resize, so no other begins until the next one.
+    /// start since the last resize, so no other begins until the next one. It
+    /// starts set, before the first resize, when no hold has begun.
     spent: bool,
     /// When the first hold of `past` began since the last resize; every later
-    /// one counts its `SYNC_WAIT` from there.
+    /// one counts its `SYNC_WAIT` from there. `None` until the first resize,
+    /// before which no hold begins.
     began: Option<Duration>,
     /// The agent's panel right of its conversation: the width above which
     /// it shows, and the columns it takes.
@@ -389,7 +393,7 @@ impl Pipe {
                 now: Duration::ZERO,
                 size,
                 past: None,
-                spent: false,
+                spent: true,
                 began: None,
                 panel,
                 typing: None,
@@ -593,13 +597,20 @@ impl Pipe {
     /// frame that shows the lines a settle held, or still holds them, is
     /// kept back for the pictures it replaces, a tick at most; or the
     /// agent's update holds a screen of another size, which no frame draws,
-    /// [`SYNC_WAIT`] at most. No answer is given to text that is not on
-    /// screen.
+    /// [`SYNC_WAIT`] at most; or the agent placed its cursor past the last
+    /// column after a resize, which no frame draws, [`SYNC_WAIT`] at most
+    /// from the first such placement. No answer is given to text that is not
+    /// on screen.
     #[must_use]
     pub fn withholds(&self, now: Duration) -> bool {
         let settles = self.scene.settles() || self.reveal == Reveal::Owes;
         let kept = self.kept.is_some() && (settles || self.reveal != Reveal::No);
-        kept || (settles && self.held(now) && self.stale())
+        let past_holds = self
+            .body
+            .past
+            .as_ref()
+            .is_some_and(|past| now.saturating_sub(past.since) < SYNC_WAIT);
+        kept || (settles && ((self.held(now) && self.stale()) || past_holds))
     }
 
     /// A card was drawn again: a frame is due.
