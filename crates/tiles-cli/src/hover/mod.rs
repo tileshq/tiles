@@ -399,11 +399,9 @@ pub struct Hover {
     /// bubble (ADR-254): the cell's tuple as [`Self::last`] holds it, the
     /// start of the rest and the card's id.
     resting: Option<(CardId, Band, u16, u16, u64, Instant, String)>,
-    /// The pipe's count of bubbles asked away at which a rest last raised a
-    /// bubble (ADR-254).
+    /// The pipe's count of bubbles asked away at which a bubble last rose
+    /// (ADR-254).
     warm: Option<u64>,
-    /// The latest bubble a rest asked (ADR-254).
-    rested: u64,
     /// The latest bubble asked.
     seq: u64,
     /// The bubble shown, or asked to be.
@@ -450,7 +448,6 @@ impl Hover {
             last: None,
             resting: None,
             warm: None,
-            rested: 0,
             seq: 0,
             standing: None,
             pending: HashMap::new(),
@@ -771,7 +768,6 @@ impl Hover {
             self.away(pipe);
             return;
         };
-        let this_cell = (band.card, band, c, r, epoch);
         if self.warm == Some(pipe.hover_epoch()) {
             self.resting = None;
             self.last = Some(here);
@@ -789,10 +785,12 @@ impl Hover {
         } else if self
             .resting
             .as_ref()
-            .is_some_and(|r| (r.0, r.1, r.2, r.3, r.4) == this_cell)
+            .is_some_and(|r| (r.0, r.1, r.2, r.3, r.4) == here)
         {
             // The rest goes on; the clock is read only when it starts.
         } else {
+            self.seq += 1;
+            self.last = None;
             self.resting = Some((band.card, band, c, r, epoch, at(), id));
         }
     }
@@ -823,10 +821,8 @@ impl Hover {
         if pipe.hover_epoch() != epoch || !pipe.shown().is_some_and(|f| f.bands.contains(&band)) {
             return;
         }
-        self.warm = Some(pipe.hover_epoch());
         self.last = Some((card, band, col, row, epoch));
         self.seq += 1;
-        self.rested = self.seq;
         self.ask(Ask::Bubble(Asked {
             card,
             id,
@@ -916,11 +912,8 @@ impl Hover {
                     return;
                 }
                 let Some((target, pieces, tip)) = shown else {
-                    if asked.seq == self.rested {
-                        self.warm = None;
-                    } else if self
-                        .standing
-                        .is_some_and(|s| s.epoch == pipe.hover_epoch())
+                    if self.warm == Some(asked.epoch)
+                        && self.standing.is_some_and(|s| s.epoch == asked.epoch)
                     {
                         self.away(pipe);
                         self.warm = Some(pipe.hover_epoch());
@@ -951,6 +944,7 @@ impl Hover {
                     return;
                 }
                 self.standing = Some(standing);
+                self.warm = Some(asked.epoch);
                 self.pending
                     .retain(|_, (_, _, at)| at.elapsed().as_secs() < 5);
                 self.pending

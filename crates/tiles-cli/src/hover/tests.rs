@@ -717,6 +717,47 @@ fn after_a_key_a_rest_on_no_mark_leaves_the_next_mark_to_rest_again() {
     assert_eq!(hover.due(), Some(t2 + super::REST));
 }
 
+/// A rest on no mark whose answer the pointer outruns raises nothing: the
+/// mark it moves onto before the answer comes waits for its own rest.
+#[test]
+fn a_mark_reached_before_a_gap_rest_answers_waits_for_its_own_rest() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 5, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    let t1 = t0 + super::REST + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 3, 2, || t1);
+    assert!(asked(&rx).is_empty(), "the mark waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.rest(&pipe, t1 + super::REST);
+    let mark = asked(&rx).pop().expect("asked after its rest");
+    assert_eq!(mark.col, 3, "the mark under the pointer");
+}
+
+/// A rest's answer that comes after the pointer moved to another mark
+/// shows nothing there: that mark waits for its own rest, and so does the
+/// first mark when the pointer comes back to it.
+#[test]
+fn a_rests_late_answer_shows_no_bubble_once_the_pointer_moved_on() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    let t1 = t0 + super::REST + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 4, 2, || t1);
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    assert!(asked(&rx).is_empty());
+    let t2 = t1 + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 3, 2, || t2);
+    assert!(asked(&rx).is_empty(), "back on the first mark, it rests");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+}
+
 /// A rest that ends on no mark shows nothing, and the mark the pointer
 /// then moves onto waits for its own rest.
 #[test]
