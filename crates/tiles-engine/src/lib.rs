@@ -839,6 +839,22 @@ impl Engine {
         pane::heading(&self.tokens, &self.fonts, title, note, chip, opts)
     }
 
+    /// A card of the interactive pane that has no rows yet, or was left
+    /// without them (ADR-220): its title and what `wait` says under it, in
+    /// a card's own box, at least `min_height` CSS pixels tall. The pane
+    /// draws one in each card's place before it asks for the rows, so its
+    /// first frame waits for no source.
+    #[must_use]
+    pub fn pane_waiting(
+        &self,
+        title: &str,
+        wait: pane::Wait<'_>,
+        min_height: f32,
+        opts: &Options,
+    ) -> Scene {
+        pane::waiting(&self.tokens, &self.fonts, title, wait, min_height, opts)
+    }
+
     /// The height of the plot a chart is drawn on, in CSS pixels, before
     /// [`Align::shorter`].
     #[must_use]
