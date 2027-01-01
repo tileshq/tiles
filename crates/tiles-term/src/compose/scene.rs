@@ -1534,7 +1534,7 @@ impl Scene {
                 if self.dues.len() >= REMEMBERED {
                     self.dues.pop_front();
                 }
-                self.dues.push_back((card, None, Typed::Not));
+                self.dues.push_back((card, None, Typed::Not(None)));
             }
         }
     }
@@ -1629,7 +1629,7 @@ impl Scene {
                 .blocks
                 .iter()
                 .any(|b| b.card.is_some_and(|c| c.id == due.card));
-            match self.off_with_its_rows(i, on, held, now) {
+            match self.off_with_its_rows(i, on, held, &said, now) {
                 Some(true) => {
                     i += 1;
                     continue;
@@ -1857,8 +1857,18 @@ impl Scene {
     /// view off the conversation's end and could bring them back (`held`:
     /// the person's wheel, Tiles' own scroll, the agent's scrolled mark),
     /// it is due no more, taken out, `Some(false)`. In reading order a card
-    /// none of whose rows has been on the screen yet waits, `Some(true)`.
-    fn off_with_its_rows(&mut self, i: usize, on: bool, held: bool, now: Duration) -> Option<bool> {
+    /// none of whose rows has been on the screen yet waits, `Some(true)`,
+    /// until the agent's screen has shown it not working (`said`) for
+    /// [`TURN_IDLE`], when it is due no more, taken out of the cards due and
+    /// the cards expected (ADR-246).
+    fn off_with_its_rows(
+        &mut self,
+        i: usize,
+        on: bool,
+        held: bool,
+        said: &[Says],
+        now: Duration,
+    ) -> Option<bool> {
         let typed = match (on, self.dues[i].2) {
             (true, _) => Typed::On,
             (false, Typed::On) => Typed::Off(now),
@@ -1866,8 +1876,23 @@ impl Scene {
         };
         self.dues[i].2 = typed;
         // In reading order no place is made before a row of the block has
-        // been on the agent's screen (ADR-246).
-        if self.read_first && matches!(typed, Typed::Not) {
+        // been on the agent's screen, and the card is due no more once the
+        // agent has shown no sign of working for TURN_IDLE (ADR-246).
+        if self.read_first
+            && let Typed::Not(idle) = typed
+        {
+            if made_ahead::working(said) {
+                self.dues[i].2 = Typed::Not(None);
+                return Some(true);
+            }
+            let since = idle.unwrap_or(now);
+            if now >= since + TURN_IDLE {
+                let card = self.dues[i].0;
+                self.dues.remove(i);
+                self.expected.retain(|c| *c != card);
+                return Some(false);
+            }
+            self.dues[i].2 = Typed::Not(Some(since));
             return Some(true);
         }
         let Typed::Off(since) = typed else {
@@ -4154,8 +4179,9 @@ type DueCard = (CardId, Option<(Anchor, Duration)>, Typed);
 /// Whether the rows of a due card's block have been on the agent's screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Typed {
-    /// Not yet.
-    Not,
+    /// Not yet, and since when the agent's screen has shown it not working
+    /// (ADR-246).
+    Not(Option<Duration>),
     /// They are now.
     On,
     /// They were, and none has been since then.
