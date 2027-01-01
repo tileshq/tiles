@@ -16,6 +16,9 @@ path = "src/main.rs"
 # leaves out until it launches, so testers run it first. For now that is
 # `tiles pane` with the agent's two pane tools (ADR-197).
 # `scripts/check-release-binary.py --nightly` checks such a build.
+# Every build carries the pane: a stable release as well as a nightly
+# (the switch that ends ADR-197's nightly-first hold).
+default = ["nightly"]
 nightly = ["tiles-mcp/nightly"]
 
 [dependencies]
