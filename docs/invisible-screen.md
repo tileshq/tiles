@@ -16,7 +16,7 @@ Where `tiles run`'s input or output is not a terminal, as in a pipe, there is no
 | kitty | Placeholder cells; the entrance's frames are one picture's, and each shows by the clock, at 60 fps |
 | Ghostty | Placeholder cells, each frame of the entrance a picture of its own, sent ahead and named by the cells by the clock, at 60 fps |
 | iTerm2 | As Ghostty, at main's 50 ms frames |
-| Warp, WezTerm, VS Code with images on, Rex | Cut pictures; the entrance's frames are sent ahead, each placed once by the clock, at main's 50 ms frames; a card shown from its block's second row has each band made on a thread of its own, ahead of its frame ([ADR-199](adr/ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md)) |
+| Warp, WezTerm, VS Code with images on, Rex | Cut pictures; the entrance's frames are sent ahead, each placed once by the clock, at main's 50 ms frames; a card cut by the view's edge or shown from its block's second row is its whole picture placed with a source rectangle on WezTerm, VS Code and Rex ([ADR-245](adr/ADR-245-on-rex-wezterm-and-vs-code-a-cut-card-is-its-whole-picture-placed-with-a-source-rectangle.md)), and in Warp has each band made on a thread of its own, ahead of its frame ([ADR-199](adr/ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md)) |
 | foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
 | Windows Terminal, VS Code answering sixel but not kitty graphics | Sixel pictures, as foot |
 | Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Each card as text in its block's place: one line with the card's title and where it is (the window beside the terminal, or `tiles open <id>`) |
