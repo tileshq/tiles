@@ -25,9 +25,10 @@
 //! refused without a crash, and no reply is cut, stray or unparsable. No
 //! line waits past a bound for its reply. A chart call that is answered
 //! with a card names a card no other call named, saved whole in the cache
-//! for its agent's session and drawn in the theme set by then. A server
-//! whose agent died ends, and one whose agent stops reading ends at the
-//! first reply it cannot send.
+//! for its agent's session and drawn in the theme set by then, or in any
+//! theme in force during its step when another server set one then. A
+//! server whose agent died ends, and one whose agent stops reading ends at
+//! the first reply it cannot send.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, BufRead, Read, Write};
@@ -58,11 +59,16 @@ const AGENTS: usize = SESSIONS.len();
 const BOUND: Duration = Duration::from_secs(30);
 /// The shape a pinned fault of this model needs, required of a share of
 /// the passing trials (tear's `cover`): an agent that dies with replies
-/// owed, about half what the pull request's 300 trials from seed 1 reach.
+/// owed, about half the 10.7% that 300 trials from seed 1 reach with the
+/// network moves weighed up.
 /// The two pinned tokens guard the fault of two servers carrying out theme
 /// sets in one step, a shape those trials reach too rarely for cover
 /// (ADR-208).
 const COVER: &[(&str, f64)] = &[("died-with-replies-owed", 5.0)];
+/// How many times an agent's end, dying or going deaf, each network move
+/// weighs: an end is offered at every step for every agent, and at equal
+/// weights a trial had lost its agents by step 11 of 40 on average.
+const NETWORK: u32 = 4;
 
 /// What the server owes a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -576,15 +582,17 @@ impl Agent {
 pub struct Wire {
     root: PathBuf,
     agents: Vec<Agent>,
-    /// Every card a call was answered with, with its agent and the theme
-    /// it must be drawn in: the one in force when the call came, or the
-    /// one a theme set in its session switched it to since.
-    cards: BTreeMap<String, (usize, String)>,
+    /// Every card a call was answered with, with its agent and the themes
+    /// it may be drawn in: the one in force when the call came, or the
+    /// one a theme set in its session switched it to since. Only a card
+    /// answered in a step that raced a theme set may be in more than one.
+    cards: BTreeMap<String, (usize, BTreeSet<String>)>,
     /// The theme in force: the settings file's, which every server reads.
     theme: String,
-    /// Whether two servers ever worked in one step: then which theme a
-    /// card must be in is no longer this test's to say.
-    raced: bool,
+    /// The cards answered in this step.
+    fresh: Vec<String>,
+    /// Every theme in force at some moment of this step.
+    in_force: BTreeSet<String>,
     /// What this step reached, as labels for tear's coverage report.
     labels: Vec<&'static str>,
 }
@@ -636,7 +644,8 @@ impl Wire {
             agents,
             cards: BTreeMap::new(),
             theme: theme.name().to_owned(),
-            raced: false,
+            fresh: Vec::new(),
+            in_force: BTreeSet::new(),
             labels: Vec::new(),
         })
     }
@@ -786,32 +795,56 @@ impl Wire {
                 ));
             }
             kept(&self.root, &id, agent)?;
-            self.cards.insert(id, (agent, self.theme.clone()));
+            self.cards
+                .insert(id.clone(), (agent, BTreeSet::from([self.theme.clone()])));
+            self.fresh.push(id);
         }
         // A set theme is saved for every later card, and this session's
         // cards are drawn again in it; another session's stay as they are.
         for t in themes_set {
             themes()[t].clone_into(&mut self.theme);
+            self.in_force.insert(self.theme.clone());
             for (owner, theme) in self.cards.values_mut() {
                 if SESSIONS[*owner] == SESSIONS[agent] {
-                    theme.clone_from(&self.theme);
+                    *theme = BTreeSet::from([self.theme.clone()]);
                 }
             }
         }
         Ok(())
     }
 
+    /// Ends a step: a card answered in it while another server carried out
+    /// a theme set may be drawn in any theme in force during the step, as
+    /// the threads ran. A card from an earlier step was in the cache before
+    /// any of the step's theme sets, so it stays owed one theme, and a
+    /// later theme set in its session owes it one theme again.
+    fn ended_step(&mut self, raced: bool) {
+        if raced && self.in_force.len() > 1 {
+            for id in &self.fresh {
+                if let Some((_, theme)) = self.cards.get_mut(id) {
+                    theme.clone_from(&self.in_force);
+                }
+            }
+        }
+    }
+
     /// Every card answered so far is still whole in the cache, and drawn in
-    /// the theme it must be.
+    /// a theme it may be.
     fn cards_hold(&self) -> Result<(), Failure> {
-        for (id, (agent, theme)) in &self.cards {
+        for (id, (agent, may)) in &self.cards {
             let meta = kept(&self.root, id, *agent)?;
-            if !self.raced && meta.get("theme").and_then(Value::as_str) != Some(theme.as_str()) {
+            if !meta
+                .get("theme")
+                .and_then(Value::as_str)
+                .is_some_and(|t| may.contains(t))
+            {
+                let may: Vec<&str> = may.iter().map(String::as_str).collect();
                 return Err(Failure::assert(
                     "drawn-in-its-theme",
                     format!(
-                        "card {id} of agent {agent} is in {}, owed {theme}",
-                        meta["theme"]
+                        "card {id} of agent {agent} is in {}, owed {}",
+                        meta["theme"],
+                        may.join(" or ")
                     ),
                 ));
             }
@@ -1013,7 +1046,8 @@ impl Host for WireHost {
             .filter(|a| matches!(a, WireAction::Deliver { .. } | WireAction::Die { .. }))
             .map(agent_of)
             .collect();
-        app.raced |= busy.len() > 1;
+        app.fresh.clear();
+        app.in_force = BTreeSet::from([app.theme.clone()]);
         app.labels.clear();
         let mut replies: Vec<WireReply> = actions.iter().map(|_| WireReply::default()).collect();
         for (n, action) in actions.iter().enumerate() {
@@ -1043,6 +1077,7 @@ impl Host for WireHost {
         for (action, reply) in actions.iter().zip(&mut replies) {
             app.settle(agent_of(action), reply)?;
         }
+        app.ended_step(busy.len() > 1);
         app.cards_hold()?;
         Ok(replies)
     }
@@ -1119,7 +1154,7 @@ impl Test for WireTest {
                         ("message", g::int(0, int(KINDS.len() - 1))),
                     ]),
                 )
-                .weight(4),
+                .weight(4 * NETWORK),
             );
             let left: usize = a.wire.len() + a.waiting.iter().map(|_| 1).sum::<usize>();
             if left > 0 {
@@ -1132,14 +1167,14 @@ impl Test for WireTest {
                             ("len", g::int(1, 400)),
                         ]),
                     )
-                    .weight(3),
+                    .weight(3 * NETWORK),
                 );
                 choices.push(
                     Choice::exact(WireAction::Deliver {
                         agent: n,
                         len: usize::MAX / 2,
                     })
-                    .weight(3),
+                    .weight(3 * NETWORK),
                 );
             }
             if !a.waiting.is_empty() {
@@ -1148,7 +1183,7 @@ impl Test for WireTest {
                     WireAction::Repeat { agent: n },
                     WireAction::Swap { agent: n },
                 ] {
-                    choices.push(Choice::exact(action));
+                    choices.push(Choice::exact(action).weight(NETWORK));
                 }
             }
             if !a.deaf {
