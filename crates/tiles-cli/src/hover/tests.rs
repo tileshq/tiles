@@ -724,6 +724,53 @@ fn a_gap_crossed_without_a_rest_keeps_the_swap() {
     assert_eq!(hover.due(), None);
 }
 
+/// Two cards shown, a bubble up over the first: one report straight onto
+/// the second takes the bubble away in the next write, and the second's
+/// cell waits for its own rest.
+#[test]
+fn a_report_straight_onto_another_card_takes_the_bubble_away_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let mut text = Vec::new();
+    for n in 1..=4 {
+        text.extend(format!("[tile:a1b2c3 {n:02}/04]\r\n").into_bytes());
+    }
+    pipe.feed(&text, now);
+    for _ in 0..300 {
+        pipe.frame(&mut deck, now);
+        while pipe.upload().is_some() {}
+        now += std::time::Duration::from_millis(10);
+        if pipe.shown().is_some_and(|f| {
+            f.bands.len() == 2 && f.bands.iter().all(|b| b.step >= b.steps)
+        }) && !pipe.sending()
+        {
+            break;
+        }
+    }
+    let bands = pipe.shown().unwrap().bands.clone();
+    assert_eq!(bands.len(), 2, "two cards shown");
+    let (a, b) = (bands[0], bands[1]);
+    assert_ne!(a.row, b.row);
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, a.row + 1, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 5, b.row + 1, || t1);
+    assert!(
+        first_write(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"),
+        "the first card's bubble goes at once"
+    );
+    hover.told(pipe.hover_told());
+    assert!(asked(&rx).is_empty(), "the other card's cell waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    let next = asked(&rx).pop().expect("asked after its own rest");
+    assert_eq!(next.band, b);
+}
+
 /// A bubble goes on a cell with no mark, then a frame moves the card: the
 /// mark the pointer then comes onto waits for its own rest.
 #[test]

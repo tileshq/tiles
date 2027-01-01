@@ -789,9 +789,13 @@ impl Hover {
         {
             // The rest goes on; the clock is read only when it starts.
         } else {
+            if self.standing.is_some_and(|s| s.epoch == epoch) {
+                self.away(pipe);
+            }
             self.seq += 1;
             self.last = None;
             self.warm = None;
+            let epoch = pipe.hover_epoch();
             self.resting = Some((band.card, band, c, r, epoch, at(), id));
         }
     }
