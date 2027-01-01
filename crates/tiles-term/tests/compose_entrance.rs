@@ -1421,98 +1421,48 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
 /// back the entrances it held, not the owed card's (ADR-144): that card
 /// waits from each frame's making already (`Scene::wait`), and a stall
 /// counted on top of it would count the same making twice. Two cards enter
-/// at once, the first made ahead, the second's picture owed for 100 ms;
+/// at once, the first made ahead, the second's picture owed for `owed` ms;
 /// the frame that writes the first card's second step is held `held` ms in
 /// its making. The first card's later steps come that much later, and the
 /// owed card plays main's whole entrance from when its picture is written.
+/// A stall puts an entrance it did not write back only as far as the hold
+/// ran past that entrance's next step, and the owed card's next step is
+/// one of main's frames after the held frame's making: the short holds
+/// end before it, the long ones after it, where a stall counted for the
+/// owed card would put its entrance back. Every long hold ends before the
+/// owed picture is made, and each pair is chosen so that the two cards'
+/// steps stay more than a floor apart: steps due within a floor of each
+/// other are written a floor apart, and the later card's frames after it
+/// put back (`Scene::keep_pace`), however the stall is counted.
 #[test]
 fn an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step() {
-    let (_, which, facts) = routes()
-        .into_iter()
-        .find(|(name, ..)| *name == "foot")
-        .unwrap();
-    let ms = Duration::from_millis;
+    let (a, b) = (image("a1b2c3"), image("d4e5f6"));
     let mut bad = Vec::new();
-    for held in [10, 20, 30, 40] {
-        let mut pipe = pipe(which, &facts, 10, 50);
-        pipe.owing(true);
-        let mut deck = Frames {
-            ids: vec!["a1b2c3", "d4e5f6"],
-            fresh: vec![image("a1b2c3")],
-            own: Vec::new(),
+    let pairs = [
+        (100, 10),
+        (100, 20),
+        (100, 30),
+        (100, 40),
+        (200, 70),
+        (200, 80),
+        (200, 120),
+        (200, 130),
+    ];
+    for (owed, held) in pairs {
+        let (seen, first, stalled) = held_while_owed(owed, held);
+        let Some(end) = stalled else {
+            panic!(
+                "owed {owed} ms, held {held} ms: the first card's second step was not written while owed"
+            );
         };
-        let mut reader = Reader::new(&deck.ids);
-        let mut now = Duration::ZERO;
-        reader.read(&pipe.frame(&mut deck, now));
-        // The first card's tool returned before its block: all made ahead.
-        while pipe.making().is_some() {
-            if let Some(job) = pipe.ahead(&mut deck) {
-                pipe.made(job.run());
-            }
+        // A long hold ends past the owed card's next step, and still
+        // before its picture is made.
+        if held > 50 {
+            assert!(
+                first.get(&b).is_some_and(|t| *t > end),
+                "owed {owed} ms, held {held} ms: the hold ended at {end} ms, after the owed card's picture: {first:?}"
+            );
         }
-        // Both blocks come in one read; the second card is known only then.
-        deck.fresh.push(image("d4e5f6"));
-        let mut both = block("a1b2c3");
-        both.extend(block("d4e5f6"));
-        pipe.feed(&both, now);
-        let (a, b) = (image("a1b2c3"), image("d4e5f6"));
-        let mut seen: HashMap<CardId, Seen> = HashMap::new();
-        let mut first: HashMap<CardId, u64> = HashMap::new();
-        let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
-        let mut stalled = false;
-        // The maker takes 100 ms for the first picture, the owed one, and
-        // 5 ms for each after it: no step of the owed card is owed itself.
-        let mut makes = 0u64;
-        let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
-        let end = now + Duration::from_secs(2);
-        while now < end {
-            if making.as_ref().is_some_and(|(done, _)| *done <= now) {
-                let (_, made) = making.take().unwrap();
-                pipe.made(made);
-            }
-            if pipe.due().is_some_and(|d| d <= now) {
-                let bytes = pipe.frame(&mut deck, now);
-                // The frame that writes the first card's second step, the
-                // second card's picture still owed, is held in its making.
-                if !stalled
-                    && reader.shown(a) == Some(1)
-                    && reader.shown(b).is_none()
-                    && has_sixel(&bytes)
-                {
-                    stalled = true;
-                    now += ms(held);
-                }
-                pipe.drawn(now);
-                pipe.landed(now);
-                reader.read(&bytes);
-                for card in [a, b] {
-                    let shown = reader.shown(card);
-                    if shown != last.get(&card).copied().flatten()
-                        && let Some(step) = shown
-                    {
-                        let t = u64::try_from(now.as_millis()).unwrap();
-                        let since = *first.entry(card).or_insert(t);
-                        seen.entry(card).or_default().push((t - since, step));
-                    }
-                    last.insert(card, shown);
-                }
-            }
-            while let Some(picture) = pipe.upload() {
-                reader.read(&picture);
-            }
-            if making.is_none()
-                && let Some(job) = pipe.ahead(&mut deck)
-            {
-                makes += 1;
-                let took = if makes == 1 { 100 } else { 5 };
-                making = Some((now + ms(took), job.run()));
-            }
-            now += ms(1);
-        }
-        assert!(
-            stalled,
-            "the first card's second step was written while owed"
-        );
         let want_a: Seen = mains(10, 50)
             .into_iter()
             .map(|(t, f)| (if f >= 2 { t + held } else { t }, f))
@@ -1521,7 +1471,7 @@ fn an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step() {
             if seen.get(&card) != Some(&want) {
                 let got = seen.get(&card);
                 bad.push(format!(
-                    "held {held} ms, the {name} card: {got:?}, want {want:?}"
+                    "owed {owed} ms, held {held} ms, the {name} card: {got:?}, want {want:?}"
                 ));
             }
         }
@@ -1531,6 +1481,97 @@ fn an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step() {
         "a step held while a card's picture is owed:\n{}",
         bad.join("\n")
     );
+}
+
+/// Plays [`an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step`]
+/// on foot, the second card's picture owed `owed` ms and the frame that
+/// writes the first card's second step held `held` ms: the frames each card
+/// showed, when each first showed, and when the hold ended, if it came.
+fn held_while_owed(
+    owed: u64,
+    held: u64,
+) -> (HashMap<CardId, Seen>, HashMap<CardId, u64>, Option<u64>) {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3", "d4e5f6"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut reader = Reader::new(&deck.ids);
+    let mut now = Duration::ZERO;
+    reader.read(&pipe.frame(&mut deck, now));
+    // The first card's tool returned before its block: all made ahead.
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+    }
+    // Both blocks come in one read; the second card is known only then.
+    deck.fresh.push(image("d4e5f6"));
+    let mut both = block("a1b2c3");
+    both.extend(block("d4e5f6"));
+    pipe.feed(&both, now);
+    let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+    let mut seen: HashMap<CardId, Seen> = HashMap::new();
+    let mut first: HashMap<CardId, u64> = HashMap::new();
+    let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+    let mut stalled = None;
+    // The maker takes `owed` ms for the first picture, the owed one, and
+    // 5 ms for each after it: no step of the owed card is owed itself.
+    let mut makes = 0u64;
+    let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+    let end = now + Duration::from_secs(2);
+    while now < end {
+        if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+            let (_, made) = making.take().unwrap();
+            pipe.made(made);
+        }
+        if pipe.due().is_some_and(|d| d <= now) {
+            let bytes = pipe.frame(&mut deck, now);
+            // The frame that writes the first card's second step, the
+            // second card's picture still owed, is held in its making.
+            if stalled.is_none()
+                && reader.shown(a) == Some(1)
+                && reader.shown(b).is_none()
+                && has_sixel(&bytes)
+            {
+                now += ms(held);
+                stalled = Some(u64::try_from(now.as_millis()).unwrap());
+            }
+            pipe.drawn(now);
+            pipe.landed(now);
+            reader.read(&bytes);
+            for card in [a, b] {
+                let shown = reader.shown(card);
+                if shown != last.get(&card).copied().flatten()
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.entry(card).or_insert(t);
+                    seen.entry(card).or_default().push((t - since, step));
+                }
+                last.insert(card, shown);
+            }
+        }
+        while let Some(picture) = pipe.upload() {
+            reader.read(&picture);
+        }
+        if making.is_none()
+            && let Some(job) = pipe.ahead(&mut deck)
+        {
+            makes += 1;
+            let took = if makes == 1 { owed } else { 5 };
+            making = Some((now + ms(took), job.run()));
+        }
+        now += ms(1);
+    }
+    (seen, first, stalled)
 }
 
 /// An owed picture's wait counts from each frame's making, not its write
