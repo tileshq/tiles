@@ -1349,6 +1349,10 @@ fn whole_crop(band: &Band, (w, h): (u32, u32), own: Option<u16>) -> Option<kitty
 }
 
 impl BandSink for Precut {
+    fn bubbles(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "precut"
     }

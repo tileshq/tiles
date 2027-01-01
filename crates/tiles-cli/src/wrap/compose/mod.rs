@@ -26,7 +26,7 @@ use tiles_term::compose::pipe::{Deck, Job, Made, Pipe};
 use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
-use tiles_term::compose::types::Rec;
+use tiles_term::compose::types::{CardId, Rec};
 use tiles_term::detect::{Detected, Replies, Route, Terminal};
 
 use self::art::Cards;
@@ -75,6 +75,9 @@ pub struct Composed {
     /// The scale the server draws at, where the terminal gives its cell in
     /// CSS pixels (VS Code), so that a cell it answers late is read at it.
     css_scale: Option<f32>,
+    /// Why cards in the chat stay still under the pointer; `None` where
+    /// they show the value under it (ADR-173).
+    hover_off: Option<String>,
 }
 
 impl Composed {
@@ -196,6 +199,12 @@ pub fn choose(
             )
             .map_or_else(|| tiles_mcp::look_from_env(&env).scale, |(s, _)| s)
         }),
+        hover_off: crate::hover::off_because(
+            detected.terminal,
+            detected.multiplexer,
+            choice.sink(),
+            &|k| std::env::var(k).ok(),
+        ),
     };
     if let Some(answer) = late {
         composed.cell = composed.late(answer, winsize_cell_px(), None);
@@ -257,6 +266,8 @@ enum Event {
     Signal(i32),
     /// The maker made a picture (ADR-144).
     Made(Made),
+    /// The hover thread laid a card out or drew a bubble (ADR-173).
+    Hover(crate::hover::Done),
 }
 
 /// Asks the terminal the second round and reads its answers into `facts`,
@@ -585,6 +596,14 @@ pub fn run(
         })
     };
     let maker = maker(tx.clone());
+    let mut hover = composed.hover_off.is_none().then(|| {
+        let woke = tx.clone();
+        crate::hover::Hover::start(
+            cache,
+            std::env::var_os("TILES_TRACE").is_some(),
+            move |done| woke.send(Event::Hover(done)).is_ok(),
+        )
+    });
     drop(tx);
     let mut cell = composed.cell;
     // The person's own size stands, whatever the window does.
@@ -613,6 +632,12 @@ pub fn run(
             );
         }
     }
+    if let Some(file) = &mut trace {
+        let _ = match &composed.hover_off {
+            None => writeln!(file, "hover: on"),
+            Some(why) => writeln!(file, "hover: off because {why}"),
+        };
+    }
     let (entrance, sink_steps) = sink::entrance(sink.as_ref(), frames);
     let mut screen = Screen {
         pipe: Pipe::new(at, composed.facts.clone(), sink, motion.panel),
@@ -624,6 +649,8 @@ pub fn run(
     if let Some(guard) = &mut screen.guard {
         guard.stands();
     }
+    // Tiles' own mouse asks motion and focus too, before it is first taken.
+    screen.pipe.router.ledger.hover(hover.is_some());
     let mut input = if composed.twice {
         Input::twice()
     } else {
@@ -759,6 +786,16 @@ pub fn run(
                     busy = false;
                     screen.pipe.made(made);
                 }
+                Event::Hover(done) => {
+                    if let Some(hover) = &mut hover {
+                        hover.done(&mut screen.pipe, done);
+                    }
+                }
+            }
+            if let Some(hover) = &mut hover
+                && let Some((col, row)) = input.pointed()
+            {
+                hover.pointer(&mut screen.pipe, col, row, Instant::now);
             }
             if batch.elapsed() >= BATCH {
                 break;
@@ -785,6 +822,11 @@ pub fn run(
             || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
         {
             break;
+        }
+        if let Some(hover) = &mut hover
+            && let Some((col, row)) = input.pointed()
+        {
+            hover.pointer(&mut screen.pipe, col, row, Instant::now);
         }
         // The terminal's theme changed: its colours are asked, then the agent
         // is told.
@@ -833,6 +875,8 @@ pub fn run(
         })
         .is_some()
         {
+            // The bubble goes at a resize, whatever the frame shows.
+            screen.pipe.hover(None);
             note(run, at, cell);
             recorder.write(&Rec::Resize {
                 rows: at.0,
@@ -858,6 +902,15 @@ pub fn run(
             drawer.ask(cards.ask(&screen.pipe.wanted(), zoom));
         }
         for drawn in drawer.take() {
+            if let (Some((png, cols)), Some(hover)) = (&drawn.picture, &mut hover) {
+                let refitted = tiles_mcp::card::Refitted {
+                    cols: *cols,
+                    zoom: drawn.zoom,
+                    rows: drawn.rows,
+                };
+                let card = art::card_id(&drawn.id);
+                hover.refitted(&mut screen.pipe, card, refitted, png.clone());
+            }
             if cards.fit(&drawn.id, drawn.picture) {
                 screen.pipe.again();
             }
@@ -871,6 +924,8 @@ pub fn run(
         // A maker come free takes what a frame owes before the frame is
         // made, which then makes none of it (ADR-144).
         give(&mut screen.pipe, &mut cards, maker.as_ref(), &mut busy);
+        let mut fresh: Vec<(CardId, String)> = Vec::new();
+        let mut told = Vec::new();
         let ended = turn_end(
             &mut screen.pipe,
             &mut screen.out,
@@ -891,8 +946,10 @@ pub fn run(
                         recorder.write(&Rec::Card { id, cols, rows });
                     }
                 }
+                fresh.extend(cards.take_known());
             },
             &mut |pipe, bytes, wrote| {
+                told.extend(pipe.hover_told());
                 if let Some(file) = &mut trace {
                     for note in pipe.scene.notes() {
                         let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
@@ -918,6 +975,21 @@ pub fn run(
                 }
             },
         );
+        if let Some(hover) = &mut hover {
+            for (card, id) in fresh {
+                hover.card(&mut screen.pipe, card, &id);
+            }
+            for card in cards.take_redrawn() {
+                hover.redrawn(&mut screen.pipe, card);
+            }
+            hover.told(told);
+            hover.heard(&screen.pipe);
+            if let Some(file) = &mut trace {
+                for line in hover.take_trace() {
+                    let _ = writeln!(file, "{:9.1} {line}", now.as_secs_f64() * 1000.0);
+                }
+            }
+        }
         match ended {
             End::Goes => {}
             End::Gone => break,
@@ -981,6 +1053,10 @@ pub fn run(
         let _ = std::fs::remove_file(&gave_up);
         drop(raw);
         drop(pty);
+        drop(rx);
+        if let Some(hover) = hover {
+            hover.join();
+        }
         eprintln!("{}", why.line());
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
@@ -996,6 +1072,10 @@ pub fn run(
     // The terminal first: the harness is told its own has gone after it.
     drop(screen);
     drop(pty);
+    drop(rx);
+    if let Some(hover) = hover {
+        hover.join();
+    }
     Ok(code.unwrap_or(1))
 }
 
@@ -1282,7 +1362,7 @@ fn passed(wires: &Wires<'_>, run: &Run<'_>, mut at: (u16, u16)) -> i32 {
                 let _ = kill_process(wires.agent, Signal::CONT);
                 Vec::new()
             }
-            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_))
+            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_) | Event::Hover(_))
             | Err(mpsc::RecvTimeoutError::Timeout) => Vec::new(),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };

@@ -8,7 +8,9 @@
 //!
 //! Input: one byte picks the modes the agent set (which mouse reports it
 //! asked for, its own screen, bracketed paste) and whether the terminal told
-//! its cell's size; one byte picks where the rest is cut in two. No panic;
+//! its cell's size; one byte picks where the rest is cut in two, and with
+//! its high bit, hover on with Tiles' own mouse taken as a session takes it
+//! (motion and focus reports of Tiles' own, ADR-173). No panic;
 //! `typed` only ever drops whole sequences, keeps text with no escape as it
 //! is, and gives back exactly the keys typed between whole answers; and the
 //! agent gets the same bytes from one read as from the same bytes in two,
@@ -98,7 +100,7 @@ fn check_typed(bytes: &[u8]) {
     assert_eq!(typed(&read), keys, "{read:?}");
 }
 
-fn pipe(modes: u8) -> Pipe {
+fn pipe(modes: u8, hover: bool) -> Pipe {
     let mut facts = Facts::default();
     if modes & 0x80 != 0 {
         facts.cell_px = Some((9, 18));
@@ -116,18 +118,23 @@ fn pipe(modes: u8) -> Pipe {
         .flat_map(|(_, m)| m.iter().copied())
         .collect();
     let _ = p.feed(&set, Duration::ZERO);
+    if hover {
+        p.router.ledger.hover(true);
+        let _ = p.mouse();
+    }
     p
 }
 
 /// What the input reads of the screen: who hears the mouse, the cell's
 /// height and the agent's row under each row on screen.
-type View = (bool, Vec<bool>, Option<(u16, u16)>, Vec<Option<u16>>);
+type View = (bool, bool, Vec<bool>, Option<(u16, u16)>, Vec<Option<u16>>);
 
 fn view(p: &Pipe) -> View {
     let rows = p.size().0;
     (
         p.owns_mouse(),
-        [9, 1000, 1002, 1003, 1005, 1006, 1016]
+        p.router.ledger.owns_focus(),
+        [9, 1000, 1002, 1003, 1004, 1005, 1006, 1016]
             .iter()
             .map(|n| p.router.ledger.is_set(*n))
             .collect(),
@@ -169,15 +176,16 @@ fuzz_target!(|data: &[u8]| {
     }
 
     let later = Duration::from_secs(1);
-    let mut one = pipe(*modes);
+    let hover = cut & 0x80 != 0;
+    let mut one = pipe(*modes, hover);
     let mut input = Input::default();
     let mut whole = input.take(bytes, &mut one, Duration::ZERO);
     whole.extend(input.take(&[], &mut one, later));
 
     // A first read of at most 64 bytes, the most a cut key or report is held.
-    let cut = usize::from(*cut % 65).min(bytes.len());
+    let cut = usize::from((cut & 0x7f) % 65).min(bytes.len());
     let (first, second) = bytes.split_at(cut);
-    let mut two = pipe(*modes);
+    let mut two = pipe(*modes, hover);
     let mut input = Input::default();
     let before = view(&two);
     let mut split = input.take(first, &mut two, Duration::ZERO);

@@ -34,6 +34,10 @@ pub struct Cards<P> {
     now: Zoom,
     /// Those not told of yet.
     told: Vec<CardId>,
+    /// Cards first known since [`Cards::take_known`], by both names.
+    new: Vec<(CardId, String)>,
+    /// Cards drawn again in a new theme since [`Cards::take_redrawn`].
+    redrawn: Vec<CardId>,
 }
 
 /// A card's id from its id as typed.
@@ -56,7 +60,20 @@ impl<P: Pictures> Cards<P> {
             made: HashMap::new(),
             now: (1.0, 1.0),
             told: Vec::new(),
+            new: Vec::new(),
+            redrawn: Vec::new(),
         }
+    }
+
+    /// The cards first known since the last call, each by its id and its
+    /// id as typed.
+    pub fn take_known(&mut self) -> Vec<(CardId, String)> {
+        std::mem::take(&mut self.new)
+    }
+
+    /// The cards drawn again in a new theme since the last call.
+    pub fn take_redrawn(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.redrawn)
     }
 
     /// The server makes cards from here on for cells `zoom` times as large
@@ -283,7 +300,9 @@ impl<P: Pictures> Deck for Cards<P> {
     fn card(&mut self, id: &str) -> Option<Card> {
         if let Some(info) = self.pictures.card(id) {
             let image = card_id(id);
-            self.ids.insert(image, id.to_string());
+            if self.ids.insert(image, id.to_string()).is_none() && self.new.len() < 4096 {
+                self.new.push((image, id.to_string()));
+            }
             let now = self.now;
             self.made.entry(image).or_insert(now);
             return Some(Card {
@@ -307,6 +326,9 @@ impl<P: Pictures> Deck for Cards<P> {
         for id in &redrawn {
             self.fitted.remove(&card_id(id));
             self.drawn.remove(&card_id(id));
+            if self.redrawn.len() < 4096 {
+                self.redrawn.push(card_id(id));
+            }
         }
         ids.extend(redrawn);
         let mut cards: Vec<CardId> = ids

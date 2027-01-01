@@ -313,6 +313,10 @@ fn clamp(cols: u16, rows: u16) -> (u16, u16) {
 }
 
 impl BandSink for Placeholder {
+    fn bubbles(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         if self.animates {
             "placeholder-kitty"
