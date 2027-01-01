@@ -507,9 +507,11 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
 }
 
 /// The first row of `OpenCode`'s queued-prompt dock (`QueuedPromptDock`,
-/// 2.0 on) over the box whose first row is `top`, blank rows between: rows
-/// with its left border, one of them "<n> queued · <next prompt>". A
-/// bordered message of the conversation there says no such line.
+/// 2.0 on) over the box whose first row is `top`, blank rows between: its
+/// three rows with its left border, a padding row, the "<n> queued" line,
+/// " · <next prompt>" after it when that prompt has text, and a padding
+/// row. A bordered message of the conversation there, or one over the
+/// dock, is not the dock.
 fn dock_over(grid: &Grid, top: u16, edge: u16) -> Option<u16> {
     let low = (0..top).rev().find(|y| !blank(grid, *y, edge))?;
     let side = grid
@@ -517,18 +519,24 @@ fn dock_over(grid: &Grid, top: u16, edge: u16) -> Option<u16> {
         .iter()
         .take(usize::from(edge))
         .position(|c| !c.text.is_blank())?;
-    let mut first = low;
-    while first > 0 && at(grid, first - 1, side) == "┃" {
-        first -= 1;
-    }
-    let queued = |y: u16| {
-        let text = row_text(grid, y, edge);
-        let after = text.chars().skip(side + 1).collect::<String>();
-        let t = after.trim_start();
-        let n = t.chars().take_while(char::is_ascii_digit).count();
-        n > 0 && t[n..].starts_with(" queued")
+    let after = |y: u16| {
+        (at(grid, y, side) == "┃").then(|| {
+            row_text(grid, y, edge)
+                .chars()
+                .skip(side + 1)
+                .collect::<String>()
+        })
     };
-    (at(grid, low, side) == "┃" && (first..=low).any(queued)).then_some(first)
+    let border = |y: u16| after(y).is_some_and(|t| t.trim().is_empty());
+    let label = |y: u16| {
+        after(y).is_some_and(|t| {
+            let t = t.trim();
+            let n = t.chars().take_while(char::is_ascii_digit).count();
+            n > 0 && (&t[n..] == " queued" || t[n..].starts_with(" queued · "))
+        })
+    };
+    let first = low.checked_sub(2)?;
+    (border(low) && label(low - 1) && border(first)).then_some(first)
 }
 
 /// The first row of the agent's input box, as its region or its shape

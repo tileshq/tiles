@@ -2459,6 +2459,57 @@ fn over_queued_prompts_the_card_stands_under_the_last_line_not_the_dock() {
     );
 }
 
+/// Only `OpenCode`'s own dock is taken for the dock: a bare "<n> queued"
+/// line (the next prompt has no text) is one; a bordered block of the
+/// conversation of the same rows whose line only begins "<n> queued" is
+/// the conversation's last, and the card stands under it.
+#[test]
+fn only_opencode_s_own_dock_is_taken_for_the_dock() {
+    use std::time::Duration;
+
+    use super::super::scene::Scene;
+
+    let made = |over: [&str; 3]| {
+        let all = more(0);
+        let foot = format!("  ╹{}", "▀".repeat(29));
+        let mut lines: Vec<&str> = all[all.len() - 7..].iter().map(String::as_str).collect();
+        lines.push("");
+        lines.extend(over);
+        lines.extend(["", "  ┃", "  ┃  Build · scripted loop", &foot]);
+        lines.push("   ⬝⬝⬝■■■  esc interrupt");
+        let grid = screen(50, &lines, 12);
+        let mut scene = Scene::default();
+        scene.ahead_cards(true);
+        scene.expect(CARD);
+        let mut card = two_cards;
+        let made = scene
+            .make_ahead(&grid, 50, &mut card, Duration::ZERO)
+            .expect("made");
+        let first = token_rows(&made, "a1b2c3");
+        assert_eq!(first.len(), 4);
+        (text(&made, 50), first[0])
+    };
+    let (rows, first) = made(["  ┃", "  ┃  2 queued", "  ┃"]);
+    assert_eq!(
+        rows[first + 4..first + 10],
+        [
+            "",
+            "     ▣  Build · scripted",
+            "",
+            "  ┃",
+            "  ┃  2 queued",
+            "  ┃"
+        ],
+        "{rows:#?}"
+    );
+    let (rows, first) = made(["  ┃", "  ┃  3 queued jobs, 1 running", "  ┃"]);
+    assert_eq!(
+        rows[first - 4..first],
+        ["  ┃", "  ┃  3 queued jobs, 1 running", "  ┃", ""],
+        "{rows:#?}"
+    );
+}
+
 /// A Codex screen with the mark's words at the right of a row of the
 /// conversation, over its `›` box.
 fn codex_with_mark() -> Grid {
