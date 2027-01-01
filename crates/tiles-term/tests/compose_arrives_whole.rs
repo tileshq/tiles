@@ -206,6 +206,9 @@ struct Arrival {
     first_away: Option<String>,
     /// Frames, after its first, with none of it.
     gone: Vec<Duration>,
+    /// Each frame with any of it: when, the entrance step it shows (the
+    /// least of its bands') and the settled card's step.
+    steps: Vec<(Duration, u8, u8)>,
     /// The frames after it first showed, before a row of its block was on
     /// the agent's screen, that show none of it.
     left: Vec<Duration>,
@@ -230,6 +233,43 @@ struct Arrival {
 impl Arrival {
     fn to_whole(&self) -> Option<Duration> {
         Some(self.whole?.saturating_sub(self.made))
+    }
+
+    /// It shows as `bands` at `now`: its first frame, and the step shown;
+    /// out of reading order if no row of its block has been typed yet.
+    fn shown(&mut self, bands: &[&Band], now: Duration) {
+        if self.first.is_none() && !self.typed_seen {
+            self.early = Some(format!(
+                "{} ms, {} ms after its tool returned, its block not yet typed",
+                now.as_millis(),
+                now.saturating_sub(self.made).as_millis()
+            ));
+        }
+        self.first.get_or_insert(now);
+        let step = bands.iter().map(|b| b.step).min().unwrap_or(0);
+        let settled = bands.iter().map(|b| b.steps).max().unwrap_or(0);
+        self.steps.push((now, step, settled));
+    }
+
+    /// Its entrance as shown from its first frame with any of it: the
+    /// card's states on the way, the settled one included, and how long
+    /// after that first frame it settled; `None` for never.
+    fn entrance(&self) -> (usize, Option<Duration>) {
+        let Some(&(since, ..)) = self.steps.first() else {
+            return (0, None);
+        };
+        let mut states = 0;
+        let mut last = None;
+        for &(at, step, settled) in &self.steps {
+            if last != Some(step) {
+                states += 1;
+                last = Some(step);
+            }
+            if step >= settled {
+                return (states, Some(at.saturating_sub(since)));
+            }
+        }
+        (states, None)
     }
 }
 
@@ -383,6 +423,7 @@ impl Arrival {
             away: 0,
             first_away: None,
             gone: Vec::new(),
+            steps: Vec::new(),
             left: Vec::new(),
             astray: 0,
             first_astray: None,
@@ -393,19 +434,6 @@ impl Arrival {
             first_slid: None,
             pictured: None,
         }
-    }
-
-    /// It stands on a frame at `now`: its first, if none came before, and
-    /// out of reading order if no row of its block has been typed yet.
-    fn shown(&mut self, now: Duration) {
-        if self.first.is_none() && !self.typed_seen {
-            self.early = Some(format!(
-                "{} ms, {} ms after its tool returned, its block not yet typed",
-                now.as_millis(),
-                now.saturating_sub(self.made).as_millis()
-            ));
-        }
-        self.first.get_or_insert(now);
     }
 
     /// Where it stands at `now`, its first row's place `head` on a frame of
@@ -746,7 +774,7 @@ impl Lab {
                 continue;
             }
             a.away(on_agent, &bands, now);
-            a.shown(now);
+            a.shown(&bands, now);
             let top = bands.iter().map(|b| b.row).min().unwrap_or(0);
             // Its first rows above the view, or its last under the view's
             // foot as a shrink or the agent's own scrolled view leaves it: as
@@ -999,9 +1027,9 @@ fn replay_on(
         })
         .expect("a size");
     let made = sink::make(sink, 10, &facts);
-    let steps = made.steps();
+    let (entrance, steps) = sink::entrance(made.as_ref(), Some((10, 50)));
     let mut pipe = Pipe::new(size, facts, made, panel);
-    pipe.scene.entrance(Some((10, 50)), steps);
+    pipe.scene.entrance(entrance, steps);
     pipe.scene.early(when);
     pipe.scene
         .ahead_cards(std::env::var("TILES_ARRIVE_AHEAD").as_deref() != Ok("0"));
@@ -2434,6 +2462,78 @@ fn the_first_frame_after_a_wheel_over_queued_prompts_shows_no_card() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:?} {:?}", a.unders);
+}
+
+/// The sessions whose cards come while the view is at the conversation's
+/// end: each card is a reply's, seen first as it arrives.
+const ENTERS: [&str; 5] = [
+    "opencode",
+    "scripted/two-in-one-turn",
+    "scripted/turn-without-block",
+    "scripted/stopped-then-long-talk",
+    "scripted/claude-with-a-tip",
+];
+
+/// The fewest states of a card an entrance shows, the settled one included.
+const STATES: usize = 5;
+
+/// How long after its first pixel a card settles: main's entrance of ten
+/// frames 50 ms apart (ADR-030), with a frame's slack either side.
+const ENTRANCE: std::ops::RangeInclusive<Duration> =
+    Duration::from_millis(300)..=Duration::from_millis(500);
+
+/// Every card a reply brings plays its entrance where it is first shown,
+/// placed when its tool returns as much as revealed at its block, on every
+/// picture sink: from its first pixel, at least [`STATES`] states of the
+/// card, settled within [`ENTRANCE`].
+#[test]
+fn every_card_plays_its_entrance_from_its_first_pixel_on_every_picture_sink() {
+    let mut faults = Vec::new();
+    let mut judged = 0;
+    for which in [
+        Sink::PlaceholderKitty,
+        Sink::PlaceholderSteps,
+        Sink::Precut,
+        Sink::Sixel,
+    ] {
+        for (h, name, bytes) in sessions() {
+            if !ENTERS.contains(&name.as_str()) {
+                continue;
+            }
+            for (slow, reading) in [
+                (Duration::ZERO, false),
+                (SLOW, false),
+                (Duration::ZERO, true),
+                (SLOW, true),
+            ] {
+                // In reading order a turn with no block shows no card
+                // (ADR-246), so it has no entrance to judge.
+                if reading && name == "scripted/turn-without-block" {
+                    continue;
+                }
+                for a in replay_on(&bytes, h.when(), slow, h.panel(), (which, reading)) {
+                    judged += 1;
+                    let (states, settled) = a.entrance();
+                    if states < STATES || settled.is_none_or(|s| !ENTRANCE.contains(&s)) {
+                        faults.push(format!(
+                            "{which:?} {name} (model wait {} s, reading order {reading}): card {:06x} first shown at {:?} ms, {states} states, settled after {:?}",
+                            slow.as_secs(),
+                            a.card,
+                            a.first.map(|f| f.as_millis()),
+                            settled.map(|s| s.as_millis()),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(judged > 0, "no card judged");
+    assert!(
+        faults.is_empty(),
+        "{} of {judged} cards with no entrance:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
 
 /// Reading order (F5): a card shows once the words over its block are in

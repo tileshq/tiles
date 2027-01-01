@@ -165,7 +165,9 @@ fn session_start(session: u64, first: u32, last: u32) -> u32 {
 }
 
 /// Image ids of Tiles' own pictures, even ones only: every card's
-/// (`kitty::CardImages`) is odd, so none of ours lands on a card's.
+/// (`kitty::CardImages`) is odd, so none of ours lands on a card's. An id
+/// waiting to be freed is not taken again: the list empties when the
+/// entrance ends, long before the ids come round.
 struct Ids {
     next: u32,
     first: u32,
