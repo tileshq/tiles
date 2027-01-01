@@ -1923,7 +1923,7 @@ fn an_older_tiles_first_on_path_is_moved_aside_only_after_a_yes() {
                 "{}  Other tiles    ({}, version 0.1.2, is older than this one and ahead of it on PATH; Tiles will move it aside, to tiles-0.1.2-old beside it)
 tiles setup --dry-run --verbose lists each change.
 Move {} aside, to {}? [y/N] {}
-  Tiles on PATH  (installed)
+  Tiles on PATH  (already set up)
   Other tiles    ({}, version 0.1.2, is older than this one and comes first on PATH, so a terminal runs it; run: {mv}; then open a new terminal tab)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
@@ -2406,7 +2406,7 @@ fn the_shell_is_wired_only_after_the_one_question() {
 tiles setup --dry-run --verbose lists each change.
 Add Tiles to zsh? [y/N] 
 
-  Tiles on PATH  (installed)
+  Tiles on PATH  (already set up)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   Shell          (skipped: {why})
@@ -2440,6 +2440,24 @@ Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> 
         std::fs::read_to_string(&places.script).unwrap(),
         crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL, None)
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Setup puts no `tiles` on `PATH` itself: one already there as setup
+/// starts, as `install.sh` or Homebrew leaves it, reads `already set up`,
+/// as Pi's line does, also when setup goes on to wire the shell.
+#[test]
+fn a_tiles_on_path_before_setup_reads_already_set_up_not_installed() {
+    let (root, _, r) = zsh_machine("path-before");
+    for reply in [None, Some("y\n")] {
+        let (text, _, ok) = drive(Args::default(), &r, reply);
+        assert!(ok);
+        assert!(
+            text.contains("  Tiles on PATH  (already set up)\n"),
+            "{reply:?}: {text}"
+        );
+        assert!(!text.contains("(installed)"), "{reply:?}: {text}");
+    }
     let _ = std::fs::remove_dir_all(root);
 }
 

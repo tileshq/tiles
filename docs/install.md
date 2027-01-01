@@ -31,7 +31,7 @@ Tiles 0.2.0 setup
 tiles setup --dry-run --verbose lists each change.
 Set up Tiles for Claude Code and Codex, and add it to zsh? [y/N] y
 
-  Tiles on PATH  (installed)
+  Tiles on PATH  (already set up)
   Terminal       (warp: nothing to set up)
   Claude Code    (configured)
   Codex          (configured)
@@ -60,7 +60,7 @@ tiles setup --dry-run --verbose lists each change.
 Set up Tiles for Claude Code? [y/N] y
 Move /Users/<you>/.local/bin/tiles aside, to /Users/<you>/.local/bin/tiles-0.1.2-old? [y/N] y
 
-  Tiles on PATH  (installed)
+  Tiles on PATH  (already set up)
   Other tiles    (moved /Users/<you>/.local/bin/tiles aside, to /Users/<you>/.local/bin/tiles-0.1.2-old; open a new terminal tab to run this one)
   ...
 ```
