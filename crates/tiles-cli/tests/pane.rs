@@ -1242,7 +1242,7 @@ fn a_click_that_picked_nothing_says_why_on_the_status_line() {
         !line.contains("tiles pane") && !line.contains("dashboard.json"),
         "{line}"
     );
-    assert!(line.ends_with(" q  close  "), "{line:?}");
+    assert!(line.ends_with("\u{258f}q\u{2595} close  "), "{line:?}");
     pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
     let missed = pane.wait_from(first, b"\x1b[?2026l");
     let line = status_line(&pane.seen[first..missed]);

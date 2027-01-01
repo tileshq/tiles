@@ -5576,7 +5576,7 @@ mod tests {
                 assert_eq!(guides(app), at_top, "{screen}");
                 // The line on screen is the one this scroll wrote.
                 assert_eq!(screen, said(app));
-                assert!(screen.contains(" ↑↓  scroll"), "{screen}");
+                assert!(screen.contains("\u{258f}↑↓\u{2595} scroll"), "{screen}");
                 let now = more(&screen).unwrap_or(0);
                 assert_eq!(now, ends_below(app), "{screen}");
                 if now != seen[seen.len() - 1] {
@@ -5622,7 +5622,7 @@ mod tests {
                 let count = more(&text).unwrap_or(0);
                 assert_eq!(count, ends_below(app), "{rows}: {text}");
                 assert_eq!(text.contains("scroll"), count > 0, "{rows}: {text}");
-                assert!(text.contains(" q  close"), "{rows}: {text}");
+                assert!(text.contains("\u{258f}q\u{2595} close"), "{rows}: {text}");
                 counts.insert(count);
             });
         }
@@ -5705,7 +5705,7 @@ mod tests {
         );
         // The last column stays empty.
         assert!(end < cols, "{at}");
-        assert!(text.ends_with(" q  close"), "{at}");
+        assert!(text.ends_with("\u{258f}q\u{2595} close"), "{at}");
         let below = ends_below(app);
         let count = count_said(&text);
         assert_eq!(count.map(|c| c.0), (below > 0).then_some(below), "{at}");
@@ -5713,12 +5713,16 @@ mod tests {
         // each with the columns it takes in the tight form.
         let offers = app.offers();
         let parts = [
-            (app.scrolls(), text.contains(" ↑↓  scroll"), 12),
-            (offers.sort, text.contains(" s  sort"), 9),
-            (offers.drill, text.contains(" d  drill"), 10),
-            (offers.up, text.contains(" u  up"), 7),
+            (
+                app.scrolls(),
+                text.contains("\u{258f}↑↓\u{2595} scroll"),
+                12,
+            ),
+            (offers.sort, text.contains("\u{258f}s\u{2595} sort"), 9),
+            (offers.drill, text.contains("\u{258f}d\u{2595} drill"), 10),
+            (offers.up, text.contains("\u{258f}u\u{2595} up"), 7),
             (below > 0, count.is_some_and(|c| c.1), 5),
-            (picked, text.contains(" r  reset"), 10),
+            (picked, text.contains("\u{258f}r\u{2595} reset"), 10),
         ];
         assert!(parts.iter().all(|p| p.0 || !p.1), "{at}");
         let on: Vec<_> = parts.iter().filter(|p| p.0).collect();
@@ -5841,12 +5845,18 @@ mod tests {
             app.cell = (8, 16);
             app.lay_out().unwrap();
             let n = ends_below(app);
-            assert_eq!(said(app), format!("click a value  ↓ {n} more  q  close"));
+            assert_eq!(
+                said(app),
+                format!("click a value  ↓ {n} more \u{258f}q\u{2595} close")
+            );
             first_line(app, &tty);
             let (x, y) = mark(app);
             app.handle(&[press(x, y)]).unwrap();
             (app.note, app.pointer) = (None, None);
-            assert_eq!(said(app), format!("1 value highlighted  ↓ {n}  q  close"));
+            assert_eq!(
+                said(app),
+                format!("1 value highlighted  ↓ {n} \u{258f}q\u{2595} close")
+            );
         });
     }
 
@@ -5879,10 +5889,16 @@ mod tests {
         let json = pane_fixture("dashboard.json");
         with_app(&json, (200, 160), &no_server(), &tty, |app| {
             let first = first_line(app, &tty);
-            for key in [" s  sort", " d  drill", " u  up", " r  reset", "scroll"] {
+            for key in [
+                "\u{258f}s\u{2595} sort",
+                "\u{258f}d\u{2595} drill",
+                "\u{258f}u\u{2595} up",
+                "\u{258f}r\u{2595} reset",
+                "scroll",
+            ] {
                 assert!(!first.contains(key), "{key}: {first}");
             }
-            assert!(first.contains(" q  close"), "{first}");
+            assert!(first.contains("\u{258f}q\u{2595} close"), "{first}");
             let Content::Dashboard { shown, .. } = &app.content else {
                 panic!("a dashboard");
             };
@@ -5896,11 +5912,11 @@ mod tests {
                 let (x, y) = middle(app, i);
                 screen = act(app, &tty, &screen, &[move_to(x, y)]);
                 assert_eq!(screen, said(app), "over the {}", forms[card]);
-                if screen.contains(" s  sort") {
+                if screen.contains("\u{258f}s\u{2595} sort") {
                     sorted.push(forms[card].as_str());
                 }
                 assert!(
-                    !screen.contains("drill") && !screen.contains(" u  up"),
+                    !screen.contains("drill") && !screen.contains("\u{258f}u\u{2595} up"),
                     "{screen}"
                 );
                 // Off every card again, the key is gone from the screen.
@@ -5923,7 +5939,7 @@ mod tests {
             app.size.1 = 160;
             let (x, y) = mark(app);
             screen = act(app, &tty, &screen, &[press(x, y)]);
-            assert!(screen.contains(" r  reset"), "{screen}");
+            assert!(screen.contains("\u{258f}r\u{2595} reset"), "{screen}");
             screen = act(
                 app,
                 &tty,
@@ -5995,7 +6011,7 @@ mod tests {
             app.size.1 = 30;
             // At 30 it is cut at a word beside the count, which it never
             // takes the place of.
-            assert_eq!(said(app), "no value…  ↓ 1  q  close");
+            assert_eq!(said(app), "no value…  ↓ 1 \u{258f}q\u{2595} close");
             app.note = Some(super::changed());
             for cols in 20..=120 {
                 app.size.1 = cols;
@@ -6293,12 +6309,17 @@ mod tests {
                 let text = screen_text(&shown);
                 assert!(text.contains("\n  Keys\n"), "{text}");
                 // The title alone is bold, in the theme's ink, and each key
-                // stands on a cap of the theme's grid colour, as the keys
-                // of the status line do.
+                // stands on a cap of the page moved a tenth towards the ink,
+                // its sides in the page moved 18% towards it, as the keys of
+                // the status line do (ADR-204).
                 let raw = String::from_utf8_lossy(&shown);
                 let pal = app.engine().tokens().palette(app.look.theme);
                 let sgr = |c: tiles_engine::color::Rgba| format!("{};{};{}", c.r, c.g, c.b);
-                let (ink, cap) = (sgr(pal.ink), sgr(pal.grid));
+                let ink = sgr(pal.ink);
+                let (fill, edge) = (
+                    sgr(pal.page().mix(pal.ink, 0.10)),
+                    sgr(pal.page().mix(pal.ink, 0.18)),
+                );
                 assert!(
                     raw.contains(&format!("\x1b[1;38;2;{ink}mKeys\x1b[0m")),
                     "{raw:?}"
@@ -6306,19 +6327,27 @@ mod tests {
                 assert_eq!(raw.matches("\x1b[1;38;2;").count(), 1, "{raw:?}");
                 for (k, _) in EVERY_KEY {
                     assert!(
-                        raw.contains(&format!("\x1b[38;2;{ink};48;2;{cap}m {k} \x1b[0m")),
+                        raw.contains(&format!(
+                            "\x1b[38;2;{edge};48;2;{fill}m\u{258f}\x1b[0m\
+                             \x1b[38;2;{ink};48;2;{fill}m{k}\x1b[0m\
+                             \x1b[38;2;{edge};48;2;{fill}m\u{2595}\x1b[0m"
+                        )),
                         "{k}: {raw:?}"
                     );
                 }
                 assert_eq!(
-                    raw.matches(&format!(";48;2;{cap}m")).count(),
-                    EVERY_KEY.len(),
+                    raw.matches(&format!(";48;2;{fill}m")).count(),
+                    3 * EVERY_KEY.len(),
                     "a cap a key and no other: {raw:?}"
+                );
+                assert!(
+                    !raw.contains(&format!(";48;2;{}m", sgr(pal.grid))),
+                    "{raw:?}"
                 );
                 for (k, does) in EVERY_KEY {
                     let line = text
                         .lines()
-                        .find(|l| l.starts_with(&format!("   {k}   ")))
+                        .find(|l| l.starts_with(&format!("  \u{258f}{k}\u{2595}  ")))
                         .unwrap_or_else(|| panic!("{k}: {text}"));
                     assert!(line.contains(does), "{k}: {line}");
                 }
@@ -6563,7 +6592,7 @@ mod tests {
     // shortens no sooner for it.
     #[test]
     fn the_status_line_names_the_keys_key_only_where_nothing_gives_way_to_it() {
-        const HELP: &str = "?  keys   ";
+        const HELP: &str = "\u{258f}?\u{2595} keys  ";
         // The widest pane too narrow for it: the short guide, `q close`,
         // and on the dashboard the count and `↑↓ scroll`, fill the line.
         // A pane of one card names no other chart in its hint (ADR-222).
@@ -6576,7 +6605,8 @@ mod tests {
                 app.focus = Some(true);
                 let wide = said(app);
                 assert!(
-                    wide.starts_with(hint.0.trim()) && wide.ends_with("   ?  keys   q  close"),
+                    wide.starts_with(hint.0.trim())
+                        && wide.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
                     "{wide}"
                 );
                 let (mut before, mut gone) = (wide, None);
@@ -6590,7 +6620,10 @@ mod tests {
                     if gone.is_some() {
                         assert!(!line.contains('?'), "{cols}: {line}");
                     } else if line.contains('?') {
-                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                        assert!(
+                            line.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
+                            "{cols}: {line}"
+                        );
                     } else {
                         // Everything else stays as it was a column wider.
                         assert_eq!(line, before.replace(HELP, ""), "{cols}");
@@ -6613,7 +6646,7 @@ mod tests {
     // has it go, and the line never names `w` without it.
     #[test]
     fn the_status_line_gives_up_w_save_before_the_keys_key() {
-        const SAVE: &str = "w  save   ";
+        const SAVE: &str = "\u{258f}w\u{2595} save  ";
         // The widest pane too narrow for `? keys`, as ADR-197's test has it.
         for (json, hint, widest_without_keys) in [
             (BARS.to_string(), super::HINT_ONE, 38),
@@ -6625,7 +6658,7 @@ mod tests {
                 let wide = said(app);
                 assert!(
                     wide.starts_with(hint.0.trim())
-                        && wide.ends_with("   w  save   ?  keys   q  close"),
+                        && wide.ends_with("  \u{258f}w\u{2595} save  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
                     "{wide}"
                 );
                 let (mut before, mut gone, mut keys_gone) = (wide, None, None);
@@ -6636,14 +6669,20 @@ mod tests {
                         break;
                     }
                     let line = said(app);
-                    let (save, keys) = (line.contains("w  save"), line.contains("?  keys"));
+                    let (save, keys) = (
+                        line.contains("\u{258f}w\u{2595} save"),
+                        line.contains("\u{258f}?\u{2595} keys"),
+                    );
                     assert!(keys || !save, "{cols}: w save without ? keys: {line}");
                     if gone.is_some() {
                         assert!(!save, "{cols}: {line}");
                     } else if !save {
                         // Everything else stays as it was a column wider.
                         assert_eq!(line, before.replace(SAVE, ""), "{cols}");
-                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                        assert!(
+                            line.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
+                            "{cols}: {line}"
+                        );
                         gone = Some(cols);
                     }
                     if keys_gone.is_none() && !keys {
@@ -6657,7 +6696,7 @@ mod tests {
                 // `w` asks for a name whether or not the line names it.
                 app.size = (24, without_save);
                 app.lay_out().unwrap();
-                assert!(app.narrow.is_none() && !said(app).contains("w  save"));
+                assert!(app.narrow.is_none() && !said(app).contains("\u{258f}w\u{2595} save"));
                 app.handle(&keys("w")).unwrap();
                 assert!(line(app).contains("save as"), "{}", line(app));
             });
@@ -7489,8 +7528,14 @@ mod tests {
         let rows = rows_of(&client);
         let size = (40, 120);
         with_app_asking(BY_MONTH, size, &no_server(), &tty, &fetch, &rows, |app| {
-            let keys =
-                |text: &str| [" s  sort", " d  drill", " u  up"].map(|key| text.contains(key));
+            let keys = |text: &str| {
+                [
+                    "\u{258f}s\u{2595} sort",
+                    "\u{258f}d\u{2595} drill",
+                    "\u{258f}u\u{2595} up",
+                ]
+                .map(|key| text.contains(key))
+            };
             let mut screen = first_line(app, &tty);
             assert_eq!(keys(&screen), [false; 3], "{screen}");
             // August's column, the month the replay answers a drill into.
@@ -8760,7 +8805,11 @@ mod tests {
             ..Screen::default()
         };
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
-            assert!(line(app).contains(" w  save"), "{}", line(app));
+            assert!(
+                line(app).contains("\u{258f}w\u{2595} save"),
+                "{}",
+                line(app)
+            );
             let (x, y) = mark(app);
             app.handle(&[press(x, y)]).unwrap();
             assert_eq!(focus(app).as_deref(), Some("Mon"));
@@ -8769,7 +8818,7 @@ mod tests {
             app.handle(&keys("w")).unwrap();
             assert!(line(app).contains("save as \u{258f}"), "{}", line(app));
             assert!(
-                line(app).contains(" enter  save   esc  cancel"),
+                line(app).contains("\u{258f}enter\u{2595} save  \u{258f}esc\u{2595} cancel"),
                 "{}",
                 line(app)
             );
@@ -9105,7 +9154,7 @@ mod tests {
             );
             let closed = screen_text(&closed);
             assert!(!closed.contains("save as"), "{closed}");
-            assert!(closed.contains(" w  save"), "{closed}");
+            assert!(closed.contains("\u{258f}w\u{2595} save"), "{closed}");
             app.handle(&keys("w")).unwrap();
             assert!(app.keeps.typing().is_some() && !app.help);
             assert!(said(app).starts_with("save as"), "{}", said(app));

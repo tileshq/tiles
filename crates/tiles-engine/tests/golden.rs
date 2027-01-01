@@ -680,16 +680,18 @@ fn every_pane_heading_matches_its_baselines_in_every_theme() {
 
 /// A card of the pane before its rows are here (ADR-220): its title and
 /// what it waits for, as tall as the chart to come; and one left without
-/// rows, its reason wrapped under the title.
+/// rows, a dot in the bad colour, what it could not read and why, wrapped
+/// under the title.
 #[test]
 fn every_pane_waiting_card_matches_its_baselines_in_every_theme() {
     use tiles_engine::pane::Wait;
     let engine = Engine::new().expect("the embedded assets should load");
     let title = "Revenue grew 12% in the second quarter";
     let loading = Wait::Loading("Asking Omni's orders topic for its rows…");
-    let failed = Wait::Failed(
-        "omni: the query was refused: no field named orders.revenue_eur in the orders topic",
-    );
+    let failed = Wait::Failed {
+        what: "Could not read Omni's orders topic",
+        why: "The query was refused: no field named orders.revenue_eur in the orders topic.",
+    };
     for (name, wait, min_height) in [
         ("pane-waiting", loading, 128.0),
         ("pane-waiting-failed", failed, 0.0),

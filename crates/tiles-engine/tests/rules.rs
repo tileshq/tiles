@@ -1510,8 +1510,12 @@ fn a_waiting_card_reads_on_its_card_whole_in_every_theme() {
     let e = engine();
     let title = "Payments by region and method, second quarter 2026 (EUR)";
     let loading = "Asking Omni's payments topic for its rows…";
-    let failed = "omni: the query was refused: no field named payments.amount_eur in the \
-                  payments topic; ask for one of its fields";
+    let (what, why) = (
+        "Could not read Omni's payments topic",
+        "The query was refused: no field named payments.amount_eur in the payments topic; ask \
+         for one of its fields.",
+    );
+    let failed = format!("{what} {why}");
     let cell = 19.0;
     for &theme in Theme::all() {
         let pal = e.tokens().palette(theme);
@@ -1524,7 +1528,7 @@ fn a_waiting_card_reads_on_its_card_whole_in_every_theme() {
                 };
                 for (wait, says) in [
                     (Wait::Loading(loading), loading),
-                    (Wait::Failed(failed), failed),
+                    (Wait::Failed { what, why }, failed.as_str()),
                 ] {
                     let at = format!("{says:?} at {width} in {}", theme.name());
                     let s = e.pane_waiting(title, wait, min_height, &opts);
@@ -14855,10 +14859,12 @@ fn the_row_a_list_row_refusal_shows_draws_in_every_form() {
 
 /// The house type, the maintainer's pick A: Inter Medium, the bundled static
 /// weight 500, for the dashboard heading at 16 px tracked -0.01 em and for
-/// every card title (T10).
+/// every card title (T10). The pane's heading leads its cards at 18 px on
+/// a 24 px line, weight 600, tracked -0.015 em (ADR-117).
 const HEADING_SIZE: f32 = 16.0;
 const HEADING_LINE: f32 = 20.0;
 const HEADING_TRACKING_EM: f32 = -0.01;
+const PANE_HEADING: (f32, f32, u16, f32) = (18.0, 24.0, 600, -0.015);
 const TITLE_TRACKING_EM: f32 = -0.01;
 const MEDIUM: u16 = 500;
 
@@ -14897,26 +14903,31 @@ fn t10_the_heading_is_type_a() {
         assert!(!titles.is_empty(), "T10 {at}: no title");
         wrapped += usize::from(titles.len() > 1);
         let mut last: Option<f32> = None;
+        let (size, line, weight, tracking) = if at.starts_with("pane ") {
+            PANE_HEADING
+        } else {
+            (HEADING_SIZE, HEADING_LINE, MEDIUM, HEADING_TRACKING_EM)
+        };
         for title in titles {
             let Shape::Text { style, y, .. } = &title.shape else {
                 panic!("T10 {at}: a title is text")
             };
             if let Some(last) = last {
                 assert!(
-                    (y - last - HEADING_LINE).abs() < 1e-3,
-                    "T10 {at}: the heading's lines are {} px apart, not 20",
+                    (y - last - line).abs() < 1e-3,
+                    "T10 {at}: the heading's lines are {} px apart, not {line}",
                     y - last
                 );
             }
             last = Some(*y);
             assert_eq!(
                 (style.size, style.weight, style.drawn_weight()),
-                (HEADING_SIZE, MEDIUM, MEDIUM),
-                "T10 {at}: the heading is Inter Medium at 16 px"
+                (size, weight, weight),
+                "T10 {at}: the heading's type"
             );
             assert!(
-                (style.tracking_em - HEADING_TRACKING_EM).abs() < 1e-6,
-                "T10 {at}: the heading is tracked -0.01 em, not {}",
+                (style.tracking_em - tracking).abs() < 1e-6,
+                "T10 {at}: the heading is tracked {tracking} em, not {}",
                 style.tracking_em
             );
         }

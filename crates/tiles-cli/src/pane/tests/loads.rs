@@ -212,7 +212,7 @@ fn the_waiting_cards_stand_until_the_rows_are_here() {
         );
         assert!(
             waiting[2].contains("Orders by day")
-                && waiting[2].contains("Drawn once the other cards have their rows."),
+                && waiting[2].contains("Waiting for the other cards"),
             "{waiting:?}"
         );
         // No card is side by side with the heading, and none overlaps.
@@ -310,17 +310,24 @@ fn a_failed_fetch_says_why_on_its_card() {
         assert!(!app.opening && app.loading.is_none());
         let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
         assert!(said[1].contains("Orders by day"), "{said:?}");
+        assert!(said[1].contains("Not drawn yet"), "{said:?}");
+        assert!(said[2].contains("July was the busiest month"), "{said:?}");
+        // What could not be read and why, in plain words: no source's tag
+        // and no parser's path (ADR-220).
         assert!(
-            said[1].contains("Not drawn, since another card could not be."),
+            said[2].contains("Could not read Omni's orders topic"),
             "{said:?}"
         );
-        assert!(said[2].contains("July was the busiest month"), "{said:?}");
-        assert!(said[2].contains(&why), "{said:?}");
+        assert!(
+            said[2].contains("Omni answered 404: no topic named orders."),
+            "{said:?}"
+        );
+        assert!(!said[2].contains("omni:"), "{said:?}");
         // The reason may quote a row: it is pixels only. The status line
         // says that there is one.
         let line = lines_written(&tty).pop().unwrap();
         assert!(
-            line.contains("the rows could not be fetched; the card says why"),
+            line.contains("1 card could not be drawn; it says why"),
             "{line}"
         );
         assert!(!line.contains("loading"), "{line}");
@@ -334,7 +341,7 @@ fn a_failed_fetch_says_why_on_its_card() {
                 _ => piece,
             })
             .collect();
-        assert!(text.contains("the rows could not be fetched"), "{text:?}");
+        assert!(text.contains("could not be drawn"), "{text:?}");
         assert!(
             !text.contains("404") && !text.contains("no topic"),
             "{text:?}"
@@ -388,16 +395,78 @@ fn a_failure_that_names_no_card_says_why_on_the_first() {
         // The heading, then the two cards.
         let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
         assert!(said[1].contains("Orders by day"), "{said:?}");
-        assert!(said[1].contains(WHY), "{said:?}");
+        assert!(said[1].contains("Could not read the rows"), "{said:?}");
+        assert!(said[1].contains("No Omni login was found."), "{said:?}");
         assert!(said[2].contains("July was the busiest month"), "{said:?}");
-        assert!(
-            said[2].contains("Not drawn, since another card could not be."),
-            "{said:?}"
-        );
+        assert!(said[2].contains("Not drawn yet"), "{said:?}");
         assert_eq!(
-            said.iter().filter(|s| s.contains(WHY)).count(),
+            said.iter().filter(|s| s.contains("Omni login")).count(),
             1,
             "{said:?}"
+        );
+        assert!(said.iter().all(|s| !s.contains("omni:")), "{said:?}");
+    });
+}
+
+// ADR-220 with ADR-204: a card whose file lacks a column it names says
+// what it could not read and, in plain words, which column it named and
+// which the file has, after a dot in the theme's bad colour; never the
+// parser's line with its path into the call. The card that waits on it
+// says it is not drawn yet, with no dot.
+#[test]
+fn a_card_whose_file_lacks_its_column_says_so_in_plain_words() {
+    const WHY: &str =
+        "rows[0][0].fields.x: column \"week\" is not in the file's columns; use one of: n, wk";
+    let json = board(
+        &bars_from(r#""file":{"path":"reports/signups.json"}"#),
+        BY_MONTH,
+        None,
+    );
+    let failing: Job = Box::new(|| {
+        Err(Fail {
+            why: WHY.into(),
+            elsewhere: false,
+            card: Some(0),
+        })
+    });
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &no_source, |app| {
+        first_line(app, &tty);
+        let waiting = words(&app.slots[1].scene);
+        assert!(
+            waiting.contains("Reading rows from signups.json…"),
+            "{waiting}"
+        );
+        let mut parser = Parser::new();
+        assert!(app.ask_first(&json, Some(failing), &mut parser).unwrap());
+        assert!(settle(app).unwrap(), "the pane stays open");
+        let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
+        assert!(said[1].contains("Could not read signups.json"), "{said:?}");
+        assert!(
+            said[1].contains("The card names a column \u{201c}week\u{201d}; the file has \u{201c}n\u{201d} and \u{201c}wk\u{201d}."),
+            "{said:?}"
+        );
+        assert!(
+            !said[1].contains("rows[0]")
+                && !said[1].contains("fields.x")
+                && !said[1].contains("use one of"),
+            "{said:?}"
+        );
+        assert!(said[2].contains("Not drawn yet"), "{said:?}");
+        let bad = app.engine().tokens().palette(app.look.theme).bad;
+        let dots = |i: usize| {
+            app.slots[i]
+                .scene
+                .items
+                .iter()
+                .filter(|it| it.color == bad)
+                .count()
+        };
+        assert_eq!((dots(1), dots(2)), (1, 0), "{said:?}");
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(
+            line.contains("1 card could not be drawn; it says why"),
+            "{line}"
         );
     });
 }
