@@ -1014,15 +1014,18 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     assert!(!images.contains(&new[0]), "a new id: {new:?}");
     assert_eq!(new[1], images[1]);
     assert_eq!(new[2], images[0], "the covered frame freed with it");
+    // The free that takes frame 2 loses the reel and frees its pictures sent
+    // ahead by their ids: frames 3 to 8 and the settled card, unplaced.
+    for at in [2, 3, 4, 5, 6, 7, 8] {
+        assert!(new.contains(&images[at]), "{at} freed");
+    }
     assert!(
         String::from_utf8(moved)
             .unwrap()
             .contains(&crate::b64::encode(b"f2r0n4"))
     );
-    // A late tick skips to frame 5: frames 3 and 4 are never placed, and
-    // the settled card deletes them with the frames not yet placed. Frame
-    // 2 went with the move: nothing waits to be deleted here. The lost reel
-    // sends frame 5 and the settled card again under new ids with `a=T`.
+    // A late tick skips to frame 5: the lost reel sends it and the settled
+    // card again under new ids with `a=T`.
     let five = draw_at(&mut sink, 260, &[band(5, 5)], &mut art);
     assert_eq!(keys(&five, "a"), ["T"]);
     assert!(
@@ -1032,8 +1035,8 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     );
     let end = draw_at(&mut sink, 400, &[settled(5)], &mut art);
     let gone = keys(&end, "i");
-    for at in [2, 3, 5, 6, 7] {
-        assert!(gone.contains(&images[at]), "frame {} deleted", at + 1);
+    for at in [2, 3, 4, 5, 6, 7, 8] {
+        assert!(!gone.contains(&images[at]), "{at} freed once");
     }
     // The lost reel holds nothing unplaced, so the copy frame 5 covers goes
     // before the frame, as any covered copy does.
