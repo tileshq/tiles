@@ -172,7 +172,7 @@ fn own_rule(first: &[u8]) -> bool {
 const BUTTONS: [(Button, u16, u16); 2] = [(Button::Copy, 10, 4), (Button::Save, 12, 4)];
 
 /// The input, with the buttons shown where hover is on.
-fn input(hover: bool) -> Input {
+fn fresh(hover: bool) -> Input {
     let mut input = Input::default();
     if hover {
         input.buttons(&BUTTONS);
@@ -194,7 +194,7 @@ fuzz_target!(|data: &[u8]| {
     let later = Duration::from_secs(1);
     let hover = cut & 0x80 != 0;
     let mut one = pipe(*modes, hover);
-    let mut input = input(hover);
+    let mut input = fresh(hover);
     let mut whole = input.take(bytes, &mut one, Duration::ZERO);
     whole.extend(input.take(&[], &mut one, later));
     let clicked = input.clicked();
@@ -203,7 +203,7 @@ fuzz_target!(|data: &[u8]| {
     let cut = usize::from((cut & 0x7f) % 65).min(bytes.len());
     let (first, second) = bytes.split_at(cut);
     let mut two = pipe(*modes, hover);
-    let mut input = input(hover);
+    let mut input = fresh(hover);
     let before = view(&two);
     let mut split = input.take(first, &mut two, Duration::ZERO);
     let same_view = view(&two) == before;
