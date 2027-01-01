@@ -791,6 +791,11 @@ pub fn run(
                 }
             }
             if let Some(hover) = &mut hover
+                && let Some(button) = input.clicked()
+            {
+                hover.click(&screen.pipe, button);
+            }
+            if let Some(hover) = &mut hover
                 && let Some((col, row)) = input.pointed()
             {
                 hover.pointer(&mut screen.pipe, col, row, Instant::now);
@@ -810,6 +815,8 @@ pub fn run(
             }
         }
         let now = started.elapsed();
+        // A press is kept only on the buttons the terminal shows (ADR-247).
+        input.buttons(&screen.pipe.buttons_at());
         let bytes = input.take(&[], &mut screen.pipe, now);
         let mut show = Some((
             &mut screen.out as &mut dyn Write,
@@ -820,6 +827,11 @@ pub fn run(
             || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
         {
             break;
+        }
+        if let Some(hover) = &mut hover
+            && let Some(button) = input.clicked()
+        {
+            hover.click(&screen.pipe, button);
         }
         if let Some(hover) = &mut hover
             && let Some((col, row)) = input.pointed()
@@ -1229,6 +1241,7 @@ fn typed(
         let Ok(bytes) = keys.try_recv() else {
             return true;
         };
+        input.buttons(&pipe.buttons_at());
         let bytes = input.take(&bytes, pipe, now);
         if !pass(bytes, pipe, input, now, &mut show, send) {
             return false;
@@ -2393,5 +2406,142 @@ mod tests {
         ));
         assert_eq!(sent, [b"y".to_vec()]);
         assert_eq!(drawn.0.borrow().screen().contents(), "", "no frame");
+    }
+
+    /// A pipe on kitty's placeholder route, 8x16 px cells, whose agent asked
+    /// every mouse report on its own screen, showing [`One`]'s card settled
+    /// in a frame written, with its Download button wanted over the band's
+    /// top-right cells: the band, the button's screen cell (column, row)
+    /// and the time.
+    fn download_wanted() -> (Pipe, Band, (u16, u16), Duration) {
+        use tiles_term::compose::buttons::{Button, Buttons, Shown, State, lay};
+        let facts = Facts {
+            cell_px: Some((8, 16)),
+            ..Facts::default()
+        };
+        let mut pipe = Pipe::new(
+            (24, 80),
+            facts.clone(),
+            sink::make(Sink::PlaceholderKitty, 0, &facts),
+            None,
+        );
+        let mut text =
+            b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[HHere it is.\r\n"
+                .to_vec();
+        for n in 1..=9 {
+            text.extend(format!("[tile:a1b2c3 {n:02}/09]\r\n").into_bytes());
+        }
+        let mut now = Duration::ZERO;
+        pipe.feed(&text, now);
+        let band = (0..300)
+            .find_map(|_| {
+                pipe.frame(&mut One, now);
+                while pipe.upload().is_some() {}
+                now += Duration::from_millis(10);
+                pipe.shown()
+                    .and_then(|f| f.bands.first().copied())
+                    .filter(|b| b.step >= b.steps && !pipe.sending())
+            })
+            .expect("the card settles");
+        let [(_, col, row)] = lay(&band, 80, &[Button::Save])[..] else {
+            panic!("Download fits on the card");
+        };
+        pipe.buttons(Some(Buttons {
+            band,
+            at: vec![Shown {
+                button: Button::Save,
+                state: State::Ready,
+                col,
+                row,
+                width: 16,
+                height: 16,
+                zlib: Arc::new(vec![1]),
+            }],
+        }));
+        (pipe, band, (col, row), now)
+    }
+
+    /// The turn's end at `now`: what reached the agent.
+    fn turn_end_with(
+        pipe: &mut Pipe,
+        input: &mut Input,
+        read: &[u8],
+        now: Duration,
+    ) -> Vec<Vec<u8>> {
+        let (tx, keys) = mpsc::channel();
+        tx.send(read.to_vec()).unwrap();
+        let mut sent = Vec::new();
+        let ended = turn_end(
+            pipe,
+            &mut Vec::new(),
+            &mut One,
+            &keys,
+            input,
+            &mut |b| {
+                sent.push(b);
+                true
+            },
+            now,
+            &|| now,
+            &mut |_, _| {},
+            &mut |_, _, _| {},
+        );
+        assert_eq!(ended, End::Goes);
+        sent
+    }
+
+    /// The buttons are placed by the frame the turn's end writes, after the
+    /// loop handed the input those shown before it, none: a press on
+    /// Download read next is kept from the agent and told as Download's
+    /// (ADR-247).
+    #[test]
+    fn a_press_on_a_button_the_frame_just_placed_is_kept_and_told() {
+        use tiles_term::compose::buttons::Button;
+        let (mut pipe, _, (col, row), now) = download_wanted();
+        let mut input = Input::default();
+        input.buttons(&pipe.buttons_at());
+        assert_eq!(pipe.buttons_at(), [], "not placed before the frame");
+        let press = format!(
+            "\x1b[<0;{};{}M\x1b[<0;{};{}m",
+            col + 1,
+            row + 1,
+            col + 1,
+            row + 1
+        );
+        let sent = turn_end_with(&mut pipe, &mut input, press.as_bytes(), now);
+        assert_eq!(pipe.buttons_at(), [(Button::Save, col, row)], "placed");
+        assert_eq!(sent, Vec::<Vec<u8>>::new(), "the agent reads none of it");
+        assert_eq!(input.clicked(), Some(Button::Save));
+    }
+
+    /// Download shows, and the input was handed it; then the agent moves the
+    /// card, and the frame the turn's end writes takes the button away: a
+    /// left press where it was reaches the agent, and presses nothing.
+    #[test]
+    fn a_press_where_a_button_was_before_the_frame_took_it_away_reaches_the_agent() {
+        let (mut pipe, band, (col, row), now) = download_wanted();
+        let now = pipe.due().map_or(now, |d| d.max(now));
+        pipe.frame(&mut One, now);
+        let mut input = Input::default();
+        input.buttons(&pipe.buttons_at());
+        assert_eq!(pipe.buttons_at().len(), 1, "shown");
+        // A line above the card: it moves a row down.
+        pipe.feed(b"\x1b[H\x1b[L", now);
+        let now = now + Duration::from_secs(1);
+        let press = format!(
+            "\x1b[<0;{};{}M\x1b[<0;{};{}m",
+            col + 1,
+            row + 1,
+            col + 1,
+            row + 1
+        );
+        let sent = turn_end_with(&mut pipe, &mut input, press.as_bytes(), now);
+        assert!(
+            pipe.shown().is_some_and(|f| !f.bands.contains(&band)),
+            "the card moved"
+        );
+        assert_eq!(pipe.buttons_at(), [], "taken away");
+        assert_eq!(sent.concat(), press.as_bytes(), "the agent reads it all");
+        assert_eq!(input.clicked(), None);
     }
 }

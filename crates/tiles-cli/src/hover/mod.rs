@@ -2,10 +2,12 @@
 //! bubble, the ring round the mark under the pointer and its tooltip, over
 //! the card's own cells, on the composed screen.
 //!
-//! Tiles only reads the pointer. Every report reaches whoever asked for
-//! it, byte for byte as before ([`crate::wrap::compose::input`]); where the
-//! agent asked for none on its main screen, Tiles' own mouse, which it
-//! takes for its wheel scroll, adds motion and focus reports
+//! Tiles reads the pointer. Every report reaches whoever asked for it,
+//! byte for byte as before ([`crate::wrap::compose::input`]), but a left
+//! press on a card's Copy or Download button, kept with its drag and
+//! release (ADR-247); where the agent asked for none on its main screen,
+//! Tiles' own mouse, which it takes for its wheel scroll, adds motion and
+//! focus reports
 //! ([`tiles_term::compose::mirror::Ledger::hover`]). Any key, paste, wheel,
 //! press or focus change takes the bubble away, and so does any frame that
 //! no longer shows the card as the bubble was drawn for
@@ -13,13 +15,15 @@
 //!
 //! Only cards whose rows the model typed answer: a card drawn from Omni or
 //! a warehouse keeps its rows in the chart server's memory (ADR-027) and
-//! stays still. `TILES_HOVER=off`, or `tiles hover off` for good, turns it
-//! off ([`off_because`]).
+//! stays still; the Copy and Download buttons show on any card whose id
+//! Tiles knows (ADR-247). `TILES_HOVER=off`, or `tiles hover off` for good,
+//! turns both off ([`off_because`]).
 //!
 //! [`Hover`] runs on the composed screen's loop; the laying out and the
 //! drawing happen on a thread of their own ([`Worker`]), which takes only
 //! the latest ask, so no frame waits for it.
 
+pub mod buttons;
 pub mod card;
 #[cfg(test)]
 mod tests;
@@ -30,6 +34,7 @@ use std::time::Instant;
 
 use tiles_mcp::card::Refitted;
 use tiles_term::compose::bubble::{Bubble, Piece, Told};
+use tiles_term::compose::buttons::Button;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Band, CardId};
@@ -116,6 +121,18 @@ pub fn off_because(
     }
 }
 
+/// The buttons a card in the chat offers here (ADR-247): Copy where the
+/// system clipboard takes a picture ([`crate::picture::System`], macOS),
+/// and Download everywhere, left to right.
+#[must_use]
+pub fn offered() -> Vec<Button> {
+    if cfg!(target_os = "macos") {
+        vec![Button::Copy, Button::Save]
+    } else {
+        vec![Button::Save]
+    }
+}
+
 /// What the loop asks the drawing thread.
 #[derive(Debug, Clone)]
 enum Ask {
@@ -128,6 +145,15 @@ enum Ask {
     },
     /// The bubble for card `id`'s cell (`col`, `row`).
     Bubble(Asked),
+    /// Copy or save card `id`, its button pressed (ADR-247).
+    Act {
+        /// The card.
+        card: CardId,
+        /// Its id.
+        id: String,
+        /// The button pressed.
+        button: Button,
+    },
 }
 
 /// One ask for a bubble, and what it was asked for.
@@ -169,6 +195,15 @@ pub enum Done {
         asked: Box<AskedPublic>,
         /// The pieces and the tip.
         shown: Option<(Target, Vec<Piece>, String)>,
+    },
+    /// A button's action done (ADR-247).
+    Acted {
+        /// The card.
+        card: CardId,
+        /// The button pressed.
+        button: Button,
+        /// The line [`crate::picture::take`] said, or why it failed.
+        said: Result<String, String>,
     },
 }
 
@@ -271,6 +306,22 @@ impl Worker {
                 }
                 Done::Built { card, laid }
             }
+            Ask::Act { card, id, button } => {
+                let action = match button {
+                    Button::Copy => crate::picture::Action::Copy,
+                    Button::Save => crate::picture::Action::Save,
+                };
+                let said = crate::picture::take(
+                    action,
+                    &id,
+                    &self.cache,
+                    &self.painter,
+                    crate::serve::look().theme,
+                    &crate::serve::env,
+                    &crate::picture::System,
+                );
+                Done::Acted { card, button, said }
+            }
             Ask::Bubble(asked) => {
                 let shown = self.bubble(&asked);
                 Done::Bubble {
@@ -320,6 +371,16 @@ struct Standing {
     serial: u64,
 }
 
+/// The card the buttons show over, and how each shows (ADR-247).
+#[derive(Debug, Clone, PartialEq)]
+struct Over {
+    card: CardId,
+    id: String,
+    band: Band,
+    /// Each button, its screen cell (column, row) and its state.
+    at: Vec<(Button, u16, u16, tiles_term::compose::buttons::State)>,
+}
+
 /// The loop's side.
 pub struct Hover {
     asks: Option<mpsc::Sender<Ask>>,
@@ -343,6 +404,10 @@ pub struct Hover {
     unheard: Option<&'static str>,
     /// Why cards stayed still under the pointer, each traced once.
     still: std::collections::HashSet<(CardId, String)>,
+    /// The buttons a card offers, left to right (ADR-247).
+    offered: Vec<Button>,
+    /// The card the buttons show over.
+    over: Option<Over>,
 }
 
 impl Hover {
@@ -357,6 +422,7 @@ impl Hover {
         let (asks, worker) = Worker::start(cache_dir, done).unzip();
         Self {
             worker,
+            offered: offered(),
             ..Self::with(asks, tracing)
         }
     }
@@ -375,6 +441,8 @@ impl Hover {
             tracing,
             unheard: None,
             still: std::collections::HashSet::new(),
+            offered: Vec::new(),
+            over: None,
         }
     }
 
@@ -416,6 +484,142 @@ impl Hover {
         if self.tracing {
             self.trace.push(format!("hover: {}", line()));
         }
+    }
+
+    /// Offers `buttons` over the card under the pointer, left to right;
+    /// [`offered`] from the start.
+    #[cfg(test)]
+    pub fn offer(&mut self, buttons: &[Button]) {
+        self.offered = buttons.to_vec();
+        if self.over.is_some() {
+            self.over = None;
+        }
+    }
+
+    /// The buttons shown over the card under the pointer, each with the
+    /// screen cell (column, row) of its left edge; none where none shows.
+    /// The loop hands the input those the frame shows
+    /// ([`Pipe::buttons_at`]).
+    #[cfg(test)]
+    #[must_use]
+    pub fn buttons(&self) -> Vec<(Button, u16, u16)> {
+        self.over
+            .as_ref()
+            .map(|o| {
+                o.at.iter()
+                    .map(|&(button, col, row, _)| (button, col, row))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `button` was pressed: its action is asked of the drawing thread for
+    /// the card it shows over, and answered with [`Done::Acted`]; nothing
+    /// where the terminal no longer shows it there ([`Pipe::buttons_at`]).
+    pub fn click(&mut self, pipe: &Pipe, button: Button) {
+        self.gone(pipe);
+        let Some(o) = &self.over else {
+            return;
+        };
+        let shown = pipe.buttons_at();
+        if o.at
+            .iter()
+            .any(|&(b, col, row, _)| b == button && shown.contains(&(b, col, row)))
+        {
+            self.ask(Ask::Act {
+                card: o.card,
+                id: o.id.clone(),
+                button,
+            });
+        }
+    }
+
+    /// Forgets the card the buttons showed over once the frame no longer
+    /// shows its band: that frame took them away (ADR-247).
+    fn gone(&mut self, pipe: &Pipe) {
+        if self
+            .over
+            .as_ref()
+            .is_some_and(|o| !pipe.shown().is_some_and(|f| f.bands.contains(&o.band)))
+        {
+            self.over = None;
+        }
+    }
+
+    /// Lays the buttons out for the card under the pointer, or takes them
+    /// away when none shows there (ADR-247).
+    fn show(&mut self, pipe: &mut Pipe, band: Option<Band>) {
+        let laid = band.and_then(|b| {
+            if b.step < b.steps
+                || b.first != 0
+                || !self.ids.contains_key(&b.card)
+                || pipe.router.facts.cell_px.is_none()
+            {
+                return None;
+            }
+            let laid = tiles_term::compose::buttons::lay(&b, pipe.size().1, &self.offered);
+            (!laid.is_empty()).then_some((b, laid))
+        });
+        let Some((b, laid)) = laid else {
+            if self.over.is_some() {
+                self.over = None;
+                pipe.buttons(None);
+            }
+            return;
+        };
+        let same = self.over.as_ref().is_some_and(|o| {
+            o.card == b.card
+                && o.band == b
+                && o.at
+                    .iter()
+                    .map(|&(button, col, row, _)| (button, col, row))
+                    .eq(laid.iter().copied())
+        });
+        if same {
+            if pipe.buttons_at().is_empty() {
+                self.place(pipe);
+            }
+            return;
+        }
+        let id = self.ids.get(&b.card).cloned().unwrap_or_default();
+        self.over = Some(Over {
+            card: b.card,
+            id,
+            band: b,
+            at: laid
+                .into_iter()
+                .map(|(button, col, row)| {
+                    (button, col, row, tiles_term::compose::buttons::State::Ready)
+                })
+                .collect(),
+        });
+        self.place(pipe);
+    }
+
+    /// Hands the buttons shown over the card to the frame (ADR-247).
+    fn place(&self, pipe: &mut Pipe) {
+        let (Some(o), Some(cell)) = (&self.over, pipe.router.facts.cell_px) else {
+            return;
+        };
+        let at =
+            o.at.iter()
+                .map(|&(button, col, row, state)| {
+                    let (width, height, zlib) = buttons::picture(button, state, cell);
+                    tiles_term::compose::buttons::Shown {
+                        button,
+                        state,
+                        col,
+                        row,
+                        width,
+                        height,
+                        zlib: Arc::new(zlib),
+                    }
+                })
+                .collect();
+        pipe.buttons(Some(tiles_term::compose::buttons::Buttons {
+            band: o.band,
+            at,
+        }));
     }
 
     /// The trace lines kept since the last call.
@@ -494,6 +698,7 @@ impl Hover {
                 })
                 .copied()
         });
+        self.show(pipe, band);
         let Some(band) = band.filter(|b| b.step >= b.steps) else {
             if self.standing.is_some() || self.last.is_some() {
                 self.away(pipe);
@@ -552,6 +757,7 @@ impl Hover {
     }
 
     /// What the drawing thread answered.
+    #[allow(clippy::too_many_lines)] // Each answer arm stands whole.
     pub fn done(&mut self, pipe: &mut Pipe, done: Done) {
         match done {
             Done::Built { card, laid } => {
@@ -582,6 +788,36 @@ impl Hover {
                             )
                         });
                     }
+                }
+            }
+            Done::Acted { card, button, said } => {
+                let id = self.ids.get(&card).cloned().unwrap_or_default();
+                let verb = match button {
+                    Button::Copy => "copied",
+                    Button::Save => "saved",
+                };
+                let (state, line) = match said {
+                    Ok(line) => (
+                        tiles_term::compose::buttons::State::Done,
+                        format!("{id} {verb}: {}", tiles_term::sanitize::line(&line, 300)),
+                    ),
+                    Err(why) => (
+                        tiles_term::compose::buttons::State::Failed,
+                        format!("{id} not {verb}: {}", tiles_term::sanitize::line(&why, 300)),
+                    ),
+                };
+                self.note(|| line);
+                self.gone(pipe);
+                let mut changed = false;
+                if let Some(o) = &mut self.over
+                    && o.card == card
+                    && let Some(b) = o.at.iter_mut().find(|b| b.0 == button)
+                {
+                    b.3 = state;
+                    changed = true;
+                }
+                if changed {
+                    self.place(pipe);
                 }
             }
             Done::Bubble {

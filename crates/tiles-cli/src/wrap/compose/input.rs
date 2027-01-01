@@ -1,13 +1,15 @@
 //! What the person types, on its way to the agent.
 //!
-//! Every byte goes on untouched but two kinds. A mouse report's row is
+//! Every byte goes on untouched but three kinds. A mouse report's row is
 //! mapped while a held block has the rows on screen out of the agent's
-//! order. And a report the agent never asked for is taken out: Tiles turns
+//! order. A report the agent never asked for is taken out: Tiles turns
 //! the mouse on for itself while the agent is on its main screen, to hear
-//! the wheel.
+//! the wheel. And a whole left press with no modifier on a card's button is
+//! kept, with its drag and release ([`Input::buttons`], ADR-247).
 
 use std::time::Duration;
 
+use tiles_term::compose::buttons::Button;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::detect::{Answer, answer};
 
@@ -71,6 +73,9 @@ enum Pointer {
     /// A key, a paste, the wheel, a press or a focus change: the bubble
     /// goes.
     Away,
+    /// A whole left press with no modifier on a card's button, kept from
+    /// the agent with its drag and release (ADR-247).
+    Click(Button),
 }
 
 impl View {
@@ -172,6 +177,8 @@ struct Report {
 }
 
 /// The input's state between reads.
+// Each flag is one fact a later read needs; they change apart.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 pub struct Input {
     /// The start of a sequence the last read cut.
@@ -201,6 +208,12 @@ pub struct Input {
     pointer: Vec<Pointer>,
     /// The cell the pointer last moved onto, since the loop last asked.
     pointed: Option<(u16, u16)>,
+    /// The card buttons shown: each, and the screen cell (column, row) of its left edge (ADR-247).
+    buttons: Vec<(Button, u16, u16)>,
+    /// A left press on a button was kept: its drag and release are kept too.
+    kept: bool,
+    /// The button pressed since the loop last asked.
+    clicked: Option<Button>,
 }
 
 impl Input {
@@ -250,6 +263,20 @@ impl Input {
     /// the hover bubble is asked for (ADR-173).
     pub fn pointed(&mut self) -> Option<(u16, u16)> {
         self.pointed.take()
+    }
+
+    /// The Copy and Download buttons shown, each with the screen cell
+    /// (column, row) of its left edge, [`tiles_term::compose::buttons::WIDTH`]
+    /// columns wide; none where the slice is empty. A whole left press with
+    /// no modifier on one is kept from the agent, with its drag and release,
+    /// and told by [`Input::clicked`] (ADR-247).
+    pub fn buttons(&mut self, at: &[(Button, u16, u16)]) {
+        self.buttons = at.to_vec();
+    }
+
+    /// The button pressed since the last call, if any (ADR-247).
+    pub fn clicked(&mut self) -> Option<Button> {
+        self.clicked.take()
     }
 
     /// Keeps `bytes` for the agent until the pipe withholds no frame.
@@ -322,6 +349,7 @@ impl Input {
                     self.pointed = None;
                     pipe.hover(None);
                 }
+                Pointer::Click(button) => self.clicked = Some(button),
             }
         }
         if std::mem::take(&mut self.pressed) {
@@ -430,7 +458,53 @@ impl Input {
         rest.len()
     }
 
+    /// The button under a report, where a whole left press with no modifier
+    /// would press it.
+    fn button_at(&self, report: &Report, view: &View) -> Option<Button> {
+        if self.buttons.is_empty() || view.mouse == Mouse::Off {
+            return None;
+        }
+        let (col, row) = match view.mouse {
+            Mouse::Pixels(h) => (
+                report.x / u32::from(view.cell_w.max(1)),
+                report.y / u32::from(h.max(1)),
+            ),
+            _ => (report.x, report.y),
+        };
+        let (cell_col, cell_row) = (u16::try_from(col).ok()?, u16::try_from(row).ok()?);
+        self.buttons
+            .iter()
+            .find(|(_, c, r)| {
+                *r == cell_row
+                    && *c <= cell_col
+                    && cell_col < *c + tiles_term::compose::buttons::WIDTH
+            })
+            .map(|(button, _, _)| *button)
+    }
+
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
+        if self.kept {
+            // The drag and release of a press kept for a button reach nobody.
+            let motion = report.button & 32 != 0;
+            let named = matches!(view.mouse, Mouse::Cells | Mouse::Pixels(_));
+            let release = report.release || (!named && !motion && report.button & 3 == 3);
+            if release {
+                self.kept = false;
+                return;
+            }
+            // The left button's drag: no other button, no wheel.
+            if motion && report.button & (64 | 3) == 0 {
+                return;
+            }
+        }
+        if !report.release
+            && report.button == 0
+            && let Some(button) = self.button_at(report, view)
+        {
+            self.kept = true;
+            self.pointer.push(Pointer::Click(button));
+            return;
+        }
         let wheel = report.button & 64 != 0 && report.button < 128;
         self.told(report, view, wheel);
         let press = !wheel && !report.release && report.button & 3 != 3;
@@ -2021,5 +2095,187 @@ mod tests {
         assert_eq!(to_agent, b"", "held back until the new colours are in");
         assert!(pipe.router.themes(now).0.starts_with(b"\x1b]10;?"), "asked");
         // Today the agent is answered the colours from the session's start.
+    }
+    /// The Copy and Download buttons of a card at screen row 10: Copy over
+    /// columns 30-31, Download over 32-33, from 0 (ADR-247).
+    const BUTTONS: [(Button, u16, u16); 2] = [(Button::Copy, 30, 10), (Button::Save, 32, 10)];
+
+    /// What the pointer did in `bytes`, read whole under `view` with
+    /// `buttons` shown, and what reached the agent.
+    fn with_buttons(
+        bytes: &[u8],
+        view: &View,
+        buttons: &[(Button, u16, u16)],
+    ) -> (Vec<Pointer>, Vec<u8>) {
+        let mut input = Input::default();
+        input.buttons(buttons);
+        let mut acts = input.feed(bytes, false, view);
+        acts.extend(input.flush(view));
+        (std::mem::take(&mut input.pointer), to_agent(&acts))
+    }
+
+    #[test]
+    fn a_left_press_on_a_button_is_kept_from_the_agent_with_its_drag_and_release() {
+        use Pointer::Click;
+        let px = View {
+            cell_w: 10,
+            ..view(Mouse::Pixels(20))
+        };
+        // Column 31, row 11 from 1 is cell (30, 10): Copy. Its drag onto
+        // Download and its release there are kept too.
+        let cells = b"\x1b[<0;31;11M\x1b[<32;33;11M\x1b[<0;33;11m";
+        for v in [&view(Mouse::Cells), &held(Mouse::Cells), &view(Mouse::Own)] {
+            let (pointer, agent) = with_buttons(cells, v, &BUTTONS);
+            assert_eq!(pointer, [Click(Button::Copy)], "{v:?}");
+            assert_eq!(agent, b"", "{v:?}");
+        }
+        // Column 34 is Download's second cell.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;34;11M\x1b[<0;34;11m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!((pointer, agent), (vec![Click(Button::Save)], vec![]));
+        // In pixels: x 325, y 205 is cell (32, 10).
+        let (pointer, agent) = with_buttons(b"\x1b[<0;325;205M\x1b[<0;325;205m", &px, &BUTTONS);
+        assert_eq!((pointer, agent), (vec![Click(Button::Save)], vec![]));
+        // `CSI M`: a press of the left button at (30, 10), its release a
+        // press of no button; both in bytes and in UTF-8.
+        for mouse in [Mouse::Bytes, Mouse::Utf8] {
+            let (pointer, agent) = with_buttons(b"\x1b[M ?+\x1b[M#?+", &view(mouse), &BUTTONS);
+            assert_eq!(
+                (pointer, agent),
+                (vec![Click(Button::Copy)], vec![]),
+                "{mouse:?}"
+            );
+        }
+        // After its release the next press, on no button, reaches the agent.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;31;11M\x1b[<0;31;11m\x1b[<0;5;5M\x1b[<0;5;5m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!(pointer, [Click(Button::Copy), Pointer::Away]);
+        assert_eq!(agent, b"\x1b[<0;5;5M\x1b[<0;5;5m");
+        // Nobody asked for the mouse: no report is read, no button pressed.
+        let (pointer, _) = with_buttons(cells, &view(Mouse::Off), &BUTTONS);
+        assert_eq!(pointer, []);
+    }
+
+    #[test]
+    fn every_other_report_reaches_the_agent_as_it_would_with_no_buttons() {
+        let all = [
+            // A right or middle press on a button, and their releases.
+            &b"\x1b[<2;31;11M\x1b[<2;31;11m"[..],
+            b"\x1b[<1;33;11M\x1b[<1;33;11m",
+            // A left press with Shift, Alt or Ctrl on a button.
+            b"\x1b[<4;31;11M\x1b[<4;31;11m",
+            b"\x1b[<8;31;11M\x1b[<8;31;11m",
+            b"\x1b[<16;31;11M\x1b[<16;31;11m",
+            // A left press a cell either side of the buttons, and a row
+            // below them.
+            b"\x1b[<0;30;11M\x1b[<0;30;11m",
+            b"\x1b[<0;35;11M\x1b[<0;35;11m",
+            b"\x1b[<0;31;12M\x1b[<0;31;12m",
+            // A drag that starts off the buttons and crosses them.
+            b"\x1b[<0;20;11M\x1b[<32;31;11M\x1b[<32;33;11M\x1b[<0;33;11m",
+            // Motion and the wheel over them.
+            b"\x1b[<35;31;11M\x1b[<35;33;11M\x1b[<64;31;11M\x1b[<65;33;11M",
+            // A release alone, with no press kept before it.
+            b"\x1b[<0;31;11m",
+            // Keys.
+            b"abc\x1b[A",
+        ];
+        for bytes in all {
+            for v in [
+                view(Mouse::Cells),
+                view(Mouse::Pixels(1)),
+                view(Mouse::Utf8),
+                held(Mouse::Cells),
+                view(Mouse::Own),
+            ] {
+                let (_, shown) = with_buttons(bytes, &v, &BUTTONS);
+                let (_, none) = with_buttons(bytes, &v, &[]);
+                assert_eq!(shown, none, "{v:?} {}", String::from_utf8_lossy(bytes));
+            }
+            let (pointer, _) = with_buttons(bytes, &view(Mouse::Cells), &BUTTONS);
+            assert!(
+                !pointer.iter().any(|p| matches!(p, Pointer::Click(_))),
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        // No buttons shown: a press there reaches the agent.
+        let press = b"\x1b[<0;31;11M\x1b[<0;31;11m";
+        assert_eq!(with_buttons(press, &view(Mouse::Cells), &[]).1, press);
+        // Buttons taken away keep nothing from then on.
+        let mut input = Input::default();
+        input.buttons(&BUTTONS);
+        input.buttons(&[]);
+        let acts = input.feed(press, false, &view(Mouse::Cells));
+        assert_eq!(to_agent(&acts), press);
+    }
+
+    #[test]
+    fn a_press_kept_for_a_button_is_the_same_wherever_the_read_is_cut() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let pieces: [&[u8]; 8] = [
+            b"\x1b[<0;31;11M",
+            b"\x1b[<32;33;11M",
+            b"\x1b[<0;33;11m",
+            b"\x1b[<0;5;5M",
+            b"\x1b[<0;5;5m",
+            b"\x1b[<35;31;11M",
+            b"x",
+            b"\x1b[<2;31;11M",
+        ];
+        for round in 0..3000 {
+            let bytes: Vec<u8> = (0..next() % 12)
+                .flat_map(|_| {
+                    pieces[usize::try_from(next()).unwrap_or(0) % pieces.len()]
+                        .iter()
+                        .copied()
+                })
+                .collect();
+            let cut = usize::try_from(next()).unwrap_or(0) % (bytes.len() + 1);
+            let v = view(Mouse::Cells);
+            let mut whole = Input::default();
+            whole.buttons(&BUTTONS);
+            let mut once = whole.feed(&bytes, false, &v);
+            once.extend(whole.flush(&v));
+            let mut input = Input::default();
+            input.buttons(&BUTTONS);
+            let mut acts = input.feed(&bytes[..cut], true, &v);
+            acts.extend(input.feed(&bytes[cut..], false, &v));
+            acts.extend(input.flush(&v));
+            assert_eq!(to_agent(&acts), to_agent(&once), "{round}");
+            // A key run cut by a read takes the bubble away once per read:
+            // the same, since a second Away changes nothing.
+            let told = |pointer: &[Pointer]| {
+                let mut told = pointer.to_vec();
+                told.dedup_by(|a, b| *a == Pointer::Away && *b == Pointer::Away);
+                told
+            };
+            assert_eq!(told(&input.pointer), told(&whole.pointer), "{round}");
+            // Only the buttons' presses, drags and releases are kept: every
+            // byte the agent reads is one it would read with none shown.
+            let mut plain = Input::default();
+            let mut all = plain.feed(&bytes, false, &v);
+            all.extend(plain.flush(&v));
+            let (with, without) = (to_agent(&once), to_agent(&all));
+            let clicks = whole
+                .pointer
+                .iter()
+                .filter(|p| matches!(p, Pointer::Click(_)))
+                .count();
+            assert!(with.len() <= without.len(), "{round}");
+            assert_eq!(with.len() == without.len(), clicks == 0, "{round}");
+        }
     }
 }

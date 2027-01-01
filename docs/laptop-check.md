@@ -105,6 +105,22 @@ HV-OC-GH is the one row where hover is on and the agent asked for the mouse itse
 
 **HV-OFF.** In Ghostty run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
 
+## Copy and Download on a card
+
+These rows check the buttons on a card in the chat ([ADR-247](adr/ADR-247-a-card-in-the-chat-shows-copy-and-download-buttons-in-its-top-right-cells-while-the-pointer-is-over-it-and-a-click-there-runs-tiles-copy-or-tiles-save-for-it.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run them in Ghostty, with the same trace, design pack and chat as the rows above, in BT-CC-GH (Claude Code's default layout), BT-CX-GH (Codex), BT-OC-GH (OpenCode) and BT-PI-GH (Pi). Ask for the signups chart.
+
+1. Move the pointer onto the card, then off it onto the chat text, then back.
+2. Click Download. Then click it again.
+3. Click Copy, then in Preview choose File > New from Clipboard; paste into Notes and Slack too.
+4. Click and drag on the card away from the buttons and on the chat text; right-click a button; wheel over the card.
+5. Shift-drag over the buttons and the chat text.
+6. With the buttons shown, press a key that makes the agent write, and wheel until the card scrolls.
+7. In Pi, with the card reaching the window's last column, drag Pi's scrollbar.
+
+PASS, in every row: Copy then Download show in the card's top-right cells while the pointer is over the card, over the card and nothing else, and go cleanly off it; a card with no pointer over it looks as it did before. Download writes `~/Downloads/<title>-<id>.png`, the same picture `tiles save <id>` writes, then `<title>-<id>-2.png`, never over the first; Copy puts the same picture on the clipboard. Each button turns green when done (red when it failed), and the trace has `hover: <id> saved: …` or `copied: …`. A press, drag or right click away from the buttons, and the wheel, do in the agent exactly what they do with `TILES_HOVER=off`; only a left press that starts on a button is kept from it. Shift-drag selects text. No frame shows a button off its card or over text, and none stands on a card that moved. In Pi the buttons stop one column short of the last, and its scrollbar still drags.
+
+**BT-OFF.** In Ghostty, `TILES_HOVER=off tiles run claude` and steps 1 to 3: no button shows, and the trace gives `TILES_HOVER=off` as hover's reason. Then `tiles run claude` in Apple Terminal and steps 1 to 3: no button, and the card is as it was before.
+
 ## Claude Code in Ghostty
 
 Under `tiles run` Claude Code writes blocks and the composed screen draws them: `tiles run` loads no mod ([ADR-201](adr/ADR-201-every-session-in-a-terminal-is-composed.md)). In a wide Ghostty window, run `tiles run claude` and ask for the signups chart. Then open a split to the right and narrow Claude Code's pane a step at a time, to under the card's width (39 columns or fewer): once each step has stood still for 100 ms the card is drawn again into the new width, its shape kept ([invisible-screen.md](invisible-screen.md)). Ask for the chart again in the narrow pane: the new card shows whole too. Widen the pane again: each card grows back to its own size and no wider.
