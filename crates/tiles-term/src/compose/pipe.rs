@@ -607,6 +607,15 @@ impl Pipe {
         self.encoder.layer().told()
     }
 
+    /// Shows the Copy and Download `buttons` over their card from the next
+    /// frame, or takes those shown away (ADR-245): written in that frame's
+    /// own update, after the bubble, and gone in the write of any frame
+    /// that no longer shows their band. Nothing for a sink that places no
+    /// bubble.
+    pub fn buttons(&mut self, _buttons: Option<super::buttons::Buttons>) {
+        todo!("ADR-245")
+    }
+
     /// Whether a picture waits to be made: ahead, so that a step of an
     /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
     /// `Some(true)` where a frame owes it or the next step writes it,

@@ -20,6 +20,7 @@
 //! drawing happen on a thread of their own ([`Worker`]), which takes only
 //! the latest ask, so no frame waits for it.
 
+pub mod buttons;
 pub mod card;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use std::time::Instant;
 
 use tiles_mcp::card::Refitted;
 use tiles_term::compose::bubble::{Bubble, Piece, Told};
+use tiles_term::compose::buttons::Button;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Band, CardId};
@@ -116,6 +118,14 @@ pub fn off_because(
     }
 }
 
+/// The buttons a card in the chat offers here (ADR-245): Copy where the
+/// system clipboard takes a picture ([`crate::picture::System`], macOS),
+/// and Download everywhere, left to right.
+#[must_use]
+pub fn offered() -> Vec<Button> {
+    todo!("ADR-245")
+}
+
 /// What the loop asks the drawing thread.
 #[derive(Debug, Clone)]
 enum Ask {
@@ -128,6 +138,15 @@ enum Ask {
     },
     /// The bubble for card `id`'s cell (`col`, `row`).
     Bubble(Asked),
+    /// Copy or save card `id`, its button pressed (ADR-245).
+    Act {
+        /// The card.
+        card: CardId,
+        /// Its id.
+        id: String,
+        /// The button pressed.
+        button: Button,
+    },
 }
 
 /// One ask for a bubble, and what it was asked for.
@@ -169,6 +188,15 @@ pub enum Done {
         asked: Box<AskedPublic>,
         /// The pieces and the tip.
         shown: Option<(Target, Vec<Piece>, String)>,
+    },
+    /// A button's action done (ADR-245).
+    Acted {
+        /// The card.
+        card: CardId,
+        /// The button pressed.
+        button: Button,
+        /// The line [`crate::picture::take`] said, or why it failed.
+        said: Result<String, String>,
     },
 }
 
@@ -271,6 +299,7 @@ impl Worker {
                 }
                 Done::Built { card, laid }
             }
+            Ask::Act { .. } => todo!("ADR-245"),
             Ask::Bubble(asked) => {
                 let shown = self.bubble(&asked);
                 Done::Bubble {
@@ -416,6 +445,27 @@ impl Hover {
         if self.tracing {
             self.trace.push(format!("hover: {}", line()));
         }
+    }
+
+    /// Offers `buttons` over the card under the pointer, left to right;
+    /// [`offered`] from the start.
+    pub fn offer(&mut self, _buttons: &[Button]) {
+        todo!("ADR-245")
+    }
+
+    /// The buttons shown over the card under the pointer, each with the
+    /// screen cell (column, row) of its left edge; none where none shows.
+    /// The loop hands them to the input, which keeps a press on one from
+    /// the agent ([`crate::wrap::compose::input::Input::buttons`]).
+    #[must_use]
+    pub fn buttons(&self) -> Vec<(Button, u16, u16)> {
+        todo!("ADR-245")
+    }
+
+    /// `button` was pressed: its action is asked of the drawing thread for
+    /// the card it shows over, and answered with [`Done::Acted`].
+    pub fn click(&mut self, _pipe: &mut Pipe, _button: Button) {
+        todo!("ADR-245")
     }
 
     /// The trace lines kept since the last call.
@@ -584,6 +634,7 @@ impl Hover {
                     }
                 }
             }
+            Done::Acted { .. } => todo!("ADR-245"),
             Done::Bubble {
                 asked: boxed,
                 shown,

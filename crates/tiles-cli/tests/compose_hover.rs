@@ -151,7 +151,12 @@ impl Session {
 
     /// Waits up to 20 s for `what` in the bytes written from `from` on.
     fn until(&self, from: usize, what: &str) -> bool {
-        let end = Instant::now() + Duration::from_secs(20);
+        self.until_for(from, what, Duration::from_secs(20))
+    }
+
+    /// Waits up to `wait` for `what` in the bytes written from `from` on.
+    fn until_for(&self, from: usize, what: &str, wait: Duration) -> bool {
+        let end = Instant::now() + wait;
         while Instant::now() < end {
             let out = self.out.lock().unwrap();
             if String::from_utf8_lossy(&out[from.min(out.len())..]).contains(what) {
@@ -201,7 +206,8 @@ impl Session {
                 self.send(report.as_bytes());
                 sent.extend(report.into_bytes());
                 std::thread::sleep(Duration::from_millis(15));
-                if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains("o=z") {
+                // The bubble, not the buttons, which show at once.
+                if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains(BUBBLE) {
                     return sent;
                 }
             }
@@ -320,4 +326,106 @@ fn with_hover_off_no_mode_is_asked_and_no_bubble_goes_up() {
         s.send(b"Q");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Download's image id (`tiles_term::compose::buttons::IDS`).
+const DOWNLOAD: &str = "i=5242634,";
+
+/// The screen cell, column then row from 1, of the last placement of
+/// image `id` in `text`: the cursor move written just before it.
+fn placed_at(text: &str, id: &str) -> Option<(u16, u16)> {
+    let at = text.rfind(id)?;
+    let start = text[..at].rfind("\x1b_G")?;
+    let cup = text[..start].strip_suffix('H')?;
+    let open = cup.rfind("\x1b[")?;
+    let (row, col) = cup[open + 2..].split_once(';')?;
+    Some((col.parse().ok()?, row.parse().ok()?))
+}
+
+#[test]
+fn a_click_on_download_saves_the_card_and_the_agent_reads_no_byte_of_it() {
+    for (name, env) in [("click-main", &[][..]), ("click-alt", &[("ALT", "1")][..])] {
+        let mut s = Session::start(name, env);
+        s.ready(false);
+        // The pointer over the card's block, a cell at a time as kitty
+        // reports a move, until its buttons show in its top-right cells.
+        let mut moved = Vec::new();
+        'over: for row in 3..14 {
+            for col in (4..60).step_by(3) {
+                let from = s.len();
+                let report = format!("\x1b[<35;{col};{row}M");
+                s.send(report.as_bytes());
+                moved.extend(report.into_bytes());
+                std::thread::sleep(Duration::from_millis(15));
+                if s.until_for(from, DOWNLOAD, Duration::from_millis(50)) {
+                    break 'over;
+                }
+            }
+        }
+        assert!(
+            s.text().contains(DOWNLOAD),
+            "{name}: the buttons show: {}",
+            s.trace()
+        );
+        let (col, row) = placed_at(&s.text(), DOWNLOAD).expect("Download placed at a cell");
+        // Press and release on Download, a drag between.
+        let click = format!(
+            "\x1b[<0;{col};{row}M\x1b[<32;{};{row}M\x1b[<0;{};{row}m",
+            col + 1,
+            col + 1
+        );
+        s.send(click.as_bytes());
+        let downloads = s.dir.join("Downloads");
+        let end = Instant::now() + Duration::from_secs(20);
+        let saved = loop {
+            let found = std::fs::read_dir(&downloads)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|e| e == "png"));
+            if let Some(found) = found {
+                break Some(found);
+            }
+            if Instant::now() > end {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let saved = saved.unwrap_or_else(|| panic!("{name}: nothing in Downloads: {}", s.trace()));
+        let id = saved
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.rsplit('-').next())
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            std::fs::read(&saved).unwrap(),
+            std::fs::read(s.dir.join("cache").join("cards").join(format!("{id}.png"))).unwrap(),
+            "{name}: the card's own PNG"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        let trace = s.trace();
+        assert!(
+            trace.contains(&format!("hover: {id} saved: Saved card {id} to ")),
+            "{name}: {trace}"
+        );
+        // A press elsewhere still reaches an agent that asked for the mouse.
+        s.send(b"\x1b[<0;2;1M\x1b[<0;2;1m");
+        std::thread::sleep(Duration::from_millis(300));
+        let seen = s.seen();
+        let want = if env.is_empty() {
+            Vec::new()
+        } else {
+            let mut want = moved;
+            want.extend_from_slice(b"\x1b[<0;2;1M\x1b[<0;2;1m");
+            want
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&seen),
+            String::from_utf8_lossy(&want),
+            "{name}: the agent read no byte of the click"
+        );
+        s.send(b"Q");
+    }
 }

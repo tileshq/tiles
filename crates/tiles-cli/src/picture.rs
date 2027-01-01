@@ -310,6 +310,28 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+/// Card `id`, found in `cache` ([`find`], drawn by `painter` only when its
+/// PNG is gone, in `unknown` for a card saved with no theme), copied or
+/// saved ([`act`]): what `tiles copy <id>` and `tiles save <id>` do after
+/// their id and session checks, and what a card's Copy and Download
+/// buttons in the chat run (ADR-245), which are the person's own, as their
+/// command in their own terminal is. The one line to tell.
+///
+/// # Errors
+///
+/// For a bad or unknown id, and when the action fails.
+pub fn take(
+    _action: Action,
+    _id: &str,
+    _cache: &Cache,
+    _painter: &dyn Painter,
+    _unknown: card::Theme,
+    _env: Env<'_>,
+    _clipboard: &dyn Clipboard,
+) -> Result<String, String> {
+    todo!("ADR-245")
+}
+
 /// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names, when
 /// [`allowed`] here, found in the cache ([`find`]) and copied or saved
 /// ([`act`]).

@@ -875,3 +875,137 @@ fn a_sink_that_places_no_bubble_takes_none() {
     assert_eq!(t.hover_epoch(), 0);
     p.hover(None);
 }
+
+/// The Copy and Download buttons over `band`, as `lay` puts them on a
+/// 40-column screen.
+fn buttons(band: Band, save: crate::compose::buttons::State) -> crate::compose::buttons::Buttons {
+    use crate::compose::buttons::{Button, Buttons, Shown, State, lay};
+    let at = lay(&band, 40, &[Button::Copy, Button::Save]);
+    Buttons {
+        band,
+        at: at
+            .into_iter()
+            .map(|(button, col, row)| Shown {
+                button,
+                state: if button == Button::Save {
+                    save
+                } else {
+                    State::Ready
+                },
+                col,
+                row,
+                width: 16,
+                height: 8,
+                zlib: std::sync::Arc::new(vec![9, 9]),
+            })
+            .collect(),
+    }
+}
+
+/// The part of `out` inside its synchronized update.
+fn update_of(out: &str) -> &str {
+    out.split("\x1b[?2026h")
+        .nth(1)
+        .and_then(|u| u.split("\x1b[?2026l").next())
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_buttons_are_written_inside_the_frames_update_after_the_bubble() {
+    use crate::compose::buttons::{IDS, State};
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.hover(Some(bubble(1, band)));
+    p.buttons(Some(buttons(band, State::Ready)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = update_of(&out);
+    // The card is 10 columns at column 0 of 40: Copy at 6, Save at 8, in
+    // its top row, screen row 1.
+    let copy = inside.find("\x1b[1;7H\x1b_Ga=T,f=32,o=z");
+    let save = inside.find("\x1b[1;9H\x1b_Ga=T,f=32,o=z");
+    let bubble_at = inside.find(&format!("i={}", 0x004f_ff00));
+    assert!(copy.is_some() && save.is_some(), "{out:?}");
+    assert!(bubble_at < copy, "after the bubble: {out:?}");
+    assert!(inside.contains(&format!("i={}", IDS[0])), "{out:?}");
+    assert!(inside.contains(&format!("i={}", IDS[1])), "{out:?}");
+    // The same buttons again write nothing.
+    p.buttons(Some(buttons(band, State::Ready)));
+    assert_eq!(next_write(&mut p, &mut deck, &mut now), "");
+    // Save done: only it is sent again.
+    p.buttons(Some(buttons(band, State::Done)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(
+        update_of(&out).contains(&format!("i={}", IDS[1])),
+        "{out:?}"
+    );
+    assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
+}
+
+#[test]
+fn the_buttons_go_in_the_write_that_moves_their_card_and_at_the_leave() {
+    use crate::compose::buttons::{IDS, State};
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.buttons(Some(buttons(band, State::Ready)));
+    next_write(&mut p, &mut deck, &mut now);
+    p.feed(b"\r\n\r\n\r\n\r\nmore\r\n", now);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = update_of(&out);
+    for id in IDS {
+        assert!(inside.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
+    }
+    // Buttons for the band no longer shown never go up.
+    p.buttons(Some(buttons(band, State::Ready)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(!out.contains("o=z"), "{out:?}");
+
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.buttons(Some(buttons(band, State::Ready)));
+    next_write(&mut p, &mut deck, &mut now);
+    let out = String::from_utf8_lossy(&p.leave()).into_owned();
+    for id in IDS {
+        assert!(out.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
+    }
+    // Asked away: gone in the next write.
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.buttons(Some(buttons(band, State::Ready)));
+    next_write(&mut p, &mut deck, &mut now);
+    p.buttons(None);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    for id in IDS {
+        assert!(
+            update_of(&out).contains(&format!("a=d,d=i,q=2,i={id}")),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn a_sink_that_places_no_bubble_takes_no_buttons() {
+    use crate::compose::buttons::State;
+    let band = Band {
+        card: 1,
+        row: 0,
+        col: 0,
+        rows: 2,
+        cols: 10,
+        first: 0,
+        card_rows: 2,
+        card_cols: 10,
+        step: 1,
+        steps: 1,
+        surround: Colour::Default,
+    };
+    let mut t = Pipe::new(
+        (6, 40),
+        Facts::default(),
+        Box::new(crate::compose::sink::text::Text::default()),
+        None,
+    );
+    t.feed(b"hello", ms(0));
+    t.buttons(Some(buttons(band, State::Ready)));
+    let mut deck = One(false);
+    let mut out = Vec::new();
+    for i in 0..20 {
+        out.extend(t.frame(&mut deck, ms(i * 10)));
+    }
+    assert!(!String::from_utf8_lossy(&out).contains("\x1b_G"), "{out:?}");
+}

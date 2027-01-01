@@ -10,6 +10,7 @@
 
 pub mod ahead;
 pub mod bubble;
+pub mod buttons;
 pub mod encode;
 pub mod facts;
 pub mod fade;

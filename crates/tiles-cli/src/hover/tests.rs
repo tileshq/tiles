@@ -369,7 +369,7 @@ fn asked(rx: &std::sync::mpsc::Receiver<super::Ask>) -> Vec<super::Asked> {
     rx.try_iter()
         .filter_map(|a| match a {
             super::Ask::Bubble(a) => Some(a),
-            super::Ask::Build { .. } => None,
+            super::Ask::Build { .. } | super::Ask::Act { .. } => None,
         })
         .collect()
 }
@@ -657,5 +657,216 @@ fn the_trace_says_when_the_agents_modes_leave_no_motion_to_read() {
         hover.heard(&pipe);
         hover.heard(&pipe);
         assert_eq!(hover.take_trace(), [line.to_string()], "{bytes:?}");
+    }
+}
+
+/// The frames written over 200 ms from `now`.
+fn frames(
+    pipe: &mut tiles_term::compose::pipe::Pipe,
+    deck: &mut Deck,
+    now: &mut std::time::Duration,
+) -> String {
+    let mut out = Vec::new();
+    for _ in 0..20 {
+        out.extend(pipe.frame(deck, *now));
+        *now += std::time::Duration::from_millis(10);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The actions asked since the last call: (card, id, button).
+fn acts(
+    rx: &std::sync::mpsc::Receiver<super::Ask>,
+) -> Vec<(u32, String, tiles_term::compose::buttons::Button)> {
+    rx.try_iter()
+        .filter_map(|a| match a {
+            super::Ask::Act { card, id, button } => Some((card, id, button)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn copy_is_offered_where_the_clipboard_takes_a_picture_and_download_everywhere() {
+    use tiles_term::compose::buttons::Button::{Copy, Save};
+    let want = if cfg!(target_os = "macos") {
+        vec![Copy, Save]
+    } else {
+        vec![Save]
+    };
+    assert_eq!(super::offered(), want);
+}
+
+#[test]
+fn the_buttons_show_over_the_card_under_the_pointer_and_go_off_it() {
+    use super::Hover;
+    use tiles_term::compose::buttons::{Button, IDS};
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), true);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    // A card whose id is not yet known has no buttons: nothing to act on.
+    hover.pointer(&mut pipe, 3, 2, || at);
+    assert_eq!(hover.buttons(), []);
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    let _ = rx.try_iter().count();
+    // Known, and not yet laid out: the buttons need no layout. The card is
+    // 30 columns at column 0, its top row screen row 1.
+    hover.pointer(&mut pipe, 3, 2, || at);
+    assert_eq!(
+        hover.buttons(),
+        [(Button::Copy, 26, 1), (Button::Save, 28, 1)]
+    );
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains("\x1b[2;27H\x1b_Ga=T,f=32,o=z"), "{out:?}");
+    assert!(out.contains("\x1b[2;29H\x1b_Ga=T,f=32,o=z"), "{out:?}");
+    // Two cells of 8x16 px each.
+    assert!(out.contains("s=16,v=16"), "{out:?}");
+    for id in IDS {
+        assert!(out.contains(&format!("i={id}")), "{out:?}");
+    }
+    // Moving over the same card changes nothing.
+    hover.pointer(&mut pipe, 20, 4, || at);
+    assert_eq!(hover.buttons().len(), 2);
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // Onto the text above it: gone.
+    hover.pointer(&mut pipe, 3, 0, || at);
+    assert_eq!(hover.buttons(), []);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    for id in IDS {
+        assert!(out.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
+    }
+    // Only Download offered: it alone, at the card's right edge.
+    hover.offer(&[Button::Save]);
+    hover.pointer(&mut pipe, 3, 2, || at);
+    assert_eq!(hover.buttons(), [(Button::Save, 28, 1)]);
+    // No click asked anything.
+    assert_eq!(acts(&rx), []);
+}
+
+#[test]
+fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() {
+    use super::{Done, Hover};
+    use tiles_term::compose::buttons::{Button, IDS};
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), true);
+    hover.offer(&[Button::Copy, Button::Save]);
+    let at = std::time::Instant::now();
+    // No buttons shown: a click asks nothing.
+    hover.click(&mut pipe, Button::Save);
+    assert_eq!(acts(&rx), []);
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.pointer(&mut pipe, 3, 2, || at);
+    frames(&mut pipe, &mut deck, &mut now);
+    let _ = hover.take_trace();
+    hover.click(&mut pipe, Button::Save);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Save)]);
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Save,
+            said: Ok("Saved card a1b2c3 to /home/ana/Downloads/signups-a1b2c3.png".into()),
+        },
+    );
+    let trace = hover.take_trace();
+    assert_eq!(
+        trace,
+        ["hover: a1b2c3 saved: Saved card a1b2c3 to /home/ana/Downloads/signups-a1b2c3.png"]
+    );
+    // Download shows it is done: it alone is sent again.
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&format!("i={}", IDS[1])), "{out:?}");
+    assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
+    // A copy that fails says why, and Copy shows it failed.
+    hover.click(&mut pipe, Button::Copy);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Copy)]);
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Copy,
+            said: Err("no pasteboard\x1b]0;x\x07".into()),
+        },
+    );
+    let trace = hover.take_trace();
+    assert_eq!(trace.len(), 1, "{trace:?}");
+    assert!(
+        trace[0].starts_with("hover: a1b2c3 not copied: no pasteboard"),
+        "{trace:?}"
+    );
+    assert!(
+        !trace[0].contains('\x1b') && !trace[0].contains('\x07'),
+        "{trace:?}"
+    );
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&format!("i={}", IDS[0])), "{out:?}");
+    // Off the card and back: both show as at first.
+    hover.pointer(&mut pipe, 3, 0, || at);
+    frames(&mut pipe, &mut deck, &mut now);
+    hover.pointer(&mut pipe, 3, 2, || at);
+    let back = frames(&mut pipe, &mut deck, &mut now);
+    hover.pointer(&mut pipe, 3, 0, || at);
+    frames(&mut pipe, &mut deck, &mut now);
+    let (mut fresh, mut fdeck, mut fnow) = shown();
+    let (ftx, _frx) = std::sync::mpsc::channel();
+    let mut first = Hover::with(Some(ftx), false);
+    first.offer(&[Button::Copy, Button::Save]);
+    first.card(&mut fresh, CARD, "a1b2c3");
+    first.pointer(&mut fresh, 3, 2, || at);
+    let at_first = frames(&mut fresh, &mut fdeck, &mut fnow);
+    let pictures = |s: &str| -> Vec<String> {
+        s.split("\x1b_G")
+            .filter(|c| c.contains("a=T"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(pictures(&back), pictures(&at_first));
+    // A word for a card no longer under the pointer changes no button.
+    hover.done(
+        &mut pipe,
+        Done::Acted {
+            card: CARD,
+            button: Button::Save,
+            said: Ok("Saved card a1b2c3 to /x.png".into()),
+        },
+    );
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+}
+
+#[test]
+fn each_buttons_picture_fills_its_two_cells_and_each_looks_different() {
+    use std::io::Read as _;
+    use tiles_term::compose::buttons::{Button, State};
+    let mut seen = Vec::new();
+    for cell in [(8, 16), (9, 20), (18, 38)] {
+        for button in [Button::Copy, Button::Save] {
+            for state in [State::Ready, State::Done, State::Failed] {
+                let (w, h, zlib) = super::buttons::picture(button, state, cell);
+                assert_eq!(
+                    (w, h),
+                    (2 * u32::from(cell.0), u32::from(cell.1)),
+                    "{button:?} {state:?}"
+                );
+                let mut rgba = Vec::new();
+                flate2::read::ZlibDecoder::new(zlib.as_slice())
+                    .read_to_end(&mut rgba)
+                    .unwrap();
+                assert_eq!(rgba.len(), (w * h * 4) as usize);
+                assert!(
+                    rgba.chunks(4).any(|px| px[3] > 0),
+                    "{button:?} {state:?} is clear all over"
+                );
+                if cell == (9, 20) {
+                    assert!(
+                        !seen.contains(&rgba),
+                        "{button:?} {state:?} looks like another"
+                    );
+                    seen.push(rgba);
+                }
+            }
+        }
     }
 }
