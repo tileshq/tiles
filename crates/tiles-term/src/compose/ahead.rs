@@ -326,7 +326,7 @@ pub fn view_mark(grid: &Grid, edge: u16) -> Option<bool> {
 /// how to stop it (Claude Code's and Codex's "esc to interrupt",
 /// `OpenCode`'s "esc interrupt", Pi's "escape interrupt"); what each row of
 /// its grid says is `said`.
-fn working(said: &[Says]) -> bool {
+pub(super) fn working(said: &[Says]) -> bool {
     said.iter().any(|s| s.working)
 }
 
