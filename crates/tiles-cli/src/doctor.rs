@@ -227,6 +227,28 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     out
 }
 
+/// Whether cards in the chat show the value under a resting pointer in
+/// `tiles run` here, and why not (ADR-173).
+fn hover_line(i: &Inputs<'_>) -> String {
+    let why = match detect::detect(i.env, i.replies) {
+        Ok(d) => {
+            let (d, choice) = crate::run::drawn(Harness::Claude, d, i.replies);
+            crate::hover::off_because(d.terminal, d.multiplexer, choice.sink(), i.env)
+        }
+        Err(_) => crate::hover::switched_off(i.env)
+            .or_else(|| Some("the terminal is not known".to_string())),
+    };
+    match why {
+        None => "hover: cards in the chat show the value under a resting pointer \
+                 (tiles hover off, or TILES_HOVER=off)"
+            .to_string(),
+        Some(why) => format!(
+            "hover: off, because {}",
+            tiles_term::sanitize::line(&why, 200)
+        ),
+    }
+}
+
 /// The `coding tools:` line and one row per coding tool, with its version
 /// and install state.
 fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
@@ -408,6 +430,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         motion.name(),
         source.name()
     ));
+    out.push(hover_line(i));
     out.extend(harness_lines(i));
     match &i.cache {
         Ok(dir) => {
@@ -1708,6 +1731,7 @@ terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal)
   scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1
   overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
 motion: on, from default (TILES_MOTION=on|reduce|off)
+hover: off, because warp is not yet checked for it
 ",
             tiles_intent::TILES_VERSION,
             tiles_intent::SCHEMA_VERSION

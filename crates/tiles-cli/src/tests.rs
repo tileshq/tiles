@@ -622,8 +622,8 @@ fn licence_prints_the_code_design_and_font_licences() {
 /// Every command this build has, as `tiles --help` and the parser know them.
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
-        "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "cache",
-        "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
+        "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "hover",
+        "cache", "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
     ];
     if cfg!(debug_assertions) {
         names.push("pane");
@@ -812,6 +812,7 @@ Cards
   tiles open          show a card again and print its file
   tiles copy          put a card's picture on the clipboard
   tiles save          save a card's picture to Downloads
+  tiles hover off     turn off the value shown under the pointer
   tiles cache clear   delete every saved card
 
 Set up by hand

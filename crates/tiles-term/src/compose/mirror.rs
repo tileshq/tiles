@@ -96,6 +96,14 @@ pub struct Ledger {
     /// The agent reported a state of its own.
     state: bool,
     own_mouse: bool,
+    /// Tiles' own mouse also asks pointer motion and focus reports, for
+    /// the hover bubble (ADR-173).
+    hover: bool,
+    /// Tiles set motion reports (1003) with its own mouse.
+    own_motion: bool,
+    /// Tiles set focus reports (1004) with its own mouse, the agent having
+    /// asked none: they are Tiles' own, and none reaches the agent.
+    own_focus: bool,
 }
 
 impl Ledger {
@@ -157,6 +165,13 @@ impl Ledger {
         }
         // A cursor's blink goes back to the person's with its shape.
         self.blink |= n == 12;
+        // While Tiles' own mouse asks focus reports the terminal sends them
+        // either way: they are the agent's while it asked for them, and
+        // Tiles' own, read and dropped, once it resets them.
+        if n == 1004 && self.own_mouse && self.hover {
+            self.own_focus = !on;
+            return out;
+        }
         // With Tiles' own reports on the agent has none, so a reset from it
         // has nothing of the agent's to undo.
         if self.own_mouse && !on && (n == 1006 || TRACKING.contains(&n)) {
@@ -175,10 +190,40 @@ impl Ledger {
         }
         self.own_mouse = want;
         let mut out = private(1000, want);
+        if want && self.hover {
+            // Motion only adds reports Tiles reads and drops: the person
+            // gave plain drag up with 1000 already (ADR-100, ADR-173).
+            out.extend(private(1003, true));
+            self.own_motion = true;
+            if !self.is_set(1004) {
+                out.extend(private(1004, true));
+                self.own_focus = true;
+            }
+        } else if !want {
+            if std::mem::take(&mut self.own_motion) {
+                out.extend(private(1003, false));
+            }
+            if std::mem::take(&mut self.own_focus) && !self.is_set(1004) {
+                out.extend(private(1004, false));
+            }
+        }
         if want || !self.is_set(1006) {
             out.extend(private(1006, want));
         }
         out
+    }
+
+    /// Whether Tiles' own mouse asks pointer motion and focus reports too,
+    /// for the hover bubble (ADR-173). Told before the mouse is first taken.
+    pub fn hover(&mut self, on: bool) {
+        self.hover = on;
+    }
+
+    /// Whether focus reports are Tiles' own: it set them with its mouse and
+    /// the agent asked for none.
+    #[must_use]
+    pub fn owns_focus(&self) -> bool {
+        self.own_focus && !self.is_set(1004)
     }
 
     /// Whether mouse reports are Tiles' own, not the agent's.

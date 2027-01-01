@@ -120,6 +120,10 @@ pub struct Drawn {
     /// Its picture and the columns it covers; its rows are the block's.
     /// `None` when it cannot be drawn again: the last picture stays.
     pub picture: Option<(Vec<u8>, u16)>,
+    /// The block's rows it was drawn for.
+    pub rows: u16,
+    /// How many times larger a cell is than the one it was made for.
+    pub zoom: Zoom,
 }
 
 /// Draws cards beside the loop, the newest request first.
@@ -168,8 +172,15 @@ impl Refit {
                     }
                     // A card that panics is one that cannot be drawn again.
                     let picture = contained(|| draw(&card)).flatten();
-                    let id = card.0;
-                    if tell.send(Drawn { id, turn, picture }).is_err() {
+                    let (id, _, rows, zoom) = card;
+                    let drawn = Drawn {
+                        id,
+                        turn,
+                        picture,
+                        rows,
+                        zoom,
+                    };
+                    if tell.send(drawn).is_err() {
                         return;
                     }
                     woke();
@@ -236,7 +247,7 @@ pub fn band(png: &[u8], rows: u16, first: u16, count: u16) -> Option<Vec<u8>> {
 }
 
 /// `png` of `from` rows with transparent ones under it, `to` in all.
-fn padded(png: &[u8], from: u16, to: u16) -> Option<Vec<u8>> {
+pub fn padded(png: &[u8], from: u16, to: u16) -> Option<Vec<u8>> {
     let image = crate::wrap::pictures::decode(png)?;
     let height = u64::from(image.height) * u64::from(to) / u64::from(from.max(1));
     let height = u32::try_from(height).ok()?;
