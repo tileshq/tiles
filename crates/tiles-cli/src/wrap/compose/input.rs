@@ -205,6 +205,12 @@ pub struct Input {
     pointer: Vec<Pointer>,
     /// The cell the pointer last moved onto, since the loop last asked.
     pointed: Option<(u16, u16)>,
+    /// The card buttons shown: each, and the screen cell (column, row) of its left edge (ADR-245).
+    buttons: Vec<(Button, u16, u16)>,
+    /// A left press on a button was kept: its drag and release are kept too.
+    kept: bool,
+    /// The button pressed since the loop last asked.
+    clicked: Option<Button>,
 }
 
 impl Input {
@@ -261,13 +267,13 @@ impl Input {
     /// columns wide; none where the slice is empty. A whole left press with
     /// no modifier on one is kept from the agent, with its drag and release,
     /// and told by [`Input::clicked`] (ADR-245).
-    pub fn buttons(&mut self, _at: &[(Button, u16, u16)]) {
-        todo!("ADR-245")
+    pub fn buttons(&mut self, at: &[(Button, u16, u16)]) {
+        self.buttons = at.to_vec();
     }
 
     /// The button pressed since the last call, if any (ADR-245).
     pub fn clicked(&mut self) -> Option<Button> {
-        todo!("ADR-245")
+        self.clicked.take()
     }
 
     /// Keeps `bytes` for the agent until the pipe withholds no frame.
@@ -340,7 +346,7 @@ impl Input {
                     self.pointed = None;
                     pipe.hover(None);
                 }
-                Pointer::Click(_) => todo!("ADR-245"),
+                Pointer::Click(button) => self.clicked = Some(button),
             }
         }
         if std::mem::take(&mut self.pressed) {
@@ -449,7 +455,52 @@ impl Input {
         rest.len()
     }
 
+    /// The button under a report, where a whole left press with no modifier
+    /// would press it.
+    fn button_at(&self, report: &Report, view: &View) -> Option<Button> {
+        if self.buttons.is_empty() || view.mouse == Mouse::Off {
+            return None;
+        }
+        let (col, row) = match view.mouse {
+            Mouse::Pixels(h) => (
+                report.x / u32::from(view.cell_w.max(1)),
+                report.y / u32::from(h.max(1)),
+            ),
+            _ => (report.x, report.y),
+        };
+        let (cell_col, cell_row) = (u16::try_from(col).ok()?, u16::try_from(row).ok()?);
+        self.buttons
+            .iter()
+            .find(|(_, c, r)| {
+                *r == cell_row
+                    && *c <= cell_col
+                    && cell_col < *c + tiles_term::compose::buttons::WIDTH
+            })
+            .map(|(button, _, _)| *button)
+    }
+
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
+        if self.kept {
+            // The drag and release of a press kept for a button reach nobody.
+            let motion = report.button & 32 != 0;
+            let named = matches!(view.mouse, Mouse::Cells | Mouse::Pixels(_));
+            let release = report.release || (!named && !motion && report.button & 3 == 3);
+            if release {
+                self.kept = false;
+                return;
+            }
+            if motion && report.button & 3 == 0 && report.button & 64 == 0 {
+                return;
+            }
+        }
+        if !report.release
+            && report.button == 0
+            && let Some(button) = self.button_at(report, view)
+        {
+            self.kept = true;
+            self.pointer.push(Pointer::Click(button));
+            return;
+        }
         let wheel = report.button & 64 != 0 && report.button < 128;
         self.told(report, view, wheel);
         let press = !wheel && !report.release && report.button & 3 != 3;
