@@ -61,7 +61,8 @@ pub const USAGE: &str = "tiles run [<options>] <claude|codex|opencode|pi> [<tool
 /// # Errors
 ///
 /// A missing or unknown harness, an unknown option, an `--allow-` naming
-/// no source, or an option without its value.
+/// no source, a `--terminal` or `--route` naming nothing Tiles knows, or an
+/// option without its value.
 pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut out = Args {
         harness: Harness::Pi,
@@ -89,10 +90,30 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
                 }
                 out.allow.push(name.to_string());
             }
+            // Refused here, by the flag, and not by detect, whose words name
+            // the variable these are laid over ([`overridden`]).
             "--terminal" => {
-                out.terminal = Some(it.next().ok_or("--terminal needs a name")?.clone());
+                let name = it.next().ok_or("--terminal needs a name")?;
+                if detect::Terminal::from_name(name).is_none() {
+                    return Err(format!(
+                        "--terminal \"{}\" is not a terminal Tiles knows; use one of: {}",
+                        tiles_term::sanitize::line(name, 40),
+                        detect::Terminal::ALL.map(detect::Terminal::name).join(", ")
+                    ));
+                }
+                out.terminal = Some(name.clone());
             }
-            "--route" => out.route = Some(it.next().ok_or("--route needs a name")?.clone()),
+            "--route" => {
+                let name = it.next().ok_or("--route needs a name")?;
+                if detect::Route::from_name(name).is_none() {
+                    return Err(format!(
+                        "--route \"{}\" is not a route; use one of: {}",
+                        tiles_term::sanitize::line(name, 40),
+                        detect::Route::ALL.map(detect::Route::name).join(", ")
+                    ));
+                }
+                out.route = Some(name.clone());
+            }
             flag if flag.starts_with('-') && flag != "-" => {
                 return Err(crate::help::unexpected("run", flag));
             }
@@ -1483,6 +1504,37 @@ mod tests {
             parse(&["--terminal".into()], &[])
                 .unwrap_err()
                 .contains("needs a name")
+        );
+    }
+
+    #[test]
+    fn a_wrong_terminal_or_route_name_is_refused_by_its_flag() {
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let e = parse(&args(&["--terminal", "nope", "claude"]), &[]).unwrap_err();
+        assert!(
+            e.starts_with("--terminal \"nope\" is not a terminal Tiles knows; use one of: "),
+            "{e}"
+        );
+        assert!(
+            e.contains("ghostty") && !e.contains("TILES_TERMINAL"),
+            "{e}"
+        );
+        let e = parse(&args(&["--route", "nope", "claude"]), &[]).unwrap_err();
+        assert!(
+            e.starts_with("--route \"nope\" is not a route; use one of: "),
+            "{e}"
+        );
+        assert!(e.contains("sixel") && !e.contains("TILES_ROUTE"), "{e}");
+        let e = parse(&args(&["--terminal", "\u{1b}[2J", "claude"]), &[]).unwrap_err();
+        assert!(!e.contains('\u{1b}'), "{e}");
+        let a = parse(
+            &args(&["--terminal", "kitty", "--route", "text", "claude"]),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            (a.terminal.as_deref(), a.route.as_deref()),
+            (Some("kitty"), Some("text"))
         );
     }
 
