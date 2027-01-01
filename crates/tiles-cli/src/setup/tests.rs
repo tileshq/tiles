@@ -2447,7 +2447,7 @@ Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> 
 fn a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose() {
     let (root, places, r) = zsh_machine("shell-again");
     crate::shell::apply(&r.shell.as_ref().unwrap().edits).unwrap();
-    let (_, _, again) = zsh_machine("shell-again-plan");
+    let (plan_root, _, again) = zsh_machine("shell-again-plan");
     let mut again = again;
     again.shell = crate::shell::plan(
         &places,
@@ -2485,6 +2485,7 @@ Tiles is installed.
         "{text}"
     );
     let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(plan_root);
 }
 
 #[test]
