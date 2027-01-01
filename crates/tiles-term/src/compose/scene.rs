@@ -2420,7 +2420,10 @@ impl Scene {
         self.wide = (self.before.as_ref().map(|b| b.cols))
             .or(self.size.map(|(_, cols)| cols))
             .or(self.wide);
-        self.resize_held = self.still.as_ref().and(self.before.clone());
+        self.resize_held = self
+            .still
+            .as_ref()
+            .and(self.before.clone().or_else(|| self.resize_held.take()));
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized(self.wide));
             s.pin = None;
@@ -3717,10 +3720,10 @@ impl Scene {
         }
     }
 
-    /// A hold the window was resized under goes on from what it laid out
-    /// while the agent's box stands on the row it showed it on: the agent's
-    /// screen is its old one, and its box, pinned under the block's rows,
-    /// did not move with them. After a width change, only while the rows
+    /// A hold the window was resized under goes on from what it laid out,
+    /// on the main screen, while the agent's box stands on the row it
+    /// showed it on: the agent's screen is its old one, and its box, pinned
+    /// under the block's rows, did not move with them. After a width change, only while the rows
     /// over the block read as they did: no new wrap.
     fn kept_at_resize(
         &mut self,

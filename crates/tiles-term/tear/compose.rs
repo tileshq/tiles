@@ -1887,6 +1887,50 @@ mod tests {
         ]);
     }
 
+    /// The same hold, the window grown twice with no look between the two
+    /// (a drag whose sizes come in one read): the hold goes on from what it
+    /// laid out before the first, the box where Pi has it, and the clock
+    /// that ends the hold moves no box. Before, the second resize dropped
+    /// the layout the first kept, and the hold laid the box out six rows up.
+    #[test]
+    fn two_grows_with_no_look_between_keep_a_held_box_pi_never_draws_for() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 1,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 2),
+            typed(0, 19),
+            resize(111, 17),
+            typed(482, 60),
+            typed(271, 4),
+            ScreenAction::Word { ms: 416 },
+            typed(58, 23),
+        ]);
+        s.term.rows = 18;
+        s.term.fit();
+        s.resized();
+        s.act(&resize(82, 19))
+            .expect("the second grow moves no box");
+        let shot = s.shot.clone().expect("a frame");
+        assert!(shot.held, "held");
+        assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
+        s.act(&ScreenAction::Word { ms: 2580 })
+            .expect("the clock that ends the hold moves no box");
+    }
+
     /// `OpenCode`'s card placed at its tool's return, its block begun, the
     /// window shrunk then grown taller than it was, a zero wheel, and a row
     /// typed long after: the hold that stalls ends with the box where it
