@@ -4449,6 +4449,29 @@ class CiMainGate(unittest.TestCase):
         self.assertFalse(skip)
         self.assertIn("is completed with conclusion failure", line)
 
+    def test_takes_the_frame_model_the_plan_skipped_on_the_pull_request_run(self):
+        # ADR-026, amended 2026-12-31: a pull request's frame model may skip by
+        # the plan, and main runs it whatever the gate finds, so a skipped one
+        # still lets main skip the other heavy jobs; any other unfinished or
+        # failed frame model still runs everything.
+        frame = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+
+        def add_frame_model(status, conclusion):
+            def edit(r):
+                r["jobs"]["jobs"].append({"name": frame["name"], "status": status, "conclusion": conclusion})
+                r["jobs"]["total_count"] += 1
+
+            return edit
+
+        skip, line = self.edited(add_frame_model("completed", "skipped"))
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 10 of its jobs", line)
+        for status, conclusion in (("completed", "failure"), ("completed", "cancelled"), ("in_progress", None)):
+            with self.subTest(status=status, conclusion=conclusion):
+                skip, line = self.edited(add_frame_model(status, conclusion))
+                self.assertFalse(skip)
+                self.assertIn(f"job {frame['name']} of https://github.com/example/tiles/actions/runs/39727041782 is {status} with conclusion {conclusion}", line)
+
     def test_leaves_out_exactly_the_jobs_no_pull_request_run_starts(self):
         # A job no pull_request run can start is always listed skipped there, so the gate must
         # leave it out, or no merge would ever skip; every job a pull request runs it reads.
@@ -4596,26 +4619,27 @@ class CiPlan(unittest.TestCase):
     def test_reads_a_pull_requests_merge_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"})
         self.assertIn("All 1 changed files are docs text", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
         line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
         self.assertIn("crates/x/src/lib.rs is code", line)
         self.assertIn("The macOS leg skips: none of the 2 changed files", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertIn("The frame model skips: none of the 2 changed files is one of its inputs.", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
 
     def test_writes_run_everything_for_the_daily_run(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
         self.assertIn("Running every job: this run has no diff to read.", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
-        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
 
     # The macOS leg's path filter (ADR-239).
 
@@ -4695,6 +4719,102 @@ class CiPlan(unittest.TestCase):
         # A push never skips the leg, whatever it changes.
         line, outputs = self.run_plan({"crates/tiles-intent/src/lib.rs": "\n"}, event="push", BEFORE="0" * 40)
         self.assertIn("skip-macos=false\n", outputs)
+
+
+    # The frame model's input filter (ADR-026, amended 2026-12-31).
+
+    # Every input of the frame model, one path in each place: the model, its
+    # configs, its runner script and its notes, the pinned TLC fetcher, the
+    # workflow that defines the job and the plan that skips it.
+    FRAME_MODEL_INPUTS = (
+        "verify/formal/pipe/Pipe.tla",
+        "verify/formal/pipe/CI_two.cfg",
+        "verify/formal/pipe/LiveKeys.cfg",
+        "verify/formal/pipe/check.sh",
+        "verify/formal/pipe/README.md",
+        "verify/formal/pipe/New.tla",
+        "scripts/fetch-tla2tools.sh",
+        ".github/workflows/ci.yml",
+        "scripts/ci-plan.py",
+    )
+    # Files TLC never reads: the Rust the model describes among them, the
+    # compose code beside it and its unit tests, and everything else.
+    NOT_FRAME_MODEL_INPUTS = (
+        "crates/tiles-cli/src/wrap/compose/mod.rs",
+        "crates/tiles-cli/src/wrap/compose/input.rs",
+        "crates/tiles-term/src/compose/pipe.rs",
+        "crates/tiles-term/src/compose/scene.rs",
+        "crates/tiles-term/tests/compose_card_stays.rs",
+        "crates/tiles-term/src/compose/ahead.rs",
+        "crates/tiles-term/src/compose/scene_tests.rs",
+        "crates/tiles-term/src/compose/pipe_tests.rs",
+        "crates/tiles-term/src/compose/sink/text.rs",
+        "crates/tiles-cli/src/wrap/compose/refit.rs",
+        "crates/tiles-term/tests/compose_life.rs",
+        "crates/tiles-engine/src/lib.rs",
+        "verify/formal/kitty/check.sh",
+        "verify/formal/pipeline.tla",
+        "scripts/fetch-kani-bundle.sh",
+        "scripts/ci-checks-passed.py",
+        ".github/workflows/release.yml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "adapters/pi/index.ts",
+        "docs/adr/ADR-100-x.md",
+    )
+
+    def test_a_pull_request_that_touches_no_input_of_the_frame_model_skips_it(self):
+        skip, line = ci_plan.frame_model_plan("pull_request", list(self.NOT_FRAME_MODEL_INPUTS))
+        self.assertTrue(skip, line)
+        self.assertEqual(line, f"The frame model skips: none of the {len(self.NOT_FRAME_MODEL_INPUTS)} changed files is one of its inputs.")
+        for path in self.NOT_FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertFalse(ci_plan.reaches_frame_model(path))
+
+    def test_each_input_of_the_frame_model_runs_it(self):
+        for path in self.FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertTrue(ci_plan.reaches_frame_model(path))
+                skip, line = ci_plan.frame_model_plan("pull_request", ["crates/tiles-term/src/compose/ahead.rs", path])
+                self.assertFalse(skip)
+                self.assertEqual(line, f"The frame model runs: {path} is one of its inputs.")
+
+    def test_only_a_pull_requests_frame_model_skips(self):
+        unrelated = ["crates/tiles-term/src/compose/ahead.rs"]
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            with self.subTest(event):
+                skip, line = ci_plan.frame_model_plan(event, unrelated)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: only a pull request's may skip.")
+        for changed in (None, []):
+            with self.subTest(changed):
+                skip, line = ci_plan.frame_model_plan("pull_request", changed)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: this run has no diff to read.")
+
+    def test_the_frame_models_job_runs_only_its_check_script(self):
+        job = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+        runs = [step["run"] for step in job["steps"] if "run" in step]
+        self.assertEqual(runs, ["sh verify/formal/pipe/check.sh"])
+
+    def test_writes_the_frame_models_skip(self):
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n"})
+        self.assertIn("skip-deep=false\n", outputs)
+        self.assertIn("skip-frame-model=true\n", outputs)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n", "verify/formal/pipe/Pipe.tla": "---- MODULE Pipe ----\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        self.assertIn("The frame model runs: verify/formal/pipe/Pipe.tla is one of its inputs.", line)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/scene.rs": "fn f() {}\n"})
+        self.assertIn("skip-frame-model=true\n", outputs)
+        # Deleting a config is a change to the model's inputs too.
+        line, outputs = self.run_plan({"verify/formal/pipe/CI_two.cfg": None}, main={"verify/formal/pipe/CI_two.cfg": "CONSTANTS\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # A push runs the frame model on any change that is not docs text alone.
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "\n"}, event="push", BEFORE="0" * 40)
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # Whenever skip-deep is true, the frame model skips as it does today.
+        line, outputs = self.run_plan({"adapters/pi/index.ts": "\n"})
+        self.assertIn("skip-deep=true\nskip-macos=false\nskip-frame-model=true\n", outputs)
 
 
 class CiBudget(unittest.TestCase):
@@ -5028,6 +5148,67 @@ class CiChecksPassedMacos(unittest.TestCase):
         result = self.run_step(self.jobs("skipped"), None, EVENT="push", SKIP_MACOS="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.asked, ["/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100&page=1"])
+
+
+class CiChecksPassedFrameModel(unittest.TestCase):
+    """`checks passed` lets the frame model skip on a pull request only by the plan (ADR-026, amended 2026-12-31)."""
+
+    OWN = "checks passed"
+    FRAME_MODEL = "frame model"
+
+    def jobs(self, frame_model: str | None) -> list[dict]:
+        jobs = [
+            {"name": self.OWN, "status": "in_progress", "conclusion": None},
+            {"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "test (Linux)", "status": "completed", "conclusion": "success"},
+        ]
+        if frame_model is not None:
+            jobs.append({"name": self.FRAME_MODEL, "status": "completed", "conclusion": frame_model})
+        return jobs
+
+    def judge(self, jobs: list[dict], event: str = "pull_request", skip: str = "false") -> list[str]:
+        return ci_checks_passed.problems(jobs, self.OWN, set()) + ci_checks_passed.unrun_frame_model(jobs, event, skip, self.FRAME_MODEL)
+
+    def test_the_plans_skip_passes(self):
+        self.assertEqual(self.judge(self.jobs("skipped"), skip="true"), [])
+
+    def test_a_skip_the_plan_did_not_make_fails_on_a_pull_request(self):
+        for skip in ("false", "", "True", "1"):
+            with self.subTest(skip=skip):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), skip=skip),
+                    ["frame model concluded skipped, and it must run on a pull request unless the plan skips it"],
+                )
+
+    def test_a_frame_model_that_ran_is_judged_as_any_job(self):
+        self.assertEqual(self.judge(self.jobs("success")), [])
+        self.assertEqual(self.judge(self.jobs("success"), skip="true"), [])
+        self.assertEqual(self.judge(self.jobs("failure"), skip="true"), ["frame model concluded failure"])
+        self.assertEqual(self.judge(self.jobs("cancelled")), ["frame model concluded cancelled"])
+
+    def test_other_events_keep_their_rules(self):
+        # A push to main skips it only on the plan's skip-deep, for docs text
+        # or add-ons alone; the main gate's skip does not skip it.
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
+
+    def test_the_step_fails_a_skip_the_plan_did_not_make(self):
+        macos = CiChecksPassedMacos()
+        jobs = self.jobs("skipped") + [{"name": macos.MACOS, "status": "completed", "conclusion": "success"}]
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="false")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, "::error::frame model concluded skipped, and it must run on a pull request unless the plan skips it.\n")
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_step_reads_the_plans_skip(self):
+        jobs = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        env = jobs["checks-passed"]["steps"][-1]["env"]
+        self.assertEqual(env["SKIP_FRAME_MODEL"], "${{ needs.plan.outputs.skip-frame-model }}")
+        self.assertEqual(env["FRAME_MODEL"], jobs["frame-model"]["name"])
+        self.assertEqual(ci_checks_passed.FRAME_MODEL, jobs["frame-model"]["name"])
+        self.assertIn("frame-model", jobs["checks-passed"]["needs"])
 
 
 class CiChecksPassedMacVerdict(unittest.TestCase):
@@ -6675,6 +6856,31 @@ class CiDraftWorkflow(unittest.TestCase):
                 self.assertEqual(github_if(macos, context), draft is not True)
                 # The plan's own skip (ADR-064, ADR-239) still skips it.
                 self.assertFalse(github_if(macos, {**context, "needs.plan.outputs.skip-macos": "true"}))
+
+    def test_the_frame_model_skips_on_a_pull_request_only_by_the_plan(self):
+        # ADR-026, amended 2026-12-31: the plan's skip-frame-model skips it on
+        # a pull request that changes none of its inputs; a push and the daily
+        # run keep their rules, since the plan writes false for them, and a
+        # push to main runs it whatever the main gate finds.
+        jobs = self.doc()["jobs"]
+        job = jobs["frame-model"]
+        self.assertEqual(jobs["plan"]["outputs"]["skip-frame-model"], "${{ steps.decide.outputs.skip-frame-model }}")
+        run_all = {
+            "success()": False,
+            "needs.plan.result": "success",
+            "needs.main-gate.outputs.skip": "",
+            "needs.plan.outputs.skip-deep": "false",
+            "needs.plan.outputs.skip-frame-model": "false",
+        }
+        for event, _ in self.EVENTS:
+            context = {**run_all, "github.event_name": event}
+            with self.subTest(event=event):
+                self.assertTrue(github_if(job["if"], context))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": "true"}))
+                # A plan that crashed writes nothing, and the frame model runs.
+                self.assertTrue(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": ""}))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-deep": "true"}))
+                self.assertTrue(github_if(job["if"], {**context, "needs.main-gate.outputs.skip": "true"}))
 
     def test_the_gate_reads_the_pull_request_it_runs_for(self):
         jobs = self.doc()["jobs"]
