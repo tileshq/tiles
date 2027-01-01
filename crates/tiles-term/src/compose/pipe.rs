@@ -4,6 +4,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
+use super::ahead;
 use super::encode::{Encoder, Uploads};
 use super::facts::Facts;
 use super::frame::{self, Card, Show};
@@ -30,6 +31,10 @@ pub const GAP: Duration = Duration::from_millis(2);
 /// How often a card named on screen and not in the cache is looked for, and
 /// how long after a frame a replaced picture is taken away.
 pub const TICK: Duration = Duration::from_millis(50);
+/// How often `tiles run` looks for a card while the agent writes nothing
+/// ([`Pipe::look`]): a card's place is made at most this long after its
+/// tool returned.
+pub const POLL: Duration = Duration::from_millis(100);
 /// How long after the screen's last change such a card is looked for.
 const LOOK: Duration = Duration::from_secs(10);
 /// Whole updates of one chunk kept as grids.
@@ -505,7 +510,8 @@ impl Pipe {
     /// The person's wheel went to the agent, which asked for the mouse: a
     /// held block's rows that go soon after are that wheel's.
     pub fn wheel(&mut self, now: Duration) {
-        self.scene.wheel(now);
+        let edge = self.body.edge();
+        self.scene.wheel_over(&self.body.grid, edge, now);
     }
 
     /// Whether a key typed while the last frame is written waits for its
@@ -538,6 +544,28 @@ impl Pipe {
     #[must_use]
     pub fn owns_mouse(&self) -> bool {
         self.router.ledger.owns_mouse()
+    }
+
+    /// Whether the agent's own screen shows `text` left of its panel on a
+    /// row from the top of its input box down, where its footer tells what
+    /// a key does, not in the conversation over it: the screen as it stands
+    /// when the agent has drawn since its last whole screen was read and is
+    /// not inside an update, else that last whole screen.
+    pub fn footer_shows(&mut self, text: &str) -> bool {
+        let edge = self.body.edge();
+        let mut fresh = Grid::default();
+        let grid = if self.body.dirty && self.body.in_update.is_none() {
+            self.body.memory.screen(&mut fresh);
+            &fresh
+        } else {
+            &self.body.grid
+        };
+        ahead::box_of(grid, edge).is_some_and(|top| {
+            (top..grid.rows).any(|y| {
+                let row: String = grid.chars(y).into_iter().take(usize::from(edge)).collect();
+                row.contains(text)
+            })
+        })
     }
 
     /// The bytes that take the mouse for Tiles' own scroll, or give it
@@ -727,6 +755,37 @@ impl Pipe {
         }
     }
 
+    /// Looks for cards that came to the cache while the agent wrote
+    /// nothing: its tool returned and the model is still thinking. A card
+    /// that came is expected, and the next frame makes its place
+    /// (ADR-238). `tiles run` calls it every [`POLL`]; it costs a look at
+    /// the folder's time when nothing came.
+    pub fn look(&mut self, deck: &mut dyn Deck) {
+        let fresh = deck.fresh();
+        if !fresh.is_empty() {
+            self.arrived(deck, fresh);
+            self.body.ready = true;
+        }
+    }
+
+    /// Cards `fresh` came to the cache, or were drawn again.
+    fn arrived(&mut self, deck: &mut dyn Deck, fresh: Vec<CardId>) {
+        for card in fresh {
+            // Its block comes next: no space may open above it.
+            self.scene.expect(card);
+            let own = deck.frames(card);
+            self.scene.frames_of(card, own);
+            let sink = &mut self.sink;
+            let mut pictures = Vec::new();
+            if contained(|| sink.prepare(card, deck, &mut pictures)).is_none() {
+                self.panics += 1;
+            }
+            self.uploads.push(card, &pictures, false);
+            let later = self.sink.later();
+            self.uploads.push(card, &later, true);
+        }
+    }
+
     /// The bytes that bring the terminal to the screen as it stands at
     /// `now`.
     pub fn frame(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
@@ -768,20 +827,8 @@ impl Pipe {
         self.sink.expired(&mut gone);
         let (rows, cols) = self.body.size;
         self.sink.screen(rows, cols, self.router.facts.cell_px);
-        for card in deck.fresh() {
-            // Its block comes next: no space may open above it.
-            self.scene.expect(card);
-            let own = deck.frames(card);
-            self.scene.frames_of(card, own);
-            let sink = &mut self.sink;
-            let mut pictures = Vec::new();
-            if contained(|| sink.prepare(card, deck, &mut pictures)).is_none() {
-                self.panics += 1;
-            }
-            self.uploads.push(card, &pictures, false);
-            let later = self.sink.later();
-            self.uploads.push(card, &later, true);
-        }
+        let fresh = deck.fresh();
+        self.arrived(deck, fresh);
         // A card whose pictures are not all in the terminal by its reveal
         // plays main's frames, which went first (ADR-104).
         self.scene.unready(&self.uploads.cards());

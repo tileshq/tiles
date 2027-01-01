@@ -1,0 +1,83 @@
+{
+  "push": {
+    "repo": "example/tiles",
+    "sha": "c818d1ac66bc669cc7f543bb1b4c77ae778d7c75",
+    "before": "67c93c3d154cec50c5230e34eec8d7859fa30504",
+    "run_id": "39728350286"
+  },
+  "base": "skip-pr-53.json",
+  "skip": false,
+  "says": "job recorded sessions of https://github.com/example/tiles/actions/runs/39727041782 is completed with conclusion skipped",
+  "responses": {
+    "/repos/example/tiles/actions/runs/39727041782/jobs?filter=latest&per_page=100": {
+      "total_count": 13,
+      "jobs": [
+        {
+          "name": "fuzz",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "secrets",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "rust (macos-15)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "adapters",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "rust (ubuntu-24.04)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "release-binary",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "house",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "formal",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "policy",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "main gate",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "dispatch a nightly",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "mark a failed nightly",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "recorded sessions",
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ]
+    }
+  }
+}

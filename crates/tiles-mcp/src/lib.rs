@@ -135,6 +135,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
         look.entrance = tiles_engine::Entrance::Whole;
     }
     look.text = env(TEXT_BLOCK_ENV).as_deref() == Some("1");
+    look.companion = companion_from_env(env);
     {
         look.beside = env(BESIDE_ENV).as_deref() == Some("1");
         if env(FPS_ENV).as_deref() == Some("60") {

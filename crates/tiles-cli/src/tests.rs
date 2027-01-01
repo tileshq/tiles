@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, harness, help, install_args, named, parse, parse_args, picture, read_input,
-    refusal, render, source_command, source_lines, version_line, write_atomic,
+    Command, Render, harness, help, install_args, named, parse, parse_args, picture, print_doctor,
+    read_input, refusal, render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -393,7 +393,9 @@ fn update_takes_its_own_arguments() {
     assert_eq!(parse_args(&args("update")), Ok(Command::Update(vec![])));
     let help = help::command("update", &[]).unwrap();
     assert!(
-        help.contains("\nusage: tiles update [--check] [--allow-older] [<tag>]\n"),
+        help.contains(
+            "\nusage: tiles update [--check] [--allow-older] [--channel stable|nightly] [<tag>]\n"
+        ),
         "{help}"
     );
 }
@@ -854,4 +856,41 @@ options:
   --tools           with --auto, set up the coding tools alone, add no line to a
                     startup file, and print nothing when nothing needed it"
     );
+}
+
+/// A reader that takes its first line and is then gone, as `head -1` is.
+struct Head(Vec<u8>);
+
+impl std::io::Write for Head {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.0.contains(&b'\n') {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        let line = b
+            .iter()
+            .position(|&c| c == b'\n')
+            .map_or(b.len(), |i| i + 1);
+        self.0.extend_from_slice(&b[..line]);
+        Ok(line)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn doctor_stops_printing_when_its_reader_is_gone() {
+    let text = "tiles 0.4.0\nterminal: kitty\ncache: /tmp/cards, 0 saved";
+    let mut whole = Vec::new();
+    assert_eq!(
+        print_doctor(&mut whole, text),
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(whole, format!("{text}\n").into_bytes());
+    let mut head = Head(Vec::new());
+    assert_eq!(
+        print_doctor(&mut head, text),
+        std::process::ExitCode::FAILURE
+    );
+    assert_eq!(head.0, b"tiles 0.4.0\n");
 }
