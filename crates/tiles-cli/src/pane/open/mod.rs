@@ -25,7 +25,7 @@ use tiles_term::detect::{self, Multiplexer, Terminal};
 use tiles_term::shell;
 
 /// Ghostty's Apple events, for macOS's `osascript`.
-const GHOSTTY: &str = include_str!("ghostty.js");
+pub(super) const GHOSTTY: &str = include_str!("ghostty.js");
 /// iTerm2's `AppleScript`.
 const ITERM2: &str = include_str!("iterm2.applescript");
 const OSASCRIPT: &str = "/usr/bin/osascript";
@@ -37,13 +37,8 @@ const PS: &str = if cfg!(target_os = "macos") {
 };
 /// The oldest Ghostty with Apple events to split it.
 const GHOSTTY_MIN: (u32, u32) = (1, 3);
-/// The oldest Ghostty that types a byte outside ASCII as it is; 1.3 types two
-/// for it (ADR-073).
-const GHOSTTY_TYPES_UTF8: (u32, u32) = (1, 4);
-/// Most bytes typed into a Ghostty split. A shell that is still starting has
-/// the line held by the tty, which keeps 1024 bytes of it on macOS
-/// (`MAX_CANON`) and would hand on the start of a longer one.
-const GHOSTTY_TYPED_MAX: usize = 1000;
+/// Most characters in Ghostty's id of a terminal, a UUID's 36.
+const GHOSTTY_ID_MAX: usize = 64;
 /// Most ancestors looked through for a terminal.
 const MAX_ANCESTORS: usize = 32;
 
@@ -301,11 +296,70 @@ fn named_by_term(term: &str) -> Option<Terminal> {
 /// for the split is read for it.
 pub const NO_ANSWER: &str = "did not answer";
 
+/// A Ghostty split that was given the pane's command. Ghostty keeps such a
+/// split open after its command ends, so the pane in it closes it as it ends
+/// ([`close`], ADR-224).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// Ghostty's process id.
+    pub ghostty: u32,
+    /// Ghostty's id of the split's terminal.
+    pub terminal: String,
+}
+
+impl Kept {
+    /// The split `terminal` of the Ghostty that is process `ghostty`; none
+    /// where either could not be what Ghostty gave: a process id of 0, or an
+    /// id that is empty, long, or holds anything but ASCII letters, digits
+    /// and `-`.
+    #[must_use]
+    pub fn new(ghostty: u32, terminal: &str) -> Option<Self> {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        (ghostty != 0
+            && !terminal.is_empty()
+            && terminal.len() <= GHOSTTY_ID_MAX
+            && terminal.chars().all(plain))
+        .then(|| Self {
+            ghostty,
+            terminal: terminal.to_string(),
+        })
+    }
+}
+
+/// Asks Ghostty to close the split `kept`, with nothing asked of the user
+/// first: what the pane in it does as it ends.
+///
+/// # Errors
+///
+/// One line: Ghostty refused, did not answer, or could not be asked.
+pub fn close(kept: &Kept, run: &Run<'_>) -> Result<(), String> {
+    let owner = kept.ghostty.to_string();
+    let said = run(&Cmd::new(
+        OSASCRIPT,
+        &[
+            "-l",
+            "JavaScript",
+            "-e",
+            GHOSTTY,
+            &owner,
+            "close",
+            &kept.terminal,
+        ],
+    ))?;
+    match said.trim() {
+        "ok" => Ok(()),
+        _ => Err("Ghostty did not close the split".into()),
+    }
+}
+
 /// How opening ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
     /// A split runs the command.
     Split,
+    /// A split runs the command and stays open when it ends, until the pane
+    /// in it closes it: the pane is told which split it is in.
+    Kept(Kept),
     /// The terminal did not answer in time, so a split may have opened all
     /// the same: iTerm2 opens one behind a sheet of its own and answers
     /// late. Only the pane, once it starts, says that it did.
@@ -377,7 +431,11 @@ pub fn open(
             .and_then(|pane| wezterm(&pane, words, run, pid)),
         Place::Terminal(Terminal::Kitty) => kitty(&get, &need, words, run),
         Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, pid),
-        Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, pid),
+        Place::Terminal(Terminal::Ghostty) => match ghostty(&get, start, run, pid) {
+            Ok(Some(kept)) => return Opened::Kept(kept),
+            Ok(None) => Ok(()),
+            Err(why) => Err(why),
+        },
         Place::Terminal(Terminal::Vscode) => Err(
             "VS Code has no command that splits its terminal; the split button in the terminal \
              panel does"
@@ -651,7 +709,7 @@ fn ghostty(
     start: &Start,
     run: &Run<'_>,
     pid: u32,
-) -> Result<(), Unsplit> {
+) -> Result<Option<Kept>, Unsplit> {
     if !cfg!(target_os = "macos") && !cfg!(test) {
         return Err("Ghostty can be split by a command on macOS only".into());
     }
@@ -668,25 +726,12 @@ fn ghostty(
         )
         .into());
     }
-    // Ghostty types it into the split's shell, whose history may keep it, so
-    // the address and the directories go in the split's environment; the
-    // script adds the Return.
+    // The split's own command, which Ghostty hands to `bash -c` after `exec`
+    // in place of a shell of the user's: nothing is typed, echoed or kept in
+    // a history (ADR-224). The address and the directories stay in the
+    // split's environment, where no shell reads them as words.
     let program = [start.program.as_slice(), &["--linked".to_string()]].concat();
-    let line = shell::line(&program).ok_or("the command cannot be typed safely")?;
-    let typed = format!(" {}", exec(&line));
-    let types_utf8 = version
-        .as_deref()
-        .is_some_and(|v| ghostty_at_least(v, GHOSTTY_TYPES_UTF8) && !v.starts_with("1.4.0-"));
-    if !typed.is_ascii() && !types_utf8 {
-        return Err(
-            "the path of tiles holds a letter outside ASCII, which only Ghostty 1.4 and newer \
-             types into a split as it is"
-                .into(),
-        );
-    }
-    if typed.len() > GHOSTTY_TYPED_MAX {
-        return Err("the path of tiles is too long to type into a split".into());
-    }
+    let command = shell::line(&program).ok_or("the command cannot be typed safely")?;
     let above = Above::of(run, pid);
     let at = above
         .chain
@@ -696,7 +741,8 @@ fn ghostty(
             program.ends_with(".app/Contents/MacOS/ghostty")
         })
         .ok_or_else(|| above.why("this session runs under no Ghostty process"))?;
-    let owner = above.chain[at].pid.to_string();
+    let app = above.chain[at].pid;
+    let owner = app.to_string();
     let ask = |words: &[&str]| {
         run(
             &Cmd::new(OSASCRIPT, &["-l", "JavaScript", "-e", GHOSTTY, &owner])
@@ -733,10 +779,13 @@ fn ghostty(
         .and_then(|d| d.to_str().map(String::from))
         .unwrap_or_else(|| "/".into());
     let line = format!("{LINE_ENV}={}", start.address);
-    let mut split = vec!["split", &pane, &here, &typed, &line];
+    let mut split = vec!["split", &pane, &here, &command, &line];
     split.extend(start.vars.iter().map(String::as_str));
-    match asked(ask(&split))?.trim() {
-        "ok" => Ok(()),
+    // `ok`, then a tab and the new terminal's id where Ghostty gave it.
+    let said = asked(ask(&split))?;
+    let mut words = said.trim().split('\t');
+    match words.next() {
+        Some("ok") => Ok(words.next().and_then(|id| Kept::new(app, id))),
         _ => Err("Ghostty did not open the split".into()),
     }
 }

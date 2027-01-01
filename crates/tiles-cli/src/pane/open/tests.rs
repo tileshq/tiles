@@ -93,7 +93,7 @@ const GHOSTTY_APP: &str = "/Applications/Ghostty.app/Contents/MacOS/ghostty";
 fn by_hand(how: Opened) -> String {
     match how {
         Opened::ByHand(why) => why,
-        Opened::Split => panic!("a split opened"),
+        Opened::Split | Opened::Kept(_) => panic!("a split opened"),
         Opened::Unanswered => panic!("the terminal did not answer"),
     }
 }
@@ -493,15 +493,97 @@ fn ghostty_splits_the_pane_on_this_sessions_tty() {
     assert_eq!(
         ran[1].args[8..],
         [
-            " exec /opt/tiles pane a1b2c3 --linked",
+            "/opt/tiles pane a1b2c3 --linked",
             "TILES_PANE_LINE=/dev/pts/7"
         ]
     );
 }
 
+/// Ghostty's id of the terminal a split of a test's is.
+const GHOSTTY_SPLIT: &str = "5F1C0E0A-7B1D-4E55-9C3A-0D2B6A1F9E77";
+
+// ADR-224: Ghostty keeps a split that was given a command open after it
+// ends, so the pane in it has to close it, and can only once it is told
+// which terminal it is in: the one Ghostty named as it split, in the Ghostty
+// that is this session's ancestor.
+#[test]
+fn a_ghostty_split_that_names_its_terminal_is_one_the_pane_closes() {
+    let ghostty = [("TERM_PROGRAM", "ghostty")];
+    let split = |said: &'static str| {
+        let tree = processes(GHOSTTY_APP);
+        opened(&ghostty, move |cmd: &Cmd| {
+            Ok(tree(cmd).unwrap_or_else(|| match cmd.args[5].as_str() {
+                "list" => "B\t/dev/ttys001\n".into(),
+                _ => said.into(),
+            }))
+        })
+        .1
+    };
+    let kept = super::Kept::new(9, GHOSTTY_SPLIT).unwrap();
+    assert_eq!(
+        (kept.ghostty, kept.terminal.as_str()),
+        (9, GHOSTTY_SPLIT),
+        "Ghostty's process and its terminal"
+    );
+    assert_eq!(
+        split("ok\t5F1C0E0A-7B1D-4E55-9C3A-0D2B6A1F9E77\n"),
+        Opened::Kept(kept)
+    );
+    // A split whose terminal Ghostty did not name, or named by nothing an
+    // id could be, is open all the same; Ghostty then keeps it after the
+    // pane until a key is pressed.
+    for unnamed in ["ok\n", "ok\t\n", "ok\ta b\n", "ok\t$(id)\n", "ok\t../x\n"] {
+        assert_eq!(split(unnamed), Opened::Split, "{unnamed:?}");
+    }
+    assert!(by_hand(split("okay\tA\n")).contains("did not open the split"));
+    assert!(by_hand(split("\n")).contains("did not open the split"));
+}
+
+#[test]
+fn only_what_ghostty_could_have_named_is_a_split_to_close() {
+    use super::Kept;
+    assert!(Kept::new(9, GHOSTTY_SPLIT).is_some());
+    assert!(Kept::new(9, &"a".repeat(64)).is_some());
+    assert_eq!(Kept::new(9, &"a".repeat(65)), None, "longer than any id");
+    assert_eq!(Kept::new(0, GHOSTTY_SPLIT), None, "no process");
+    for bad in ["", " ", "a b", "a\tb", "a;b", "$(id)", "a/b", "\u{e9}"] {
+        assert_eq!(Kept::new(9, bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn closing_a_split_asks_ghostty_for_that_terminal_alone() {
+    use super::{Kept, close};
+    let kept = Kept::new(9, GHOSTTY_SPLIT).unwrap();
+    let ran = RefCell::new(Vec::new());
+    let closed = close(&kept, &|cmd: &Cmd| {
+        ran.borrow_mut().push(cmd.clone());
+        Ok("ok\n".into())
+    });
+    assert_eq!(closed, Ok(()));
+    let ran = ran.into_inner();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].program, "/usr/bin/osascript");
+    assert_eq!(ran[0].args[..4], ["-l", "JavaScript", "-e", GHOSTTY]);
+    assert_eq!(ran[0].args[4..], ["9", "close", GHOSTTY_SPLIT]);
+    // What the script says of a Ghostty that refused or did not answer is
+    // handed on, and anything but its `ok` is no close.
+    let refused =
+        |_: &Cmd| -> Result<String, String> { Err("Ghostty refused the request (-1728)".into()) };
+    assert_eq!(
+        close(&kept, &refused),
+        Err("Ghostty refused the request (-1728)".into())
+    );
+    let silent = |_: &Cmd| -> Result<String, String> { Ok(String::new()) };
+    assert_eq!(
+        close(&kept, &silent),
+        Err("Ghostty did not close the split".into())
+    );
+}
+
 /// Opens `start` in a Ghostty with one pane, on this session's tty, `pairs`
-/// being the environment; returns how it ended, and the line its split is to be
-/// typed and the variables it is to be started with.
+/// being the environment; returns how it ended, and the command its split is
+/// given and the variables it is to be started with.
 fn ghostty_split(
     pairs: &[(&str, &str)],
     start: &Start,
@@ -529,10 +611,12 @@ fn ghostty_typed(pairs: &[(&str, &str)], program: &[&str]) -> (Opened, Option<St
     (how, typed)
 }
 
-// A shell may keep what is typed into it: the card id and where tiles is, and
-// nothing that names the line or a directory of the user's.
+// The split's command, which `ps` shows while the pane starts, holds the
+// card id and where tiles is, and nothing that names the line or a directory
+// of the user's: those are in its environment. No shell is typed a line, so
+// none is `exec`ed from and none keeps one in its history (ADR-224).
 #[test]
-fn a_ghostty_split_is_typed_no_token_and_no_directory() {
+fn a_ghostty_split_is_given_a_command_with_no_token_and_no_directory() {
     let vars = [
         "TILES_CACHE_DIR=/Users/jos\u{e9}/My \"Cards\"/a=b/it's",
         "TILES_CONFIG_DIR=/Users/jos\u{e9}/settings",
@@ -549,14 +633,16 @@ fn a_ghostty_split_is_typed_no_token_and_no_directory() {
     for hidden in ["0102030405060708", "/dev/", "/Users", "Cards", "settings"] {
         assert!(!typed.contains(hidden), "{hidden} in {typed}");
     }
-    assert!(typed.starts_with(" exec "), "{typed}");
+    assert_eq!(typed, "/opt/tiles pane a1b2c3 --linked");
     let address = "TILES_PANE_LINE=/dev/ttys009:0102030405060708";
     assert_eq!(given.unwrap(), [&[address], &vars[..]].concat());
 }
 
+// Ghostty runs a split's command as `bash --noprofile --norc -c "exec -l
+// <command>"` under `login` (its `src/termio/Exec.zig`), so the command is
+// read once, by that bash, which the pane then replaces.
 #[test]
-fn a_shell_reads_what_ghostty_types_as_one_command_and_is_gone_after_it() {
-    use std::io::Write as _;
+fn bash_reads_what_ghostty_is_given_as_one_command_and_is_gone_after_it() {
     let given = [
         "/bin/echo",
         "/My Apps/ti'les",
@@ -577,15 +663,13 @@ fn a_shell_reads_what_ghostty_types_as_one_command_and_is_gone_after_it() {
     assert_eq!(how, Opened::Split);
     let typed = typed.unwrap();
     assert_eq!(typed.lines().count(), 1);
-    let mut shell = std::process::Command::new("/bin/sh")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut keys = shell.stdin.take().unwrap();
-    writeln!(keys, "{typed}\necho a shell is left").unwrap();
-    drop(keys);
-    let said = shell.wait_with_output().unwrap().stdout;
+    let said = std::process::Command::new("/bin/bash")
+        .args(["--noprofile", "--norc", "-c"])
+        .arg(format!("exec -l {typed}\necho a shell is left"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+        .stdout;
     assert_eq!(
         String::from_utf8(said).unwrap(),
         format!("{} --linked\n", given[1..].join(" "))
@@ -593,24 +677,26 @@ fn a_shell_reads_what_ghostty_types_as_one_command_and_is_gone_after_it() {
 }
 
 #[test]
-fn ghostty_is_typed_nothing_a_tty_could_cut_or_a_shell_misread() {
+fn ghostty_is_given_nothing_bash_could_misread_and_a_long_command_whole() {
     for bad in ["a\nb", "a\rb", "a\x1b[2Jb", "a\x03b", "a\\b", "a\u{202e}b"] {
         let (how, typed) = ghostty_typed(&[], &["/opt/tiles", bad]);
         assert!(by_hand(how).contains("typed safely"), "{bad:?}");
         assert_eq!(typed, None, "{bad:?}");
     }
-    // ` exec /opt/tiles ` and ` --linked` are 26 bytes of the 1000.
-    assert_eq!(
-        ghostty_typed(&[], &["/opt/tiles", &"a".repeat(974)]).0,
-        Opened::Split
-    );
-    let (how, typed) = ghostty_typed(&[], &["/opt/tiles", &"a".repeat(975)]);
-    assert!(by_hand(how).contains("too long"));
-    assert_eq!(typed, None);
+    // Nothing is typed, so no tty holds the command and none cuts it: the
+    // 1000 bytes a typed line was kept under are no limit (ADR-224).
+    let long = "a".repeat(5000);
+    let (how, typed) = ghostty_typed(&[], &["/opt/tiles", &long]);
+    assert_eq!(how, Opened::Split);
+    assert_eq!(typed.unwrap(), format!("/opt/tiles {long} --linked"));
 }
 
+// Ghostty 1.3 types two bytes for each one outside ASCII, so a typed line
+// was refused there. A command is handed over as it is by every Ghostty that
+// can be split (`embedded.zig` at 1.3.0, 1.3.1 and 1.4.0), whatever version
+// it says or leaves unsaid (ADR-224).
 #[test]
-fn only_a_ghostty_known_to_type_utf8_is_typed_a_line_outside_ascii() {
+fn every_ghostty_is_given_a_command_outside_ascii_as_it_is() {
     const PLAIN: [&str; 3] = ["/Users/jose/tiles", "pane", "a1b2c3"];
     const ACCENTED: [&str; 3] = ["/Users/jos\u{e9}/tiles", "pane", "a1b2c3"];
     let ghostty = |version| {
@@ -636,10 +722,15 @@ fn only_a_ghostty_known_to_type_utf8_is_typed_a_line_outside_ascii() {
         ],
         vec![],
     ];
+    let whole = ghostty_typed(&ghostty("1.4.0"), &ACCENTED).1.unwrap();
+    assert!(
+        whole.ends_with("\u{e9}/tiles' pane a1b2c3 --linked"),
+        "{whole}"
+    );
     for pairs in unsure {
         let (how, typed) = ghostty_typed(&pairs, &ACCENTED);
-        assert!(by_hand(how).contains("outside ASCII"), "{pairs:?}");
-        assert_eq!(typed, None, "{pairs:?}");
+        assert_eq!(how, Opened::Split, "{pairs:?}");
+        assert_eq!(typed.unwrap(), whole, "{pairs:?}");
         assert_eq!(ghostty_typed(&pairs, &PLAIN).0, Opened::Split, "{pairs:?}");
     }
 }

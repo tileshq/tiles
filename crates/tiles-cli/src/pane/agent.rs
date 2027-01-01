@@ -947,7 +947,15 @@ impl<'a> Agent<'a> {
                 tiles_term::sanitize::line(&why, 300),
                 tiles_mcp::pane::STATE_TOOL,
             ),
-            opened @ (Opened::Split | Opened::Unanswered) => {
+            opened @ (Opened::Split | Opened::Kept(_) | Opened::Unanswered) => {
+                // Ghostty keeps its split open after the pane, so the pane
+                // closes it as it ends, and is told here which one it is in.
+                if let Opened::Kept(kept) = &opened {
+                    pane.host.ask(&Ask::Split {
+                        ghostty: kept.ghostty,
+                        terminal: kept.terminal.clone(),
+                    });
+                }
                 let mut stands = pane.hear_until(START_WAIT, |p| p.pid.is_some());
                 if pane.pid.is_some() && matches!(stands, Standing::On) {
                     stands = pane.hear_until(READY_WAIT, |p| p.ready || !p.runs());
