@@ -61,8 +61,8 @@ pub struct Composed {
     sink: Sink,
     /// What is known of the cell's size.
     cell: CellSize,
-    /// Whether a card stands where its block will from its tool's return
-    /// (ADR-238).
+    /// Whether a card stands whole where its block will, its rows laid ahead
+    /// of the typed ones (ADR-238), from the block's first row (ADR-246).
     ahead: bool,
     /// The harness stops at a second Escape only, as `OpenCode`.
     twice: bool,
@@ -176,6 +176,7 @@ pub fn choose(
     {
         let _ = writeln!(file, "compose: as text, {why}");
     }
+    facts.source_rect = tiles_term::compose::route::source_rect(detected);
     let mut composed = Composed {
         facts,
         sink: choice.sink(),
@@ -228,7 +229,7 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whether cards stand where their blocks will from their tools' return
+/// Whether cards stand whole where their blocks will, their rows laid ahead
 /// (ADR-238), as `TILES_COMPOSE_EARLY` says: 0 holds every block to its
 /// last row instead, to enter whole there, as before; anything else, unset
 /// too, is the default. A block whose place can not be made ahead is held
@@ -666,6 +667,7 @@ pub fn run(
     screen.pipe.owing(maker.is_some());
     screen.pipe.scene.early(When::Never);
     screen.pipe.scene.ahead_cards(composed.ahead);
+    screen.pipe.scene.reading_order(true);
     let enter = screen.pipe.enter();
     screen.write(&enter);
     let mut known = std::collections::HashSet::new();
@@ -2298,6 +2300,64 @@ mod tests {
             pipe.feed(b"\x1b[?2026l", at);
             seen.borrow_mut().screen_mut().set_size(24, 100);
             assert!(!seen.borrow().screen().contents().contains(ASK));
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            assert_eq!(
+                got.into_inner(),
+                [(b"\x1b".to_vec(), true)],
+                "turn's end {at_turns_end}"
+            );
+        }
+    }
+
+    /// A key while the question under a block settles, after the window
+    /// narrowed and the harness drew its late frame for the old width, its
+    /// cursor past the new last column: no frame is drawn from its screen
+    /// for a second at most, so the key waits for that too, and the question
+    /// is on screen before it reaches the agent. Whether the key was read
+    /// while the screen was held, or taken at the turn's end, as a lone Esc
+    /// is, and waited.
+    #[test]
+    fn a_key_waits_for_a_screen_held_for_the_old_width() {
+        for at_turns_end in [false, true] {
+            let (mut pipe, mut term, seen, t0) = settling("");
+            let at = t0 + Duration::from_millis(50);
+            pipe.resize(24, 70, at);
+            seen.borrow_mut().screen_mut().set_size(24, 70);
+            // The harness's late frame for 80 columns.
+            pipe.feed(b"\x1b[24;75H", at + Duration::from_millis(5));
+            let (tx, keys) = mpsc::channel();
+            let mut input = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            let at = t0 + Duration::from_millis(60);
+            let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            if at_turns_end {
+                let key = b"\x1b".to_vec();
+                assert!(pass(key, &mut pipe, &mut input, at, &mut show, &mut send));
+            } else {
+                tx.send(b"\x1b".to_vec()).unwrap();
+                assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            }
+            assert!(
+                !seen.borrow().screen().contents().contains(ASK),
+                "turn's end {at_turns_end}: the screen is held"
+            );
+            assert!(
+                got.borrow().is_empty(),
+                "turn's end {at_turns_end}: the key waits for the held screen"
+            );
+            // A second after the late frame the hold ends: the frame then
+            // shows the question, and the key goes after it.
+            let at = t0 + Duration::from_millis(55) + tiles_term::compose::pipe::SYNC_WAIT;
+            if pipe.due().is_some_and(|d| d <= at) {
+                let frame = pipe.frame(&mut One, at);
+                term.write_all(&frame).unwrap();
+            }
             let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
             assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
             assert_eq!(
