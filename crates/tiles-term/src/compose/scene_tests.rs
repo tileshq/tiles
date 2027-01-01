@@ -11119,12 +11119,11 @@ fn a_card_stays_due_through_a_long_think_before_its_first_token() {
     }
 }
 
-/// `OpenCode` asks the person to allow a tool after the chart tool returned,
-/// as recorded (2.6.6): its ask on its box's rows, no sign of work, for
-/// three seconds. The turn goes on through it, so the card stays due and
+/// The agent asks the person to allow a tool after the chart tool
+/// returned, its `ask` on its box's rows with no sign of work for three
+/// seconds. The turn goes on through it, so the card stays due and
 /// expected, and shows at its block's first row once the person allows it.
-#[test]
-fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
+fn stays_due_through_an_ask(agent: &str, ask: &[&str]) {
     const CARD: u32 = 0x00a1_b2c3;
     let mut lab = reading_lab();
     let mut tick = 0;
@@ -11138,31 +11137,21 @@ fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
     for _ in 0..20 {
         frame(&mut lab, &talk, true);
     }
-    // The ask takes the box's rows and the blank row over them.
+    // The ask takes the box's rows and the blank rows over them.
     let mut asking = turn_screen(&talk, false, 0);
-    asking.truncate(asking.len() - 6);
-    asking.extend(
-        [
-            "  ┃",
-            "  ┃  △ Permission required",
-            "  ┃  $ echo hello",
-            "  ┃",
-            "  ┃   Allow once   Always allow   Reject",
-            "  ┃",
-        ]
-        .map(String::from),
-    );
+    asking.truncate(asking.len() - ask.len());
+    asking.extend(ask.iter().map(|r| (*r).to_owned()));
     let asked = lab.now;
     while lab.now < asked + Duration::from_secs(3) {
         lab.step(&asking);
         let at = (lab.now - asked).as_millis();
         assert!(
             lab.scene.dues.iter().any(|d| d.0 == CARD),
-            "not due at {at} ms into the ask"
+            "{agent}: not due at {at} ms into the ask"
         );
         assert!(
             lab.scene.expected.contains(&CARD),
-            "not expected at {at} ms into the ask"
+            "{agent}: not expected at {at} ms into the ask"
         );
     }
     for _ in 0..20 {
@@ -11174,8 +11163,59 @@ fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
     let first = frame(&mut lab, &talk, true);
     assert!(
         first.bands.iter().any(|b| b.0 == CARD),
-        "no card at its block's first row: {:#?}",
+        "{agent}: no card at its block's first row: {:#?}",
         first.text
+    );
+}
+
+/// `OpenCode`'s ask to allow a tool, as recorded (2.6.6), keeps the card
+/// due.
+#[test]
+fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
+    stays_due_through_an_ask(
+        "OpenCode",
+        &[
+            "  ┃",
+            "  ┃  △ Permission required",
+            "  ┃  $ echo hello",
+            "  ┃",
+            "  ┃   Allow once   Always allow   Reject",
+            "  ┃",
+        ],
+    );
+}
+
+/// Claude Code's ask to allow a tool, as recorded, keeps the card due.
+#[test]
+fn a_card_stays_due_while_claude_code_asks_to_allow_a_tool() {
+    stays_due_through_an_ask(
+        "Claude Code",
+        &[
+            "╭──────────────────────╮",
+            "│ Bash command",
+            "│",
+            "│ echo hello",
+            "│ Do you want to proceed?",
+            "│ ❯ 1. Yes",
+            "│   2. No",
+            "╰──────────────────────╯",
+        ],
+    );
+}
+
+/// Codex's ask to allow a tool, as recorded, keeps the card due.
+#[test]
+fn a_card_stays_due_while_codex_asks_to_allow_a_tool() {
+    stays_due_through_an_ask(
+        "Codex",
+        &[
+            "  Would you like to run the following command?",
+            "",
+            "  $ echo hello",
+            "",
+            "› 1. Yes, proceed (y)",
+            "  2. No (esc)",
+        ],
     );
 }
 

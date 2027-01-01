@@ -331,10 +331,30 @@ fn working(said: &[Says]) -> bool {
 }
 
 /// Whether the agent's turn goes on, as its `grid` shows: it shows it is
-/// working (`said`, [`working`]), or `OpenCode` asks the person to allow a
-/// tool on the rows of its box, whose first row is `top`.
+/// working (`said`, [`working`]), or it asks the person to allow a tool:
+/// Claude Code's or Codex's ask ([`tool_ask`]), or `OpenCode`'s on the rows
+/// of its box, whose first row is `top`.
 pub(super) fn goes_on(grid: &Grid, edge: u16, top: Option<u16>, said: &[Says]) -> bool {
-    working(said) || opencode_ask(grid, usize::from(edge)).is_some_and(|ask| top == Some(ask))
+    working(said)
+        || tool_ask(grid, edge, said)
+        || opencode_ask(grid, usize::from(edge)).is_some_and(|ask| top == Some(ask))
+}
+
+/// Whether Claude Code or Codex asks the person to allow a tool, as
+/// recorded: its question (`said`, [`Says::asks`]) over its first answer,
+/// "1. Yes".
+fn tool_ask(grid: &Grid, edge: u16, said: &[Says]) -> bool {
+    let Some(question) = said.iter().position(|s| s.asks) else {
+        return false;
+    };
+    let edge = edge.min(grid.cols);
+    (question + 1..usize::from(grid.rows))
+        .filter_map(|y| u16::try_from(y).ok())
+        .any(|y| {
+            row_text(grid, y, edge)
+                .trim_start_matches(['│', '❯', '›', ' '])
+                .starts_with("1. Yes")
+        })
 }
 
 /// What a row says that a place made ahead turns on, left of the edge.
@@ -344,6 +364,9 @@ pub struct Says {
     pub scrolled: bool,
     /// A working line, or how to stop the agent ([`working`]).
     pub working: bool,
+    /// Claude Code's or Codex's question whether to allow a tool
+    /// ([`tool_ask`]).
+    pub asks: bool,
 }
 
 /// What row `y` of `grid` says left of `edge`. A token's row, or a blank
@@ -357,6 +380,12 @@ pub fn says(grid: &Grid, y: u16, edge: u16) -> Says {
             || ["esc interrupt", "esc to interrupt", "escape interrupt"]
                 .iter()
                 .any(|w| t.contains(w)),
+        asks: [
+            "Do you want to proceed?",
+            "Would you like to run the following command?",
+        ]
+        .iter()
+        .any(|q| t.contains(q)),
     }
 }
 
