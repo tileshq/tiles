@@ -402,6 +402,8 @@ pub struct Hover {
     /// The pipe's count of bubbles asked away at which a rest last raised a
     /// bubble (ADR-254).
     warm: Option<u64>,
+    /// The latest bubble a rest asked (ADR-254).
+    rested: u64,
     /// The latest bubble asked.
     seq: u64,
     /// The bubble shown, or asked to be.
@@ -448,6 +450,7 @@ impl Hover {
             last: None,
             resting: None,
             warm: None,
+            rested: 0,
             seq: 0,
             standing: None,
             pending: HashMap::new(),
@@ -823,6 +826,7 @@ impl Hover {
         self.warm = Some(pipe.hover_epoch());
         self.last = Some((card, band, col, row, epoch));
         self.seq += 1;
+        self.rested = self.seq;
         self.ask(Ask::Bubble(Asked {
             card,
             id,
@@ -912,7 +916,12 @@ impl Hover {
                     return;
                 }
                 let Some((target, pieces, tip)) = shown else {
-                    if self.standing.is_some() {
+                    if asked.seq == self.rested {
+                        self.warm = None;
+                    } else if self
+                        .standing
+                        .is_some_and(|s| s.epoch == pipe.hover_epoch())
+                    {
                         self.away(pipe);
                         self.warm = Some(pipe.hover_epoch());
                         self.last = Some((
@@ -922,8 +931,6 @@ impl Hover {
                             asked.row,
                             pipe.hover_epoch(),
                         ));
-                    } else {
-                        self.warm = None;
                     }
                     return;
                 };

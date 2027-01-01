@@ -173,7 +173,6 @@ fn a_pressed_button_and_then_its_answer_are_each_sent_alone() {
         layer.draw(&[b], &mut out);
         assert_eq!(commands(&out), [(true, IDS[1])], "{state:?}");
     }
-    assert_ne!(State::Pressed, State::Ready);
 }
 
 #[test]

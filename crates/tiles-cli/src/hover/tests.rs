@@ -664,6 +664,59 @@ fn once_a_bubble_is_up_the_next_mark_swaps_in_at_once() {
     assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
 }
 
+/// Once a bubble is up, the next mark swaps in at once however many cells
+/// with no mark the pointer crosses on its way, each answered before the
+/// next report.
+#[test]
+fn a_wide_gap_after_a_bubble_still_swaps_the_next_mark_in_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    for col in [5, 6, 7] {
+        hover.pointer(&mut pipe, col, 2, || t0 + super::REST);
+        let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+        hover.done(&mut pipe, answer_to(&gap, None));
+        let _ = frames(&mut pipe, &mut deck, &mut now);
+        hover.told(pipe.hover_told());
+    }
+    hover.pointer(&mut pipe, 8, 2, || t0 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the wide gap");
+    assert_eq!(hover.due(), None);
+}
+
+/// After a key takes the bubble away, a rest that ends on no mark raises
+/// nothing, and the mark the pointer then moves onto waits for its own
+/// rest.
+#[test]
+fn after_a_key_a_rest_on_no_mark_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    pipe.hover(None);
+    assert!(first_write(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 4 * super::REST;
+    hover.pointer(&mut pipe, 5, 2, || t1);
+    assert!(asked(&rx).is_empty(), "the gap waits for a rest");
+    hover.rest(&pipe, t1 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&gap, None));
+    let t2 = t1 + 2 * super::REST;
+    hover.pointer(&mut pipe, 4, 2, || t2);
+    assert!(asked(&rx).is_empty(), "the next mark waits");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+}
+
 /// A rest that ends on no mark shows nothing, and the mark the pointer
 /// then moves onto waits for its own rest.
 #[test]
