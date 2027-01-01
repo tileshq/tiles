@@ -250,6 +250,10 @@ pub struct Align {
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
+    /// CSS pixels short of the card's right edge its title's lines end,
+    /// where a card in the chat may show its Copy and Download pill over
+    /// its top right (ADR-247); 0 leaves the title its whole width.
+    pub title_room: f32,
 }
 
 impl Default for Options {

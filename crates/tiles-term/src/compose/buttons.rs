@@ -1,32 +1,47 @@
-//! The Copy and Download buttons over a card in the chat (ADR-247): two
-//! small pictures in the card's top-right cells, shown while the pointer is
-//! over the card, where the hover bubble shows ([`super::bubble`], ADR-173).
+//! The Copy and Download buttons over a card in the chat (ADR-247): one
+//! pill in the card plate's top-right corner, Copy, a separator, then
+//! Download, shown while the pointer is over the card, where the hover
+//! bubble shows ([`super::bubble`], ADR-173).
 //!
-//! The buttons are a layer of the frame, as the bubble is: [`Layer::draw`]
-//! writes them in the frame's own synchronized update, after the bubble,
-//! and takes them away in the write of the first frame that no longer
-//! shows the band they were laid out for. [`lay`] says which cells they
-//! take: the card's top row, right-aligned, never the screen's last column
+//! The pill is one picture, a layer of the frame, as the bubble is:
+//! [`Layer::draw`] writes it in the frame's own synchronized update, after
+//! the bubble, and takes it away in the write of the first frame that no
+//! longer shows the band it was laid out for. [`lay`] puts it inside the
+//! card's plate, from the plate's place on the card's picture, with pixel
+//! offsets into its first cell, and says which cells each button takes
+//! for a click: only cells of the band, never the screen's last column
 //! (Pi's scrollbar), only on a settled card whose top row is shown.
 //!
 //! The bytes are kitty graphics only, as the bubble's: a placement at a
-//! cell, above the bubble (`z`), the cursor left where it was (`C=1`);
-//! removed with `d=i`.
+//! cell with pixel offsets, above the bubble (`z`), the cursor left where
+//! it was (`C=1`); removed with `d=i`.
 
 use std::sync::Arc;
 
 use super::types::Band;
 use crate::kitty;
 
-/// The columns one button takes.
-pub const WIDTH: u16 = 2;
-
-/// The buttons' image ids: Copy's, then Download's, whichever show. Even,
-/// below the placeholder sink's first, beside the bubble's.
-pub const IDS: [u32; 2] = [0x004f_ff08, 0x004f_ff0a];
+/// The pill's image id. Even, below the placeholder sink's first, beside
+/// the bubble's.
+pub const ID: u32 = 0x004f_ff08;
 
 /// Above the bubble.
 pub const Z: i32 = super::bubble::Z + 1;
+
+/// CSS pixels from the pill's edge to its first and last target.
+pub const PAD: f32 = 2.0;
+/// One button's target, square, in CSS pixels.
+pub const TARGET: f32 = 24.0;
+/// CSS pixels between two targets; the separator stands in its middle.
+pub const GAP: f32 = 4.0;
+/// CSS pixels from the pill's right edge to the card plate's.
+pub const INSET_RIGHT: f32 = 8.0;
+/// CSS pixels from the card plate's top to the pill's.
+pub const INSET_TOP: f32 = 4.0;
+/// CSS pixels of picture round the pill, for its shadow.
+pub const MARGIN: f32 = 2.0;
+/// The separator's height in CSS pixels.
+pub const SEPARATOR: f32 = 12.0;
 
 /// A button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,79 +57,140 @@ pub enum Button {
 pub enum State {
     /// As at first.
     Ready,
+    /// Pressed; its action runs.
+    Pressed,
     /// Its action was done.
     Done,
     /// Its action failed.
     Failed,
 }
 
-/// One button as shown.
+/// A box in device pixels: left, top, right, bottom, the right and bottom
+/// edges outside it.
+pub type Px = (i64, i64, i64, i64);
+
+/// The pill's height in CSS pixels on cells `cell_h` CSS pixels tall: two
+/// cells less 10, from 22 to 28, so it always fits in two rows.
+#[must_use]
+pub fn pill_height(cell_h: f32) -> f32 {
+    let _ = cell_h;
+    todo!("ADR-247 pill")
+}
+
+/// The pill's width in CSS pixels holding `n` buttons: padding, each
+/// target, a gap between two, padding.
+#[must_use]
+pub fn pill_width(n: usize) -> f32 {
+    let _ = n;
+    todo!("ADR-247 pill")
+}
+
+/// The pill's picture, wherever it stands: its size, the pill inside it,
+/// each button's target and the separator, in the picture's own device
+/// pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shown {
+pub struct Geometry {
+    /// The picture's width: the pill and [`MARGIN`] each side.
+    pub width: u32,
+    /// The picture's height.
+    pub height: u32,
+    /// The pill.
+    pub pill: Px,
+    /// Each button's target, left to right.
+    pub boxes: Vec<(Button, Px)>,
+    /// The separator, one device pixel wide, between two targets.
+    pub separator: Option<Px>,
+}
+
+/// The pill's picture for `buttons`, left to right, at device `scale` on
+/// cells `cell` device pixels, width first.
+#[must_use]
+pub fn geometry(buttons: &[Button], cell: (u16, u16), scale: f32) -> Geometry {
+    let _ = (buttons, cell, scale);
+    todo!("ADR-247 pill")
+}
+
+/// The screen cells one button takes for a click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
     /// Which.
     pub button: Button,
-    /// How it shows.
-    pub state: State,
-    /// The screen column of its left edge, from 0, from [`lay`].
+    /// Its left column on screen, from 0.
     pub col: u16,
-    /// Its screen row, from 0.
+    /// Its top row on screen, from 0.
     pub row: u16,
-    /// Its picture's width in pixels.
-    pub width: u32,
-    /// Its picture's height in pixels.
-    pub height: u32,
-    /// Its pixels, RGBA row by row, zlib-compressed (kitty's `o=z`).
+    /// The columns it takes.
+    pub cols: u16,
+    /// The rows it takes.
+    pub rows: u16,
+}
+
+impl Target {
+    /// Whether screen cell (`col`, `row`) is one of its.
+    #[must_use]
+    pub fn contains(&self, col: u16, row: u16) -> bool {
+        let _ = (col, row);
+        todo!("ADR-247 pill")
+    }
+}
+
+/// The pill laid out over a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Laid {
+    /// The screen column of the cell its picture starts in, from 0.
+    pub col: u16,
+    /// The screen row of that cell, from 0.
+    pub row: u16,
+    /// Pixels into that cell from its left, below a cell's width.
+    pub x_px: u16,
+    /// Pixels into that cell from its top, below a cell's height.
+    pub y_px: u16,
+    /// The picture.
+    pub geometry: Geometry,
+    /// The pill on screen, in device pixels from the screen's top left.
+    pub pill: Px,
+    /// Each button's cells, left to right.
+    pub targets: Vec<Target>,
+}
+
+/// The pill for `buttons` over `band`, on a screen `screen_cols` wide with
+/// cells `cell` device pixels at device `scale`, where the card's plate is
+/// `plate` on the card's picture (device pixels from its top left): its
+/// right edge [`INSET_RIGHT`] inside the plate's, its top [`INSET_TOP`]
+/// below the plate's. The picture moves left to end a column short of the
+/// screen's last where it would reach it. Each button takes the columns
+/// the pill covers at least half of that are nearer its target's middle
+/// than another's, in every row the pill touches. None where the band has
+/// not settled, its top row is not shown (`first > 0`), no button is
+/// offered, or the pill would start left of the plate or pass the band's
+/// last row.
+#[must_use]
+pub fn lay(
+    band: &Band,
+    screen_cols: u16,
+    cell: (u16, u16),
+    scale: f32,
+    plate: Px,
+    buttons: &[Button],
+) -> Option<Laid> {
+    let _ = (band, screen_cols, cell, scale, plate, buttons);
+    todo!("ADR-247 pill")
+}
+
+/// The pill to show over one card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Buttons {
+    /// The band it was laid out for: it shows only while a frame shows
+    /// that very band, settled.
+    pub band: Band,
+    /// Where it stands and what each button takes.
+    pub laid: Laid,
+    /// Its pixels, [`Geometry::width`] by [`Geometry::height`], RGBA row
+    /// by row, zlib-compressed (kitty's `o=z`).
     pub zlib: Arc<Vec<u8>>,
 }
 
-/// The buttons to show over one card.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Buttons {
-    /// The band they were laid out for: they show only while a frame shows
-    /// that very band, settled.
-    pub band: Band,
-    /// Each button, left to right, under its own id in [`IDS`].
-    pub at: Vec<Shown>,
-}
-
-/// The screen cell (column, row) of the left edge of each of `buttons`
-/// over `band`, on a screen `screen_cols` wide, left to right in the order
-/// given, each [`WIDTH`] columns: in the band's top row, ending at its
-/// right edge, or one column short of the screen's last where the band
-/// reaches it. None where the band has not settled, its top row is not
-/// shown (`first > 0`), or the buttons do not fit inside it.
-#[must_use]
-pub fn lay(band: &Band, screen_cols: u16, buttons: &[Button]) -> Vec<(Button, u16, u16)> {
-    if band.step < band.steps || band.first != 0 || buttons.is_empty() {
-        return Vec::new();
-    }
-    let n = u32::try_from(buttons.len()).unwrap_or(u32::MAX);
-    let need = u32::from(WIDTH).saturating_mul(n);
-    let right =
-        (u32::from(band.col) + u32::from(band.cols)).min(u32::from(screen_cols.saturating_sub(1)));
-    let start = u32::from(band.col);
-    if right < start.saturating_add(need) {
-        return Vec::new();
-    }
-    let mut col = u16::try_from(right - need).unwrap_or(u16::MAX);
-    buttons
-        .iter()
-        .map(|&button| {
-            let at = (button, col, band.row);
-            col = col.saturating_add(WIDTH);
-            at
-        })
-        .collect()
-}
-
-fn id(button: Button) -> u32 {
-    match button {
-        Button::Copy => IDS[0],
-        Button::Save => IDS[1],
-    }
-}
-
-/// The buttons wanted and those on screen. Pure.
+/// The pill wanted and the one on screen. Pure.
 #[derive(Debug, Default)]
 pub struct Layer {
     want: Option<Buttons>,
@@ -132,83 +208,41 @@ impl Layer {
         self.owes()
     }
 
-    /// Whether a frame owes the terminal a change of the buttons.
+    /// Whether a frame owes the terminal a change of the pill.
     #[must_use]
     pub fn owes(&self) -> bool {
         self.want != self.placed
     }
 
-    /// The buttons on screen.
+    /// The pill on screen.
     #[must_use]
     pub fn shown(&self) -> Option<&Buttons> {
         self.placed.as_ref()
     }
 
-    /// Writes the buttons' change for a frame that shows `bands`: those
-    /// wanted, placed at their cells, where their band is in `bands` and
-    /// settled; those placed and no longer wanted, or whose band is gone,
-    /// taken away.
+    /// Writes the pill's change for a frame that shows `bands`: the one
+    /// wanted, placed at its cell, where its band is in `bands` and
+    /// settled; the one placed and no longer wanted, or whose band is
+    /// gone, taken away.
     pub fn draw(&mut self, bands: &[Band], out: &mut Vec<u8>) {
-        if let Some(b) = &self.want
-            && (b.band.step < b.band.steps || !bands.contains(&b.band))
-        {
-            self.want = None;
-        }
-        if !self.owes() {
+        if self.want.is_none() && self.placed.is_none() {
             return;
         }
-        let old = self.placed.take();
-        if let Some(b) = &self.want {
-            for s in &b.at {
-                let already = old
-                    .as_ref()
-                    .is_some_and(|o| o.band == b.band && o.at.iter().any(|x| x == s));
-                if !already {
-                    out.extend_from_slice(format!("\x1b[{};{}H", s.row + 1, s.col + 1).as_bytes());
-                    out.extend(kitty::show_rgba_zlib(
-                        id(s.button),
-                        s.width,
-                        s.height,
-                        &s.zlib,
-                        kitty::Placement {
-                            placement: 1,
-                            x_px: 0,
-                            y_px: 0,
-                            z: Z,
-                        },
-                    ));
-                }
-            }
-            self.placed = Some(b.clone());
-        }
-        if let Some(o) = old {
-            for (button, button_id) in [(Button::Copy, IDS[0]), (Button::Save, IDS[1])] {
-                let was = o.at.iter().any(|s| s.button == button);
-                let wanted = self
-                    .want
-                    .as_ref()
-                    .is_some_and(|w| w.at.iter().any(|s| s.button == button));
-                if was && !wanted {
-                    out.extend(kitty::unplace(button_id));
-                }
-            }
-        }
+        let _ = (bands, out, kitty::unplace(ID));
+        todo!("ADR-247 pill")
     }
 
     /// The screen was cleared for a whole repaint: none stands, and none is
     /// placed again until asked.
     pub fn cleared(&mut self, out: &mut Vec<u8>) {
-        self.want = None;
-        if let Some(p) = self.placed.take() {
-            for (button, button_id) in [(Button::Copy, IDS[0]), (Button::Save, IDS[1])] {
-                if p.at.iter().any(|s| s.button == button) {
-                    out.extend(kitty::unplace(button_id));
-                }
-            }
+        if self.want.is_none() && self.placed.is_none() {
+            return;
         }
+        let _ = out;
+        todo!("ADR-247 pill")
     }
 
-    /// The terminal is given back: the buttons go.
+    /// The terminal is given back: the pill goes.
     pub fn leave(&mut self, out: &mut Vec<u8>) {
         self.cleared(out);
     }

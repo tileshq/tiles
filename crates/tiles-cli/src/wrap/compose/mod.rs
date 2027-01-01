@@ -2410,11 +2410,11 @@ mod tests {
 
     /// A pipe on kitty's placeholder route, 8x16 px cells, whose agent asked
     /// every mouse report on its own screen, showing [`One`]'s card settled
-    /// in a frame written, with its Download button wanted over the band's
-    /// top-right cells: the band, the button's screen cell (column, row)
-    /// and the time.
+    /// in a frame written, with its Download button wanted inside the card
+    /// plate's top right: the band, the button's first screen cell (column,
+    /// row) and the time.
     fn download_wanted() -> (Pipe, Band, (u16, u16), Duration) {
-        use tiles_term::compose::buttons::{Button, Buttons, Shown, State, lay};
+        use tiles_term::compose::buttons::{Button, Buttons, lay};
         let facts = Facts {
             cell_px: Some((8, 16)),
             ..Facts::default()
@@ -2443,20 +2443,20 @@ mod tests {
                     .filter(|b| b.step >= b.steps && !pipe.sending())
             })
             .expect("the card settles");
-        let [(_, col, row)] = lay(&band, 80, &[Button::Save])[..] else {
-            panic!("Download fits on the card");
-        };
+        // The engine's margins at scale 1: 10 px at the sides, 6 at the top.
+        let plate = (
+            10,
+            6,
+            i64::from(band.cols) * 8 - 10,
+            i64::from(band.rows) * 16,
+        );
+        let laid = lay(&band, 80, (8, 16), 1.0, plate, &[Button::Save])
+            .expect("Download fits on the card");
+        let (col, row) = (laid.targets[0].col, laid.targets[0].row);
         pipe.buttons(Some(Buttons {
             band,
-            at: vec![Shown {
-                button: Button::Save,
-                state: State::Ready,
-                col,
-                row,
-                width: 16,
-                height: 16,
-                zlib: Arc::new(vec![1]),
-            }],
+            laid,
+            zlib: Arc::new(vec![1]),
         }));
         (pipe, band, (col, row), now)
     }
@@ -2509,7 +2509,12 @@ mod tests {
             row + 1
         );
         let sent = turn_end_with(&mut pipe, &mut input, press.as_bytes(), now);
-        assert_eq!(pipe.buttons_at(), [(Button::Save, col, row)], "placed");
+        let placed: Vec<_> = pipe
+            .buttons_at()
+            .iter()
+            .map(|t| (t.button, t.col, t.row))
+            .collect();
+        assert_eq!(placed, [(Button::Save, col, row)], "placed");
         assert_eq!(sent, Vec::<Vec<u8>>::new(), "the agent reads none of it");
         assert_eq!(input.clicked(), Some(Button::Save));
     }

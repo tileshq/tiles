@@ -686,11 +686,10 @@ impl Pipe {
         self.encoder.layer().told()
     }
 
-    /// Shows the Copy and Download `buttons` over their card from the next
-    /// frame, or takes those shown away (ADR-247): written in that frame's
-    /// own update, after the bubble, and gone in the write of any frame
-    /// that no longer shows their band. Nothing for a sink that places no
-    /// bubble.
+    /// Shows the Copy and Download pill over its card from the next frame,
+    /// or takes the one shown away (ADR-247): written in that frame's own
+    /// update, after the bubble, and gone in the write of any frame that no
+    /// longer shows its band. Nothing for a sink that places no bubble.
     pub fn buttons(&mut self, buttons: Option<super::buttons::Buttons>) {
         if buttons.is_some() && !self.sink.bubbles() {
             return;
@@ -700,14 +699,14 @@ impl Pipe {
         }
     }
 
-    /// The buttons on screen now, each with the screen cell (column, row) of
-    /// its left edge: where a press is kept from the agent (ADR-247).
+    /// The cells each button on screen now takes: where a press is kept
+    /// from the agent (ADR-247).
     #[must_use]
-    pub fn buttons_at(&self) -> Vec<(super::buttons::Button, u16, u16)> {
+    pub fn buttons_at(&self) -> Vec<super::buttons::Target> {
         self.encoder
             .buttons_ref()
             .shown()
-            .map(|b| b.at.iter().map(|s| (s.button, s.col, s.row)).collect())
+            .map(|b| b.laid.targets.clone())
             .unwrap_or_default()
     }
 

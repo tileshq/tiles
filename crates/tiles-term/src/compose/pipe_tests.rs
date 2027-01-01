@@ -1025,29 +1025,50 @@ fn a_sink_that_places_no_bubble_takes_none() {
     p.hover(None);
 }
 
-/// The Copy and Download buttons over `band`, as `lay` puts them on a
-/// 40-column screen.
+/// The Copy and Download pill over `band`, tagged by Download's state:
+/// its picture starts 3 and 5 px into cell (6, 0).
 fn buttons(band: Band, save: crate::compose::buttons::State) -> crate::compose::buttons::Buttons {
-    use crate::compose::buttons::{Button, Buttons, Shown, State, lay};
-    let at = lay(&band, 40, &[Button::Copy, Button::Save]);
+    use crate::compose::buttons::{Button, Buttons, Geometry, Laid, State, Target};
     Buttons {
         band,
-        at: at
-            .into_iter()
-            .map(|(button, col, row)| Shown {
-                button,
-                state: if button == Button::Save {
-                    save
-                } else {
-                    State::Ready
+        laid: Laid {
+            col: 6,
+            row: 0,
+            x_px: 3,
+            y_px: 5,
+            geometry: Geometry {
+                width: 30,
+                height: 14,
+                pill: (1, 1, 29, 13),
+                boxes: vec![
+                    (Button::Copy, (2, 1, 14, 13)),
+                    (Button::Save, (16, 1, 28, 13)),
+                ],
+                separator: Some((15, 4, 16, 10)),
+            },
+            pill: (52, 6, 80, 18),
+            targets: vec![
+                Target {
+                    button: Button::Copy,
+                    col: 6,
+                    row: 0,
+                    cols: 2,
+                    rows: 2,
                 },
-                col,
-                row,
-                width: 16,
-                height: 8,
-                zlib: std::sync::Arc::new(vec![9, 9]),
-            })
-            .collect(),
+                Target {
+                    button: Button::Save,
+                    col: 8,
+                    row: 0,
+                    cols: 2,
+                    rows: 2,
+                },
+            ],
+        },
+        zlib: std::sync::Arc::new(if save == State::Ready {
+            vec![9, 9]
+        } else {
+            vec![9, 7]
+        }),
     }
 }
 
@@ -1061,47 +1082,42 @@ fn update_of(out: &str) -> &str {
 
 #[test]
 fn the_buttons_are_written_inside_the_frames_update_after_the_bubble() {
-    use crate::compose::buttons::{IDS, State};
+    use crate::compose::buttons::{ID, State};
     let (mut p, mut deck, band, mut now) = shown_card();
     p.hover(Some(bubble(1, band)));
     p.buttons(Some(buttons(band, State::Ready)));
     let out = next_write(&mut p, &mut deck, &mut now);
     let inside = update_of(&out);
-    // The card is 10 columns at column 0 of 40: Copy at 6, Save at 8, in
-    // its top row, screen row 1.
-    let copy = inside.find("\x1b[1;7H\x1b_Ga=T,f=32,o=z");
-    let save = inside.find("\x1b[1;9H\x1b_Ga=T,f=32,o=z");
+    // One picture, 3 and 5 px into cell (6, 0).
+    let pill = inside.find("\x1b[1;7H\x1b_Ga=T,f=32,o=z");
     let bubble_at = inside.find(&format!("i={}", 0x004f_ff00));
-    assert!(copy.is_some() && save.is_some(), "{out:?}");
-    assert!(bubble_at < copy, "after the bubble: {out:?}");
-    assert!(inside.contains(&format!("i={}", IDS[0])), "{out:?}");
-    assert!(inside.contains(&format!("i={}", IDS[1])), "{out:?}");
-    // The same buttons again write nothing.
+    assert!(pill.is_some(), "{out:?}");
+    assert!(bubble_at < pill, "after the bubble: {out:?}");
+    assert!(inside.contains(&format!("i={ID},")), "{out:?}");
+    assert!(inside.contains("s=30,v=14,X=3,Y=5"), "{out:?}");
+    assert_eq!(p.buttons_at(), buttons(band, State::Ready).laid.targets);
+    // The same pill again writes nothing.
     p.buttons(Some(buttons(band, State::Ready)));
     assert_eq!(next_write(&mut p, &mut deck, &mut now), "");
-    // Save done: only it is sent again.
+    // Download done: the pill is sent again over itself.
     p.buttons(Some(buttons(band, State::Done)));
     let out = next_write(&mut p, &mut deck, &mut now);
-    assert!(
-        update_of(&out).contains(&format!("i={}", IDS[1])),
-        "{out:?}"
-    );
-    assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
+    assert!(update_of(&out).contains(&format!("i={ID},")), "{out:?}");
+    assert!(!out.contains("a=d"), "{out:?}");
 }
 
 #[test]
 fn the_buttons_go_in_the_write_that_moves_their_card_and_at_the_leave() {
-    use crate::compose::buttons::{IDS, State};
+    use crate::compose::buttons::{ID, State};
+    let gone = format!("a=d,d=i,q=2,i={ID}");
     let (mut p, mut deck, band, mut now) = shown_card();
     p.buttons(Some(buttons(band, State::Ready)));
     next_write(&mut p, &mut deck, &mut now);
     p.feed(b"\r\n\r\n\r\n\r\nmore\r\n", now);
     let out = next_write(&mut p, &mut deck, &mut now);
-    let inside = update_of(&out);
-    for id in IDS {
-        assert!(inside.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
-    }
-    // Buttons for the band no longer shown never go up.
+    assert!(update_of(&out).contains(&gone), "{out:?}");
+    assert_eq!(p.buttons_at(), []);
+    // A pill for the band no longer shown never goes up.
     p.buttons(Some(buttons(band, State::Ready)));
     let out = next_write(&mut p, &mut deck, &mut now);
     assert!(!out.contains("o=z"), "{out:?}");
@@ -1110,21 +1126,14 @@ fn the_buttons_go_in_the_write_that_moves_their_card_and_at_the_leave() {
     p.buttons(Some(buttons(band, State::Ready)));
     next_write(&mut p, &mut deck, &mut now);
     let out = String::from_utf8_lossy(&p.leave()).into_owned();
-    for id in IDS {
-        assert!(out.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
-    }
+    assert!(out.contains(&gone), "{out:?}");
     // Asked away: gone in the next write.
     let (mut p, mut deck, band, mut now) = shown_card();
     p.buttons(Some(buttons(band, State::Ready)));
     next_write(&mut p, &mut deck, &mut now);
     p.buttons(None);
     let out = next_write(&mut p, &mut deck, &mut now);
-    for id in IDS {
-        assert!(
-            update_of(&out).contains(&format!("a=d,d=i,q=2,i={id}")),
-            "{out:?}"
-        );
-    }
+    assert!(update_of(&out).contains(&gone), "{out:?}");
 }
 
 #[test]

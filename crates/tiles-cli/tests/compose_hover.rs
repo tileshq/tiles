@@ -206,7 +206,7 @@ impl Session {
                 self.send(report.as_bytes());
                 sent.extend(report.into_bytes());
                 std::thread::sleep(Duration::from_millis(15));
-                // The bubble, not the buttons, which show at once.
+                // The bubble, not the pill.
                 if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains(BUBBLE) {
                     return sent;
                 }
@@ -329,17 +329,33 @@ fn with_hover_off_no_mode_is_asked_and_no_bubble_goes_up() {
 }
 
 /// Download's image id (`tiles_term::compose::buttons::IDS`).
-const DOWNLOAD: &str = "i=5242634,";
+/// The Copy and Download pill's image id (`tiles_term::compose::buttons`).
+const PILL: &str = "i=5242632,";
 
-/// The screen cell, column then row from 1, of the last placement of
-/// image `id` in `text`: the cursor move written just before it.
-fn placed_at(text: &str, id: &str) -> Option<(u16, u16)> {
-    let at = text.rfind(id)?;
+/// The session's cell in device pixels (`TILES_CELL_PX`).
+const CELL: (u32, u32) = (18, 36);
+
+/// The screen cell, column then row from 1, under the middle of Download in
+/// the last placement of the pill in `text`: from the cursor move written
+/// just before it, its pixel offsets into that cell and its size.
+/// Download is the pill's right half where it holds two buttons (wider
+/// than twice its height), else the whole pill.
+fn download_at(text: &str) -> Option<(u32, u32)> {
+    let at = text.rfind(PILL)?;
     let start = text[..at].rfind("\x1b_G")?;
+    let keys = text[start + 3..].split([';', '\x1b']).next()?;
+    let key = |k: &str| -> Option<u32> {
+        keys.split(',')
+            .find_map(|kv| kv.strip_prefix(k))
+            .and_then(|v| v.parse().ok())
+    };
+    let (w, h, x, y) = (key("s=")?, key("v=")?, key("X=")?, key("Y=")?);
     let cup = text[..start].strip_suffix('H')?;
     let open = cup.rfind("\x1b[")?;
     let (row, col) = cup[open + 2..].split_once(';')?;
-    Some((col.parse().ok()?, row.parse().ok()?))
+    let (col, row): (u32, u32) = (col.parse().ok()?, row.parse().ok()?);
+    let middle = if w > 2 * h { x + w * 3 / 4 } else { x + w / 2 };
+    Some((col + middle / CELL.0, row + (y + h / 2) / CELL.1))
 }
 
 #[test]
@@ -348,7 +364,8 @@ fn a_click_on_download_saves_the_card_and_the_agent_reads_no_byte_of_it() {
         let mut s = Session::start(name, env);
         s.ready(false);
         // The pointer over the card's block, a cell at a time as kitty
-        // reports a move, until its buttons show in its top-right cells.
+        // reports a move, resting on each, until the pill shows inside its
+        // plate's top right: it waits for a 150 ms rest.
         let mut moved = Vec::new();
         'over: for row in 3..14 {
             for col in (4..60).step_by(3) {
@@ -356,18 +373,17 @@ fn a_click_on_download_saves_the_card_and_the_agent_reads_no_byte_of_it() {
                 let report = format!("\x1b[<35;{col};{row}M");
                 s.send(report.as_bytes());
                 moved.extend(report.into_bytes());
-                std::thread::sleep(Duration::from_millis(15));
-                if s.until_for(from, DOWNLOAD, Duration::from_millis(50)) {
+                if s.until_for(from, PILL, Duration::from_millis(400)) {
                     break 'over;
                 }
             }
         }
         assert!(
-            s.text().contains(DOWNLOAD),
-            "{name}: the buttons show: {}",
+            s.text().contains(PILL),
+            "{name}: the pill shows: {}",
             s.trace()
         );
-        let (col, row) = placed_at(&s.text(), DOWNLOAD).expect("Download placed at a cell");
+        let (col, row) = download_at(&s.text()).expect("the pill placed at a cell");
         // Press and release on Download, a drag between.
         let click = format!(
             "\x1b[<0;{col};{row}M\x1b[<32;{};{row}M\x1b[<0;{};{row}m",

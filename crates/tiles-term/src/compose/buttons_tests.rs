@@ -21,33 +21,35 @@ fn band(row: u16, col: u16, cols: u16, first: u16) -> Band {
     }
 }
 
-fn shown(button: Button, state: State, col: u16, row: u16) -> Shown {
-    Shown {
-        button,
-        state,
-        col,
-        row,
-        width: 20,
-        height: 17,
-        zlib: Arc::new(match (button, state) {
-            (Button::Copy, State::Ready) => vec![1],
-            (Button::Copy, _) => vec![2],
-            (Button::Save, State::Ready) => vec![3],
-            (Button::Save, _) => vec![4],
-        }),
-    }
+/// This Mac's cells, 8x17 CSS px, in device pixels at `scale`.
+fn mac_cell(scale: u16) -> (u16, u16) {
+    (8 * scale, 17 * scale)
 }
 
-/// Both buttons as [`lay`] puts them over `b` on an 80-column screen.
-fn both(b: Band, copy: State, save: State) -> Buttons {
-    let at = lay(&b, 80, &[Button::Copy, Button::Save]);
-    assert_eq!(at.len(), 2, "{b:?}");
+/// The card plate of a card `cols` wide at `scale` on cells `cell`: the
+/// engine's margins, 10 CSS px at the sides and 6 at the top.
+fn plate(cols: u16, cell: (u16, u16), scale: i64) -> Px {
+    let width = i64::from(cols) * i64::from(cell.0);
+    (10 * scale, 6 * scale, width - 10 * scale, 400 * scale)
+}
+
+/// Both buttons as [`lay`] puts them over `b` on an 80-column screen at
+/// scale 2, with a picture tagged `tag`.
+fn pill(b: Band, tag: u8) -> Buttons {
+    let cell = mac_cell(2);
+    let laid = lay(
+        &b,
+        80,
+        cell,
+        2.0,
+        plate(b.cols, cell, 2),
+        &[Button::Copy, Button::Save],
+    )
+    .expect("the pill fits");
     Buttons {
         band: b,
-        at: vec![
-            shown(Button::Copy, copy, at[0].1, at[0].2),
-            shown(Button::Save, save, at[1].1, at[1].2),
-        ],
+        laid,
+        zlib: Arc::new(vec![tag]),
     }
 }
 
@@ -73,109 +75,191 @@ fn commands(bytes: &[u8]) -> Vec<(bool, u32)> {
 }
 
 #[test]
-fn the_buttons_take_the_cards_top_right_cells_in_the_order_given() {
+fn the_pill_is_as_tall_as_two_rows_allow_and_as_wide_as_its_buttons() {
+    // 2 x cell - 10, between 22 and 28 CSS px.
+    assert!((pill_height(17.0) - 24.0).abs() < 1e-6);
+    assert!((pill_height(14.0) - 22.0).abs() < 1e-6);
+    assert!((pill_height(10.0) - 22.0).abs() < 1e-6);
+    assert!((pill_height(19.0) - 28.0).abs() < 1e-6);
+    assert!((pill_height(30.0) - 28.0).abs() < 1e-6);
+    // Padding, a target, the gap with the separator, a target, padding.
+    assert!((pill_width(2) - 56.0).abs() < 1e-6);
+    assert!((pill_width(1) - 28.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_pictures_geometry_holds_the_pill_its_targets_and_separator() {
     use Button::{Copy, Save};
-    // A card at column 4, 30 wide, on a screen of 80: it ends at column
-    // 34, so Save takes 32-33 and Copy 30-31, in the card's top row.
-    let b = band(10, 4, 30, 0);
-    assert_eq!(lay(&b, 80, &[Copy, Save]), [(Copy, 30, 10), (Save, 32, 10)]);
-    assert_eq!(lay(&b, 80, &[Save]), [(Save, 32, 10)]);
-    assert_eq!(lay(&b, 80, &[]), []);
-    // Reaching the screen's last column, they stop one short of it: Pi
-    // draws its scrollbar there.
-    let edge = band(3, 50, 30, 0);
-    assert_eq!(
-        lay(&edge, 80, &[Copy, Save]),
-        [(Copy, 75, 3), (Save, 77, 3)]
-    );
-    // A card one column short of the edge already keeps clear of it.
-    let near = band(3, 49, 30, 0);
-    assert_eq!(
-        lay(&near, 80, &[Copy, Save]),
-        [(Copy, 75, 3), (Save, 77, 3)]
-    );
-    // Exactly as wide as the buttons; then too narrow for them.
-    assert_eq!(
-        lay(&band(0, 0, 4, 0), 80, &[Copy, Save]),
-        [(Copy, 0, 0), (Save, 2, 0)]
-    );
-    assert_eq!(lay(&band(0, 0, 3, 0), 80, &[Copy, Save]), []);
-    // A card as wide as the screen loses its last column to the rule.
-    assert_eq!(lay(&band(0, 0, 4, 0), 4, &[Copy, Save]), []);
-    assert_eq!(lay(&band(0, 0, 4, 0), 4, &[Save]), [(Save, 1, 0)]);
+    // Scale 2, this Mac's cells: a 112x48 px pill with 4 px round it for
+    // its shadow.
+    let g = geometry(&[Copy, Save], mac_cell(2), 2.0);
+    assert_eq!((g.width, g.height), (120, 56));
+    assert_eq!(g.pill, (4, 4, 116, 52));
+    assert_eq!(g.boxes, [(Copy, (8, 4, 56, 52)), (Save, (64, 4, 112, 52))]);
+    assert_eq!(g.separator, Some((60, 16, 61, 40)));
+    // Scale 1: half of each, the separator still one device pixel.
+    let g = geometry(&[Copy, Save], mac_cell(1), 1.0);
+    assert_eq!((g.width, g.height), (60, 28));
+    assert_eq!(g.pill, (2, 2, 58, 26));
+    assert_eq!(g.boxes, [(Copy, (4, 2, 28, 26)), (Save, (32, 2, 56, 26))]);
+    assert_eq!(g.separator, Some((30, 8, 31, 20)));
+    // Download alone: no separator.
+    let g = geometry(&[Save], mac_cell(2), 2.0);
+    assert_eq!((g.width, g.height), (64, 56));
+    assert_eq!(g.boxes, [(Save, (8, 4, 56, 52))]);
+    assert_eq!(g.separator, None);
 }
 
 #[test]
-fn no_buttons_on_a_card_entering_or_whose_top_row_is_off_screen() {
-    let mut entering = band(10, 4, 30, 0);
+fn the_pill_sits_inside_the_card_plate_at_its_top_right_at_scale_2() {
+    use Button::{Copy, Save};
+    let cell = mac_cell(2);
+    // A card 60 columns wide at column 4, its top row screen row 10: its
+    // plate ends 20 px inside the picture's right edge and starts 12 px
+    // below its top.
+    let b = band(10, 4, 60, 0);
+    let laid = lay(&b, 80, cell, 2.0, plate(60, cell, 2), &[Copy, Save]).unwrap();
+    // The pill's right edge 16 px left of the plate's (picture x 924,
+    // screen x 64 + 924), its top 8 px below the plate's top.
+    assert_eq!(laid.pill, (876, 360, 988, 408));
+    // The picture starts 4 px up and left of the pill: screen (872, 356),
+    // cell (54, 10) plus 8 and 16 px.
+    assert_eq!((laid.col, laid.row, laid.x_px, laid.y_px), (54, 10, 8, 16));
+    assert_eq!(laid.geometry, geometry(&[Copy, Save], cell, 2.0));
+    // The pill covers most of columns 55 to 61; each goes to the nearer
+    // target, and both take the two rows the pill touches.
+    assert_eq!(
+        laid.targets,
+        [
+            Target {
+                button: Copy,
+                col: 55,
+                row: 10,
+                cols: 3,
+                rows: 2
+            },
+            Target {
+                button: Save,
+                col: 58,
+                row: 10,
+                cols: 4,
+                rows: 2
+            },
+        ]
+    );
+    let copy = &laid.targets[0];
+    assert!(copy.contains(55, 10) && copy.contains(57, 11));
+    assert!(!copy.contains(58, 10) && !copy.contains(55, 12) && !copy.contains(54, 10));
+}
+
+#[test]
+fn the_pill_sits_inside_the_card_plate_at_its_top_right_at_scale_1() {
+    use Button::{Copy, Save};
+    let cell = mac_cell(1);
+    let b = band(10, 4, 60, 0);
+    let laid = lay(&b, 80, cell, 1.0, plate(60, cell, 1), &[Copy, Save]).unwrap();
+    // Plate right at picture x 470, the pill's right 8 px left of it; its
+    // top 4 px below the plate's top at 6.
+    assert_eq!(laid.pill, (438, 180, 494, 204));
+    assert_eq!((laid.col, laid.row, laid.x_px, laid.y_px), (54, 10, 4, 8));
+    assert_eq!(
+        laid.targets
+            .iter()
+            .map(|t| (t.button, t.col, t.row, t.cols, t.rows))
+            .collect::<Vec<_>>(),
+        [(Copy, 55, 10, 3, 2), (Save, 58, 10, 4, 2)]
+    );
+    // Download alone sits at the same right edge.
+    let laid = lay(&b, 80, cell, 1.0, plate(60, cell, 1), &[Save]).unwrap();
+    assert_eq!(laid.pill, (466, 180, 494, 204));
+    assert_eq!(laid.targets.len(), 1);
+    assert_eq!(laid.targets[0].button, Save);
+}
+
+#[test]
+fn the_pill_keeps_clear_of_the_screens_last_column_and_inside_its_band() {
+    use Button::{Copy, Save};
+    let cell = mac_cell(2);
+    // A plate to the picture's very edge, on a card ending at the
+    // screen's last column: the picture moves left to end a column short.
+    let b = band(3, 20, 60, 0);
+    let edge: Px = (0, 0, 960, 400);
+    let laid = lay(&b, 80, cell, 2.0, edge, &[Copy, Save]).unwrap();
+    let right = i64::from(laid.col) * 16 + i64::from(laid.x_px) + 120;
+    assert_eq!(right, 79 * 16);
+    assert_eq!(laid.pill.2, 79 * 16 - 4);
+    // Too narrow a plate: the pill would start left of it.
+    assert!(lay(&b, 80, cell, 2.0, (20, 12, 100, 400), &[Copy, Save]).is_none());
+    // Too few rows shown: the picture would pass the band's last row.
+    let mut short = band(3, 4, 60, 0);
+    short.rows = 1;
+    assert!(lay(&short, 80, cell, 2.0, plate(60, cell, 2), &[Copy, Save]).is_none());
+    // Entering, its top row off screen, or nothing offered: none.
+    let mut entering = band(10, 4, 60, 0);
     entering.step = 3;
-    assert_eq!(lay(&entering, 80, &[Button::Save]), []);
-    // Its top row scrolled off: the buttons would sit on another row.
-    assert_eq!(lay(&band(0, 4, 30, 2), 80, &[Button::Save]), []);
+    assert!(lay(&entering, 80, cell, 2.0, plate(60, cell, 2), &[Save]).is_none());
+    let clipped = band(0, 4, 60, 2);
+    assert!(lay(&clipped, 80, cell, 2.0, plate(60, cell, 2), &[Save]).is_none());
+    assert!(lay(&band(10, 4, 60, 0), 80, cell, 2.0, plate(60, cell, 2), &[]).is_none());
 }
 
 #[test]
-fn the_buttons_are_placed_at_their_cells_above_the_bubble() {
+fn the_pill_is_one_picture_placed_inside_its_cell_above_the_bubble() {
     let mut layer = Layer::default();
-    let b = band(10, 4, 30, 0);
-    assert!(layer.want(Some(both(b, State::Ready, State::Ready))));
+    let b = band(10, 4, 60, 0);
+    assert!(layer.want(Some(pill(b, 1))));
     assert!(layer.owes());
     let mut out = Vec::new();
     layer.draw(&[b], &mut out);
     let text = String::from_utf8_lossy(&out);
-    // Copy at screen column 30, row 10, from 0; Save at 32.
+    // Cell (54, 10) from 0, 8 and 16 px into it.
     assert!(
-        text.starts_with("\x1b[11;31H\x1b_Ga=T,f=32,o=z"),
+        text.starts_with("\x1b[11;55H\x1b_Ga=T,f=32,o=z"),
         "{text:?}"
     );
-    assert!(text.contains("\x1b[11;33H\x1b_Ga=T,f=32,o=z"), "{text:?}");
-    assert!(text.contains("s=20,v=17"), "{text:?}");
+    assert!(text.contains("s=120,v=56,X=8,Y=16"), "{text:?}");
     assert!(
         text.contains(&format!("z={}", super::super::bubble::Z + 1)),
         "{text:?}"
     );
     assert!(text.contains("C=1"), "the cursor stays: {text:?}");
-    assert_eq!(commands(&out), [(true, IDS[0]), (true, IDS[1])]);
+    assert_eq!(commands(&out), [(true, ID)]);
     assert!(!layer.owes());
-    assert_eq!(layer.shown(), Some(&both(b, State::Ready, State::Ready)));
-    // The same frame again writes nothing; the same buttons are no change.
+    assert_eq!(layer.shown(), Some(&pill(b, 1)));
+    // The same frame again writes nothing; the same pill is no change.
     let mut again = Vec::new();
     layer.draw(&[b], &mut again);
     assert_eq!(again, b"");
-    assert!(!layer.want(Some(both(b, State::Ready, State::Ready))));
+    assert!(!layer.want(Some(pill(b, 1))));
 }
 
 #[test]
-fn a_button_that_changes_state_is_sent_again_alone() {
+fn a_pill_that_changes_look_is_sent_again_over_itself() {
     let mut layer = Layer::default();
-    let b = band(10, 4, 30, 0);
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    let b = band(10, 4, 60, 0);
+    layer.want(Some(pill(b, 1)));
     layer.draw(&[b], &mut Vec::new());
-    assert!(layer.want(Some(both(b, State::Ready, State::Done))));
+    assert!(layer.want(Some(pill(b, 2))));
     let mut out = Vec::new();
     layer.draw(&[b], &mut out);
-    // Only Save is sent, over itself: nothing is taken away.
-    assert_eq!(commands(&out), [(true, IDS[1])]);
-    assert!(String::from_utf8_lossy(&out).contains("\x1b[11;33H"));
+    // The one picture again, nothing taken away.
+    assert_eq!(commands(&out), [(true, ID)]);
+    assert!(String::from_utf8_lossy(&out).contains("\x1b[11;55H"));
 }
 
 #[test]
-fn the_buttons_go_in_the_write_of_a_frame_that_no_longer_shows_their_band() {
-    let b = band(10, 4, 30, 0);
-    let moved = band(9, 4, 30, 0);
+fn the_pill_goes_in_the_write_of_a_frame_that_no_longer_shows_its_band() {
+    let b = band(10, 4, 60, 0);
+    let moved = band(9, 4, 60, 0);
     let mut entering = b;
     entering.step = 2;
     for frame in [vec![], vec![moved], vec![entering]] {
         let mut layer = Layer::default();
-        layer.want(Some(both(b, State::Ready, State::Ready)));
+        layer.want(Some(pill(b, 1)));
         layer.draw(&[b], &mut Vec::new());
         let mut out = Vec::new();
         layer.draw(&frame, &mut out);
-        assert_eq!(
-            commands(&out),
-            [(false, IDS[0]), (false, IDS[1])],
-            "{frame:?}"
-        );
+        assert_eq!(commands(&out), [(false, ID)], "{frame:?}");
         assert!(String::from_utf8_lossy(&out).contains("a=d,d=i,q=2"));
         assert_eq!(layer.shown(), None);
         // And it stays gone, even where the band comes back.
@@ -186,68 +270,104 @@ fn the_buttons_go_in_the_write_of_a_frame_that_no_longer_shows_their_band() {
 }
 
 #[test]
-fn buttons_for_a_band_not_shown_never_go_up() {
+fn a_pill_for_a_band_not_shown_never_goes_up() {
     let mut layer = Layer::default();
-    let b = band(10, 4, 30, 0);
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    let b = band(10, 4, 60, 0);
+    layer.want(Some(pill(b, 1)));
     let mut out = Vec::new();
-    layer.draw(&[band(11, 4, 30, 0)], &mut out);
+    layer.draw(&[band(11, 4, 60, 0)], &mut out);
     assert_eq!(out, b"");
     assert_eq!(layer.shown(), None);
 }
 
 #[test]
-fn buttons_asked_away_go_and_the_leave_and_a_clear_take_them() {
-    let b = band(10, 4, 30, 0);
+fn a_pill_asked_away_goes_and_the_leave_and_a_clear_take_it() {
+    let b = band(10, 4, 60, 0);
     let mut layer = Layer::default();
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    layer.want(Some(pill(b, 1)));
     layer.draw(&[b], &mut Vec::new());
     assert!(layer.want(None));
     let mut out = Vec::new();
     layer.draw(&[b], &mut out);
-    assert_eq!(commands(&out), [(false, IDS[0]), (false, IDS[1])]);
+    assert_eq!(commands(&out), [(false, ID)]);
     assert!(!layer.want(None));
 
-    // Fewer buttons: the one no longer wanted goes.
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    layer.want(Some(pill(b, 1)));
     layer.draw(&[b], &mut Vec::new());
-    let at = lay(&b, 80, &[Button::Save]);
-    layer.want(Some(Buttons {
-        band: b,
-        at: vec![shown(Button::Save, State::Ready, at[0].1, at[0].2)],
-    }));
-    let mut out = Vec::new();
-    layer.draw(&[b], &mut out);
-    // Each button keeps its own id: Copy's goes, Download's stands.
-    assert_eq!(commands(&out), [(false, IDS[0])]);
-
     let mut out = Vec::new();
     layer.leave(&mut out);
-    assert_eq!(commands(&out), [(false, IDS[1])]);
+    assert_eq!(commands(&out), [(false, ID)]);
     assert_eq!(layer.shown(), None);
 
     let mut layer = Layer::default();
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    layer.want(Some(pill(b, 1)));
     layer.draw(&[b], &mut Vec::new());
     let mut out = Vec::new();
     layer.cleared(&mut out);
-    assert_eq!(commands(&out), [(false, IDS[0]), (false, IDS[1])]);
+    assert_eq!(commands(&out), [(false, ID)]);
     // Not placed again until asked.
     let mut out = Vec::new();
     layer.draw(&[b], &mut out);
     assert_eq!(out, b"");
-    assert!(layer.want(Some(both(b, State::Ready, State::Ready))));
+    assert!(layer.want(Some(pill(b, 1))));
 }
 
 proptest! {
-    /// After every write the buttons on screen are those last wanted, over
-    /// a band that very frame shows settled, inside its top row and clear
-    /// of the screen's last column; or none.
+    /// Wherever it is laid, the pill's picture covers only cells of its
+    /// band, never the screen's last column, starts inside its anchor
+    /// cell, and its pill stands inside the card plate; the targets are
+    /// apart, inside the band and under the pill.
     #[test]
-    fn the_buttons_stand_only_over_a_band_the_frame_shows(
-        steps in prop::collection::vec((0u8..6, 0u16..4, any::<bool>()), 1..40),
+    fn the_pill_is_laid_inside_its_band_and_plate(
+        (row, col, cols, rows) in (0u16..40, 0u16..60, 1u16..120, 1u16..20),
+        screen in 20u16..200,
+        (cw, ch) in (5u16..24, 10u16..48),
+        scale in prop::sample::select(vec![1.0f32, 1.5, 2.0, 3.0]),
+        (left, top, inset) in (0i64..40, 0i64..30, 0i64..40),
+        two in any::<bool>(),
     ) {
-        let bands = [band(2, 4, 30, 0), band(5, 40, 39, 0), band(0, 0, 20, 1)];
+        let mut b = band(row, col, cols, 0);
+        b.rows = rows;
+        let width = i64::from(cols) * i64::from(cw);
+        let plate: Px = (left, top, width - inset, i64::from(rows) * i64::from(ch));
+        let buttons: &[Button] = if two { &[Button::Copy, Button::Save] } else { &[Button::Save] };
+        if let Some(laid) = lay(&b, screen, (cw, ch), scale, plate, buttons) {
+            let (cw64, ch64) = (i64::from(cw), i64::from(ch));
+            prop_assert!(laid.x_px < cw && laid.y_px < ch);
+            let x = i64::from(laid.col) * cw64 + i64::from(laid.x_px);
+            let y = i64::from(laid.row) * ch64 + i64::from(laid.y_px);
+            let (w, h) = (i64::from(laid.geometry.width), i64::from(laid.geometry.height));
+            prop_assert!(x >= i64::from(b.col) * cw64);
+            prop_assert!(x + w <= i64::from(b.col + b.cols) * cw64);
+            prop_assert!(x + w <= i64::from(screen - 1) * cw64);
+            prop_assert!(y >= i64::from(b.row) * ch64);
+            prop_assert!(y + h <= i64::from(b.row + b.rows) * ch64);
+            let origin = (i64::from(b.col) * cw64, i64::from(b.row) * ch64);
+            prop_assert!(laid.pill.0 >= origin.0 + plate.0);
+            prop_assert!(laid.pill.2 <= origin.0 + plate.2);
+            prop_assert!(laid.pill.1 >= origin.1 + plate.1);
+            prop_assert_eq!(laid.targets.len(), buttons.len());
+            for (i, t) in laid.targets.iter().enumerate() {
+                prop_assert_eq!(t.button, buttons[i]);
+                prop_assert!(t.cols >= 1 && t.rows >= 1);
+                prop_assert!(t.col >= b.col && t.col + t.cols <= b.col + b.cols);
+                prop_assert!(t.row >= b.row && t.row + t.rows <= b.row + b.rows);
+                prop_assert!(i64::from(t.col) * cw64 < laid.pill.2);
+                prop_assert!(i64::from(t.col + t.cols) * cw64 > laid.pill.0);
+                if let Some(next) = laid.targets.get(i + 1) {
+                    prop_assert!(t.col + t.cols <= next.col);
+                }
+            }
+        }
+    }
+
+    /// After every write the pill on screen is the one last wanted, over a
+    /// band that very frame shows settled; or none.
+    #[test]
+    fn the_pill_stands_only_over_a_band_the_frame_shows(
+        steps in prop::collection::vec((0u8..6, 0u16..3, any::<bool>()), 1..40),
+    ) {
+        let bands = [band(2, 4, 60, 0), band(5, 10, 64, 0), band(0, 0, 50, 0)];
         let mut layer = Layer::default();
         let mut on_screen: Option<Buttons> = None;
         for (what, which, settled) in steps {
@@ -257,15 +377,9 @@ proptest! {
             }
             match what {
                 0 | 1 => {
-                    let at = lay(&b, 80, &[Button::Copy, Button::Save]);
-                    if at.is_empty() {
-                        continue;
-                    }
-                    let state = if what == 0 { State::Ready } else { State::Done };
-                    layer.want(Some(Buttons {
-                        band: b,
-                        at: at.iter().map(|&(k, c, r)| shown(k, state, c, r)).collect(),
-                    }));
+                    let mut p = pill(bands[usize::from(which) % bands.len()], what);
+                    p.band = b;
+                    layer.want(Some(p));
                 }
                 2 => {
                     layer.want(None);
@@ -279,7 +393,7 @@ proptest! {
                     let mut out = Vec::new();
                     layer.draw(&frame, &mut out);
                     for (placed, id) in commands(&out) {
-                        prop_assert!(IDS.contains(&id));
+                        prop_assert_eq!(id, ID);
                         if placed {
                             prop_assert!(layer.shown().is_some());
                         }
@@ -288,12 +402,6 @@ proptest! {
                     if let Some(s) = &on_screen {
                         prop_assert!(frame.contains(&s.band));
                         prop_assert!(s.band.step >= s.band.steps && s.band.first == 0);
-                        for x in &s.at {
-                            prop_assert_eq!(x.row, s.band.row);
-                            prop_assert!(x.col >= s.band.col);
-                            prop_assert!(x.col + WIDTH <= s.band.col + s.band.cols);
-                            prop_assert!(x.col + WIDTH < 80);
-                        }
                     }
                 }
             }
@@ -302,7 +410,7 @@ proptest! {
         layer.leave(&mut out);
         prop_assert!(layer.shown().is_none());
         if on_screen.is_some() {
-            prop_assert!(commands(&out).iter().all(|(placed, _)| !placed));
+            prop_assert_eq!(commands(&out), [(false, ID)]);
         }
     }
 }

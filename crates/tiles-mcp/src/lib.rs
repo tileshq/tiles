@@ -245,6 +245,21 @@ pub const BESIDE_ENV: &str = "TILES_BESIDE";
 /// ([`card::Look::text`], ADR-201).
 pub const TEXT_BLOCK_ENV: &str = "TILES_TEXT_BLOCK";
 
+/// The variable with which a composed run whose cards in the chat take a
+/// click asks for room at each card's title for the Copy and Download pill
+/// ([`card::Look::buttons`], ADR-247).
+pub const BUTTONS_ENV: &str = "TILES_BUTTONS";
+
+/// The variable that tells this run's server whether its cards' titles
+/// leave room for the Copy and Download pill: `1` where `on`; `0` where
+/// not and `env` holds one already, from an agent this run was started in;
+/// else nothing.
+#[must_use]
+pub fn buttons_env(on: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let _ = (on, env);
+    todo!("ADR-247 title room")
+}
+
 /// The variables that tell this run's server how to write its blocks and
 /// draw its cards: only a composed run asks for anything, and only one
 /// that draws each card as `text` for the text's block. One that `env`

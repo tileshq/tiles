@@ -187,6 +187,10 @@ pub enum Done {
         card: CardId,
         /// Its cells and cell, or why not.
         laid: Laid,
+        /// Its Copy and Download pill, drawn ahead for its plate; none
+        /// where no button is offered or the pill could not be drawn
+        /// (ADR-247).
+        pill: Option<buttons::Pill>,
     },
     /// A bubble asked: its pieces and the tip it shows, or none where no
     /// mark is under the cell.
@@ -204,6 +208,8 @@ pub enum Done {
         button: Button,
         /// The line [`crate::picture::take`] said, or why it failed.
         said: Result<String, String>,
+        /// When it was done.
+        at: Instant,
     },
 }
 
@@ -219,6 +225,9 @@ struct Worker {
     cards: HashMap<CardId, Card>,
     /// The last bubble drawn, kept for a move inside the same mark.
     last: Option<(CardId, Target, Vec<Piece>, String)>,
+    /// The buttons a card offers, left to right (ADR-247): its pill is
+    /// drawn ahead for them.
+    offered: Vec<Button>,
 }
 
 impl Worker {
@@ -233,6 +242,7 @@ impl Worker {
     /// destructors under it, which can end the process with a signal.
     fn start(
         cache_dir: &std::path::Path,
+        offered: Vec<Button>,
         done: impl Fn(Done) -> bool + Send + 'static,
     ) -> Option<(mpsc::Sender<Ask>, std::thread::JoinHandle<()>)> {
         let cache = tiles_mcp::cache::Cache::open(cache_dir).ok()?;
@@ -251,6 +261,7 @@ impl Worker {
                     cache,
                     cards: HashMap::new(),
                     last: None,
+                    offered,
                 };
                 for first in std::iter::once(first).chain(rx.iter()) {
                     // Of the bubbles asked meanwhile only the last is drawn.
@@ -304,7 +315,12 @@ impl Worker {
                 if self.last.as_ref().is_some_and(|l| l.0 == card) {
                     self.last = None;
                 }
-                Done::Built { card, laid }
+                // The pill is drawn ahead (ADR-247): not yet.
+                Done::Built {
+                    card,
+                    laid,
+                    pill: None,
+                }
             }
             Ask::Act { card, id, button } => {
                 let action = match button {
@@ -320,7 +336,12 @@ impl Worker {
                     &crate::serve::env,
                     &crate::picture::System,
                 );
-                Done::Acted { card, button, said }
+                Done::Acted {
+                    card,
+                    button,
+                    said,
+                    at: Instant::now(),
+                }
             }
             Ask::Bubble(asked) => {
                 let shown = self.bubble(&asked);
@@ -419,7 +440,7 @@ impl Hover {
         tracing: bool,
         done: impl Fn(Done) -> bool + Send + 'static,
     ) -> Self {
-        let (asks, worker) = Worker::start(cache_dir, done).unzip();
+        let (asks, worker) = Worker::start(cache_dir, offered(), done).unzip();
         Self {
             worker,
             offered: offered(),
@@ -496,21 +517,28 @@ impl Hover {
         }
     }
 
-    /// The buttons shown over the card under the pointer, each with the
-    /// screen cell (column, row) of its left edge; none where none shows.
-    /// The loop hands the input those the frame shows
-    /// ([`Pipe::buttons_at`]).
+    /// The cells of each button shown over the card under the pointer;
+    /// none where none shows. The loop hands the input those the frame
+    /// shows ([`Pipe::buttons_at`]).
     #[cfg(test)]
     #[must_use]
-    pub fn buttons(&self) -> Vec<(Button, u16, u16)> {
-        self.over
-            .as_ref()
-            .map(|o| {
-                o.at.iter()
-                    .map(|&(button, col, row, _)| (button, col, row))
-                    .collect()
-            })
-            .unwrap_or_default()
+    pub fn buttons(&self) -> Vec<tiles_term::compose::buttons::Target> {
+        todo!("ADR-247 pill")
+    }
+
+    /// When the pill next changes with no move of the pointer: a rest on a
+    /// card ends, the pointer's grace off it ends, or a check or cross has
+    /// shown its time (ADR-247).
+    #[must_use]
+    pub fn buttons_due(&self) -> Option<Instant> {
+        None
+    }
+
+    /// The pill at `now`: shown once the pointer rested on a card long
+    /// enough, gone once it has been off the card long enough, a button
+    /// back from its check or cross (ADR-247).
+    pub fn tick(&mut self, pipe: &mut Pipe, now: Instant) {
+        let _ = (pipe, now);
     }
 
     /// `button` was pressed: its action is asked of the drawing thread for
@@ -522,10 +550,7 @@ impl Hover {
             return;
         };
         let shown = pipe.buttons_at();
-        if o.at
-            .iter()
-            .any(|&(b, col, row, _)| b == button && shown.contains(&(b, col, row)))
-        {
+        if o.at.iter().any(|&(b, ..)| b == button) && shown.iter().any(|t| t.button == button) {
             self.ask(Ask::Act {
                 card: o.card,
                 id: o.id.clone(),
@@ -546,80 +571,10 @@ impl Hover {
         }
     }
 
-    /// Lays the buttons out for the card under the pointer, or takes them
-    /// away when none shows there (ADR-247).
+    /// Lays the pill out for the card under the pointer, or takes it away
+    /// when none shows there (ADR-247).
     fn show(&mut self, pipe: &mut Pipe, band: Option<Band>) {
-        let laid = band.and_then(|b| {
-            if b.step < b.steps
-                || b.first != 0
-                || !self.ids.contains_key(&b.card)
-                || pipe.router.facts.cell_px.is_none()
-            {
-                return None;
-            }
-            let laid = tiles_term::compose::buttons::lay(&b, pipe.size().1, &self.offered);
-            (!laid.is_empty()).then_some((b, laid))
-        });
-        let Some((b, laid)) = laid else {
-            if self.over.is_some() {
-                self.over = None;
-                pipe.buttons(None);
-            }
-            return;
-        };
-        let same = self.over.as_ref().is_some_and(|o| {
-            o.card == b.card
-                && o.band == b
-                && o.at
-                    .iter()
-                    .map(|&(button, col, row, _)| (button, col, row))
-                    .eq(laid.iter().copied())
-        });
-        if same {
-            if pipe.buttons_at().is_empty() {
-                self.place(pipe);
-            }
-            return;
-        }
-        let id = self.ids.get(&b.card).cloned().unwrap_or_default();
-        self.over = Some(Over {
-            card: b.card,
-            id,
-            band: b,
-            at: laid
-                .into_iter()
-                .map(|(button, col, row)| {
-                    (button, col, row, tiles_term::compose::buttons::State::Ready)
-                })
-                .collect(),
-        });
-        self.place(pipe);
-    }
-
-    /// Hands the buttons shown over the card to the frame (ADR-247).
-    fn place(&self, pipe: &mut Pipe) {
-        let (Some(o), Some(cell)) = (&self.over, pipe.router.facts.cell_px) else {
-            return;
-        };
-        let at =
-            o.at.iter()
-                .map(|&(button, col, row, state)| {
-                    let (width, height, zlib) = buttons::picture(button, state, cell);
-                    tiles_term::compose::buttons::Shown {
-                        button,
-                        state,
-                        col,
-                        row,
-                        width,
-                        height,
-                        zlib: Arc::new(zlib),
-                    }
-                })
-                .collect();
-        pipe.buttons(Some(tiles_term::compose::buttons::Buttons {
-            band: o.band,
-            at,
-        }));
+        let _ = (pipe, band, &self.over, buttons::face);
     }
 
     /// The trace lines kept since the last call.
@@ -760,7 +715,8 @@ impl Hover {
     #[allow(clippy::too_many_lines)] // Each answer arm stands whole.
     pub fn done(&mut self, pipe: &mut Pipe, done: Done) {
         match done {
-            Done::Built { card, laid } => {
+            Done::Built { card, laid, pill } => {
+                let _ = pill;
                 let id = self.ids.get(&card).cloned().unwrap_or_default();
                 match laid {
                     Ok((cells, px)) => {
@@ -790,7 +746,12 @@ impl Hover {
                     }
                 }
             }
-            Done::Acted { card, button, said } => {
+            Done::Acted {
+                card,
+                button,
+                said,
+                at,
+            } => {
                 let id = self.ids.get(&card).cloned().unwrap_or_default();
                 let verb = match button {
                     Button::Copy => "copied",
@@ -808,17 +769,7 @@ impl Hover {
                 };
                 self.note(|| line);
                 self.gone(pipe);
-                let mut changed = false;
-                if let Some(o) = &mut self.over
-                    && o.card == card
-                    && let Some(b) = o.at.iter_mut().find(|b| b.0 == button)
-                {
-                    b.3 = state;
-                    changed = true;
-                }
-                if changed {
-                    self.place(pipe);
-                }
+                let _ = (card, state, at);
             }
             Done::Bubble {
                 asked: boxed,

@@ -186,6 +186,10 @@ fn the_drawing_thread_lays_out_the_card_as_drawn_and_as_drawn_again_for_a_window
         cache,
         cards: std::collections::HashMap::new(),
         last: None,
+        offered: vec![
+            tiles_term::compose::buttons::Button::Copy,
+            tiles_term::compose::buttons::Button::Save,
+        ],
     };
     let card = 7;
     let built = worker.answer(Ask::Build {
@@ -194,13 +198,29 @@ fn the_drawing_thread_lays_out_the_card_as_drawn_and_as_drawn_again_for_a_window
         refitted: None,
     });
     let Done::Built {
-        laid: Ok((cells, _)),
+        laid: Ok((cells, px)),
+        pill: Some(pill),
         ..
-    } = built
+    } = &built
     else {
         panic!("{built:?}");
     };
+    let (cells, px) = (*cells, *px);
     assert_eq!(cells, made.cells);
+    // The pill is drawn ahead for the card's plate, inside its picture,
+    // for every look of its two buttons.
+    let (w, h) = (
+        (f64::from(cells.0) * px.0).round() as i64,
+        (f64::from(cells.1) * px.1).round() as i64,
+    );
+    let (l, t, r, b) = pill.plate;
+    assert!(
+        0 < l && l < r && r < w && 0 < t && t < b && b <= h,
+        "{:?} in {w}x{h}",
+        pill.plate
+    );
+    assert!((pill.scale - tiles_mcp::look_from_env(&|_| None).scale).abs() < 1e-6);
+    assert_eq!(pill.pills.pictures.len(), 25);
     // Every cell asked: some show a bubble, and none panics.
     let band = tiles_term::compose::types::Band {
         card,
@@ -404,6 +424,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
         Done::Built {
             card: CARD,
             laid: Ok(((30, 4), (16.0, 32.0))),
+            pill: None,
         },
     );
     hover.pointer(&mut pipe, 3, 2, || at);
@@ -423,6 +444,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
         Done::Built {
             card: CARD,
             laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: None,
         },
     );
     hover.pointer(&mut pipe, 3, 2, || at);
@@ -495,6 +517,7 @@ fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer
         Done::Built {
             card: CARD,
             laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: None,
         },
     );
     let answer = |a: &super::Asked, hit: usize| Done::Bubble {
@@ -566,6 +589,7 @@ fn motion_storm_costs_the_loop_little() {
             super::Done::Built {
                 card: CARD,
                 laid: Ok(((30, 4), (8.0, 16.0))),
+                pill: None,
             },
         );
         let mut input = Input::default();
@@ -697,98 +721,318 @@ fn copy_is_offered_where_the_clipboard_takes_a_picture_and_download_everywhere()
     assert_eq!(super::offered(), want);
 }
 
+fn ms(n: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(n)
+}
+
+const FACES: [super::buttons::Face; 5] = [
+    super::buttons::Face::Rest,
+    super::buttons::Face::Hovered,
+    super::buttons::Face::Pressed,
+    super::buttons::Face::Done,
+    super::buttons::Face::Failed,
+];
+
+/// Pictures for every look of `buttons` at scale 1 on 8x16 px cells, each
+/// two bytes of its own in place of pixels.
+fn fake_pills(buttons: &[tiles_term::compose::buttons::Button]) -> super::buttons::Pills {
+    let geometry = tiles_term::compose::buttons::geometry(buttons, (8, 16), 1.0);
+    let mut looks: Vec<Vec<super::buttons::Face>> = vec![Vec::new()];
+    for _ in buttons {
+        looks = looks
+            .into_iter()
+            .flat_map(|l| {
+                FACES.iter().map(move |f| {
+                    let mut l = l.clone();
+                    l.push(*f);
+                    l
+                })
+            })
+            .collect();
+    }
+    let pictures = looks
+        .into_iter()
+        .enumerate()
+        .map(|(n, l)| (l, std::sync::Arc::new(vec![0xa0, u8::try_from(n).unwrap()])))
+        .collect();
+    super::buttons::Pills { geometry, pictures }
+}
+
+/// [`Deck`]'s card's pill: its plate 10 px inside the sides of its 240 px
+/// wide picture and 6 px below its top, at scale 1.
+fn pill(buttons: &[tiles_term::compose::buttons::Button]) -> super::buttons::Pill {
+    super::buttons::Pill {
+        plate: (10, 6, 230, 64),
+        scale: 1.0,
+        pills: std::sync::Arc::new(fake_pills(buttons)),
+    }
+}
+
+/// The bytes that place the pill with `faces` over [`Deck`]'s card, laid
+/// as [`pill`] says: its 60x26 px picture 4 and 8 px into screen cell
+/// (20, 1).
+fn placing(
+    buttons: &[tiles_term::compose::buttons::Button],
+    faces: &[super::buttons::Face],
+) -> String {
+    let pills = fake_pills(buttons);
+    let zlib = pills.get(faces).expect("a look drawn ahead");
+    let mut out = b"\x1b[2;21H".to_vec();
+    out.extend(tiles_term::kitty::show_rgba_zlib(
+        tiles_term::compose::buttons::ID,
+        pills.geometry.width,
+        pills.geometry.height,
+        &zlib,
+        tiles_term::kitty::Placement {
+            placement: 1,
+            x_px: 4,
+            y_px: 8,
+            z: tiles_term::compose::buttons::Z,
+        },
+    ));
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The buttons' cells over [`Deck`]'s card: the pill covers most of
+/// columns 21 to 27 in rows 1 and 2.
+fn targets() -> Vec<tiles_term::compose::buttons::Target> {
+    use tiles_term::compose::buttons::{Button, Target};
+    vec![
+        Target {
+            button: Button::Copy,
+            col: 21,
+            row: 1,
+            cols: 3,
+            rows: 2,
+        },
+        Target {
+            button: Button::Save,
+            col: 24,
+            row: 1,
+            cols: 4,
+            rows: 2,
+        },
+    ]
+}
+
+/// A hover whose loop has [`Deck`]'s card laid out for the pipe's cells,
+/// with its pill, and the pill shown after a rest from `t0`.
+fn pill_shown(
+    pipe: &mut tiles_term::compose::pipe::Pipe,
+    deck: &mut Deck,
+    now: &mut std::time::Duration,
+    t0: std::time::Instant,
+) -> (super::Hover, std::sync::mpsc::Receiver<super::Ask>) {
+    use tiles_term::compose::buttons::Button;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = super::Hover::with(Some(tx), true);
+    hover.offer(&[Button::Copy, Button::Save]);
+    hover.card(pipe, CARD, "a1b2c3");
+    hover.done(
+        pipe,
+        super::Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: Some(pill(&[Button::Copy, Button::Save])),
+        },
+    );
+    hover.pointer(pipe, 3, 2, || t0);
+    hover.tick(pipe, t0 + ms(150));
+    assert_eq!(hover.buttons(), targets());
+    frames(pipe, deck, now);
+    let _ = rx.try_iter().count();
+    let _ = hover.take_trace();
+    (hover, rx)
+}
+
 #[test]
-fn the_buttons_show_over_the_card_under_the_pointer_and_go_off_it() {
-    use super::Hover;
-    use tiles_term::compose::buttons::{Button, IDS};
+fn the_pill_shows_after_a_150_ms_rest_on_a_card_laid_out_with_its_plate() {
+    use super::buttons::Face::Rest;
+    use super::{Done, Hover};
+    use tiles_term::compose::buttons::Button::{Copy, Save};
     let (mut pipe, mut deck, mut now) = shown();
     let (tx, rx) = std::sync::mpsc::channel();
     let mut hover = Hover::with(Some(tx), true);
-    hover.offer(&[Button::Copy, Button::Save]);
-    let at = std::time::Instant::now();
-    // A card whose id is not yet known has no buttons: nothing to act on.
-    hover.pointer(&mut pipe, 3, 2, || at);
+    hover.offer(&[Copy, Save]);
+    let t0 = std::time::Instant::now();
+    // A card whose id is not yet known: nothing to act on.
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.tick(&mut pipe, t0 + ms(500));
     assert_eq!(hover.buttons(), []);
     hover.card(&mut pipe, CARD, "a1b2c3");
-    let _ = rx.try_iter().count();
-    // Known, and not yet laid out: the buttons need no layout. The card is
-    // 30 columns at column 0, its top row screen row 1.
-    hover.pointer(&mut pipe, 3, 2, || at);
-    assert_eq!(
-        hover.buttons(),
-        [(Button::Copy, 26, 1), (Button::Save, 28, 1)]
-    );
-    let out = frames(&mut pipe, &mut deck, &mut now);
-    assert!(out.contains("\x1b[2;27H\x1b_Ga=T,f=32,o=z"), "{out:?}");
-    assert!(out.contains("\x1b[2;29H\x1b_Ga=T,f=32,o=z"), "{out:?}");
-    // Two cells of 8x16 px each.
-    assert!(out.contains("s=16,v=16"), "{out:?}");
-    for id in IDS {
-        assert!(out.contains(&format!("i={id}")), "{out:?}");
-    }
-    // Moving over the same card changes nothing.
-    hover.pointer(&mut pipe, 20, 4, || at);
-    assert_eq!(hover.buttons().len(), 2);
-    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
-    // Onto the text above it: gone.
-    hover.pointer(&mut pipe, 3, 0, || at);
+    // Known, and not yet laid out: its plate is not known, so no pill.
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.tick(&mut pipe, t0 + ms(500));
     assert_eq!(hover.buttons(), []);
-    let out = frames(&mut pipe, &mut deck, &mut now);
-    for id in IDS {
-        assert!(out.contains(&format!("a=d,d=i,q=2,i={id}")), "{out:?}");
+    // Laid out with no pill drawn, or for other cells: none.
+    for (px, with) in [
+        ((8.0, 16.0), None),
+        ((16.0, 32.0), Some(pill(&[Copy, Save]))),
+    ] {
+        hover.done(
+            &mut pipe,
+            Done::Built {
+                card: CARD,
+                laid: Ok(((30, 4), px)),
+                pill: with,
+            },
+        );
+        hover.pointer(&mut pipe, 4, 2, || t0);
+        hover.pointer(&mut pipe, 3, 2, || t0);
+        hover.tick(&mut pipe, t0 + ms(500));
+        assert_eq!(hover.buttons(), [], "{px:?}");
     }
-    // Only Download offered: it alone, at the card's right edge.
-    hover.offer(&[Button::Save]);
-    hover.pointer(&mut pipe, 3, 2, || at);
-    assert_eq!(hover.buttons(), [(Button::Save, 28, 1)]);
-    // No click asked anything.
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // Laid out for these cells with its pill: it shows once the pointer
+    // rests 150 ms on the card.
+    hover.done(
+        &mut pipe,
+        Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: Some(pill(&[Copy, Save])),
+        },
+    );
+    hover.pointer(&mut pipe, 4, 2, || t0);
+    assert_eq!(hover.buttons_due(), Some(t0 + ms(150)));
+    hover.tick(&mut pipe, t0 + ms(149));
+    assert_eq!(hover.buttons(), []);
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // A move to another cell starts the rest again.
+    hover.pointer(&mut pipe, 5, 2, || t0 + ms(100));
+    assert_eq!(hover.buttons_due(), Some(t0 + ms(250)));
+    hover.tick(&mut pipe, t0 + ms(200));
+    assert_eq!(hover.buttons(), []);
+    hover.tick(&mut pipe, t0 + ms(250));
+    assert_eq!(hover.buttons(), targets());
+    assert_eq!(hover.buttons_due(), None);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(
+        out.contains(&placing(&[Copy, Save], &[Rest, Rest])),
+        "{out:?}"
+    );
+    assert_eq!(pipe.buttons_at(), targets());
+    // Moving over the same card changes nothing.
+    hover.pointer(&mut pipe, 12, 4, || t0 + ms(300));
+    hover.tick(&mut pipe, t0 + ms(900));
+    assert_eq!(hover.buttons(), targets());
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // Only Download offered: it alone, at the same right edge.
+    let (mut pipe, mut deck, mut now) = shown();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut hover = Hover::with(Some(tx), false);
+    hover.offer(&[Save]);
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.done(
+        &mut pipe,
+        Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: Some(pill(&[Save])),
+        },
+    );
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.tick(&mut pipe, t0 + ms(150));
+    let laid = hover.buttons();
+    assert_eq!(laid.len(), 1);
+    assert_eq!((laid[0].button, laid[0].col + laid[0].cols), (Save, 28));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains("o=z") && out.contains("s=32,v=26"), "{out:?}");
     assert_eq!(acts(&rx), []);
 }
 
 #[test]
-fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() {
-    use super::{Done, Hover};
-    use tiles_term::compose::buttons::{Button, IDS};
+fn the_pill_stays_200_ms_after_the_pointer_leaves_and_needs_no_rest_back() {
     let (mut pipe, mut deck, mut now) = shown();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut hover = Hover::with(Some(tx), true);
-    hover.offer(&[Button::Copy, Button::Save]);
-    let at = std::time::Instant::now();
-    // No buttons shown: a click asks nothing.
-    hover.click(&pipe, Button::Save);
-    assert_eq!(acts(&rx), []);
-    hover.card(&mut pipe, CARD, "a1b2c3");
-    hover.pointer(&mut pipe, 3, 2, || at);
-    frames(&mut pipe, &mut deck, &mut now);
-    let _ = hover.take_trace();
-    hover.click(&pipe, Button::Save);
-    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Save)]);
+    let t0 = std::time::Instant::now();
+    let (mut hover, _rx) = pill_shown(&mut pipe, &mut deck, &mut now, t0);
+    // Onto the text above the card: it stays for 200 ms.
+    let t1 = t0 + ms(1000);
+    hover.pointer(&mut pipe, 3, 0, || t1);
+    assert_eq!(hover.buttons_due(), Some(t1 + ms(200)));
+    hover.tick(&mut pipe, t1 + ms(199));
+    assert_eq!(hover.buttons(), targets());
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("a=d"));
+    // Back on the card within it: it stays, with no rest.
+    hover.pointer(&mut pipe, 6, 3, || t1 + ms(150));
+    assert_eq!(hover.buttons_due(), None);
+    hover.tick(&mut pipe, t1 + ms(400));
+    assert_eq!(hover.buttons(), targets());
+    // Off again, for good: gone at 200 ms, in the next frame's write.
+    let t2 = t1 + ms(1000);
+    hover.pointer(&mut pipe, 3, 0, || t2);
+    hover.tick(&mut pipe, t2 + ms(200));
+    assert_eq!(hover.buttons(), []);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(
+        out.contains(&format!(
+            "a=d,d=i,q=2,i={}",
+            tiles_term::compose::buttons::ID
+        )),
+        "{out:?}"
+    );
+    assert_eq!(pipe.buttons_at(), []);
+    // Coming back now needs the rest again.
+    hover.pointer(&mut pipe, 3, 2, || t2 + ms(500));
+    hover.tick(&mut pipe, t2 + ms(600));
+    assert_eq!(hover.buttons(), []);
+    hover.tick(&mut pipe, t2 + ms(650));
+    assert_eq!(hover.buttons(), targets());
+}
+
+#[test]
+fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_while() {
+    use super::Done;
+    use super::buttons::Face::{Done as Check, Failed, Hovered, Rest};
+    use tiles_term::compose::buttons::Button::{Copy, Save};
+    let both = [Copy, Save];
+    let (mut pipe, mut deck, mut now) = shown();
+    let t0 = std::time::Instant::now();
+    let (mut hover, rx) = pill_shown(&mut pipe, &mut deck, &mut now, t0);
+    // Over Copy's cells, then Download's: each lights in turn.
+    hover.pointer(&mut pipe, 22, 1, || t0 + ms(300));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Hovered, Rest])), "{out:?}");
+    hover.pointer(&mut pipe, 25, 2, || t0 + ms(350));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Rest, Hovered])), "{out:?}");
+    // A click on Download asks it for the card.
+    hover.click(&pipe, Save);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Save)]);
+    let t3 = t0 + ms(400);
     hover.done(
         &mut pipe,
         Done::Acted {
             card: CARD,
-            button: Button::Save,
+            button: Save,
             said: Ok("Saved card a1b2c3 to /home/alice/Downloads/signups-a1b2c3.png".into()),
+            at: t3,
         },
     );
-    let trace = hover.take_trace();
     assert_eq!(
-        trace,
+        hover.take_trace(),
         ["hover: a1b2c3 saved: Saved card a1b2c3 to /home/alice/Downloads/signups-a1b2c3.png"]
     );
-    // Download shows it is done: it alone is sent again.
+    // Its check shows for 1200 ms, then the button as it was.
     let out = frames(&mut pipe, &mut deck, &mut now);
-    assert!(out.contains(&format!("i={}", IDS[1])), "{out:?}");
-    assert!(!out.contains(&format!("i={}", IDS[0])), "{out:?}");
-    // A copy that fails says why, and Copy shows it failed.
-    hover.click(&pipe, Button::Copy);
-    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Button::Copy)]);
+    assert!(out.contains(&placing(&both, &[Rest, Check])), "{out:?}");
+    assert_eq!(hover.buttons_due(), Some(t3 + ms(1200)));
+    hover.tick(&mut pipe, t3 + ms(1199));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.tick(&mut pipe, t3 + ms(1200));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Rest, Hovered])), "{out:?}");
+    // A copy that fails says why, and shows its cross for 2000 ms.
+    hover.click(&pipe, Copy);
+    assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Copy)]);
+    let t4 = t0 + ms(3000);
     hover.done(
         &mut pipe,
         Done::Acted {
             card: CARD,
-            button: Button::Copy,
+            button: Copy,
             said: Err("no pasteboard\x1b]0;x\x07".into()),
+            at: t4,
         },
     );
     let trace = hover.take_trace();
@@ -802,107 +1046,242 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
         "{trace:?}"
     );
     let out = frames(&mut pipe, &mut deck, &mut now);
-    assert!(out.contains(&format!("i={}", IDS[0])), "{out:?}");
-    // Off the card and back: both show as at first.
-    hover.pointer(&mut pipe, 3, 0, || at);
+    assert!(out.contains(&placing(&both, &[Failed, Hovered])), "{out:?}");
+    assert_eq!(hover.buttons_due(), Some(t4 + ms(2000)));
+    hover.tick(&mut pipe, t4 + ms(1999));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.tick(&mut pipe, t4 + ms(2000));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Rest, Hovered])), "{out:?}");
+    // Off the card and gone: a word come late for it changes nothing.
+    let t5 = t0 + ms(6000);
+    hover.pointer(&mut pipe, 3, 0, || t5);
+    hover.tick(&mut pipe, t5 + ms(200));
     frames(&mut pipe, &mut deck, &mut now);
-    hover.pointer(&mut pipe, 3, 2, || at);
-    let back = frames(&mut pipe, &mut deck, &mut now);
-    hover.pointer(&mut pipe, 3, 0, || at);
-    frames(&mut pipe, &mut deck, &mut now);
-    let (mut fresh, mut fdeck, mut fnow) = shown();
-    let (ftx, _frx) = std::sync::mpsc::channel();
-    let mut first = Hover::with(Some(ftx), false);
-    first.offer(&[Button::Copy, Button::Save]);
-    first.card(&mut fresh, CARD, "a1b2c3");
-    first.pointer(&mut fresh, 3, 2, || at);
-    let at_first = frames(&mut fresh, &mut fdeck, &mut fnow);
-    let pictures = |s: &str| -> Vec<String> {
-        s.split("\x1b_G")
-            .filter(|c| c.contains("a=T"))
-            .map(str::to_string)
-            .collect()
-    };
-    assert_eq!(pictures(&back), pictures(&at_first));
-    // A word for a card no longer under the pointer changes no button.
     hover.done(
         &mut pipe,
         Done::Acted {
             card: CARD,
-            button: Button::Save,
+            button: Save,
             said: Ok("Saved card a1b2c3 to /x.png".into()),
+            at: t5 + ms(300),
         },
     );
     assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    // Back on it after a rest: as at first.
+    hover.pointer(&mut pipe, 3, 2, || t5 + ms(400));
+    hover.tick(&mut pipe, t5 + ms(550));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Rest, Rest])), "{out:?}");
 }
 
 #[test]
-fn a_click_on_buttons_a_frame_took_away_asks_nothing_and_forgets_the_card() {
-    use super::{Done, Hover};
+fn a_click_on_a_pill_a_frame_took_away_asks_nothing_and_forgets_the_card() {
+    use super::Done;
     use tiles_term::compose::buttons::Button;
     let (mut pipe, mut deck, mut now) = shown();
+    let t0 = std::time::Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut hover = Hover::with(Some(tx), false);
+    let mut hover = super::Hover::with(Some(tx), false);
     hover.offer(&[Button::Copy, Button::Save]);
-    let at = std::time::Instant::now();
     hover.card(&mut pipe, CARD, "a1b2c3");
-    hover.pointer(&mut pipe, 3, 2, || at);
+    hover.done(
+        &mut pipe,
+        Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: Some(pill(&[Button::Copy, Button::Save])),
+        },
+    );
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.tick(&mut pipe, t0 + ms(150));
     // Asked, not yet written: nothing on screen to click.
     hover.click(&pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     frames(&mut pipe, &mut deck, &mut now);
-    assert_eq!(pipe.buttons_at().len(), 2, "shown");
-    // A line above the card moves it a row down: the frame takes the
-    // buttons away, and a click read before the pointer moved acts on none.
+    assert_eq!(pipe.buttons_at(), targets(), "shown");
+    // A line above the card moves it a row down: the frame takes the pill
+    // away, and a click read before the pointer moved acts on none.
     pipe.feed(b"\x1b[H\x1b[L", now);
     frames(&mut pipe, &mut deck, &mut now);
     assert_eq!(pipe.buttons_at(), []);
     hover.click(&pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     assert_eq!(hover.buttons(), [], "the card is forgotten");
-    // A word come late for it shows no button.
+    // A word come late for it shows no pill.
     hover.done(
         &mut pipe,
         Done::Acted {
             card: CARD,
             button: Button::Save,
             said: Ok("Saved card a1b2c3 to /x.png".into()),
+            at: t0 + ms(400),
         },
     );
     assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
 }
 
-#[test]
-fn each_buttons_picture_fills_its_two_cells_and_each_looks_different() {
+/// `zlib` inflated: RGBA row by row.
+fn inflate(zlib: &[u8]) -> Vec<u8> {
     use std::io::Read as _;
-    use tiles_term::compose::buttons::{Button, State};
-    let mut seen = Vec::new();
-    for cell in [(8, 16), (9, 20), (18, 38)] {
-        for button in [Button::Copy, Button::Save] {
-            for state in [State::Ready, State::Done, State::Failed] {
-                let (w, h, zlib) = super::buttons::picture(button, state, cell);
-                assert_eq!(
-                    (w, h),
-                    (2 * u32::from(cell.0), u32::from(cell.1)),
-                    "{button:?} {state:?}"
-                );
-                let mut rgba = Vec::new();
-                flate2::read::ZlibDecoder::new(zlib.as_slice())
-                    .read_to_end(&mut rgba)
-                    .unwrap();
-                assert_eq!(rgba.len(), (w * h * 4) as usize);
-                assert!(
-                    rgba.chunks(4).any(|px| px[3] > 0),
-                    "{button:?} {state:?} is clear all over"
-                );
-                if cell == (9, 20) {
-                    assert!(
-                        !seen.contains(&rgba),
-                        "{button:?} {state:?} looks like another"
-                    );
-                    seen.push(rgba);
+    let mut rgba = Vec::new();
+    flate2::read::ZlibDecoder::new(zlib)
+        .read_to_end(&mut rgba)
+        .unwrap();
+    rgba
+}
+
+#[test]
+fn the_pill_is_drawn_smooth_inside_its_picture_and_each_face_looks_its_own() {
+    use super::buttons::Face::{self, Done, Failed, Hovered, Pressed, Rest};
+    use tiles_term::compose::buttons::{Button, geometry};
+    let engine = tiles_engine::Engine::new().unwrap();
+    let dark = tiles_engine::Theme::default();
+    assert!(!dark.is_light(), "the default theme is dark");
+    for (scale, cell) in [(1.0_f32, (8_u16, 17_u16)), (2.0, (16, 34))] {
+        let g = geometry(&[Button::Copy, Button::Save], cell, scale);
+        let (w, h) = (g.width as usize, g.height as usize);
+        let draw = |faces: &[Face]| {
+            let zlib = super::buttons::picture(&engine, dark, scale, &g, faces).unwrap();
+            let rgba = inflate(&zlib);
+            assert_eq!(rgba.len(), w * h * 4, "{faces:?} at {scale}");
+            rgba
+        };
+        let at = |rgba: &[u8], x: i64, y: i64| -> [u8; 4] {
+            let i = (usize::try_from(y).unwrap() * w + usize::try_from(x).unwrap()) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+        };
+        let rest = draw(&[Rest, Rest]);
+        // Round: the picture's corners and the pill's own are clear; its
+        // middle row is filled between the icons.
+        assert_eq!(at(&rest, 0, 0)[3], 0, "at {scale}");
+        assert_eq!(at(&rest, g.pill.0, g.pill.1)[3], 0, "at {scale}");
+        let sep = g.separator.unwrap();
+        let mid = (g.pill.1 + g.pill.3) / 2;
+        assert!(
+            at(&rest, g.pill.0 + 1 + (scale as i64), mid)[3] > 200,
+            "at {scale}"
+        );
+        // The separator is lighter than the fill beside it.
+        let beside = at(&rest, sep.0 - 2, mid);
+        let line = at(&rest, sep.0, mid);
+        assert!(line[0] > beside[0], "{line:?} {beside:?} at {scale}");
+        // Anti-aliased: the icon's box holds many shades, not two.
+        let (bl, bt, br, bb) = g.boxes[0].1;
+        let mut shades: Vec<[u8; 4]> = Vec::new();
+        for y in bt..bb {
+            for x in bl..br {
+                let p = at(&rest, x, y);
+                if !shades.contains(&p) {
+                    shades.push(p);
                 }
             }
         }
+        assert!(shades.len() >= 8, "{} shades at {scale}", shades.len());
+        // At rest the icon is quiet: nothing in its box near full white.
+        let brightest = |rgba: &[u8], b: (i64, i64, i64, i64)| {
+            let mut most = 0u8;
+            for y in b.1..b.3 {
+                for x in b.0..b.2 {
+                    let p = at(rgba, x, y);
+                    most = most.max(p[0].min(p[1]).min(p[2]));
+                }
+            }
+            most
+        };
+        let quiet = brightest(&rest, g.boxes[0].1);
+        assert!((90..200).contains(&quiet), "{quiet} at {scale}");
+        // Under the pointer brighter, pressed brighter still, over the
+        // whole box.
+        let light = |rgba: &[u8], b: (i64, i64, i64, i64)| {
+            let mut sum = 0u64;
+            for y in b.1..b.3 {
+                for x in b.0..b.2 {
+                    let p = at(rgba, x, y);
+                    sum += u64::from(p[0].min(p[1]).min(p[2]));
+                }
+            }
+            sum
+        };
+        let box0 = g.boxes[0].1;
+        let (q, l, p) = (
+            light(&rest, box0),
+            light(&draw(&[Hovered, Rest]), box0),
+            light(&draw(&[Pressed, Rest]), box0),
+        );
+        assert!(q < l && l < p, "{q} {l} {p} at {scale}");
+        let lit = brightest(&draw(&[Hovered, Rest]), box0);
+        assert!(lit > quiet + 15, "{quiet} {lit} at {scale}");
+        // Done is a green check, Failed a red cross, and the plate stays as
+        // it was: every pixel outside Download's box is the same.
+        let done = draw(&[Rest, Done]);
+        let failed = draw(&[Rest, Failed]);
+        let (dl, dt, dr, db) = g.boxes[1].1;
+        let mut green = false;
+        let mut red = false;
+        for y in 0..h as i64 {
+            for x in 0..w as i64 {
+                let inside = (dl..dr).contains(&x) && (dt..db).contains(&y);
+                if inside {
+                    let d = at(&done, x, y);
+                    green |= d[1] > 140 && i16::from(d[1]) > i16::from(d[0]) + 40;
+                    let f = at(&failed, x, y);
+                    red |= f[0] > 170 && i16::from(f[0]) > i16::from(f[1]) + 60;
+                } else {
+                    assert_eq!(at(&done, x, y), at(&rest, x, y), "({x}, {y}) at {scale}");
+                    assert_eq!(at(&failed, x, y), at(&rest, x, y), "({x}, {y}) at {scale}");
+                }
+            }
+        }
+        assert!(green && red, "at {scale}");
+        // Every look of one button differs from the others.
+        let looks: Vec<Vec<u8>> = [Rest, Hovered, Pressed, Done, Failed]
+            .iter()
+            .map(|f| draw(&[*f, Rest]))
+            .collect();
+        for (i, a) in looks.iter().enumerate() {
+            for b in &looks[i + 1..] {
+                assert_ne!(a, b, "at {scale}");
+            }
+        }
     }
+    // A light theme draws too, its icon darker than its fill.
+    let light = *tiles_engine::Theme::all()
+        .iter()
+        .find(|t| t.is_light())
+        .unwrap();
+    let g = geometry(&[Button::Save], (16, 34), 2.0);
+    let rgba = inflate(&super::buttons::picture(&engine, light, 2.0, &g, &[Rest]).unwrap());
+    assert_eq!(rgba.len(), (g.width * g.height * 4) as usize);
+}
+
+#[test]
+fn every_look_of_the_pill_is_drawn_ahead_for_a_card() {
+    use super::buttons::{Face, Pills};
+    use tiles_term::compose::buttons::Button;
+    let engine = tiles_engine::Engine::new().unwrap();
+    let theme = tiles_engine::Theme::default();
+    let two = Pills::new(&engine, theme, 2.0, (16, 34), &[Button::Copy, Button::Save]).unwrap();
+    assert_eq!(two.pictures.len(), 25);
+    assert_eq!(
+        two.geometry,
+        tiles_term::compose::buttons::geometry(&[Button::Copy, Button::Save], (16, 34), 2.0)
+    );
+    let a = two.get(&[Face::Rest, Face::Done]).unwrap();
+    let b = two.get(&[Face::Done, Face::Rest]).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(
+        *a,
+        super::buttons::picture(
+            &engine,
+            theme,
+            2.0,
+            &two.geometry,
+            &[Face::Rest, Face::Done]
+        )
+        .unwrap()
+    );
+    assert!(two.get(&[Face::Rest]).is_none(), "one look for two buttons");
+    let one = Pills::new(&engine, theme, 1.0, (8, 17), &[Button::Save]).unwrap();
+    assert_eq!(one.pictures.len(), 5);
 }

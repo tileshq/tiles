@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use tiles_term::compose::buttons::Button;
+use tiles_term::compose::buttons::{Button, Target};
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::detect::{Answer, answer};
 
@@ -208,8 +208,8 @@ pub struct Input {
     pointer: Vec<Pointer>,
     /// The cell the pointer last moved onto, since the loop last asked.
     pointed: Option<(u16, u16)>,
-    /// The card buttons shown: each, and the screen cell (column, row) of its left edge (ADR-247).
-    buttons: Vec<(Button, u16, u16)>,
+    /// The cells each card button shown takes (ADR-247).
+    buttons: Vec<Target>,
     /// A left press on a button was kept: its drag and release are kept too.
     kept: bool,
     /// The button pressed since the loop last asked.
@@ -265,12 +265,11 @@ impl Input {
         self.pointed.take()
     }
 
-    /// The Copy and Download buttons shown, each with the screen cell
-    /// (column, row) of its left edge, [`tiles_term::compose::buttons::WIDTH`]
-    /// columns wide; none where the slice is empty. A whole left press with
+    /// The Copy and Download buttons shown, each with the screen cells it
+    /// takes; none where the slice is empty. A whole left press with
     /// no modifier on one is kept from the agent, with its drag and release,
     /// and told by [`Input::clicked`] (ADR-247).
-    pub fn buttons(&mut self, at: &[(Button, u16, u16)]) {
+    pub fn buttons(&mut self, at: &[Target]) {
         self.buttons = at.to_vec();
     }
 
@@ -472,14 +471,8 @@ impl Input {
             _ => (report.x, report.y),
         };
         let (cell_col, cell_row) = (u16::try_from(col).ok()?, u16::try_from(row).ok()?);
-        self.buttons
-            .iter()
-            .find(|(_, c, r)| {
-                *r == cell_row
-                    && *c <= cell_col
-                    && cell_col < *c + tiles_term::compose::buttons::WIDTH
-            })
-            .map(|(button, _, _)| *button)
+        let _ = (cell_col, cell_row);
+        todo!("ADR-247 pill: the target containing the cell")
     }
 
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
@@ -2096,17 +2089,28 @@ mod tests {
         assert!(pipe.router.themes(now).0.starts_with(b"\x1b]10;?"), "asked");
         // Today the agent is answered the colours from the session's start.
     }
-    /// The Copy and Download buttons of a card at screen row 10: Copy over
-    /// columns 30-31, Download over 32-33, from 0 (ADR-247).
-    const BUTTONS: [(Button, u16, u16); 2] = [(Button::Copy, 30, 10), (Button::Save, 32, 10)];
+    /// The Copy and Download buttons of a card at screen rows 10 and 11:
+    /// Copy over columns 30-31, Download over 32-33, from 0 (ADR-247).
+    const BUTTONS: [Target; 2] = [
+        Target {
+            button: Button::Copy,
+            col: 30,
+            row: 10,
+            cols: 2,
+            rows: 2,
+        },
+        Target {
+            button: Button::Save,
+            col: 32,
+            row: 10,
+            cols: 2,
+            rows: 2,
+        },
+    ];
 
     /// What the pointer did in `bytes`, read whole under `view` with
     /// `buttons` shown, and what reached the agent.
-    fn with_buttons(
-        bytes: &[u8],
-        view: &View,
-        buttons: &[(Button, u16, u16)],
-    ) -> (Vec<Pointer>, Vec<u8>) {
+    fn with_buttons(bytes: &[u8], view: &View, buttons: &[Target]) -> (Vec<Pointer>, Vec<u8>) {
         let mut input = Input::default();
         input.buttons(buttons);
         let mut acts = input.feed(bytes, false, view);
@@ -2136,6 +2140,13 @@ mod tests {
             &BUTTONS,
         );
         assert_eq!((pointer, agent), (vec![Click(Button::Save)], vec![]));
+        // Row 12 from 1 is the buttons' second row.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;32;12M\x1b[<0;32;12m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!((pointer, agent), (vec![Click(Button::Copy)], vec![]));
         // In pixels: x 325, y 205 is cell (32, 10).
         let (pointer, agent) = with_buttons(b"\x1b[<0;325;205M\x1b[<0;325;205m", &px, &BUTTONS);
         assert_eq!((pointer, agent), (vec![Click(Button::Save)], vec![]));
@@ -2172,11 +2183,12 @@ mod tests {
             b"\x1b[<4;31;11M\x1b[<4;31;11m",
             b"\x1b[<8;31;11M\x1b[<8;31;11m",
             b"\x1b[<16;31;11M\x1b[<16;31;11m",
-            // A left press a cell either side of the buttons, and a row
-            // below them.
+            // A left press a cell either side of the buttons, and the rows
+            // above and below them.
             b"\x1b[<0;30;11M\x1b[<0;30;11m",
             b"\x1b[<0;35;11M\x1b[<0;35;11m",
-            b"\x1b[<0;31;12M\x1b[<0;31;12m",
+            b"\x1b[<0;31;13M\x1b[<0;31;13m",
+            b"\x1b[<0;31;10M\x1b[<0;31;10m",
             // A drag that starts off the buttons and crosses them.
             b"\x1b[<0;20;11M\x1b[<32;31;11M\x1b[<32;33;11M\x1b[<0;33;11m",
             // Motion and the wheel over them.

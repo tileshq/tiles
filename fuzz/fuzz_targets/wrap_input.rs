@@ -11,7 +11,7 @@
 //! its cell's size; one byte picks where the rest is cut in two, and with
 //! its high bit, hover on with Tiles' own mouse taken as a session takes it
 //! (motion and focus reports of Tiles' own, ADR-173) and a card's Copy and
-//! Download buttons shown at row 4, columns 10 to 13, from 0, a whole left
+//! Download buttons shown at rows 4 and 5, columns 10 to 13, from 0, a whole left
 //! press there kept from the agent with its drag and release (ADR-247). No
 //! panic;
 //! `typed` only ever drops whole sequences, keeps text with no escape as it
@@ -25,7 +25,7 @@
 use std::time::Duration;
 
 use libfuzzer_sys::fuzz_target;
-use tiles_term::compose::buttons::Button;
+use tiles_term::compose::buttons::{Button, Target};
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::compose::route::Sink;
@@ -169,7 +169,22 @@ fn own_rule(first: &[u8]) -> bool {
 }
 
 /// The buttons shown when hover is on.
-const BUTTONS: [(Button, u16, u16); 2] = [(Button::Copy, 10, 4), (Button::Save, 12, 4)];
+const BUTTONS: [Target; 2] = [
+    Target {
+        button: Button::Copy,
+        col: 10,
+        row: 4,
+        cols: 2,
+        rows: 2,
+    },
+    Target {
+        button: Button::Save,
+        col: 12,
+        row: 4,
+        cols: 2,
+        rows: 2,
+    },
+];
 
 /// The input, with the buttons shown where hover is on.
 fn fresh(hover: bool) -> Input {

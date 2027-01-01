@@ -160,6 +160,7 @@ pub(super) fn draw_saved(
             text: false,
             companion: false,
             window: super::WINDOW,
+            buttons: false,
         })
     };
     let look = match look {
