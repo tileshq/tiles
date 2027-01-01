@@ -526,6 +526,39 @@ fn conversation_end(grid: &Grid, top: u16, edge: u16) -> Option<(u16, u16)> {
     None
 }
 
+/// The first row of `OpenCode`'s queued-prompt dock (`QueuedPromptDock`,
+/// 2.0 on) over the box whose first row is `top`, blank rows between: its
+/// three rows with its left border, a padding row, the "<n> queued" line,
+/// " · <next prompt>" after it when that prompt has text, and a padding
+/// row. A bordered message of the conversation there, or one over the
+/// dock, is not the dock.
+fn dock_over(grid: &Grid, top: u16, edge: u16) -> Option<u16> {
+    let low = (0..top).rev().find(|y| !blank(grid, *y, edge))?;
+    let side = grid
+        .row(low)
+        .iter()
+        .take(usize::from(edge))
+        .position(|c| !c.text.is_blank())?;
+    let after = |y: u16| {
+        (at(grid, y, side) == "┃").then(|| {
+            row_text(grid, y, edge)
+                .chars()
+                .skip(side + 1)
+                .collect::<String>()
+        })
+    };
+    let border = |y: u16| after(y).is_some_and(|t| t.trim().is_empty());
+    let label = |y: u16| {
+        after(y).is_some_and(|t| {
+            let t = t.trim();
+            let n = t.chars().take_while(char::is_ascii_digit).count();
+            n > 0 && (&t[n..] == " queued" || t[n..].starts_with(" queued · "))
+        })
+    };
+    let first = low.checked_sub(2)?;
+    (border(low) && label(low - 1) && border(first)).then_some(first)
+}
+
 /// The first row of the agent's input box, as its region or its shape
 /// tells.
 pub(crate) fn box_of(grid: &Grid, edge: u16) -> Option<u16> {
@@ -819,7 +852,11 @@ fn untyped(
         wheeled,
     } = near;
     let top = box_of(grid, edge).ok_or(Refuse::NoBox)?;
-    let (last, _) = conversation_end(grid, top, edge).ok_or(Refuse::NoBox)?;
+    // `OpenCode`'s queued-prompt dock over its box is not a line of the
+    // conversation: the rows go under the conversation's last line, over
+    // the dock, where the block lands.
+    let dock = dock_over(grid, top, edge).unwrap_or(top);
+    let (last, _) = conversation_end(grid, dock, edge).ok_or(Refuse::NoBox)?;
     let (end, room_from) = if let Some(anchor) = anchor {
         // The turn ended with no block: the card stays under the line it
         // stood under, wherever the conversation took it, the lines that
