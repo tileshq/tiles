@@ -1254,67 +1254,80 @@ fn a_cut_pictures_entrance_leaves_no_covered_step_placed_once_its_tick_has_passe
 /// The same where each step is a frame heavy enough to be kept until the
 /// copies it replaces may go ([`BandSink::holds`]): the covered copies whose
 /// tick has passed by then ([`BandSink::freed`]) are taken off the screen
-/// before it (`d=i`), not freed. On Warp, whose free frees only the picture
-/// it names and whose `d=i` takes no placement away (ADR-237), every covered
-/// step stays under the current one until the entrance ends, and the
-/// settled card alone after.
+/// before it (`d=i`), not freed, so on kitty the card's cell holds the
+/// current step and at most one covered copy. On Warp, whose free frees
+/// only the picture it names and whose `d=i` takes no placement away
+/// (ADR-237), every covered step stays under the current one until the
+/// entrance ends. Either way the settled card stands alone after.
 #[test]
 fn a_kept_entrance_frame_takes_covered_steps_off_the_screen_but_warp_keeps_them() {
-    let mut sink = Precut::new(STEPS);
-    let mut art = Fake::default();
-    let mut warp = Kitty {
-        by_id: true,
-        ..Kitty::default()
-    };
-    warp.read(&prepare(&mut sink, &mut art));
-    let mut ms = 100;
-    let mut freed = 0;
-    for step in 1..=10u8 {
-        let shown = match step {
-            1..=8 => band(3, step),
-            _ => settled(3),
+    for by_id in [false, true] {
+        let mut sink = Precut::new(STEPS);
+        let mut art = Fake::default();
+        let mut term = Kitty {
+            by_id,
+            ..Kitty::default()
         };
-        // A frame made at `ms` and kept, as the pipe keeps a heavy one.
-        let now = Duration::from_millis(ms);
-        sink.at(now);
-        let mut out = Vec::new();
-        sink.expired(&mut out);
-        let mut frame = Vec::new();
-        sink.draw(&[], &[shown], &mut art, &mut frame);
-        let until = sink.holds().filter(|t| *t > now).unwrap_or(now);
-        sink.at(until);
-        let mut gone = Vec::new();
-        sink.freed(&mut gone);
-        if step <= 8 && !gone.is_empty() {
-            freed += 1;
-            assert!(
-                keys(&gone, "d").iter().all(|d| d == "i"),
-                "step {step}: taken off the screen, not freed"
-            );
-        }
-        out.extend(gone);
-        sink.expired(&mut out);
-        out.extend(frame);
-        sink.landed(until);
-        warp.read(&out);
-        if step <= 8 {
-            let at = format!("step {step} at {ms} ms");
+        term.read(&prepare(&mut sink, &mut art));
+        let mut ms = 100;
+        let mut freed = 0;
+        for step in 1..=8u8 {
+            // A frame made at `ms` and kept, as the pipe keeps a heavy one.
+            let now = Duration::from_millis(ms);
+            sink.at(now);
+            let mut out = Vec::new();
+            sink.expired(&mut out);
+            let mut frame = Vec::new();
+            sink.draw(&[], &[band(3, step)], &mut art, &mut frame);
+            let until = sink.holds().filter(|t| *t > now).unwrap_or(now);
+            sink.at(until);
+            let mut gone = Vec::new();
+            sink.freed(&mut gone);
+            let at = format!("by_id {by_id}: step {step} at {ms} ms");
+            if !gone.is_empty() {
+                freed += 1;
+                assert!(
+                    keys(&gone, "d").iter().all(|d| d == "i"),
+                    "{at}: taken off the screen, not freed"
+                );
+            }
+            out.extend(gone);
+            sink.expired(&mut out);
+            out.extend(frame);
+            sink.landed(until);
+            term.read(&out);
             assert_eq!(
-                warp.shows((3, 2)).map(String::from_utf8),
+                term.shows((3, 2)).map(String::from_utf8),
                 Some(Ok(crate::b64::encode(format!("f{step}r0n4").as_bytes()))),
                 "{at}"
             );
-            let placed = warp.placed_at((3, 2));
-            assert_eq!(placed, usize::from(step), "{at}: covered steps stay");
+            let placed = term.placed_at((3, 2));
+            if by_id {
+                assert_eq!(placed, usize::from(step), "{at}: covered steps stay");
+            } else {
+                assert!(placed <= 2, "{at}: {placed} placed");
+            }
+            ms += 40;
         }
-        ms += 40;
+        assert!(
+            freed > 0,
+            "by_id {by_id}: a kept frame took a covered copy off"
+        );
+        for _ in 0..3 {
+            term.read(&draw_at(&mut sink, ms, &[settled(3)], &mut art));
+            ms += 40;
+        }
+        assert_eq!(
+            term.shows((3, 2)).map(String::from_utf8),
+            Some(Ok(crate::b64::encode(b"f255r0n4"))),
+            "by_id {by_id}: settled"
+        );
+        assert_eq!(
+            term.placed_at((3, 2)),
+            1,
+            "by_id {by_id}: the settled card alone"
+        );
     }
-    assert!(freed > 0, "a kept frame took a covered copy off");
-    assert_eq!(
-        warp.shows((3, 2)).map(String::from_utf8),
-        Some(Ok(crate::b64::encode(b"f255r0n4")))
-    );
-    assert_eq!(warp.placed_at((3, 2)), 1, "the settled card alone");
 }
 
 /// Another card's copy forced off mid-entrance frees every picture sent
