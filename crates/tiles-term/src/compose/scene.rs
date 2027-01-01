@@ -872,6 +872,25 @@ struct Kept {
     foot: Option<u16>,
 }
 
+impl Kept {
+    /// Whether `grid` is the agent's old screen ([`Scene::keep_place`]): its
+    /// box cut off at the foot or following the text, or, in a window grown
+    /// by fewer rows than may stand under a box, still on the row it stood on
+    /// at the resize (`sized`) over the rows the window grew by, blank. And
+    /// whether it is its screen drawn for the new size: its box at the foot
+    /// on another row than the kept layout shows it.
+    fn read(&self, grid: &Grid, sized: Option<u16>) -> (bool, bool) {
+        let at = region::region(grid);
+        let foot = at.as_ref().ok().map(|r| r.foot);
+        let stood = foot.is_some_and(|f| sized == Some(f))
+            && grid.rows > self.grid.rows
+            && (self.grid.rows..grid.rows).all(|y| blank(grid.row(y)));
+        let old = self.boxed
+            && (stood || matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose)));
+        (old, foot.is_some() && foot != self.foot)
+    }
+}
+
 /// A block shown ahead that has just ended, while the lines the agent adds
 /// under it settle.
 #[derive(Debug)]
@@ -1061,6 +1080,9 @@ pub struct Scene {
     /// The agent's own grid of the frame before, where that frame showed a
     /// grid made ahead and this one shows the agent's.
     unmade: Option<Grid>,
+    /// What a hold laid out when the window was resized under it, for the
+    /// hold to go on from while the agent's screen is its old one.
+    resize_held: Option<Grid>,
     /// How this agent lays a block out, from its last block seen.
     lay: Option<Lay>,
     /// Cards whose place could not be made ahead, already in the trace.
@@ -1135,8 +1157,9 @@ pub struct Scene {
     standing: bool,
     /// Until when the agent may be drawing its screen for the window's last
     /// size: [`REDRAW`] after the first look at it. A hold begun before then
-    /// is one the window changed size in ([`Scene::begin`]).
-    redraw: Duration,
+    /// is one the window changed size in ([`Scene::begin`]). `None` before
+    /// the first resize.
+    redraw: Option<Duration>,
     /// Each step writes a whole picture, as on foot: a step later than the
     /// whole entrance is no loop away but a busy host's ([`Scene::keep_pace`]).
     whole_steps: bool,
@@ -1198,6 +1221,7 @@ impl Default for Scene {
             shown_made: None,
             seen: None,
             unmade: None,
+            resize_held: None,
             lay: None,
             ahead_refused: VecDeque::new(),
             at_end: None,
@@ -1227,7 +1251,7 @@ impl Default for Scene {
             settles: false,
             keyed: false,
             standing: false,
-            redraw: Duration::ZERO,
+            redraw: None,
             whole_steps: false,
             suspended: false,
             up: 0,
@@ -1894,7 +1918,8 @@ impl Scene {
         let boxed = (top, grid.rows, grid.cols);
         let mark = made_ahead::view_mark(grid, edge);
         self.view_marks |= mark == Some(true);
-        let drawing = matches!(self.sized, Some(Sized::Told)) || now < self.redraw;
+        let drawing =
+            matches!(self.sized, Some(Sized::Told)) || self.redraw.is_some_and(|r| now < r);
         let back = !self.ahead_wheeled
             || self.at_end.as_ref().is_none_or(|end| {
                 top.is_some_and(|top| made_ahead::shows_at(grid, edge, top, end))
@@ -2046,7 +2071,7 @@ impl Scene {
         self.size = Some((grid.rows, grid.cols));
         if matches!(self.sized, Some(Sized::Told)) {
             self.sized = Some(Sized::Until(now + REDRAW));
-            self.redraw = now + REDRAW;
+            self.redraw = Some(now + REDRAW);
         }
         self.track(look);
         self.copies(look);
@@ -2395,6 +2420,7 @@ impl Scene {
         self.wide = (self.before.as_ref().map(|b| b.cols))
             .or(self.size.map(|(_, cols)| cols))
             .or(self.wide);
+        self.resize_held = self.still.as_ref().and(self.before.clone());
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized(self.wide));
             s.pin = None;
@@ -3197,8 +3223,15 @@ impl Scene {
                     }
                     Err(why) => why == region::Refuse::NoFoot,
                 });
+                // The layout kept at the resize is its last, the agent's
+                // screen drawn for the new size since, unseen: in Tiles' own
+                // scroll, no look lays a card out.
+                let drawn = a.kept.as_ref().is_some_and(|k| {
+                    let (old, redrawn) = k.read(grid, a.sized);
+                    k.since.is_some() && !old && redrawn
+                });
                 let sized = if a.rise == Rise::Ahead {
-                    old
+                    old || drawn
                 } else {
                     a.stand.still && (a.resized || now < a.redraw)
                 };
@@ -3425,8 +3458,6 @@ impl Scene {
         now: Duration,
     ) -> Option<Grid> {
         let kept = ahead.kept.as_mut()?;
-        let at = region::region(grid);
-        let foot = at.as_ref().ok().map(|r| r.foot);
         let first = kept.since.is_none();
         if first {
             // Where the kept layout shows the box: where the kept grid has
@@ -3437,20 +3468,14 @@ impl Scene {
             kept.foot = region::input(&kept.grid).map(|(top, _)| top);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
-        // A window grown by fewer rows than may stand under a box: the box
-        // still on the row it stood on at the resize, over the rows the
-        // window grew by, blank, is on the agent's old screen, though a
-        // region reads it at the foot.
-        let stood = foot.is_some_and(|f| ahead.sized == Some(f))
-            && grid.rows > kept.grid.rows
-            && (kept.grid.rows..grid.rows).all(|y| blank(grid.row(y)));
         // The agent's screen is its old one: what the agent writes there
-        // tells nothing of where the block ends.
-        let old = kept.boxed
-            && (stood || matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose)));
-        // The agent has drawn its screen for the new size: its box stands at
-        // the foot, on another row than the kept layout shows it.
-        let redrawn = foot.is_some() && foot != kept.foot;
+        // tells nothing of where the block ends. A window grown by fewer
+        // rows than may stand under a box: the box still on the row it stood
+        // on at the resize, over the rows the window grew by, blank, is on
+        // that screen, though a region reads it at the foot. Or the agent
+        // has drawn its screen for the new size: its box stands at the foot,
+        // on another row than the kept layout shows it.
+        let (old, redrawn) = kept.read(grid, ahead.sized);
         let told = !old && (redrawn || top != ahead.top);
         ahead.owed &= !told;
         let drawn = told || (!old && ahead.grew >= bound);
@@ -3692,6 +3717,31 @@ impl Scene {
         }
     }
 
+    /// A hold the window was resized under goes on from what it laid out
+    /// while the agent's box stands on the row it showed it on: the agent's
+    /// screen is its old one, and its box, pinned under the block's rows,
+    /// did not move with them. After a width change, only while the rows
+    /// over the block read as they did: no new wrap.
+    fn kept_at_resize(
+        &mut self,
+        grid: &Grid,
+        g: &Growing,
+        edge: usize,
+        same: bool,
+    ) -> Option<Grid> {
+        let text = |grid: &Grid, y: u16| {
+            let row: String = grid.chars(y).into_iter().collect();
+            row.trim_end().to_owned()
+        };
+        self.resize_held.take().filter(|_| same).and_then(|s| {
+            let laid = fitted(&s, &[], grid).0;
+            let stands =
+                boxed(&laid, g.from, edge).is_some_and(|b| boxed(grid, g.to, edge) == Some(b));
+            let wrap = s.cols == grid.cols || (0..g.from).all(|y| text(&s, y) == text(grid, y));
+            (stands && wrap).then_some(laid)
+        })
+    }
+
     /// Begins a hold for `g`, or goes on with it, the kept screen made again
     /// after a resize as [`Scene::redrawn`] says. Whether there is something
     /// to stand still on. A hold begun [`REDRAW`] after the first look at a
@@ -3733,7 +3783,15 @@ impl Scene {
             } else {
                 g.typed
             };
-            let sized = now < self.redraw;
+            let sized = self.redraw.is_some_and(|r| now < r);
+            if sized {
+                // Begun while the agent may still be drawing for a new size:
+                // the last look's screen may be the old one, cut and grown
+                // back blank where the agent has since written its box. The
+                // hold stands on the agent's screen as it is now.
+                self.before = None;
+                self.keys = None;
+            }
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -3767,16 +3825,21 @@ impl Scene {
                 shown: None,
             });
         }
+        let kept_held = self.kept_at_resize(grid, g, edge, same);
         if self.before.is_none() {
-            let (pin, drawn) = self.still.as_ref().map_or((0, false), |s| {
-                pinned_head(grid, &s.top, s.pin, g.from, edge)
-            });
-            let (made, kept) = without(grid, g, edge, self.scrolled(g), pin);
-            self.before = Some(made);
-            if let Some(s) = self.still.as_mut() {
-                s.made = kept;
-                if s.resized && drawn {
-                    s.pin = Some(pin);
+            if let Some(laid) = kept_held.filter(|_| !grid.alternate) {
+                self.before = Some(laid);
+            } else {
+                let (pin, drawn) = self.still.as_ref().map_or((0, false), |s| {
+                    pinned_head(grid, &s.top, s.pin, g.from, edge)
+                });
+                let (made, kept) = without(grid, g, edge, self.scrolled(g), pin);
+                self.before = Some(made);
+                if let Some(s) = self.still.as_mut() {
+                    s.made = kept;
+                    if s.resized && drawn {
+                        s.pin = Some(pin);
+                    }
                 }
             }
             self.keys = None;
@@ -3878,28 +3941,44 @@ impl Scene {
     /// and after it until the block `g` changes, the agent may still be
     /// drawing its screen for the new size, with more of the block or with
     /// its old screen's more first. When the agent was on its alternate
-    /// screen at that first look, what is kept is made again from each of
-    /// its screens that has its box on another row than what is kept, and
-    /// the hold goes on from the last. There a block that outgrows the blank
-    /// rows under it moves no box: the conversation it pushes down or off the
-    /// screen is the block's growth the hold keeps still, and so is a row
-    /// that turns by itself over the box. On the main screen a box that
-    /// follows the conversation moves with the block's growth, and what is
-    /// kept stays as it would without a resize. On the alternate screen a
-    /// width alone moves no box: after one, what is kept is made again from
-    /// each screen that has a line over the box higher than what is kept has
-    /// it, where the agent's new wrap pushed it up, so the lines that wrap
-    /// pushed off its screen go with the old one ([`rewrapped`]). Rows the
-    /// block pushed off the screen are not in it to make again: a place that
-    /// would open blank over half of the view or more is given up as typed
-    /// ([`Scene::hold`]).
+    /// screen at that first look, or its screen keeps its box at the foot of
+    /// the main screen, apart from the block (Pi's), what is kept is made
+    /// again from each of its screens that has its box on another row than
+    /// what is kept, and the hold goes on from the last. There a block that
+    /// outgrows the blank rows under it moves no box: the conversation it
+    /// pushes down or off the screen is the block's growth the hold keeps
+    /// still, and so is a row that turns by itself over the box. On the main
+    /// screen a box that follows the conversation (Claude Code's) moves with
+    /// the block's growth, and what is kept stays as it would without a
+    /// resize. On the alternate screen a width alone moves no box: after
+    /// one, what is kept is made again from each screen that has a line over
+    /// the box higher than what is kept has it, where the agent's new wrap
+    /// pushed it up, so the lines that wrap pushed off its screen go with the
+    /// old one ([`rewrapped`]). Rows the block pushed off the screen are not
+    /// in it to make again: a place that would open blank over half of the
+    /// view or more is given up as typed ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
+        let (before, roomless, redraw) = (self.before.as_ref(), self.room.is_none(), self.redraw);
+        let kept = || before.map(|b| boxed(b, g.from, edge));
         let Some(still) = self.still.as_mut() else {
             return;
         };
         let mark = (g.typed, g.half, g.text);
         let (drawing, alternate, wide) = match still.drawing {
-            Drawing::Done => return,
+            // Past the drawing window, a box at the foot of the main screen
+            // that moves is the agent's drawing for a new size all the same,
+            // in a hold a resize came in or begun up to `MOST` after one's
+            // window: a row typed on its old screen first ends no window
+            // there. Not under the room a stopped block kept ([`Room`]).
+            Drawing::Done
+                if grid.alternate
+                    || !roomless
+                    || !(still.resized || redraw.is_some_and(|r| still.began < r + MOST))
+                    || kept() == Some(boxed(grid, g.to, edge)) =>
+            {
+                return;
+            }
+            Drawing::Done => (Drawing::Done, false, false),
             Drawing::Sized(was) => {
                 let wide = was.is_some_and(|cols| cols != grid.cols);
                 let alt = grid.alternate;
@@ -3911,19 +3990,47 @@ impl Scene {
             Drawing::As(.., alt, wide) => (Drawing::Done, alt, wide),
         };
         still.drawing = drawing;
-        if !alternate {
+        // On the main screen, a box the agent keeps at the foot apart from
+        // the block is laid out anew as on the alternate screen: `OpenCode`'s,
+        // or one with a blank row over its gap (Pi's under a short
+        // conversation). Not one at the foot of a full view, as Claude
+        // Code's, whose box follows the text. `OpenCode`'s box under a
+        // conversation shorter than the screen stands over more blank rows
+        // than a region reads at the foot: apart from the block all the same.
+        let foot = !alternate
+            && match region::region(grid) {
+                Ok(r) => {
+                    let over = r.foot - r.gap;
+                    r.foot > g.to
+                        && (r.shape == region::Shape::OpenCode
+                            || over > g.to && blank(&grid.row(over - 1)[..edge]))
+                }
+                Err(region::Refuse::Loose) => {
+                    region::shape(grid) == Some(region::Shape::OpenCode)
+                        && region::input(grid).is_some_and(|(top, _)| top > g.to)
+                }
+                Err(_) => false,
+            };
+        if !alternate && !foot {
             return;
         }
-        let (pin, drawn) = pinned_head(grid, &still.top, still.pin, g.from, edge);
-        let (made, kept) = without(grid, g, edge, None, pin);
+        let (pin, drawn) = if alternate {
+            pinned_head(grid, &still.top, still.pin, g.from, edge)
+        } else {
+            (0, false)
+        };
+        let (made, rows_kept) = without(grid, g, edge, None, pin);
         let at = boxed(&made, g.from, edge);
         let remake = self.before.as_ref().is_none_or(|kept| {
-            boxed(kept, g.from, edge) != at || (wide && rewrapped(kept, &made, at, edge))
+            boxed(kept, g.from, edge) != at
+                || (alternate && wide && rewrapped(kept, &made, at, edge))
         });
         if remake {
             self.before = Some(made);
-            still.pin = still.pin.or(drawn.then_some(pin));
-            still.made = kept;
+            if alternate {
+                still.pin = still.pin.or(drawn.then_some(pin));
+                still.made = rows_kept;
+            }
             self.keys = None;
         }
     }
