@@ -276,6 +276,10 @@ impl Term {
     }
 }
 
+/// When a write was read, and each picture of a card the last frame shows
+/// placed at a cell no band of its card covers: its card and its cell.
+type Astray = (Duration, Vec<(CardId, (u16, u16))>);
+
 /// What the route knows of the terminal, as `route::source_rect` and
 /// `route::places_again` tell it.
 #[derive(Clone, Copy)]
@@ -325,7 +329,7 @@ struct Lab {
     seen: Vec<Seen>,
     /// After each write: when, and each picture of a card the last frame
     /// shows that is placed at a cell no band of its card covers.
-    astray: Vec<(Duration, Vec<(CardId, (u16, u16))>)>,
+    astray: Vec<Astray>,
 }
 
 impl Lab {
