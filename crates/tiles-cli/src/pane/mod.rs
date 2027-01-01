@@ -4984,6 +4984,45 @@ mod tests {
         });
     }
 
+    // Every update's first byte is a plain one, not an escape sequence a
+    // kitty read could cut: why is on `tiles_term::pane::BEGIN_UPDATE`.
+    #[test]
+    fn no_update_starts_with_an_escape_sequence() {
+        let tty = Screen::default();
+        let begin = b"\x1b[?2026h";
+        with_app(
+            &pane_fixture("dashboard.json"),
+            (40, 120),
+            &no_server(),
+            &tty,
+            |app| {
+                app.moves = super::Moves::Place;
+                let first = app.draw_all("test").unwrap();
+                app.send("test", &first).unwrap();
+                let (x, y) = mark(app);
+                app.handle(&[move_to(x, y)]).unwrap();
+                app.handle(&[press(x, y)]).unwrap();
+                app.handle(&[Event::Key(Key::End)]).unwrap();
+                app.handle(&[Event::Key(Key::Home)]).unwrap();
+                app.handle(&[Event::Key(Key::Char('r'))]).unwrap();
+                app.size = (30, 100);
+                app.resize().unwrap();
+            },
+        );
+        let written = tty.written.take();
+        let starts: Vec<usize> = written
+            .windows(begin.len())
+            .enumerate()
+            .filter(|(_, w)| w == begin)
+            .map(|(at, _)| at + begin.len())
+            .collect();
+        assert!(starts.len() >= 6, "{} updates", starts.len());
+        for at in starts {
+            let head = String::from_utf8_lossy(&written[at..(at + 40).min(written.len())]);
+            assert_ne!(written[at], 0x1b, "an update starts with {head:?}");
+        }
+    }
+
     /// The seven-card dashboard of the half-window split.
     fn seven_cards() -> String {
         std::fs::read_to_string(concat!(
