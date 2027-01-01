@@ -10863,6 +10863,33 @@ fn a_hold_begun_on_the_old_screen_after_a_resize_lays_the_box_out_from_the_redra
     s.as_drawn(from, "16 to 17, a block begun on the old screen");
 }
 
+/// The same on a conversation that fills the agent's screen over a blank
+/// row, its box pinned to the foot of its alternate screen: the block begun
+/// 31 ms after the resize takes that blank row. The hold stands on the last
+/// look's screen, as a hold begun with no resize does: the conversation on
+/// the rows it had, not the agent's screen with the block taken out, a blank
+/// row opened over it and every line a row lower.
+#[test]
+fn a_hold_begun_on_the_alternate_screen_after_a_resize_stands_on_the_last_look() {
+    let said: Vec<String> = (1..=12).map(|i| format!("  line {i}")).collect();
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    let mut s = Redrawn::with(16, &said, When::ByDefault);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.resize(17);
+    let last = s.shots.last().unwrap().text.clone();
+    assert_eq!(last[0], "  line 4", "the last look's top row");
+    s.type_on(31, 2);
+    let held = s.shots.last().unwrap();
+    assert_eq!(
+        held.drawn[9..11],
+        ["  [t", ""],
+        "the block takes the blank row"
+    );
+    assert!(held.held, "the block's first row is held");
+    assert_eq!(held.text[..12], last[..12], "{:#?}", held.text);
+}
+
 /// The same with the block begun 450 ms after the resize, still within
 /// [`REDRAW`] of the first look at the new size, and a character more typed
 /// on the old screen before the agent draws for 17 rows.
@@ -11647,4 +11674,57 @@ fn a_card_is_due_no_more_once_the_agent_s_box_is_back_empty_on_each_agent_s_scre
             "{name}: the conversation's end is still read on each frame"
         );
     }
+}
+
+/// Pi's box at the foot of a 20-row screen under a short conversation, its
+/// editor two rows tall, a block typed into the blank rows over it and held,
+/// the window never resized. Pi's editor then goes back to one row, moving
+/// the box a row down, and back to two. A session that begins the hold in its
+/// first [`MOST`] and one that begins it 10 s in hold the same frames, the box
+/// where the hold laid it out at its start: with no resize, the late redraw
+/// that lays the box out anew from Pi's screen is none (it was taken within
+/// `MOST` of the session's start, as if a resize had come at 0 s).
+#[test]
+fn a_hold_with_no_resize_lays_no_box_out_anew_early_in_a_session() {
+    let rule = "─".repeat(58);
+    // Pi's screen with `typed` rows of the block, its editor `tall` or not.
+    let draw = |typed: usize, tall: bool| {
+        let mut s: Vec<String> = (1..=3).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=typed).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        let mut foot = vec![rule.as_str(), "", rule.as_str(), "~/work", "0.1%"];
+        if tall {
+            foot.insert(1, "more");
+        }
+        s.resize(20 - foot.len(), String::new());
+        s.extend(foot.into_iter().map(String::from));
+        s
+    };
+    let steps = [
+        (0, true),
+        (1, true),
+        (2, true),
+        (2, false),
+        (3, false),
+        (4, true),
+        (4, false),
+    ];
+    let frames = |start: u32| {
+        let mut lab = Lab::new(20, 58);
+        lab.card_rows = 6;
+        lab.cursor = (16, true);
+        (0..)
+            .zip(steps)
+            .map(|(k, (typed, tall))| {
+                let s = lab.at((start + 100 * k) * MS, &draw(typed, tall));
+                (s.held, s.text)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (early, late) = (frames(0), frames(10_000));
+    let laid = draw(0, true);
+    for (k, (held, text)) in early.iter().enumerate().skip(1) {
+        assert!(held, "frame {k} held");
+        assert_eq!(text[3..], laid[3..], "frame {k}: {text:#?}");
+    }
+    assert_eq!(early, late);
 }
