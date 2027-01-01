@@ -3679,6 +3679,8 @@ impl App<'_> {
                     drop(held.take());
                     let rows = (self.fetch)(query, at);
                     held.replace(Some(draws()));
+                    #[cfg(debug_assertions)]
+                    read_wait(&self.trace);
                     rows
                 };
                 let got_it = ask(self, &fetch);
@@ -4121,6 +4123,22 @@ fn rows_wait() {
         .and_then(|ms| ms.parse::<u64>().ok());
     if let Some(ms) = wait {
         std::thread::sleep(Duration::from_millis(ms.min(60_000)));
+    }
+}
+
+/// In a build with debug assertions, waits `TILES_TEST_READ_WAIT`
+/// milliseconds, a minute at the most, on the pane's own thread each time a
+/// source it asked there has answered, with [`DRAWS`] held as it is while the
+/// answer is read, so a pane closed then can be seen to wait for the read.
+#[cfg(debug_assertions)]
+fn read_wait(trace: &Trace) {
+    let wait = std::env::var("TILES_TEST_READ_WAIT")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok());
+    if let Some(ms) = wait {
+        let ms = ms.min(60_000);
+        trace.line("read", format_args!("wait={ms}"));
+        std::thread::sleep(Duration::from_millis(ms));
     }
 }
 

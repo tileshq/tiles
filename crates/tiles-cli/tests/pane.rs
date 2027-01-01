@@ -3654,6 +3654,12 @@ fn a_first_load_in_a_pane_held_as_its_process_ends_still_ends_whole() {
 /// (`TILES_TEST_WAREHOUSE_WAIT`): the pane and the folder of its call.
 #[cfg(debug_assertions)]
 fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
+    warehouse_load_with(name, &[("TILES_TEST_WAREHOUSE_WAIT", wait)])
+}
+
+/// [`warehouse_load`] with the environment `env`.
+#[cfg(debug_assertions)]
+fn warehouse_load_with(name: &str, env: &[(&str, &str)]) -> (Pane, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3665,7 +3671,7 @@ fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
     });
     let file = dir.join("call.json");
     std::fs::write(&file, call.to_string()).unwrap();
-    let mut pane = Pane::start(name, &file, &[("TILES_TEST_WAREHOUSE_WAIT", wait)]);
+    let mut pane = Pane::start(name, &file, env);
     pane.yes();
     (pane, dir)
 }
@@ -3737,6 +3743,38 @@ fn q_during_a_warehouse_load_ends_at_once() {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+// ADR-220: the thread that ends a pane during a warehouse wait takes the
+// drawing library's lock first, which the pane's own thread holds while it
+// reads the warehouse's answer, so a pane closed then ends once that read is
+// done and not in the middle of it. Here the read is held two seconds
+// (`TILES_TEST_READ_WAIT`) and `q` typed during it ends the pane after it,
+// with the screen given back.
+#[cfg(debug_assertions)]
+#[test]
+fn q_while_a_warehouse_answer_is_read_ends_after_the_read() {
+    let (mut pane, dir) = warehouse_load_with(
+        "warehouse-read",
+        &[
+            ("TILES_TEST_WAREHOUSE_WAIT", "200"),
+            ("TILES_TEST_READ_WAIT", "2000"),
+        ],
+    );
+    pane.first_frame();
+    pane.wait_trace_alive(" read wait=2000", 1);
+    let typed = Instant::now();
+    pane.send(b"q");
+    let status = pane.exit();
+    let waited = typed.elapsed();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        waited >= Duration::from_millis(1000),
+        "ended while the answer was read: {waited:?}"
+    );
+    let (_, out, _) = pane.finish();
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ADR-220: what the terminal sends while a warehouse is asked is read then
