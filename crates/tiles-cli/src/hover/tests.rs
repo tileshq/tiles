@@ -768,13 +768,13 @@ fn a_click_on_a_button_asks_its_action_for_the_card_and_shows_what_came_of_it() 
         Done::Acted {
             card: CARD,
             button: Button::Save,
-            said: Ok("Saved card a1b2c3 to /home/ana/Downloads/signups-a1b2c3.png".into()),
+            said: Ok("Saved card a1b2c3 to /home/alice/Downloads/signups-a1b2c3.png".into()),
         },
     );
     let trace = hover.take_trace();
     assert_eq!(
         trace,
-        ["hover: a1b2c3 saved: Saved card a1b2c3 to /home/ana/Downloads/signups-a1b2c3.png"]
+        ["hover: a1b2c3 saved: Saved card a1b2c3 to /home/alice/Downloads/signups-a1b2c3.png"]
     );
     // Download shows it is done: it alone is sent again.
     let out = frames(&mut pipe, &mut deck, &mut now);
