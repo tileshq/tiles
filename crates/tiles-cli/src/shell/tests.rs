@@ -261,6 +261,35 @@ fn a_bash_profile_setup_created_is_deleted_by_undo() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A startup file setup created in an empty home, with `tiles` in a folder
+/// off `PATH`, holds the block, then the lines that put `tiles` on `PATH`
+/// after one newline. `tiles shell off` keeps only those lines, as they
+/// were written, with no empty line above them.
+#[test]
+fn a_startup_file_setup_created_keeps_only_its_path_lines_after_shell_off() {
+    let (root, places) = home("created-path");
+    let tiles = root.join(".local/bin/tiles");
+    let env = |k: &str| match k {
+        "SHELL" => Some("/bin/zsh".to_string()),
+        "PATH" => Some("/usr/bin:/bin".to_string()),
+        _ => None,
+    };
+    let p = plan(&places, &env, &tiles, &of(&[Harness::Pi])).unwrap();
+    apply(&p.edits).unwrap();
+    let path_block = places.path_block(&places.zshrc);
+    assert_eq!(
+        fs::read_to_string(&places.zshrc).unwrap(),
+        format!("{}\n{path_block}", block(&places.script, false))
+    );
+    assert!(
+        undo(&places, false)
+            .unwrap()
+            .contains(&Undone::Removed(places.zshrc.clone()))
+    );
+    assert_eq!(fs::read_to_string(&places.zshrc).unwrap(), path_block);
+    let _ = fs::remove_dir_all(root);
+}
+
 #[test]
 fn fish_gets_a_file_of_tiles_own_and_no_startup_file_changes() {
     let (root, places) = home("fish");
