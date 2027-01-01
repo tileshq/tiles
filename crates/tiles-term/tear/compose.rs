@@ -67,10 +67,12 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// frame the clock alone brings at the hold's end moves it to where the agent
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over. Still open where
-/// the window grows twice while Pi types a block, Pi never drawing its
-/// screen for the new size: the box moves at the hold's end, the clock
-/// alone on.
-/// Token: `tpbt1_VFBCVAEBGusfurlq674KAAAkAAcAAwAAAwABAgAABAAAIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAMEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAG-tAgABIQAAAgAEAAAFAwABAwECAwQBAAAABwADAgMAAQMAtgGxCQADAAADAwABAwECAAAABwAEAAMAAwYAAAMAjwKtAgADAAAEAwACAwICAAADBwACAQMAdLEJAAIAAAIDAAIAAAAHAAQBAwAQEgAAAwA6rQIAAwAABAMAAgMCAgAAAgcABQADAAADAFKtAgADIQAAAgAEAAAFAwABAwECAwQBAAADBwACAgMAuAiVIwACAAACAwACAFcFO6g`
+/// Pi's window is shrunk a row while it types a block and Pi then draws its
+/// screen for the new size, under a full conversation (Pi's box at the foot
+/// of a full view, left to the old rule with Claude Code's) or with the card
+/// placed at its tool's return: the box shows twice.
+/// Tokens: `tpbt1_VFBCVAEBBRPyO6zcpWQGAAAkAAcAAwAAAwABAgAABAAEIQACBAAAAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwACEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAIDAIwJlSMAAyEAAAIABAAABQMAAQMBAgMEAQAAAAcABAEDAAESAAEDAIwIsQkAAwAABAMAAgMCAgAABgcAAQDZBAABAAABAPDM4LY` (composed-screen seed 11, full view)
+/// and `tpbt1_VFBCVAEBVUVrlrRHjl8JAAAkAAcAAwABAwABAgAABAABIQAABAACAwAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAASAAADAACtAgADAAAEAwACAwICAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgABAwC8BbEJAAMAAAQDAAIDAgIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgAAIQAAAgAEAAAFAwABAwECAwQBAAAGBwABANkEAAEAAAEAqL3EFQ` (seed 1, at its tool's return).
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -1844,6 +1846,45 @@ mod tests {
         assert!(shot.held, "held");
         assert_eq!(shot.shell, Some(own(&s).1), "{:?}", shot.rows);
         s.act(&typed(4000, 60)).expect("the stall moves no box");
+    }
+
+    /// Pi's box pinned to the foot of its main screen, its card shown
+    /// ahead and its block typed six rows into the blank rows over the box,
+    /// the window grown twice while Pi never draws its screen for the new
+    /// size: the hold goes on from what it laid out, the box where Pi has
+    /// it, and the clock that ends the hold moves no box. Masked before as
+    /// a shape of [`HELD_AFTER_RESIZE`]: the hold made its snapshot
+    /// again from Pi's screen without the block's rows, and laid the box
+    /// out six rows up.
+    #[test]
+    fn a_hold_across_two_grows_pi_never_draws_for_keeps_its_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        trial(&[
+            ScreenAction::Start {
+                layout: 1,
+                when: 1,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 2),
+            typed(0, 19),
+            resize(111, 17),
+            typed(482, 60),
+            typed(271, 4),
+            ScreenAction::Word { ms: 416 },
+            typed(58, 23),
+            resize(82, 19),
+            ScreenAction::Word { ms: 2580 },
+        ]);
     }
 
     /// `OpenCode`'s card placed at its tool's return, its block begun, the
