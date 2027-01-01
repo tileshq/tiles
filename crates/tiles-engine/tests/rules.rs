@@ -4522,15 +4522,20 @@ fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
     rose["claim"]["tone"] = "bad".into();
     let mut fell = fixture("bar-line-combo");
     fell["claim"]["tone"] = "bad".into();
-    for (v, starts) in [(&rose, "+3.0 pts vs "), (&fell, "\u{2212}0.65 pts vs ")] {
+    // The period it is against reads as the axis writes it, not as stored
+    // (the combo's months are ISO dates).
+    for (v, starts) in [
+        (&rose, "+3.0 pts vs Jan"),
+        (&fell, "\u{2212}0.65 pts vs Jan"),
+    ] {
         for (s, pal) in in_every_theme(v) {
             let theme = s.theme.name();
             let (chip, plate) = change_chip(&s)
                 .unwrap_or_else(|| panic!("{theme}: a bad named line writes a change chip"));
             let text = chip.text().unwrap();
             assert!(
-                text.starts_with(starts),
-                "{theme}: the chip reads {text:?}, not {starts:?}…"
+                text == starts,
+                "{theme}: the chip reads {text:?}, not {starts:?}"
             );
             assert_eq!(
                 (chip.emphasis, chip.color),
