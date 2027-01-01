@@ -15,6 +15,10 @@ const MAX_LABELLED_COLUMNS: usize = 8;
 /// fitting it, as grouped columns measure their values.
 const VALUE_SLACK: f32 = 2.0;
 
+/// How far apart a named value keeps from the texts beside it, so two
+/// values never read as one.
+const VALUE_GAP: f32 = 2.0;
+
 /// Ticks on that axis, as the gallery's column chart asks for.
 const AXIS_TICKS: f32 = 4.0;
 
@@ -163,11 +167,23 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         if !labelled[i] {
             continue;
         }
-        // A value wider than its column takes the shorter form, and one
-        // that still does not fit is left out, read from the axis.
-        let text = [nf.format(p.value), short.format(p.value)]
-            .into_iter()
-            .find(|t| c.width_of(t, vs) <= band.width + VALUE_SLACK);
+        // A value wider than its column takes the headline's three figures,
+        // then its two, as a target's value does, and one that still does
+        // not fit is left out, read from the axis. Two figures that would
+        // read as the target's own value, for a value that is not it, are
+        // not written: 94.6% is not shown as a 95% target met.
+        let two = short.shorter();
+        let on_target = target
+            .filter(|t| (t - p.value).abs() > f64::EPSILON)
+            .map(|t| two.format(t));
+        let text = [
+            nf.format(p.value),
+            short.format(p.value),
+            two.format(p.value),
+        ]
+        .into_iter()
+        .filter(|t| on_target.as_ref() != Some(t))
+        .find(|t| c.width_of(t, vs) <= band.width + VALUE_SLACK);
         let Some(text) = text else {
             continue;
         };
@@ -185,15 +201,20 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         );
         c.items[fade].grow = Grow::Fade;
         let value = c.text_box(&c.items[fade]);
-        // Named values on narrow columns: one that would meet a value or
-        // tick label already written, or another column, is left out, and
-        // read from the axis.
+        // Named values on narrow columns: one that would meet another
+        // column, or meet or come within `VALUE_GAP` of a value or tick
+        // label already written, is left out, and read from the axis.
         if let Some(b) = value {
-            let meets = |w: &Rect| {
-                b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom
+            let near = |w: &Rect, gap: f32| {
+                b.left - gap < w.right
+                    && w.left < b.right + gap
+                    && b.top < w.bottom
+                    && w.top < b.bottom
             };
             let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
-            if written.iter().any(meets) || others.map(|(_, r)| r).any(meets) {
+            if written.iter().any(|w| near(w, VALUE_GAP))
+                || others.map(|(_, r)| r).any(|r| near(r, 0.0))
+            {
                 c.items.truncate(fade);
                 continue;
             }
