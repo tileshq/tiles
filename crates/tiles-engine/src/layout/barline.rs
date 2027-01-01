@@ -138,6 +138,48 @@ struct Scales {
     ly: Linear,
 }
 
+/// The period a change chip's change is against: category `f` written as
+/// the axis writes it, short, or as given where every category writes a
+/// period ([`super::written_period`]). `None` where the categories are names,
+/// not periods: a change from the first to the last is no change over time
+/// there (ADR-250).
+fn chip_period(xs: &[String], f: usize) -> Option<String> {
+    #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
+    let all: Vec<(String, f32)> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (x.clone(), i as f32))
+        .collect();
+    let first_year = all
+        .first()
+        .and_then(|(x, _)| super::year_month(x))
+        .map(|(y, _)| y);
+    let one_year = first_year.is_some()
+        && all
+            .iter()
+            .all(|(x, _)| super::year_month(x).is_some_and(|(y, _)| Some(y) == first_year));
+    super::periods::readable(&all, false, |_| usize::MAX, xs.len())
+        .filter(|ticks| ticks.len() == xs.len())
+        .and_then(|ticks| ticks.get(f).map(|t| t.0.clone()))
+        .or_else(|| {
+            let ticks = super::month_ticks(&all, false, true, &[])?;
+            (ticks.len() == xs.len()).then(|| {
+                let text = ticks[f].0.clone();
+                if one_year {
+                    text.split_once(' ')
+                        .map_or(text.clone(), |(m, _)| m.to_string())
+                } else {
+                    text
+                }
+            })
+        })
+        .or_else(|| {
+            xs.iter()
+                .all(|x| super::written_period(x))
+                .then(|| xs[f].clone())
+        })
+}
+
 /// Grouped columns from zero with their values over them (compact when full
 /// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
@@ -257,7 +299,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| cell.as_ref().map(|(v, _)| (i, *v)));
-        if let (Some((f, first)), Some((_, last))) = (readings.next(), readings.next_back()) {
+        if let (Some((f, first)), Some((_, last))) = (readings.next(), readings.next_back())
+            && let Some(label) = chip_period(&xs, f)
+        {
             let delta = last - first;
             let change = if c.intent.line_unit == Some(Unit::Percent) {
                 let plain = NumberFormat::for_values(&rates);
@@ -270,39 +314,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             } else {
                 lf.signed(delta)
             };
-            #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
-            let all: Vec<(String, f32)> = xs
-                .iter()
-                .enumerate()
-                .map(|(i, x)| (x.clone(), i as f32))
-                .collect();
-            let first_year = all
-                .first()
-                .and_then(|(x, _)| super::year_month(x))
-                .map(|(y, _)| y);
-            let one_year = first_year.is_some()
-                && all
-                    .iter()
-                    .all(|(x, _)| super::year_month(x).is_some_and(|(y, _)| Some(y) == first_year));
-            let label = super::periods::readable(&all, false, |_| usize::MAX, xs.len())
-                .filter(|ticks| ticks.len() == xs.len())
-                .and_then(|ticks| ticks.get(f).map(|t| t.0.clone()))
-                .or_else(|| {
-                    let ticks = super::month_ticks(&all, false, true, &[])?;
-                    (ticks.len() == xs.len()).then(|| {
-                        let text = ticks[f].0.clone();
-                        if one_year {
-                            text.split_once(' ')
-                                .map_or(text.clone(), |(m, _)| m.to_string())
-                        } else {
-                            text
-                        }
-                    })
-                })
-                .unwrap_or_else(|| xs[f].clone());
-            let text = format!("{change} vs {label}");
+            let full = format!("{change} vs {label}");
             let style = Style::new(c.t.text.subtitle_size, 600).tabular();
-            let chip_w = c.width_of(&text, style);
+            let full_w = c.width_of(&full, style);
             let subtitle = c.items.iter().rev().find_map(|i| {
                 if i.part != Part::Subtitle {
                     return None;
@@ -317,16 +331,20 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             });
             let beside = subtitle.and_then(|(x, y, text, sub_style)| {
                 let start = x + c.width_of(&text, sub_style) + CHIP_GAP + CHIP_PAD.0;
-                (start + chip_w + CHIP_PAD.0 <= c.left + c.width).then_some((start, y))
+                (start + full_w + CHIP_PAD.0 <= c.left + c.width).then_some((start, y))
             });
-            let (chip_x, chip_y) = if let Some(at) = beside {
-                at
+            let (text, chip_x, chip_y) = if let Some((x, y)) = beside {
+                (full, x, y)
             } else {
                 let line = (style.size * 1.6).ceil();
                 let y = c.top + c.fonts.baseline_in_line(style.size, line);
                 c.top += line + 4.0;
-                (c.left + PAD + CHIP_PAD.0, y)
+                let x = c.left + PAD + CHIP_PAD.0;
+                let chars: Vec<char> = full.chars().collect();
+                let room = c.left + c.width - CHIP_PAD.0 - x;
+                (c.fit_end(&chars, style, room), x, y)
             };
+            let chip_w = c.width_of(&text, style);
             let at = c.items.len();
             c.text(
                 Part::Value,

@@ -4703,10 +4703,102 @@ fn a_focus_keeps_a_bad_bar_lines_change_chip_and_its_plot_in_place() {
     );
 }
 
+/// A bad bar-line whose x holds categories, not periods, writes no change
+/// chip (ADR-250): the gap from its first category to its last is no change
+/// over time, so "+3.0 pts vs North" would misread it.
+#[test]
+fn a_bad_bar_line_over_categories_writes_no_change_chip() {
+    let v = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": "Win rate trails in the West while deals hold up",
+        "claim": { "kind": "comparison", "tone": "bad" },
+        "fields": { "x": "region", "y": "deals", "line": "win rate" },
+        "line_unit": "percent",
+        "highlight": ["win rate"],
+        "data": { "rows": [
+            { "region": "North", "deals": 120, "win rate": 24.0 },
+            { "region": "South", "deals": 98, "win rate": 22.5 },
+            { "region": "East", "deals": 134, "win rate": 25.5 },
+            { "region": "West", "deals": 110, "win rate": 27.0 }
+        ] }
+    });
+    for (s, _) in in_every_theme(&v) {
+        assert!(
+            change_chip(&s).is_none(),
+            "{}: a bar-line over regions writes no change chip, not {:?}",
+            s.theme.name(),
+            change_chip(&s).and_then(|(i, _)| i.text())
+        );
+    }
+}
+
+/// A bad bar-line's change chip stays inside the card's padding on the
+/// narrowest card the engine lays out, its text cut to the room the card
+/// leaves and its plate around the cut text (ADR-250, ADR-049).
+#[test]
+fn a_bad_bar_lines_change_chip_stays_inside_the_card_on_a_narrow_card() {
+    let e = engine();
+    let v = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": "Trial rate fell over three half-years as trials grew",
+        "subtitle": "Trials as columns, trial rate as the line",
+        "claim": { "kind": "trend", "tone": "bad" },
+        "fields": { "x": "half", "y": "trials", "line": "trial rate" },
+        "line_unit": "percent",
+        "highlight": ["trial rate"],
+        "data": { "rows": [
+            { "half": "September 2025 - February 2026", "trials": 120, "trial rate": 98.76 },
+            { "half": "March 2026 - August 2026", "trials": 130, "trial rate": 54.32 },
+            { "half": "September 2026 - February 2027", "trials": 150, "trial rate": 1.23 }
+        ] }
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let inset = e.tokens().card.border + e.tokens().card.padding;
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            width: tiles_engine::MIN_WIDTH,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let (chip, plate) = change_chip(&s).unwrap_or_else(|| {
+            panic!(
+                "{}: a bad named line over half-years writes a change chip",
+                theme.name()
+            )
+        });
+        let (left, right) = (s.card.left + inset, s.card.right - inset);
+        let chip_box = text_box(&e, chip);
+        assert!(
+            chip_box.left >= left - 0.5 && chip_box.right <= right + 0.5,
+            "{}: the chip {:?} at {chip_box:?} stays inside the card's padding, {left} to {right}",
+            theme.name(),
+            chip.text()
+        );
+        if let Some(plate) = plate {
+            let b = plate.bounds();
+            assert!(
+                b.left >= left - 0.5 && b.right <= right + 0.5,
+                "{}: the chip's plate {b:?} stays inside the card's padding, {left} to {right}",
+                theme.name()
+            );
+            assert!(
+                b.left <= chip_box.left && b.right >= chip_box.right,
+                "{}: the plate {b:?} holds the chip's text {chip_box:?}",
+                theme.name()
+            );
+        }
+    }
+}
+
 /// Every category, period or value label a card writes under its plot (its
 /// x axis) stands at least 4.5:1 on the card in every theme the build
 /// carries, measured on the colour the scene draws it in: the text floor
-/// that ink and muted meet (ADR-163). Every fixture card is checked.
+/// that ink and muted meet (ADR-163). Every fixture card is checked. It
+/// passes on main and guards the floor in every theme a build carries,
+/// design-pack builds included.
 #[test]
 fn x_axis_labels_read_at_the_text_floor_on_the_card_in_every_theme() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
