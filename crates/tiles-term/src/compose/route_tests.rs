@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{CUT, Choice, SIXEL, Sink, ask, pick, places_again, route, source_rect};
+use super::{CUT, Choice, SIXEL, Sink, ask, pick, places_again, route, source_rect, unplaces};
 use crate::compose::facts::{Facts, QUERIES};
 use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
@@ -778,5 +778,27 @@ fn places_again_only_on_rex_with_nothing_between() {
         &[("TERM_PROGRAM", "ghostty")],
     ] {
         assert!(!places_again(&found(env)), "{env:?}");
+    }
+}
+
+#[test]
+fn unplaces_only_where_a_multiplexer_passes_pictures_on() {
+    for env in [
+        &[("TERM_PROGRAM", "herdr")][..],
+        &[("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b")],
+        &[("HERDR_PANE_ID", "p"), ("TERM", "xterm-256color")],
+    ] {
+        assert!(unplaces(&found(env)), "{env:?}");
+    }
+    for env in [
+        &[("TERM_PROGRAM", "rex")][..],
+        &[("TERM_PROGRAM", "WezTerm")],
+        &[("TERM_PROGRAM", "vscode")],
+        &[("TERM_PROGRAM", "WarpTerminal")],
+        &[("TERM", "xterm-kitty")],
+        &[("TERM_PROGRAM", "ghostty")],
+        &[("TERM_PROGRAM", "tmux"), ("TERM", "xterm-kitty")],
+    ] {
+        assert!(!unplaces(&found(env)), "{env:?}");
     }
 }

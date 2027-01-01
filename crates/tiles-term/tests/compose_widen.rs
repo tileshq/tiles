@@ -15,7 +15,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Made, Pipe};
 use tiles_term::compose::route::Sink;
-use tiles_term::compose::types::{Art, CardId, Rec};
+use tiles_term::compose::types::{Art, Band, CardId, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
 
@@ -256,6 +256,14 @@ impl Term {
         }
     }
 
+    /// Each placement of a picture the terminal has: its card and its cell.
+    fn placements(&self) -> Vec<(CardId, (u16, u16))> {
+        self.placed
+            .iter()
+            .filter_map(|((i, _), at)| Some((self.images.get(i)?.0, *at)))
+            .collect()
+    }
+
     /// When card `card` shows from, as it stands: the earliest of its
     /// placed pictures to be decoded; `None` with none placed.
     fn shows(&self, card: CardId) -> Option<Duration> {
@@ -268,8 +276,44 @@ impl Term {
     }
 }
 
-/// A recording replayed on a terminal that cuts a placed picture to its
-/// source rectangle.
+/// What the route knows of the terminal, as `route::source_rect` and
+/// `route::places_again` tell it.
+#[derive(Clone, Copy)]
+struct Route {
+    /// The terminal cuts a placed picture to its source rectangle.
+    source_rect: bool,
+    /// The terminal moves a placement placed again under the same ids.
+    places_again: bool,
+    /// The screen between takes a placement away with `d=i`, keeping its
+    /// picture, as herdr's does.
+    unplaces: bool,
+}
+
+/// Rex with nothing between (ADR-248).
+const REX: Route = Route {
+    source_rect: true,
+    places_again: true,
+    unplaces: false,
+};
+
+/// A multiplexer between that passes kitty graphics on, in Rex: the
+/// terminal cuts to a source rectangle, and a placement placed again is
+/// not known to move (ADR-249).
+const BETWEEN_IN_REX: Route = Route {
+    source_rect: true,
+    places_again: false,
+    unplaces: true,
+};
+
+/// The same multiplexer in a terminal Tiles does not know behind it: cut
+/// bands made away from the loop (ADR-199, ADR-249).
+const BETWEEN: Route = Route {
+    source_rect: false,
+    places_again: false,
+    unplaces: true,
+};
+
+/// A recording replayed on the cut-picture route.
 struct Lab {
     pipe: Pipe,
     cards: Cards,
@@ -279,10 +323,13 @@ struct Lab {
     /// After each write: when, and each card the last frame shows with
     /// when the terminal shows it from.
     seen: Vec<Seen>,
+    /// After each write: when, and each picture of a card the last frame
+    /// shows that is placed at a cell no band of its card covers.
+    astray: Vec<(Duration, Vec<(CardId, (u16, u16))>)>,
 }
 
 impl Lab {
-    fn new(recs: &[(Duration, Rec<'_>)]) -> Self {
+    fn new(recs: &[(Duration, Rec<'_>)], route: Route) -> Self {
         let mut facts = recs
             .iter()
             .find_map(|(_, r)| match r {
@@ -290,8 +337,9 @@ impl Lab {
                 _ => None,
             })
             .expect("facts");
-        facts.source_rect = true;
-        facts.places_again = true;
+        facts.source_rect = route.source_rect;
+        facts.places_again = route.places_again;
+        facts.unplaces = route.unplaces;
         let size = recs
             .iter()
             .find_map(|(_, r)| match r {
@@ -311,6 +359,7 @@ impl Lab {
             now: Duration::ZERO,
             making: None,
             seen: Vec::new(),
+            astray: Vec::new(),
         }
     }
 
@@ -319,14 +368,28 @@ impl Lab {
             return;
         }
         self.term.write(bytes, self.now);
-        let cards: Vec<CardId> = self
+        let bands: Vec<Band> = self
             .pipe
             .shown()
             .iter()
             .flat_map(|f| f.bands.iter())
             .filter(|b| b.rows > 0 && b.cols > 0)
-            .map(|b| b.card)
+            .copied()
             .collect();
+        let inside = |card: CardId, (row, col): (u16, u16)| {
+            bands.iter().any(|b| {
+                b.card == card && b.col == col && (b.row..b.row.saturating_add(b.rows)).contains(&row)
+            })
+        };
+        let astray: Vec<(CardId, (u16, u16))> = self
+            .term
+            .placements()
+            .into_iter()
+            .filter(|(card, _)| bands.iter().any(|b| b.card == *card))
+            .filter(|(card, at)| !inside(*card, *at))
+            .collect();
+        self.astray.push((self.now, astray));
+        let cards: Vec<CardId> = bands.iter().map(|b| b.card).collect();
         let mut state: Vec<(CardId, Option<Duration>)> = Vec::new();
         for card in cards {
             if !state.iter().any(|(c, _)| *c == card) {
@@ -426,15 +489,21 @@ impl Lab {
     }
 }
 
-/// Recording `path` replayed: each widen in it with a card shown before
-/// it, the card's longest blank in the [`WATCH`] after it, and when.
-fn widens(path: &str) -> Vec<(String, Duration, Duration)> {
+/// What a widen left: the widen, the longest blank of a card shown before
+/// it in the [`WATCH`] after it and when that began, and each picture of a
+/// card the frame shows placed at a cell no band of its card covers, with
+/// when.
+type Widen = (String, Duration, Duration, Vec<(Duration, CardId, (u16, u16))>);
+
+/// Recording `path` replayed on `route`: each widen in it with a card shown
+/// before it, and what it left.
+fn widens(path: &str, route: Route) -> Vec<Widen> {
     let text = std::fs::read(format!("{}/{path}", fixtures())).expect("the recording");
     let bytes = log::from_text(&text).expect("a text log");
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
-    let mut lab = Lab::new(&recs);
+    let mut lab = Lab::new(&recs, route);
     let mut size = None;
     let mut wider = Vec::new();
     for (at, rec) in &recs {
@@ -466,7 +535,13 @@ fn widens(path: &str) -> Vec<(String, Duration, Duration)> {
         .into_iter()
         .filter_map(|(at, what)| {
             let (long, when) = lab.blank(at, at + WATCH)?;
-            Some((what, long, when.saturating_sub(at)))
+            let astray = lab
+                .astray
+                .iter()
+                .filter(|(t, _)| *t >= at && *t <= at + WATCH)
+                .flat_map(|(t, cards)| cards.iter().map(|(c, p)| (t.saturating_sub(at), *c, *p)))
+                .collect();
+            Some((what, long, when.saturating_sub(at), astray))
         })
         .collect()
 }
@@ -488,7 +563,7 @@ fn a_widened_window_never_leaves_a_shown_card_blank() {
     let mut bad = Vec::new();
     let mut seen = 0;
     for path in WIDENED {
-        for (what, long, after) in widens(path) {
+        for (what, long, after, _) in widens(path, REX) {
             seen += 1;
             if long > Duration::ZERO {
                 bad.push(format!(
@@ -498,5 +573,37 @@ fn a_widened_window_never_leaves_a_shown_card_blank() {
         }
     }
     assert!(seen >= 2, "the widens with a card shown: {seen}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+
+/// A pane widened with a chart on screen behind a multiplexer that passes
+/// kitty graphics on, as herdr does, in Rex and in a terminal Tiles does not
+/// know: the copy the terminal holds stays in sight while the frame drawn
+/// at the new size, and the agent's screen drawn again for it, lay the card
+/// out anew, until what replaces it is decoded. It stands only inside a
+/// band of its card, never over text that moved.
+#[test]
+fn a_widened_pane_behind_a_multiplexer_never_leaves_a_shown_card_blank() {
+    let mut bad = Vec::new();
+    let mut seen = 0;
+    for (name, route) in [("in Rex", BETWEEN_IN_REX), ("in another terminal", BETWEEN)] {
+        for path in WIDENED {
+            for (what, long, after, astray) in widens(path, route) {
+                seen += 1;
+                if long > Duration::ZERO {
+                    bad.push(format!(
+                        "{name}, {path}, {what}: blank for {long:?}, {after:?} after the widen"
+                    ));
+                }
+                if let Some((t, card, at)) = astray.first() {
+                    bad.push(format!(
+                        "{name}, {path}, {what}: card {card} placed at {at:?}, outside its bands, {t:?} after the widen"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(seen >= 4, "the widens with a card shown: {seen}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

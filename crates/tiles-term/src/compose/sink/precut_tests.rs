@@ -824,6 +824,261 @@ fn on_rex_a_card_placed_from_its_entrance_moves_by_placing_it_again() {
     );
 }
 
+/// Behind a multiplexer that takes a placement away with `d=i` and keeps
+/// its picture (ADR-249), in a terminal that cuts to a source rectangle:
+/// after a resize's clear, which took every placement away and kept the
+/// pictures, each card's picture is placed again under its own id, laid
+/// out for the new width, none sent again, and all of them before any
+/// picture is freed.
+#[test]
+fn behind_a_multiplexer_a_reset_places_each_picture_again_first() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true).unplaces(true);
+    sink.owing(true);
+    let a = Band {
+        card_cols: 30,
+        cols: 30,
+        ..band(7)
+    };
+    let b = Band {
+        card: 8,
+        row: 14,
+        card_cols: 30,
+        cols: 30,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[a, b], &mut art, &mut out);
+    let old: Vec<u32> = commands(&out)
+        .iter()
+        .filter_map(|c| c.get("i")?.parse().ok())
+        .collect();
+    assert_eq!(old.len(), 2, "{:?}", String::from_utf8_lossy(&out));
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let wide = [
+        Band {
+            card_cols: 40,
+            cols: 40,
+            ..a
+        },
+        Band {
+            card_cols: 40,
+            cols: 40,
+            row: 12,
+            ..b
+        },
+    ];
+    let mut out = b"\x1b[2J".to_vec();
+    sink.reset(&mut out);
+    sink.draw(&[a, b], &wide, &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(!sends_a_picture(&out), "no picture sent again: {text:?}");
+    let all = commands(&out);
+    let again: Vec<u32> = all
+        .iter()
+        .filter(|c| c.get("a").map(String::as_str) == Some("p"))
+        .filter_map(|c| c.get("i")?.parse().ok())
+        .collect();
+    assert_eq!(again, old, "each placed again under its id: {text:?}");
+    for c in all
+        .iter()
+        .filter(|c| c.get("a").map(String::as_str) == Some("p"))
+    {
+        assert_eq!(c.get("c").map(String::as_str), Some("40"), "{text:?}");
+    }
+    let last_place = all
+        .iter()
+        .rposition(|c| c.get("a").map(String::as_str) == Some("p"));
+    let first_free = all
+        .iter()
+        .position(|c| c.get("d").map(String::as_str) == Some("I"));
+    assert!(
+        first_free.is_none_or(|f| last_place.is_some_and(|p| p < f)),
+        "every picture placed before any is freed: {text:?}"
+    );
+    for image in old {
+        assert!(
+            !text.contains(&format!("a=d,d=I,q=2,i={image}\x1b")),
+            "picture {image} kept: {text:?}"
+        );
+    }
+}
+
+/// Behind such a multiplexer, in a terminal that cuts to a source
+/// rectangle, a band moved one row further past the edge takes its copy
+/// away and places the same picture again at its new rows, in one update:
+/// nothing sent, nothing to decode, nothing freed, and no copy left where
+/// it was.
+#[test]
+fn behind_a_multiplexer_a_moved_band_takes_its_copy_away_and_places_it_again() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true).unplaces(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    let moved = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..at
+    };
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[at], &[moved], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(!sends_a_picture(&out), "no picture sent again: {text:?}");
+    let away = text
+        .find(&format!("a=d,d=i,q=2,i={old}\x1b"))
+        .unwrap_or_else(|| panic!("its placement taken away: {text:?}"));
+    let again = text
+        .find(&format!("a=p,q=2,C=1,i={old},"))
+        .unwrap_or_else(|| panic!("placed again: {text:?}"));
+    assert!(away < again, "taken away, then placed: {text:?}");
+    assert!(text.contains(",c=40,r=7,"), "its new rows: {text:?}");
+    assert!(
+        text.contains(",x=0,y=40,w=400,h=140"),
+        "its new source rectangle: {text:?}"
+    );
+    assert!(!text.contains("d=I"), "nothing freed: {text:?}");
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+    sink.at(Duration::from_millis(200));
+    sink.landed(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[moved], &[moved], &mut art, &mut out);
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+}
+
+/// Behind such a multiplexer, on the route that cuts bands (ADR-199): a
+/// window widened after a resize's clear lays the card out wider with the
+/// same rows, so the picture of that cut, which the terminal holds, is
+/// placed again at the new width, none sent and none made.
+#[test]
+fn behind_a_multiplexer_without_crops_a_widened_band_places_its_picture_again() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).unplaces(true);
+    sink.owing(true);
+    let mut out = Vec::new();
+    sink.prepare(7, &mut art, &mut out);
+    make_all(&mut sink, &mut art);
+    let narrow = Band {
+        card_cols: 30,
+        cols: 30,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[narrow], &mut art, &mut out);
+    let old = placed_image(&out);
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let wide = Band {
+        card_cols: 40,
+        cols: 40,
+        ..narrow
+    };
+    let mut out = b"\x1b[2J".to_vec();
+    sink.reset(&mut out);
+    sink.draw(&[narrow], &[wide], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(!sends_a_picture(&out), "no picture sent again: {text:?}");
+    assert!(
+        text.contains(&format!("a=p,q=2,C=1,i={old},")),
+        "placed again: {text:?}"
+    );
+    assert!(text.contains(",c=40,r=8,"), "at its new width: {text:?}");
+    assert!(!text.contains("d=I"), "nothing freed: {text:?}");
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+}
+
+/// Behind such a multiplexer, on the route that cuts bands: the agent's
+/// screen drawn again shows one card row more at the top, a cut not made
+/// yet. The copy the terminal holds moves down a row to where its rows
+/// now are, taken away and placed again in the update that moves the
+/// text, and stands there while the new cut is made; it goes only once
+/// the copy that replaces it has been in the terminal a tick. The card is
+/// never without a picture in sight.
+#[test]
+fn behind_a_multiplexer_without_crops_a_copy_moves_with_its_rows_until_the_new_cut_is_in() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).unplaces(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    assert_eq!(sink.owed(), [7], "made away");
+    make_all(&mut sink, &mut art);
+    sink.at(Duration::from_millis(8));
+    let mut out = Vec::new();
+    sink.draw(&[at], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    sink.at(Duration::from_millis(16));
+    sink.landed(Duration::from_millis(16));
+    let lower = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..at
+    };
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[at], &[lower], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert_eq!(sink.owed(), [7], "the new cut is made away");
+    assert!(!sends_a_picture(&out), "nothing sent: {text:?}");
+    let away = text
+        .find(&format!("a=d,d=i,q=2,i={old}\x1b"))
+        .unwrap_or_else(|| panic!("its placement taken away: {text:?}"));
+    let again = text
+        .find(&format!("\x1b[2;1H\x1b_Ga=p,q=2,C=1,i={old},"))
+        .unwrap_or_else(|| panic!("placed again a row down: {text:?}"));
+    assert!(away < again, "taken away, then placed: {text:?}");
+    assert!(text.contains(",c=40,r=7,"), "its own rows: {text:?}");
+    assert!(!text.contains("d=I"), "nothing freed: {text:?}");
+    make_all(&mut sink, &mut art);
+    sink.at(Duration::from_millis(48));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    sink.draw(&[lower], &[lower], &mut art, &mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(sends_a_picture(&out), "the new cut goes up: {text:?}");
+    assert!(
+        !text.contains(&format!("a=d,d=I,q=2,i={old}\x1b")),
+        "the old copy stands under the new one: {text:?}"
+    );
+    sink.landed(Duration::from_millis(48));
+    sink.at(Duration::from_millis(60));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    assert!(
+        !String::from_utf8_lossy(&out).contains(&format!("i={old}\x1b")),
+        "not before the new one has been in a tick: {:?}",
+        String::from_utf8_lossy(&out)
+    );
+    sink.at(Duration::from_millis(120));
+    let mut out = Vec::new();
+    sink.expired(&mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.contains(&format!("a=d,d=I,q=2,i={old}\x1b")),
+        "then it goes: {text:?}"
+    );
+}
+
 /// Cards of 40 columns by 9 rows whose whole picture is 400 by 185 pixels,
 /// not a whole number of pixels a card row.
 struct UnevenCards;
