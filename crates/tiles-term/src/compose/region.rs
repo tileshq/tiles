@@ -109,28 +109,27 @@ pub fn region(grid: &Grid) -> Result<Region, Refuse> {
 /// screen's last rows.
 #[must_use]
 pub fn input(grid: &Grid) -> Option<(u16, u16)> {
-    let cells = usize::from(grid.rows) * usize::from(grid.cols);
-    if grid.rows == 0 || grid.cells.len() != cells {
-        return None;
-    }
-    let (_, top, end) = opencode(grid)
-        .or_else(|| rules(grid))
-        .or_else(|| codex(grid))?;
-    Some((top, end))
+    found(grid).map(|(_, top, end)| (top, end))
 }
 
-/// Whose input box with the cursor in it `grid` shows, wherever it stands
-/// on the screen ([`input`]).
+/// The shape of the agent's input box with the cursor in it, wherever it
+/// stands on the screen: [`region`] reads it only on the screen's last
+/// rows.
 #[must_use]
 pub fn shape(grid: &Grid) -> Option<Shape> {
+    found(grid).map(|(shape, _, _)| shape)
+}
+
+/// The agent's input box with the cursor in it, wherever it stands: its
+/// shape, first row and last row.
+fn found(grid: &Grid) -> Found {
     let cells = usize::from(grid.rows) * usize::from(grid.cols);
     if grid.rows == 0 || grid.cells.len() != cells {
         return None;
     }
-    let (shape, ..) = opencode(grid)
+    opencode(grid)
         .or_else(|| rules(grid))
-        .or_else(|| codex(grid))?;
-    Some(shape)
+        .or_else(|| codex(grid))
 }
 
 impl Region {

@@ -921,8 +921,8 @@ fn untyped(
         (text_end(grid, last, edge).ok_or(Refuse::NoBox)?, None)
     };
     // Read only where it is needed: no layout learned yet, or Claude's
-    // label.
-    let shape = || region::region(grid).map_or(Shape::OpenCode, |r| r.shape);
+    // label; the box's shape wherever it stands.
+    let shape = || region::shape(grid).unwrap_or(Shape::OpenCode);
     let lay = lay.unwrap_or_else(|| lay_of(grid, top, shape(), end));
     let id = due.id.clone();
     // Pi draws the block's fence as soon as the model opens it, shut under:
