@@ -570,6 +570,46 @@ fn on_rex_a_moved_band_places_its_picture_again() {
     assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
 }
 
+/// Moved one row further past the edge, the band goes up that draw under a
+/// new id at its new rows, and its old copy is deleted after it.
+#[test]
+fn on_a_terminal_that_cuts_to_a_source_rect_a_moved_band_goes_up_with_its_new_source_rect() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(true);
+    sink.owing(true);
+    let at = Band {
+        row: 0,
+        first: 1,
+        rows: 8,
+        ..band(7)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[at], &mut art, &mut out);
+    let old = placed_image(&out);
+    let moved = Band {
+        row: 0,
+        first: 2,
+        rows: 7,
+        ..at
+    };
+    sink.at(Duration::from_millis(16));
+    let mut out = Vec::new();
+    sink.draw(&[at], &[moved], &mut art, &mut out);
+    let new = placed_image(&out);
+    assert_ne!(new, old, "under a new id");
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        text.contains(",x=0,y=40,w=400,h=140,"),
+        "its new rows: {text:?}"
+    );
+    let placed = text.find("a=T").expect("placed");
+    let deleted = text
+        .find(&format!("a=d,d=I,q=2,i={old}"))
+        .expect("old copy deleted");
+    assert!(placed < deleted, "after the new placement: {text:?}");
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+}
+
 /// A frame written whole after a resize opens with the screen's clear,
 /// which takes every placement away but keeps the pictures: on Rex, each
 /// card's picture is placed again
