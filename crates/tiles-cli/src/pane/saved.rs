@@ -249,6 +249,11 @@ impl Keep {
         self
     }
 
+    /// The saved dashboard the cards on screen are, where they are one.
+    pub fn doc(&self) -> Option<&Document> {
+        self.doc.as_ref()
+    }
+
     /// The files saved under a name so far, in the order first saved.
     pub fn written(&self) -> &[PathBuf] {
         &self.written

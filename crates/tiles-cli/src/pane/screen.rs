@@ -18,6 +18,10 @@
 //! the screen back and stops the pane; SIGCONT takes it again and the pane
 //! draws every card. A SIGSTOP from outside cannot be caught, so the screen
 //! stays held while the pane is stopped, until SIGCONT draws it again.
+//!
+//! While the pane's own thread asks a warehouse, another reads the terminal
+//! and the signals that end the pane ([`Signals::watched`], ADR-220): the
+//! pane is closed there and then, the warehouse not waited for.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd;
@@ -415,6 +419,102 @@ impl Signals {
         ready
     }
 
+    /// Runs `ask` on this thread while another reads the terminal with
+    /// `parser`: for a source that may take long to answer and cannot be
+    /// asked from another thread (ADR-220). A key that closes the pane, the
+    /// end of input or a signal that ends it gives the screen back and ends
+    /// the process there, as `q` ends the pane, without waiting for `ask`,
+    /// and prints `ending` once the screen is back, the lines the pane ends
+    /// with; `q` itself only as `q` says, since the keys `?` shows and a name
+    /// being typed take it as their own. Returns what else the terminal
+    /// sent meanwhile, in the order it came, for the pane to act on. A
+    /// resize, a stop and the line to the server wait for `ask`. Where no
+    /// thread can be started `ask` runs unwatched.
+    pub fn watched(
+        &self,
+        parser: &mut Parser,
+        q: super::OnQ,
+        ending: &[String],
+        ask: &mut dyn FnMut(),
+    ) -> Vec<Event> {
+        let Ok((asked, done)) = std::io::pipe() else {
+            ask();
+            return Vec::new();
+        };
+        std::thread::scope(|scope| {
+            let watch = std::thread::Builder::new()
+                .spawn_scoped(scope, || self.watch(&asked, parser, q, ending));
+            ask();
+            // The thread that watches ends once nothing can write here.
+            drop(done);
+            match watch.map(std::thread::ScopedJoinHandle::join) {
+                Ok(Ok(sent)) => sent,
+                Ok(Err(panic)) => std::panic::resume_unwind(panic),
+                Err(_) => Vec::new(),
+            }
+        })
+    }
+
+    /// Reads the terminal with `parser` until `asked` ends, and returns
+    /// what it sent; ends the process at what closes the pane, a `q` as `q`
+    /// says, with `ending` printed. An ESC with nothing after it is the Escape
+    /// key after [`super::ESCAPE_WAIT`], as in the pane's own loop, and is
+    /// taken by `q` like any other key, so a `q` typed after it is a `q`.
+    fn watch(
+        &self,
+        asked: &std::io::PipeReader,
+        parser: &mut Parser,
+        mut q: super::OnQ,
+        ending: &[String],
+    ) -> Vec<Event> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
+        let mut sent = Vec::new();
+        // When the ESC that began nothing yet was read.
+        let mut lone: Option<Instant> = None;
+        loop {
+            lone = parser
+                .escape_waits()
+                .then(|| lone.unwrap_or_else(Instant::now));
+            let within = lone
+                .map(|at| super::ESCAPE_WAIT.saturating_sub(at.elapsed()))
+                .and_then(|wait| Timespec::try_from(wait).ok());
+            let mut fds = [
+                on(self.quit.as_fd()),
+                on(rustix::stdio::stdin()),
+                on(asked.as_fd()),
+            ];
+            let from = sent.len();
+            match poll(&mut fds, within.as_ref()) {
+                Ok(0) => parser.quiet(&mut sent),
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(_) => return sent,
+            }
+            let [quit, input, done] = fds.map(|fd| !fd.revents().is_empty());
+            if quit {
+                end(ending);
+            }
+            if input {
+                match read() {
+                    Ok(Some(bytes)) => parser.feed(&bytes, &mut sent),
+                    Ok(None) => end(ending),
+                    Err(_) => return sent,
+                }
+            }
+            for event in &sent[from..] {
+                let (ends, next) = q.takes(event);
+                if ends {
+                    end(ending);
+                }
+                q = next;
+            }
+            if done {
+                return sent;
+            }
+        }
+    }
+
     /// Waits up to `within` for a signal alone, and leaves input and the line
     /// to the server unread.
     pub fn wait_signal(&self, within: Duration) -> Ready {
@@ -437,6 +537,23 @@ impl Signals {
         }
         ready
     }
+}
+
+/// Gives the screen back, takes [`super::DRAWS`] for good so no thread is in
+/// the drawing library as the process ends, prints `ending` and ends the
+/// process with success, as `q` ends the pane: from the thread that watches
+/// the terminal while the pane's own waits for a source, which cannot be
+/// told to stop. The pane's thread holds the lock only while it is in the
+/// library, so this waits for it to leave, never for the source.
+fn end(ending: &[String]) -> ! {
+    give_back();
+    let _ends = std::mem::ManuallyDrop::new(super::draws());
+    let mut out = std::io::stdout().lock();
+    for line in ending {
+        let _ = writeln!(out, "{line}");
+    }
+    let _ = out.flush();
+    std::process::exit(0)
 }
 
 /// Reads what a signal wrote to its pipe, which poll said is readable.
