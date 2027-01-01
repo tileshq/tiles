@@ -54,7 +54,10 @@
 //! the terminal that moves a placement placed again, a copy of a card's
 //! picture the terminal holds, not drawn anew, is placed again under its own
 //! image and placement id where the frame lays it out, after a resize's clear
-//! too, never sent again (ADR-248). Warp keeps the rules above.
+//! too, never sent again (ADR-248). Behind herdr a copy the terminal holds is
+//! moved (taken away with `d=i`, placed again), never sent again, and a copy
+//! whose rows lie inside a band not made yet stands where its rows are until
+//! the new cut has been in a tick (ADR-249). Warp keeps the rules above.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -157,6 +160,21 @@ impl Placed {
         self.shows(d.card, d.spot)
             && self.band.first == d.first
             && self.band.rows >= d.size.0
+            && self.band.cols >= d.size.1
+    }
+
+    /// Whether it hides replaced picture `d` whole, row for row: its card
+    /// shown from the same card origin row and column, over every card row `d`
+    /// shows and at least its columns (ADR-249).
+    fn covers_rows(&self, d: &Doomed) -> bool {
+        self.image.is_some()
+            && self.band.card == d.card
+            && self.band.col == d.spot.1
+            && i32::from(self.band.row) - i32::from(self.band.first)
+                == i32::from(d.spot.0) - i32::from(d.first)
+            && self.band.first <= d.first
+            && u32::from(self.band.first) + u32::from(self.band.rows)
+                >= u32::from(d.first) + u32::from(d.size.0)
             && self.band.cols >= d.size.1
     }
 
@@ -312,6 +330,9 @@ pub struct Precut {
     /// placement id, as Rex does: a copy it holds is placed again, not sent
     /// again (ADR-248).
     again: bool,
+    /// The multiplexer between takes a placement away with `d=i` and keeps
+    /// its picture, as herdr does (ADR-249).
+    unplaces: bool,
     /// The screen was cleared for a frame written whole: every placement
     /// went and every picture stayed, so each copy on screen is placed again
     /// or freed in the next draw (ADR-248).
@@ -366,6 +387,7 @@ impl Precut {
             split: 1,
             crops: false,
             again: false,
+            unplaces: false,
             cleared: false,
             later: Vec::new(),
             owing: false,
@@ -404,6 +426,16 @@ impl Precut {
     #[must_use]
     pub fn places_again(mut self, on: bool) -> Self {
         self.again = on;
+        self
+    }
+
+    /// The same sink where a multiplexer between takes a placement away with
+    /// `d=i` and keeps its picture, as herdr does: a copy the terminal holds is
+    /// moved, never sent again, and stands where its rows are until a new cut is
+    /// in (ADR-249).
+    #[must_use]
+    pub fn unplaces(mut self, on: bool) -> Self {
+        self.unplaces = on;
         self
     }
 
@@ -550,7 +582,7 @@ impl Precut {
     /// before.
     fn sent_ahead(&mut self, band: &Band) -> Option<Sent> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
-        let crops = self.crops;
+        let crops = self.crops || self.unplaces;
         let reel = self.reels.get_mut(&band.card).filter(|_| whole)?;
         let lost = reel.lost;
         let Some(frame) = frame_of(band) else {
@@ -634,7 +666,9 @@ impl Precut {
             }
             Some(Sent::Lost(png)) => {
                 let cut = crop(band, &png);
-                let px = self.crops.then(|| image::png_size(&png)).flatten();
+                let px = (self.crops || self.unplaces)
+                    .then(|| image::png_size(&png))
+                    .flatten();
                 let image = self.ids.take();
                 let z = self.z;
                 self.z = z.saturating_add(1);
@@ -658,7 +692,9 @@ impl Precut {
         } else {
             crop(band, &png)
         };
-        let px = self.crops.then(|| image::png_size(&png)).flatten();
+        let px = (self.crops || self.unplaces)
+            .then(|| image::png_size(&png))
+            .flatten();
         let image = self.ids.take();
         let z = self.z;
         self.z = z.saturating_add(1);
@@ -744,6 +780,147 @@ impl Precut {
         left
     }
 
+    /// Whether copy `p` holds `band`'s picture behind herdr (ADR-249): with
+    /// crops, its card's whole picture at the band's step; without, a picture
+    /// of the band's cut.
+    fn holds_here(&self, p: &Placed, band: &Band) -> bool {
+        p.image.is_some()
+            && p.px.is_some()
+            && !p.stale
+            && p.want.is_none()
+            && p.band.card == band.card
+            && if self.crops {
+                kept_cut(true, &p.band) == kept_cut(true, band)
+            } else {
+                cut_of(&p.band) == cut_of(band)
+            }
+    }
+
+    /// Places copy `was`'s picture again at `band`'s cell behind herdr, taking
+    /// its placement away first with `d=i` unless the clear took it: nothing
+    /// is sent, and nothing is freed (ADR-249).
+    fn move_here(
+        &mut self,
+        was: &Placed,
+        band: &Band,
+        cleared: bool,
+        out: &mut Vec<u8>,
+    ) -> Option<u32> {
+        let image = was.image?;
+        let (w, h) = was.px?;
+        let crop = if self.crops {
+            Some(whole_crop_sized(band, w, h)?)
+        } else {
+            crop_sized(band, w, h)
+        };
+        if !cleared {
+            out.extend(kitty::unplace(image));
+        }
+        let z = self.z;
+        self.z = z.saturating_add(1);
+        cup(out, band.row, band.col);
+        out.extend(kitty::place(image, 1, band.cols, band.rows, z, crop));
+        Some(image)
+    }
+
+    /// Without crops, moves a copy in `gone` of `band`'s card whose card rows
+    /// lie inside `band`'s with its rows: its placement taken away with
+    /// `d=i` unless the clear took it, then placed again where those rows now
+    /// are, at the band's column and width. The copy stays in `gone`, moved.
+    fn move_rows(
+        &mut self,
+        gone: &mut [Placed],
+        band: &Band,
+        cleared: bool,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        let found = gone
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.image.is_some()
+                    && p.px.is_some()
+                    && !p.stale
+                    && p.band.card == band.card
+                    && p.band.first >= band.first
+                    && u32::from(p.band.first) + u32::from(p.band.rows)
+                        <= u32::from(band.first) + u32::from(band.rows)
+            })
+            .min_by_key(|(_, p)| p.band.row.abs_diff(band.row))
+            .map(|(at, _)| at);
+        let Some(at) = found else {
+            return false;
+        };
+        let p = &gone[at];
+        let (Some(image), Some(px)) = (p.image, p.px) else {
+            return false;
+        };
+        let row = band.row + (p.band.first - band.first);
+        let rows = p.band.rows;
+        if cleared || row != p.band.row || band.col != p.band.col || band.cols != p.band.cols {
+            if !cleared {
+                out.extend(kitty::unplace(image));
+            }
+            let crop = crop_sized(band, px.0, px.1);
+            let z = self.z;
+            self.z = z.saturating_add(1);
+            cup(out, row, band.col);
+            out.extend(kitty::place(image, 1, band.cols, rows, z, crop));
+        }
+        let p = &mut gone[at];
+        p.band.row = row;
+        p.band.col = band.col;
+        p.band.cols = band.cols;
+        p.band.card_cols = band.card_cols;
+        p.want = None;
+        true
+    }
+
+    /// Behind herdr, for each band in `fresh`, moves a copy in `gone` the
+    /// terminal holds to where the band's rows are, never sending it again:
+    /// a copy of the band's cut is placed again at the band's cell, and else,
+    /// without crops, a copy whose card rows lie inside the band's moves with
+    /// its rows and stays in `gone` for the band's new cut. A band with neither
+    /// stays in the returned list (ADR-249).
+    fn move_held(
+        &mut self,
+        fresh: Vec<Band>,
+        gone: &mut Vec<Placed>,
+        cleared: bool,
+        out: &mut Vec<u8>,
+    ) -> Vec<Band> {
+        let mut left = Vec::new();
+        for band in fresh {
+            let held = (band.rows > 0 && band.cols > 0)
+                .then(|| {
+                    gone.iter()
+                        .enumerate()
+                        .filter(|(_, p)| self.holds_here(p, &band))
+                        .min_by_key(|(_, p)| (!p.at(&band), p.band.row.abs_diff(band.row)))
+                        .map(|(at, _)| at)
+                })
+                .flatten();
+            if let Some(at) = held {
+                let was = gone.remove(at);
+                if let Some(image) = self.move_here(&was, &band, cleared, out) {
+                    self.placed.push(Placed {
+                        px: was.px,
+                        ..Placed::new(band, Some(image), self.now)
+                    });
+                } else {
+                    gone.insert(at, was);
+                    left.push(band);
+                }
+                continue;
+            }
+            if !self.crops {
+                self.move_rows(gone, &band, cleared, out);
+            }
+            left.push(band);
+        }
+        left
+    }
+
     /// Shows each of a card's changed `bands` in this draw: a copy of it in
     /// `gone` whose picture shows just what a band shows, that picture
     /// kept, moves to it as a new picture under a new id, the copy gone in
@@ -806,10 +983,20 @@ impl Precut {
             // is no longer the card's.
             let stands_in = old.is_some_and(|at| {
                 let was = &gone[at].band;
-                (was.row, was.col) == (band.row, band.col)
-                    && was.first == band.first
-                    && band.rows >= was.rows
-                    && band.cols >= was.cols
+                if self.unplaces {
+                    was.col == band.col
+                        && i32::from(was.row) - i32::from(was.first)
+                            == i32::from(band.row) - i32::from(band.first)
+                        && was.first >= band.first
+                        && u32::from(was.first) + u32::from(was.rows)
+                            <= u32::from(band.first) + u32::from(band.rows)
+                        && band.cols >= was.cols
+                } else {
+                    (was.row, was.col) == (band.row, band.col)
+                        && was.first == band.first
+                        && band.rows >= was.rows
+                        && band.cols >= was.cols
+                }
             });
             // With no copy of its card left at its spot while a replaced
             // one still stands, as after a resize that cuts the card anew,
@@ -861,7 +1048,14 @@ impl Precut {
     /// When the copy over replaced picture `d` will have been in the
     /// terminal a tick; `None` while none has landed.
     fn covered(&self, d: &Doomed) -> Option<Duration> {
-        let over = self.placed.iter().filter(|p| p.covers(d));
+        let unplaces = self.unplaces;
+        let over = self.placed.iter().filter(|p| {
+            if unplaces {
+                p.covers_rows(d)
+            } else {
+                p.covers(d)
+            }
+        });
         over.filter_map(Placed::shown).min()
     }
 
@@ -1036,16 +1230,22 @@ fn crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
     (band.cols < band.card_cols)
         .then(|| image::png_size(png))
         .flatten()
-        .map(|(w, h)| {
-            let cols = u64::from(band.card_cols.max(1));
-            let w = (u64::from(w) * u64::from(band.cols)).div_ceil(cols);
-            kitty::Crop {
-                x: 0,
-                y: 0,
-                w: u32::try_from(w).unwrap_or(u32::MAX).max(1),
-                h,
-            }
-        })
+        .and_then(|(w, h)| crop_sized(band, w, h))
+}
+
+/// [`crop`] for a picture `w` by `h` pixels.
+fn crop_sized(band: &Band, w: u32, h: u32) -> Option<kitty::Crop> {
+    if band.cols >= band.card_cols {
+        return None;
+    }
+    let cols = u64::from(band.card_cols.max(1));
+    let w = (u64::from(w) * u64::from(band.cols)).div_ceil(cols);
+    Some(kitty::Crop {
+        x: 0,
+        y: 0,
+        w: u32::try_from(w).unwrap_or(u32::MAX).max(1),
+        h,
+    })
 }
 
 /// The source rectangle of `band` in its card's whole picture `png`: its
@@ -1228,10 +1428,17 @@ impl BandSink for Precut {
     /// frame, so a slow terminal reads them first.
     fn expired(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
+        let unplaces = self.unplaces;
         let shown = |up: Duration| up.saturating_add(TICK) <= now;
         let mut keep = Vec::new();
         for d in &self.doomed {
-            let over = |p: &Placed| p.covers(d) && p.shown().is_some_and(|t| t <= now);
+            let over = |p: &Placed| {
+                (if unplaces {
+                    p.covers_rows(d)
+                } else {
+                    p.covers(d)
+                }) && p.shown().is_some_and(|t| t <= now)
+            };
             if self.placed.iter().any(over) {
                 continue;
             }
@@ -1313,6 +1520,8 @@ impl BandSink for Precut {
         }
         if self.replaces() {
             fresh = self.place_held(fresh, &mut gone, out);
+        } else if self.unplaces {
+            fresh = self.move_held(fresh, &mut gone, cleared, out);
         }
         let mut cards: Vec<CardId> = Vec::new();
         for band in &fresh {
@@ -1329,9 +1538,12 @@ impl BandSink for Precut {
         // draw's update, after what replaces it was placed. Never before the
         // frame: the card would show nowhere while the terminal reads it.
         let placed = &self.placed;
+        let unplaces = self.unplaces;
         let mut leave = Vec::new();
         self.doomed.retain(|d| {
-            let stays = placed.iter().any(|p| p.covers(d));
+            let stays = placed
+                .iter()
+                .any(|p| if unplaces { p.covers_rows(d) } else { p.covers(d) });
             if !stays {
                 leave.push(d.image);
             }
@@ -1401,8 +1613,12 @@ impl BandSink for Precut {
             .filter_map(|b| self.overdue(&b))
             .min();
         let drawn = self.placed.iter().any(|p| p.stale);
+        let unplaces = self.unplaces;
         let doomed = self.doomed.iter().map(|d| {
-            let over = self.placed.iter().filter(|p| p.covers(d));
+            let over = self
+                .placed
+                .iter()
+                .filter(|p| if unplaces { p.covers_rows(d) } else { p.covers(d) });
             over.map(|p| p.shown().unwrap_or(tick))
                 .min()
                 .unwrap_or(tick)
@@ -1453,11 +1669,12 @@ impl BandSink for Precut {
 
     /// Every band goes up again in the next draw, over the copies that may
     /// still be there, which go once it has been in the terminal a tick, or
-    /// in that draw where no copy of their card covers them. On Rex the
-    /// screen's clear took every placement and kept every picture, so each
-    /// copy on screen is placed again or freed in the next draw (ADR-248).
+    /// in that draw where no copy of their card covers them. On Rex, and
+    /// behind herdr, the screen's clear took every placement and kept every
+    /// picture, so each copy on screen is placed again or replaced in the next
+    /// draw (ADR-248, ADR-249).
     fn reset(&mut self, _out: &mut Vec<u8>) {
-        if self.replaces() {
+        if self.replaces() || self.unplaces {
             self.cleared = true;
             return;
         }

@@ -89,7 +89,8 @@ pub fn make_paced(
             precut::Precut::of_session(steps, session)
                 .paced(split)
                 .crops(facts.source_rect)
-                .places_again(facts.places_again),
+                .places_again(facts.places_again)
+                .unplaces(facts.unplaces),
         ),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
         Sink::Text => Box::new(text::Text::default()),

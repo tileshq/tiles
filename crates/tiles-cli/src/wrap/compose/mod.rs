@@ -175,6 +175,7 @@ pub fn choose(
     }
     facts.source_rect = tiles_term::compose::route::source_rect(detected);
     facts.places_again = tiles_term::compose::route::places_again(detected);
+    facts.unplaces = tiles_term::compose::route::unplaces(detected);
     let mut composed = Composed {
         facts,
         sink: choice.sink(),

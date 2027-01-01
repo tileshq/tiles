@@ -1005,8 +1005,9 @@ fn behind_a_multiplexer_without_crops_a_widened_band_places_its_picture_again() 
 /// yet. The copy the terminal holds moves down a row to where its rows
 /// now are, taken away and placed again in the update that moves the
 /// text, and stands there while the new cut is made; it goes only once
-/// the copy that replaces it has been in the terminal a tick. The card is
-/// never without a picture in sight.
+/// the copy that replaces it has been in the terminal long enough to be
+/// decoded behind the multiplexer. The card is never without a picture in
+/// sight.
 #[test]
 fn behind_a_multiplexer_without_crops_a_copy_moves_with_its_rows_until_the_new_cut_is_in() {
     let mut art = PngCards::default();
@@ -1061,15 +1062,18 @@ fn behind_a_multiplexer_without_crops_a_copy_moves_with_its_rows_until_the_new_c
         "the old copy stands under the new one: {text:?}"
     );
     sink.landed(Duration::from_millis(48));
-    sink.at(Duration::from_millis(60));
+    // The terminal behind the multiplexer decodes the new picture after the
+    // multiplexer passes it on: a Mac recording showed up to about 110 ms.
+    // A tick after it came in is not enough.
+    sink.at(Duration::from_millis(120));
     let mut out = Vec::new();
     sink.expired(&mut out);
     assert!(
         !String::from_utf8_lossy(&out).contains(&format!("i={old}\x1b")),
-        "not before the new one has been in a tick: {:?}",
+        "not before the new one can have been decoded: {:?}",
         String::from_utf8_lossy(&out)
     );
-    sink.at(Duration::from_millis(120));
+    sink.at(Duration::from_millis(250));
     let mut out = Vec::new();
     sink.expired(&mut out);
     let text = String::from_utf8_lossy(&out);
