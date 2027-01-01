@@ -856,8 +856,9 @@ pub fn run(
             drawer.ask(cards.ask(&screen.pipe.wanted(), zoom));
         }
         for drawn in drawer.take() {
-            cards.fit(&drawn.id, drawn.picture);
-            screen.pipe.again();
+            if cards.fit(&drawn.id, drawn.picture) {
+                screen.pipe.again();
+            }
         }
         if let Some(due) = next_look
             && now >= due
