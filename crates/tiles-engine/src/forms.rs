@@ -491,6 +491,16 @@ impl Form {
             .collect()
     }
 
+    /// The name a highlight names this form's line by: the column `intent`
+    /// gives its `line` role, on a form that sets a line over its columns.
+    #[must_use]
+    pub fn line_name<'a>(&self, intent: &'a Intent) -> Option<&'a str> {
+        if self.layout != Layout::BarLine {
+            return None;
+        }
+        intent.fields.get("line").map(String::as_str)
+    }
+
     /// The width a card of this form wants for `intent`'s rows.
     #[must_use]
     pub fn fit(&self, intent: &Intent) -> Fit {

@@ -211,7 +211,9 @@ fn ringed(item: &Item) -> bool {
 /// directly or through one another, `seed` first: the marks one ring goes
 /// round. A row's marks that sit apart, a big number's target bar and its
 /// sparkline's last point, a box and its outlier, a dumbbell's two dots,
-/// fall in groups of their own.
+/// fall in groups of their own, and so do a bar-line's column and the
+/// point of its line that the same row gives, wherever the point stands:
+/// one is a series' and the other the line's.
 fn cluster<'a>(card: &'a Scene, seed: &'a Item) -> Vec<&'a Item> {
     let meets = |a: Rect, b: Rect| {
         a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
@@ -220,7 +222,7 @@ fn cluster<'a>(card: &'a Scene, seed: &'a Item) -> Vec<&'a Item> {
         .items
         .iter()
         .filter(|i| i.part == Part::Mark && i.datum.is_some() && i.datum == seed.datum)
-        .filter(|i| ringed(i) && !std::ptr::eq(*i, seed))
+        .filter(|i| ringed(i) && i.line == seed.line && !std::ptr::eq(*i, seed))
         .collect();
     let mut group = vec![seed];
     let mut k = 0;
