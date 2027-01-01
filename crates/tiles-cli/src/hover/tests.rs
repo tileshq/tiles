@@ -706,7 +706,9 @@ fn a_gap_crossed_without_a_rest_keeps_the_swap() {
     hover.done(&mut pipe, answer_to(&first, Some(0)));
     assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
     hover.told(pipe.hover_told());
-    let step = super::REST - std::time::Duration::from_millis(10);
+    let step = super::REST
+        .checked_sub(std::time::Duration::from_millis(10))
+        .unwrap();
     let mut t = t0 + super::REST;
     for col in [5, 6] {
         t += step;
@@ -739,9 +741,10 @@ fn a_report_straight_onto_another_card_takes_the_bubble_away_at_once() {
         pipe.frame(&mut deck, now);
         while pipe.upload().is_some() {}
         now += std::time::Duration::from_millis(10);
-        if pipe.shown().is_some_and(|f| {
-            f.bands.len() == 2 && f.bands.iter().all(|b| b.step >= b.steps)
-        }) && !pipe.sending()
+        if pipe
+            .shown()
+            .is_some_and(|f| f.bands.len() == 2 && f.bands.iter().all(|b| b.step >= b.steps))
+            && !pipe.sending()
         {
             break;
         }
@@ -789,7 +792,10 @@ fn a_frame_that_moves_the_card_after_a_gap_leaves_the_next_mark_to_rest() {
     assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
     hover.told(pipe.hover_told());
     let before = *pipe.shown().unwrap().bands.first().unwrap();
-    pipe.feed(b"more\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\n", now);
+    pipe.feed(
+        b"more\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\n",
+        now,
+    );
     let _ = frames(&mut pipe, &mut deck, &mut now);
     hover.told(pipe.hover_told());
     let after = *pipe.shown().unwrap().bands.first().unwrap();
