@@ -4639,6 +4639,70 @@ fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
     }
 }
 
+/// A focus moves nothing on a bad bar-line (ADR-078): the change chip the
+/// call's finding writes stays where the call drew it, with the same text,
+/// and the plot keeps its place, whatever value is focused, at a width where
+/// the chip sits beside the subtitle and one where it takes a line of its own.
+#[test]
+fn a_focus_keeps_a_bad_bar_lines_change_chip_and_its_plot_in_place() {
+    let e = engine();
+    let mut v = fixture("bar-line");
+    v["claim"]["tone"] = "bad".into();
+    let call = tiles_intent::parse(&v.to_string()).unwrap();
+    let mut values: Vec<String> = ["Trials", "Visitors", "trial rate"]
+        .map(String::from)
+        .to_vec();
+    values.extend(
+        v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["month"].as_str().unwrap().to_string()),
+    );
+    values.dedup();
+    let mut judged = 0;
+    for width in [360.0, 640.0] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                width,
+                ..Options::default()
+            };
+            let before = e.scene(&call, &opts).unwrap();
+            let chip = |s: &Scene| {
+                change_chip(s).map(|(i, _)| match &i.shape {
+                    Shape::Text { text, x, y, .. } => (text.clone(), *x, *y),
+                    _ => unreachable!(),
+                })
+            };
+            let was = chip(&before)
+                .unwrap_or_else(|| panic!("{width} px: a bad named line writes a change chip"));
+            for value in &values {
+                let Ok(after) = e.scene(&focused_on(&call, value), &opts) else {
+                    continue;
+                };
+                assert_eq!(
+                    chip(&after).as_ref(),
+                    Some(&was),
+                    "{width} px {}: a focus on {value} keeps the chip",
+                    theme.name()
+                );
+                assert_eq!(
+                    after.plot,
+                    before.plot,
+                    "{width} px {}: a focus on {value} keeps the plot in place",
+                    theme.name()
+                );
+                judged += 1;
+            }
+        }
+    }
+    assert!(
+        judged >= 2 * values.len(),
+        "only {judged} focuses were judged"
+    );
+}
+
 /// Every category, period or value label a card writes under its plot (its
 /// x axis) stands at least 4.5:1 on the card in every theme the build
 /// carries, measured on the colour the scene draws it in: the text floor
