@@ -16,6 +16,7 @@
 use std::sync::Arc;
 
 use super::types::Band;
+use crate::kitty;
 
 /// The columns one button takes.
 pub const WIDTH: u16 = 2;
@@ -83,50 +84,133 @@ pub struct Buttons {
 /// reaches it. None where the band has not settled, its top row is not
 /// shown (`first > 0`), or the buttons do not fit inside it.
 #[must_use]
-pub fn lay(_band: &Band, _screen_cols: u16, _buttons: &[Button]) -> Vec<(Button, u16, u16)> {
-    todo!("ADR-245")
+pub fn lay(band: &Band, screen_cols: u16, buttons: &[Button]) -> Vec<(Button, u16, u16)> {
+    if band.step < band.steps || band.first != 0 || buttons.is_empty() {
+        return Vec::new();
+    }
+    let n = u32::try_from(buttons.len()).unwrap_or(u32::MAX);
+    let need = u32::from(WIDTH).saturating_mul(n);
+    let right =
+        (u32::from(band.col) + u32::from(band.cols)).min(u32::from(screen_cols.saturating_sub(1)));
+    let start = u32::from(band.col);
+    if right < start.saturating_add(need) {
+        return Vec::new();
+    }
+    let mut col = u16::try_from(right - need).unwrap_or(u16::MAX);
+    buttons
+        .iter()
+        .map(|&button| {
+            let at = (button, col, band.row);
+            col = col.saturating_add(WIDTH);
+            at
+        })
+        .collect()
+}
+
+fn id(button: Button) -> u32 {
+    match button {
+        Button::Copy => IDS[0],
+        Button::Save => IDS[1],
+    }
 }
 
 /// The buttons wanted and those on screen. Pure.
 #[derive(Debug, Default)]
-pub struct Layer {}
+pub struct Layer {
+    want: Option<Buttons>,
+    placed: Option<Buttons>,
+}
 
 impl Layer {
     /// Wants `buttons` shown, or none: `true` when that changes what a
     /// frame writes.
-    pub fn want(&mut self, _buttons: Option<Buttons>) -> bool {
-        todo!("ADR-245")
+    pub fn want(&mut self, buttons: Option<Buttons>) -> bool {
+        if buttons == self.want {
+            return false;
+        }
+        self.want = buttons;
+        self.owes()
     }
 
     /// Whether a frame owes the terminal a change of the buttons.
     #[must_use]
     pub fn owes(&self) -> bool {
-        todo!("ADR-245")
+        self.want != self.placed
     }
 
     /// The buttons on screen.
     #[must_use]
     pub fn shown(&self) -> Option<&Buttons> {
-        todo!("ADR-245")
+        self.placed.as_ref()
     }
 
     /// Writes the buttons' change for a frame that shows `bands`: those
     /// wanted, placed at their cells, where their band is in `bands` and
     /// settled; those placed and no longer wanted, or whose band is gone,
     /// taken away.
-    pub fn draw(&mut self, _bands: &[Band], _out: &mut Vec<u8>) {
-        todo!("ADR-245")
+    pub fn draw(&mut self, bands: &[Band], out: &mut Vec<u8>) {
+        if let Some(b) = &self.want
+            && (b.band.step < b.band.steps || !bands.contains(&b.band))
+        {
+            self.want = None;
+        }
+        if !self.owes() {
+            return;
+        }
+        let old = self.placed.take();
+        if let Some(b) = &self.want {
+            for s in &b.at {
+                let already = old
+                    .as_ref()
+                    .is_some_and(|o| o.band == b.band && o.at.iter().any(|x| x == s));
+                if !already {
+                    out.extend_from_slice(format!("\x1b[{};{}H", s.row + 1, s.col + 1).as_bytes());
+                    out.extend(kitty::show_rgba_zlib(
+                        id(s.button),
+                        s.width,
+                        s.height,
+                        &s.zlib,
+                        kitty::Placement {
+                            placement: 1,
+                            x_px: 0,
+                            y_px: 0,
+                            z: Z,
+                        },
+                    ));
+                }
+            }
+            self.placed = Some(b.clone());
+        }
+        if let Some(o) = old {
+            for (button, button_id) in [(Button::Copy, IDS[0]), (Button::Save, IDS[1])] {
+                let was = o.at.iter().any(|s| s.button == button);
+                let wanted = self
+                    .want
+                    .as_ref()
+                    .is_some_and(|w| w.at.iter().any(|s| s.button == button));
+                if was && !wanted {
+                    out.extend(kitty::unplace(button_id));
+                }
+            }
+        }
     }
 
     /// The screen was cleared for a whole repaint: none stands, and none is
     /// placed again until asked.
-    pub fn cleared(&mut self, _out: &mut Vec<u8>) {
-        todo!("ADR-245")
+    pub fn cleared(&mut self, out: &mut Vec<u8>) {
+        self.want = None;
+        if let Some(p) = self.placed.take() {
+            for (button, button_id) in [(Button::Copy, IDS[0]), (Button::Save, IDS[1])] {
+                if p.at.iter().any(|s| s.button == button) {
+                    out.extend(kitty::unplace(button_id));
+                }
+            }
+        }
     }
 
     /// The terminal is given back: the buttons go.
-    pub fn leave(&mut self, _out: &mut Vec<u8>) {
-        todo!("ADR-245")
+    pub fn leave(&mut self, out: &mut Vec<u8>) {
+        self.cleared(out);
     }
 }
 

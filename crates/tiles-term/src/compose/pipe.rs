@@ -612,8 +612,13 @@ impl Pipe {
     /// own update, after the bubble, and gone in the write of any frame
     /// that no longer shows their band. Nothing for a sink that places no
     /// bubble.
-    pub fn buttons(&mut self, _buttons: Option<super::buttons::Buttons>) {
-        todo!("ADR-245")
+    pub fn buttons(&mut self, buttons: Option<super::buttons::Buttons>) {
+        if buttons.is_some() && !self.sink.bubbles() {
+            return;
+        }
+        if self.encoder.buttons().want(buttons) {
+            self.body.ready = true;
+        }
     }
 
     /// Whether a picture waits to be made: ahead, so that a step of an
@@ -1188,6 +1193,7 @@ impl Pipe {
         self.kept = None;
         self.uploads.clear();
         self.encoder.layer().leave(out);
+        self.encoder.buttons().leave(out);
         let sink = &mut self.sink;
         let _ = contained(|| sink.leave(out));
     }
