@@ -33,8 +33,12 @@
 //! picks is placed over the whole card once; a frame placed once is never
 //! placed again, so a card moved or clipped mid-entrance goes up with its
 //! frame's rows under a new id in the draw that moves it, its frame gone in
-//! that update, and the settled card ends it. Nothing waits for a picture
-//! sent ahead.
+//! that update, and the settled card ends it. A covered copy leaves the
+//! screen at its tick, and its free waits while an entrance has a picture
+//! sent ahead unplaced, since kitty frees every unplaced picture with a
+//! free: its data is freed once nothing sent ahead waits. A free forced
+//! mid-entrance loses the reel, which sends each later frame and the settled
+//! card again as it is placed (ADR-122).
 //!
 //! A band that is not the whole card, as a card standing in its block from
 //! the block's second row (ADR-137), is a picture of its own, decoded, cut
@@ -236,7 +240,8 @@ struct Reel {
     /// Each frame's PNG, kept to send it again if a free takes it unplaced.
     pngs: Vec<Vec<u8>>,
     /// The settled card, sent ahead with them, whether it was placed, and
-    /// its PNG: the frame that ends the entrance places it, and sends none.
+    /// its PNG: the frame that ends the entrance places it, and sends none
+    /// unless the reel was lost, which sends it again (`a=T`).
     settled: Option<(u32, bool, Vec<u8>)>,
     /// A free took the pictures sent ahead and not placed.
     lost: bool,
@@ -1112,6 +1117,7 @@ impl BandSink for Precut {
         let mut wrote = false;
         for image in gone {
             if waiting {
+                out.extend(kitty::unplace(image));
                 self.waiting.push(image);
             } else {
                 out.extend(kitty::delete(image));
@@ -1290,6 +1296,7 @@ impl BandSink for Precut {
         let mut wrote = false;
         for image in freed {
             if waiting {
+                out.extend(kitty::unplace(image));
                 self.waiting.push(image);
             } else {
                 out.extend(kitty::delete(image));
