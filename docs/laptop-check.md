@@ -97,13 +97,29 @@ Then, with the rows below, in each of HV-OC-GH (OpenCode in Ghostty), HV-OC-RX (
 7. Ask for a third chart with the pointer resting on the first.
 8. In Claude Code, Shift-drag (Option-drag in iTerm2) selects text.
 
-PASS, in every row and on every chart: a bubble shows on the first frame after the pointer rests on a mark, and the trace's `… ms after the report` lines are 16 ms or under at the 95th percentile; no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
+PASS, in every row and on every chart: a bubble shows about 150 ms after the pointer comes to rest on a mark, not while it passes over, and at once on the next mark while one shows ([ADR-254](adr/ADR-254-a-cards-first-hover-bubble-waits-for-a-150-ms-rest-and-the-next-swaps-in-at-once.md)), and the trace's `… ms after the report` lines (counted from the rest's end) are 16 ms or under at the 95th percentile; a pressed Copy or Download shows pressed until it shows done or failed ([ADR-253](adr/ADR-253-a-pressed-card-button-shows-pressed-until-its-action-answers.md)); no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
 
 Where hover is off for the terminal (Rex until RX-H2 passes, and Warp, iTerm2 and herdr until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason (`rex is not yet checked for it` in HV-OC-RX and HV-CC-RX until then); every other rule holds. HV-OC-RX and HV-OC-HD are the OpenCode rows with hover off.
 
 HV-OC-GH is the one row where hover is on and the agent asked for the mouse itself, so every report of the pointer reaches OpenCode too. PASS there as well: the bubble shows over a mark of a chart card in the chat, and OpenCode's click, drag-select and wheel work exactly as they do with hover off.
 
 **HV-OFF.** In Ghostty run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
+
+## Copy and Download on a card
+
+These rows check the buttons on a card in the chat ([ADR-247](adr/ADR-247-a-card-in-the-chat-shows-copy-and-download-buttons-in-its-top-right-cells-while-the-pointer-is-over-it-and-a-click-there-runs-tiles-copy-or-tiles-save-for-it.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run them in Ghostty, with the same trace, design pack and chat as the rows above, in BT-CC-GH (Claude Code's default layout), BT-CX-GH (Codex), BT-OC-GH (OpenCode) and BT-PI-GH (Pi). Ask for the signups chart.
+
+1. Move the pointer onto the card and rest it; move it off onto the chat text, then back within a moment, then away for a second.
+2. Click Download. Then click it again.
+3. Click Copy, then in Preview choose File > New from Clipboard; paste into Notes and Slack too.
+4. Click and drag on the card away from the buttons and on the chat text; right-click a button; wheel over the card.
+5. Shift-drag over the buttons and the chat text.
+6. With the buttons shown, press a key that makes the agent write, and wheel until the card scrolls.
+7. In Pi, with the card reaching the window's last column, drag Pi's scrollbar.
+
+PASS, in every row: after the pointer rests on the card, one rounded pill shows inside the card's plate at its top right, its edges smooth at Retina, clear of the plate's edge and of the title (a long title wraps short of it), Copy then a thin separator then Download; it shows nowhere else, stays a moment after the pointer leaves, comes back at once when the pointer returns within that moment, and goes cleanly after; a card with no pointer over it looks as it did before. The button under the pointer lights, and lights further while pressed (its icon full white). Download writes `~/Downloads/<title>-<id>.png`, the same picture `tiles save <id>` writes, then `<title>-<id>-2.png`, never over the first; Copy puts the same picture on the clipboard. A green check shows in the button's place for about a second when done (a red cross for two when it failed), with no green or red block, then the icon again, and the trace has `hover: <id> saved: …` or `copied: …`. A press, drag or right click away from the buttons, and the wheel, do in the agent exactly what they do with `TILES_HOVER=off`; only a left press that starts on a button is kept from it. Shift-drag selects text. No frame shows a button off its card or over text, and none stands on a card that moved. In Pi the pill stops short of the last column, and its scrollbar still drags.
+
+**BT-OFF.** In Ghostty, `TILES_HOVER=off tiles run claude` and steps 1 to 3: no button shows, and the trace gives `TILES_HOVER=off` as hover's reason. Then `tiles run claude` in Apple Terminal and steps 1 to 3: no button, and the card is as it was before.
 
 ## Claude Code in Ghostty
 

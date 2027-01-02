@@ -10,7 +10,10 @@
 //! asked for, its own screen, bracketed paste) and whether the terminal told
 //! its cell's size; one byte picks where the rest is cut in two, and with
 //! its high bit, hover on with Tiles' own mouse taken as a session takes it
-//! (motion and focus reports of Tiles' own, ADR-173). No panic;
+//! (motion and focus reports of Tiles' own, ADR-173) and a card's Copy and
+//! Download buttons shown at rows 4 and 5, columns 10 to 13, from 0, a whole left
+//! press there kept from the agent with its drag and release (ADR-247). No
+//! panic;
 //! `typed` only ever drops whole sequences, keeps text with no escape as it
 //! is, and gives back exactly the keys typed between whole answers; and the
 //! agent gets the same bytes from one read as from the same bytes in two,
@@ -22,6 +25,7 @@
 use std::time::Duration;
 
 use libfuzzer_sys::fuzz_target;
+use tiles_term::compose::buttons::{Button, Target};
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::pipe::Pipe;
 use tiles_term::compose::route::Sink;
@@ -164,6 +168,33 @@ fn own_rule(first: &[u8]) -> bool {
         || first.ends_with(b"\x1b[")
 }
 
+/// The buttons shown when hover is on.
+const BUTTONS: [Target; 2] = [
+    Target {
+        button: Button::Copy,
+        col: 10,
+        row: 4,
+        cols: 2,
+        rows: 2,
+    },
+    Target {
+        button: Button::Save,
+        col: 12,
+        row: 4,
+        cols: 2,
+        rows: 2,
+    },
+];
+
+/// The input, with the buttons shown where hover is on.
+fn fresh(hover: bool) -> Input {
+    let mut input = Input::default();
+    if hover {
+        input.buttons(&BUTTONS);
+    }
+    input
+}
+
 fuzz_target!(|data: &[u8]| {
     let [modes, cut, bytes @ ..] = data else {
         return;
@@ -178,15 +209,16 @@ fuzz_target!(|data: &[u8]| {
     let later = Duration::from_secs(1);
     let hover = cut & 0x80 != 0;
     let mut one = pipe(*modes, hover);
-    let mut input = Input::default();
+    let mut input = fresh(hover);
     let mut whole = input.take(bytes, &mut one, Duration::ZERO);
     whole.extend(input.take(&[], &mut one, later));
+    let clicked = input.clicked();
 
     // A first read of at most 64 bytes, the most a cut key or report is held.
     let cut = usize::from((cut & 0x7f) % 65).min(bytes.len());
     let (first, second) = bytes.split_at(cut);
     let mut two = pipe(*modes, hover);
-    let mut input = Input::default();
+    let mut input = fresh(hover);
     let before = view(&two);
     let mut split = input.take(first, &mut two, Duration::ZERO);
     let same_view = view(&two) == before;
@@ -194,5 +226,6 @@ fuzz_target!(|data: &[u8]| {
     split.extend(input.take(&[], &mut two, later));
     if same_view && !own_rule(first) {
         assert_eq!(whole, split, "cut at {cut}");
+        assert_eq!(clicked, input.clicked(), "cut at {cut}");
     }
 });

@@ -310,6 +310,29 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+/// Card `id`, found in `cache` ([`find`], drawn by `painter` only when its
+/// PNG is gone, in `unknown` for a card saved with no theme), copied or
+/// saved ([`act`]): what `tiles copy <id>` and `tiles save <id>` do after
+/// their id and session checks, and what a card's Copy and Download
+/// buttons in the chat run (ADR-247), which are the person's own, as their
+/// command in their own terminal is. The one line to tell.
+///
+/// # Errors
+///
+/// For a bad or unknown id, and when the action fails.
+pub fn take(
+    action: Action,
+    id: &str,
+    cache: &Cache,
+    painter: &dyn Painter,
+    unknown: card::Theme,
+    env: Env<'_>,
+    clipboard: &dyn Clipboard,
+) -> Result<String, String> {
+    let picture = find(id, cache, painter, unknown)?;
+    act(action, &picture, env, clipboard)
+}
+
 /// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names, when
 /// [`allowed`] here, found in the cache ([`find`]) and copied or saved
 /// ([`act`]).
@@ -324,8 +347,15 @@ pub fn main(action: Action, id: Option<&str>) -> Result<String, String> {
     let id = which(id, &cache, &env)?;
     allowed(action, &id, &cache, &env)?;
     let painter = card::EnginePainter::new()?;
-    let picture = find(&id, &cache, &painter, crate::serve::look().theme)?;
-    act(action, &picture, &env, &System)
+    take(
+        action,
+        &id,
+        &cache,
+        &painter,
+        crate::serve::look().theme,
+        &env,
+        &System,
+    )
 }
 
 #[cfg(test)]

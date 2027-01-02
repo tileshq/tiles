@@ -316,6 +316,8 @@ pub struct Encoder {
     shown: Option<Shown>,
     /// The hover bubble, written in each frame's update (ADR-173).
     layer: Layer,
+    /// The Copy and Download buttons over a card, written after the bubble (ADR-247).
+    buttons: super::buttons::Layer,
 }
 
 #[derive(Default)]
@@ -414,6 +416,17 @@ impl Encoder {
         &self.layer
     }
 
+    /// The buttons' layer.
+    pub fn buttons(&mut self) -> &mut super::buttons::Layer {
+        &mut self.buttons
+    }
+
+    /// The buttons' layer, to read.
+    #[must_use]
+    pub fn buttons_ref(&self) -> &super::buttons::Layer {
+        &self.buttons
+    }
+
     /// The bytes that turn what the terminal shows into `next`, in one
     /// synchronized update; nothing when it shows it already. The sink's
     /// pictures are drawn after the text, before the cursor.
@@ -439,6 +452,7 @@ impl Encoder {
             // The clear takes a placed picture off in kitty: the bubble is
             // asked again, never assumed to stand.
             self.layer.cleared(&mut out);
+            self.buttons.cleared(&mut out);
             if std::mem::replace(&mut self.written, true) {
                 let before = out.len();
                 sink.reset(&mut out);
@@ -485,6 +499,7 @@ impl Encoder {
         let drawn = out.len();
         sink.draw(&shown.bands, &next.bands, art, &mut out);
         self.layer.draw(&next.bands, &mut out);
+        self.buttons.draw(&next.bands, &mut out);
         if out.len() > drawn {
             self.at = None;
         }

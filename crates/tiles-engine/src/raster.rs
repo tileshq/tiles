@@ -186,6 +186,9 @@ impl<'a> Prepared<'a> {
             return;
         }
         let mut p = paint(item.color.with_opacity(opacity));
+        if item.blur > 0.0 {
+            p.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, item.blur / 2.0, true));
+        }
         let save = canvas.save();
         match item.grow {
             Grow::FromY(base) => {

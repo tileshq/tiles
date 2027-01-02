@@ -285,6 +285,8 @@ pub struct Item {
     pub lifted: bool,
     /// The box hover and click find it by, where that is not the box drawn.
     pub reach: Option<Rect>,
+    /// Its CSS blur radius, as a soft shadow's; none at 0.
+    pub blur: f32,
 }
 
 impl Item {
@@ -302,6 +304,7 @@ impl Item {
             tip: None,
             lifted: false,
             reach: None,
+            blur: 0.0,
         }
     }
 
@@ -335,6 +338,13 @@ impl Item {
         {
             self.reach = Some(Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r));
         }
+        self
+    }
+
+    /// The same item blurred by a CSS blur radius `r`, as a soft shadow.
+    #[must_use]
+    pub fn blurred(mut self, r: f32) -> Self {
+        self.blur = r;
         self
     }
 

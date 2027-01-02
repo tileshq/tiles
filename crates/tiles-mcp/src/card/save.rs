@@ -175,11 +175,15 @@ fn shown_whole(rows: &[String]) -> bool {
         .all(|r| r.chars().all(tiles_term::compose::sink::text::kept))
 }
 
-/// `saved` with that its charts stand beside each other, where they do: it is
-/// drawn the same way by whoever reads it.
+/// `saved` with that its charts stand beside each other and that its cards
+/// take the buttons' room, where they do: it is drawn the same way by whoever
+/// reads it.
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
     if look.beside {
         saved["look"]["beside"] = true.into();
+    }
+    if look.buttons {
+        saved["look"]["buttons"] = true.into();
     }
     saved
 }

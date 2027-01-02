@@ -792,6 +792,13 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         Screen::now(),
     );
     let look_env = block_env(look_env, in_terminal, detected.route == detect::Route::Text);
+    let mut look_env = look_env;
+    look_env.extend(tiles_mcp::buttons_env(
+        composed
+            .as_ref()
+            .is_some_and(wrap::compose::Composed::buttons),
+        &|k| std::env::var(k).ok(),
+    ));
     let setup = Setup {
         composed: in_terminal,
         split: composed.as_ref().map_or(1, wrap::compose::Composed::split),

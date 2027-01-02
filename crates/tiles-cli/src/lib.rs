@@ -121,7 +121,8 @@ enum Command {
     Card(String),
     Theme(Option<String>),
     /// `tiles hover off` or `tiles hover on` (ADR-173): whether cards in
-    /// the chat show the value under a resting pointer.
+    /// the chat show the value under a resting pointer, and their Copy and
+    /// Download buttons (ADR-247).
     Hover(bool),
     Open(String),
     /// `tiles copy [id]` or `tiles save [id]`: with no id, the most recent

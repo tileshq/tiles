@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tiles_term::compose::buttons::{MARGIN, PAD, TARGET, pill_width};
+
 mod asked;
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
@@ -151,7 +153,12 @@ impl Session {
 
     /// Waits up to 20 s for `what` in the bytes written from `from` on.
     fn until(&self, from: usize, what: &str) -> bool {
-        let end = Instant::now() + Duration::from_secs(20);
+        self.until_for(from, what, Duration::from_secs(20))
+    }
+
+    /// Waits up to `wait` for `what` in the bytes written from `from` on.
+    fn until_for(&self, from: usize, what: &str, wait: Duration) -> bool {
+        let end = Instant::now() + wait;
         while Instant::now() < end {
             let out = self.out.lock().unwrap();
             if String::from_utf8_lossy(&out[from.min(out.len())..]).contains(what) {
@@ -190,23 +197,29 @@ impl Session {
         std::thread::sleep(Duration::from_millis(300));
     }
 
-    /// Moves the pointer over the card, a cell at a time, until a bubble
-    /// goes up, as kitty reports a move with no button: the reports sent.
-    fn rest_on_a_mark(&mut self) -> Vec<u8> {
+    /// Moves the pointer over the card, a cell at a time, resting on each
+    /// until a bubble goes up, as kitty reports a move with no button: the
+    /// reports sent, and the shortest time from the last report to the
+    /// bubble seen, if one went up.
+    fn rest_on_a_mark(&mut self) -> (Vec<u8>, Option<Duration>) {
         let mut sent = Vec::new();
         for row in 4..14 {
             for col in (4..60).step_by(3) {
                 let from = self.len();
                 let report = format!("\x1b[<35;{col};{row}M");
+                let at = std::time::Instant::now();
                 self.send(report.as_bytes());
                 sent.extend(report.into_bytes());
-                std::thread::sleep(Duration::from_millis(15));
-                if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains("o=z") {
-                    return sent;
+                // The bubble, not the pill.
+                while at.elapsed() < Duration::from_millis(600) {
+                    if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains(BUBBLE) {
+                        return (sent, Some(at.elapsed()));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
                 }
             }
         }
-        sent
+        (sent, None)
     }
 }
 
@@ -222,12 +235,15 @@ fn on_the_main_screen_tiles_asks_motion_and_focus_and_the_agent_reads_none_of_it
         text.contains("\x1b[?1000h\x1b[?1003h\x1b[?1004h\x1b[?1006h"),
         "Tiles' own mouse asks motion and focus"
     );
-    let sent = s.rest_on_a_mark();
+    let (sent, waited) = s.rest_on_a_mark();
     assert!(
         s.text().contains(BUBBLE),
         "a bubble goes up over the card: {}",
         s.trace()
     );
+    // Only once the pointer rested (150 ms): the first bubble waits.
+    let waited = waited.unwrap();
+    assert!(waited >= Duration::from_millis(150), "{waited:?}");
     // Focus out and in: Tiles' own, and the bubble goes.
     let from = s.len();
     s.send(b"\x1b[O\x1b[I");
@@ -259,7 +275,7 @@ fn on_the_main_screen_tiles_asks_motion_and_focus_and_the_agent_reads_none_of_it
 fn an_agent_that_asked_for_the_mouse_reads_every_report_as_before_with_the_bubble() {
     let mut s = Session::start("alt", &[("ALT", "1")]);
     s.ready(true);
-    let sent = s.rest_on_a_mark();
+    let (sent, _) = s.rest_on_a_mark();
     assert!(s.text().contains(BUBBLE), "a bubble: {}", s.trace());
     let from = s.len();
     s.send(b"\x1b[<64;10;10M");
@@ -320,4 +336,132 @@ fn with_hover_off_no_mode_is_asked_and_no_bubble_goes_up() {
         s.send(b"Q");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Copy and Download pill's image id (`tiles_term::compose::buttons`).
+const PILL: &str = "i=5242632,";
+
+/// The session's cell in device pixels (`TILES_CELL_PX`).
+const CELL: (u32, u32) = (18, 36);
+
+/// The screen cell, column then row from 1, under the middle of Download in
+/// the last placement of the pill in `text`: from the cursor move written
+/// just before it, its pixel offsets into that cell and its size.
+/// Download is the pill's last target, from the pill's own sizes: the
+/// picture is [`MARGIN`] round a pill of one or two targets, at the scale
+/// its width gives.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn download_at(text: &str) -> Option<(u32, u32)> {
+    let at = text.rfind(PILL)?;
+    let start = text[..at].rfind("\x1b_G")?;
+    let keys = text[start + 3..].split([';', '\x1b']).next()?;
+    let key = |k: &str| -> Option<u32> {
+        keys.split(',')
+            .find_map(|kv| kv.strip_prefix(k))
+            .and_then(|v| v.parse().ok())
+    };
+    let (w, h, x, y) = (key("s=")?, key("v=")?, key("X=")?, key("Y=")?);
+    let cup = text[..start].strip_suffix('H')?;
+    let open = cup.rfind("\x1b[")?;
+    let (row, col) = cup[open + 2..].split_once(';')?;
+    let (col, row): (u32, u32) = (col.parse().ok()?, row.parse().ok()?);
+    // Two targets make a picture well over 1.5 times as wide as it is tall
+    // (60 by 26 to 32 CSS pixels), one about square (32 by the same).
+    let targets = if 2 * w > 3 * h { 2 } else { 1 };
+    let scale = w as f32 / (2.0 * MARGIN + pill_width(targets));
+    let last = (MARGIN + PAD + TARGET / 2.0) * scale;
+    let middle = x + w - last.round() as u32;
+    Some((col + middle / CELL.0, row + (y + h / 2) / CELL.1))
+}
+
+#[test]
+fn a_click_on_download_saves_the_card_and_the_agent_reads_no_byte_of_it() {
+    for (name, env) in [("click-main", &[][..]), ("click-alt", &[("ALT", "1")][..])] {
+        let mut s = Session::start(name, env);
+        s.ready(false);
+        // The pointer over the card's block, a cell at a time as kitty
+        // reports a move, resting on each, until the pill shows inside its
+        // plate's top right: it waits for a 150 ms rest.
+        let mut moved = Vec::new();
+        'over: for row in 3..14 {
+            for col in (4..60).step_by(3) {
+                let from = s.len();
+                let report = format!("\x1b[<35;{col};{row}M");
+                s.send(report.as_bytes());
+                moved.extend(report.into_bytes());
+                if s.until_for(from, PILL, Duration::from_millis(400)) {
+                    break 'over;
+                }
+            }
+        }
+        assert!(
+            s.text().contains(PILL),
+            "{name}: the pill shows: {}",
+            s.trace()
+        );
+        let (col, row) = download_at(&s.text()).expect("the pill placed at a cell");
+        // Press and release on Download, a drag between.
+        let click = format!(
+            "\x1b[<0;{col};{row}M\x1b[<32;{};{row}M\x1b[<0;{};{row}m",
+            col + 1,
+            col + 1
+        );
+        s.send(click.as_bytes());
+        let downloads = s.dir.join("Downloads");
+        let end = Instant::now() + Duration::from_secs(20);
+        let saved = loop {
+            let found = std::fs::read_dir(&downloads)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|e| e == "png"));
+            if let Some(found) = found {
+                break Some(found);
+            }
+            if Instant::now() > end {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let saved = saved.unwrap_or_else(|| panic!("{name}: nothing in Downloads: {}", s.trace()));
+        let id = saved
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.rsplit('-').next())
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            std::fs::read(&saved).unwrap(),
+            std::fs::read(s.dir.join("cache").join("cards").join(format!("{id}.png"))).unwrap(),
+            "{name}: the card's own PNG"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        let trace = s.trace();
+        assert!(
+            trace.contains(&format!("hover: {id} saved: Saved card {id} to ")),
+            "{name}: {trace}"
+        );
+        // A press elsewhere still reaches an agent that asked for the mouse.
+        s.send(b"\x1b[<0;2;1M\x1b[<0;2;1m");
+        std::thread::sleep(Duration::from_millis(300));
+        let seen = s.seen();
+        let want = if env.is_empty() {
+            Vec::new()
+        } else {
+            let mut want = moved;
+            want.extend_from_slice(b"\x1b[<0;2;1M\x1b[<0;2;1m");
+            want
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&seen),
+            String::from_utf8_lossy(&want),
+            "{name}: the agent read no byte of the click"
+        );
+        s.send(b"Q");
+    }
 }

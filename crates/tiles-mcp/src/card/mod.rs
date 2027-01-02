@@ -97,7 +97,16 @@ pub struct Look {
     /// `tiles open` shows a card in a window of its own: on macOS, unless
     /// `TILES_WINDOW` turns windows off ([`crate::window_on`], ADR-023).
     pub window: bool,
+    /// A card in the chat may show the Copy and Download pill over its top
+    /// right (`TILES_BUTTONS`, ADR-247): its title leaves [`TITLE_ROOM`] at
+    /// its right.
+    pub buttons: bool,
 }
+
+/// CSS pixels short of the card's right edge a card's title ends where the
+/// Copy and Download pill may show over it (ADR-247): the pill's width and
+/// its inset from the card's edge, with room to spare.
+pub const TITLE_ROOM: f32 = 64.0;
 
 impl Look {
     /// The `tiles run` session whose cards a theme change draws again in
@@ -129,6 +138,7 @@ impl Default for Look {
             text: false,
             companion: false,
             window: WINDOW,
+            buttons: false,
         }
     }
 }
