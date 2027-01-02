@@ -1553,7 +1553,7 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
     assert!(
         doctor.contains(
             "terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty; HERDR_* ignored: \
-             Ghostty answered XTVERSION itself, where herdr answers libghostty)"
+             the terminal answered XTVERSION itself, where herdr answers libghostty)"
         ),
         "{doctor}"
     );

@@ -978,10 +978,10 @@ impl fmt::Display for Detected {
     }
 }
 
-/// Why `HERDR_*` was not counted: Ghostty answered XTVERSION itself, and
-/// herdr answers it as libghostty, so the herdr pane is not this terminal.
+/// Why `HERDR_*` was not counted: the terminal answered XTVERSION with its
+/// own name, and herdr answers it as libghostty, so no herdr pane is between.
 pub const STRAY_HERDR: &str =
-    "HERDR_* ignored: Ghostty answered XTVERSION itself, where herdr answers libghostty";
+    "HERDR_* ignored: the terminal answered XTVERSION itself, where herdr answers libghostty";
 
 /// Why `HERDR_*` was not counted: a terminal Tiles does not know gave no
 /// libghostty XTVERSION answer, which herdr always gives, so no herdr pane
@@ -1300,14 +1300,13 @@ pub fn detect(
         _ => multiplexer_from_env(env),
     };
     // A terminal opened from a shell in a herdr pane (`open -na Ghostty`)
-    // keeps that pane's HERDR_* variables. herdr answers XTVERSION itself,
-    // as libghostty, so Ghostty's own answer proves no herdr pane is between:
-    // the variables are the launching shell's. herdr's TERM_PROGRAM, which
-    // the terminal would have replaced, is believed as before.
+    // keeps that pane's HERDR_* variables, and its TERM_PROGRAM too where
+    // it sets none of its own, as kitty and foot. herdr answers XTVERSION
+    // itself, as libghostty, so a terminal's own answer proves no herdr pane
+    // is between: the variables are the launching shell's, whatever
+    // TERM_PROGRAM says.
     let mut ignored = None;
-    if multiplexer == Some(Multiplexer::Herdr)
-        && !env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("herdr"))
-        && replies.and_then(terminal_from_replies) == Some(Terminal::Ghostty)
+    if multiplexer == Some(Multiplexer::Herdr) && replies.and_then(terminal_from_replies).is_some()
     {
         multiplexer = None;
         ignored = Some(STRAY_HERDR);
@@ -1681,14 +1680,113 @@ mod tests {
                 None
             )
         );
-        // A herdr that says so in TERM_PROGRAM is believed whatever answers.
-        let ghostty = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62c");
-        let d = detect(&env(&pairs), Some(&ghostty)).unwrap();
+        // With no reply read, the pane's variables are all there is.
+        let d = detect(&env(&pairs), None).unwrap();
         assert_eq!(d.multiplexer, Some(Multiplexer::Herdr));
-        // A reply that names another terminal proves nothing about herdr.
+    }
+
+    #[test]
+    fn a_terminal_tiles_knows_opened_from_a_herdr_pane_is_alone() {
+        use crate::compose::facts::Facts;
+        use crate::compose::route::{Choice, Sink, route as drawn_by};
+        // Each started from a shell in a herdr pane: kitty and foot set no
+        // TERM_PROGRAM and keep the pane's; iTerm2 and WezTerm set their own.
+        let cases = [
+            (
+                &[
+                    ("TERM", "xterm-kitty"),
+                    ("KITTY_WINDOW_ID", "7"),
+                    ("TERM_PROGRAM", "herdr"),
+                ][..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62c"[..],
+                Terminal::Kitty,
+                Route::KittyPlaceholders,
+                Sink::PlaceholderKitty,
+            ),
+            (
+                &[
+                    ("TERM", "xterm-256color"),
+                    ("TERM_PROGRAM", "iTerm.app"),
+                    ("ITERM_SESSION_ID", "w0t0p0:ABC"),
+                ][..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|iTerm2 3.7.9\x1b\\\x1b[?62;4c"[..],
+                Terminal::Iterm2,
+                Route::KittyPlaceholders,
+                Sink::PlaceholderSteps,
+            ),
+            (
+                &[
+                    ("TERM", "xterm-256color"),
+                    ("TERM_PROGRAM", "WezTerm"),
+                    ("WEZTERM_PANE", "0"),
+                ][..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[?65;4c"[..],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+                Sink::Precut,
+            ),
+            (
+                &[("TERM", "foot"), ("TERM_PROGRAM", "herdr")][..],
+                &b"\x1bP>|foot(1.16.2)\x1b\\\x1b[?62;4;22c"[..],
+                Terminal::Foot,
+                Route::Sixel,
+                Sink::Sixel,
+            ),
+        ];
+        let herdr = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62c");
+        let mut wrong = Vec::new();
+        for (own, answers, terminal, way, sink) in cases {
+            let mut pairs = own.to_vec();
+            pairs.extend(HERDR_PANE);
+            let r = Replies::parse(answers);
+            let d = detect(&env(&pairs), Some(&r)).unwrap();
+            let drawn = drawn_by("claude", &d, &Facts::from_replies(&r));
+            if (d.terminal, d.multiplexer, d.route) != (terminal, None, way)
+                || drawn != Choice::Compose(sink)
+                || d.ignored != Some(super::STRAY_HERDR)
+                || !d.reason.contains(super::STRAY_HERDR)
+            {
+                wrong.push(format!("{}: {d}; composed as {drawn:?}", terminal.name()));
+            }
+            // With no reply read, nothing proves the pane is not this one,
+            // and herdr's own answer keeps herdr.
+            for kept in [None, Some(&herdr)] {
+                let d = detect(&env(&pairs), kept).unwrap();
+                assert_eq!(
+                    (d.multiplexer, d.ignored),
+                    (Some(Multiplexer::Herdr), None),
+                    "{pairs:?} {kept:?}"
+                );
+            }
+        }
+        assert!(wrong.is_empty(), "taken for herdr:\n{}", wrong.join("\n"));
+        // The pane's own variables with a terminal's answer are that
+        // terminal's: herdr never answers with a terminal's name.
         let kitty = Replies::parse(b"\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62c");
         let d = detect(&env(&HERDR_PANE), Some(&kitty)).unwrap();
-        assert_eq!(d.multiplexer, Some(Multiplexer::Herdr));
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.ignored),
+            (Terminal::Kitty, None, Some(super::STRAY_HERDR))
+        );
+        // So are a pane's variables in Ghostty, TERM_PROGRAM=herdr with
+        // them, where Ghostty answers itself.
+        let mut pairs = vec![
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "herdr"),
+            ("GHOSTTY_RESOURCES_DIR", "/Applications/Ghostty.app"),
+        ];
+        pairs.extend(HERDR_PANE);
+        let ghostty = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62c");
+        let d = detect(&env(&pairs), Some(&ghostty)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route, d.ignored),
+            (
+                Terminal::Ghostty,
+                None,
+                Route::KittyPlaceholders,
+                Some(super::STRAY_HERDR)
+            )
+        );
     }
 
     #[test]
