@@ -360,6 +360,11 @@ impl Themes {
                     "tokens.json: theme {name} needs a ramp of at least 2 steps"
                 ));
             }
+            if !p.ramp.is_empty() && p.context_grey.is_none() {
+                return Err(format!(
+                    "tokens.json: theme {name} has a ramp but no context_grey; a ramp's Other is the context grey"
+                ));
+            }
         }
         if self.get(&self.default).is_none() {
             return Err(format!(
