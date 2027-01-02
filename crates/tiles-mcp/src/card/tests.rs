@@ -6048,15 +6048,42 @@ mod recurring_categories {
     use super::super::{EnginePainter, Look, Tile};
     use tiles_engine::scene::{Emphasis, Shape};
 
-    fn bar(title: &str, names: &[&str]) -> tiles_intent::Intent {
+    fn bar_call(title: &str, names: &[&str]) -> serde_json::Value {
         let rows: Vec<_> = names
             .iter()
             .enumerate()
             .map(|(i, n)| serde_json::json!({"region": n, "deals": 90 - 7 * i}))
             .collect();
-        let call = serde_json::json!({"v": 1, "form": "bar", "title": title,
+        serde_json::json!({"v": 1, "form": "bar", "title": title,
             "claim": {"kind": "rank", "tone": "neutral"},
-            "fields": {"x": "region", "y": "deals"}, "data": {"rows": rows}});
+            "fields": {"x": "region", "y": "deals"}, "data": {"rows": rows}})
+    }
+
+    fn bar(title: &str, names: &[&str]) -> tiles_intent::Intent {
+        tiles_intent::parse(&bar_call(title, names).to_string()).unwrap()
+    }
+
+    /// A bar chart whose title names `lead`.
+    fn named_bar(title: &str, names: &[&str], lead: &str) -> tiles_intent::Intent {
+        let mut call = bar_call(title, names);
+        call["highlight"] = serde_json::json!([lead]);
+        tiles_intent::parse(&call.to_string()).unwrap()
+    }
+
+    /// A multi-line of `names` over three months.
+    fn lines_of(title: &str, names: &[&str]) -> tiles_intent::Intent {
+        let rows: Vec<_> = ["Jan", "Feb", "Mar"]
+            .iter()
+            .enumerate()
+            .flat_map(|(m, month)| {
+                names.iter().enumerate().map(move |(i, n)| {
+                    serde_json::json!({"month": month, "region": n, "deals": 40 + 5 * m + 9 * i})
+                })
+            })
+            .collect();
+        let call = serde_json::json!({"v": 1, "form": "multi-line", "title": title,
+            "claim": {"kind": "trend", "tone": "neutral"},
+            "fields": {"x": "month", "y": "deals", "series": "region"}, "data": {"rows": rows}});
         tiles_intent::parse(&call.to_string()).unwrap()
     }
 
@@ -6150,6 +6177,88 @@ mod recurring_categories {
                 assert!(r.iter().all(|r| ramp(r)), "{what}: apart {r:?}");
                 let r = roles(&shared[..1], &look, pane);
                 assert!(ramp(&r[0]), "{what}: alone {r:?}");
+            }
+        }
+    }
+
+    fn looks() -> [Look; 2] {
+        [
+            Look::default(),
+            Look {
+                beside: true,
+                term_cols: 200,
+                ..Look::default()
+            },
+        ]
+    }
+
+    /// ADR-257: a card's highlight changes the named bar's emphasis only; a
+    /// recurring category keeps its slot in the call's order whichever bar
+    /// a card names.
+    #[test]
+    fn a_named_bar_moves_no_other_recurring_categorys_colour() {
+        let regions = ["North", "South", "East", "West"];
+        let cards = [
+            named_bar("South led Q3", &regions, "South"),
+            bar("Deals by region in Q4", &regions),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                for name in ["North", "East", "West"] {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// ADR-257: categories recur only across the call's bar cards, so a bar
+    /// chart beside a multi-line of the same regions keeps its ramp.
+    #[test]
+    fn a_bar_chart_beside_lines_of_its_categories_keeps_its_ramp() {
+        let regions = ["North", "South", "East", "West"];
+        let cards = [
+            bar("Deals by region", &regions),
+            lines_of("Deals by region by month", &regions),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                assert!(ramp(&r[0]), "{what}: the bar chart {r:?}");
+            }
+        }
+    }
+
+    /// ADR-257: one card never draws two categories in one colour. Where
+    /// the call's recurring categories outnumber the category slots, the
+    /// cards keep their own ramp instead of wrapping round the slots.
+    #[test]
+    fn recurring_categories_past_the_slots_keep_each_cards_ramp() {
+        let cards = [
+            bar("Deals by region", &["A", "B", "C", "D", "E", "F"]),
+            bar("Deals by region in Q4", &["A", "B", "G"]),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: {r:?}");
+                for card in &r {
+                    for (i, (one, its)) in card.iter().enumerate() {
+                        for (other, theirs) in &card[i + 1..] {
+                            assert_ne!(
+                                its, theirs,
+                                "{what}: {one} and {other} share a colour: {r:?}"
+                            );
+                        }
+                    }
+                }
             }
         }
     }

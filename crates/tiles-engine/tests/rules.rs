@@ -7504,8 +7504,8 @@ fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
 }
 
 /// Each line's name sits 5 px past its line's end, at every width, with no
-/// gap that the gridlines run through (M8); a name moved off its line's end
-/// stands 7 px further, at the end of its leader (ADR-257).
+/// gap that the gridlines run through (M8), a name moved off its line's end
+/// too, with no leader (ADR-257).
 #[test]
 fn m8_each_name_sits_five_px_past_its_lines_end() {
     let e = engine();
@@ -7527,22 +7527,20 @@ fn m8_each_name_sits_five_px_past_its_lines_end() {
             assert!(end.is_finite(), "{}: lines are drawn", v["title"]);
             let names: Vec<&Item> = s.part(Part::Legend).collect();
             assert!(!names.is_empty(), "{}: lines are named", v["title"]);
-            let leader_ends: Vec<f32> = s
-                .part(Part::Guide)
-                .filter_map(|g| match &g.shape {
-                    Shape::Line { points, .. } => points.last().map(|p| p.0),
-                    _ => None,
-                })
-                .collect();
+            assert_eq!(
+                s.part(Part::Guide)
+                    .filter(|g| matches!(g.shape, Shape::Line { .. }))
+                    .count(),
+                0,
+                "M8 at {width}: no name has a leader"
+            );
             for n in names {
                 let Shape::Text { x, .. } = n.shape else {
                     panic!("{:?} is text", n.text())
                 };
-                let led = leader_ends.iter().any(|l| (x - 2.0 - l).abs() < 0.5);
-                let past = if led { 12.0 } else { 5.0 };
                 assert!(
-                    (x - end - past).abs() < 0.5,
-                    "M8 at {width}: {:?} starts {} px past the lines' end, not {past}",
+                    (x - end - 5.0).abs() < 0.5,
+                    "M8 at {width}: {:?} starts {} px past the lines' end, not 5",
                     n.text(),
                     x - end
                 );
@@ -23971,57 +23969,21 @@ fn m8_the_named_lines_end_name_stays_at_its_end_and_the_others_dodge_round_it() 
             );
         }
     }
-    // Managed's name moved: it steps right and a leader in its colour joins
-    // its line's end to it.
-    let (_, mx, my, size) = find(&near, "Managed");
-    let (_, ex, _, _) = find(&near, "Enterprise");
-    assert!((ex - x).abs() < 0.01, "M8: an unmoved name keeps its place");
-    assert!(
-        (mx - (x + 7.0)).abs() < 0.01,
-        "M8: a moved name steps 7 px right: {mx} vs {x}"
-    );
-    let line = near
-        .marks()
-        .find(|m| m.datum == Some(6) && matches!(m.shape, Shape::Line { .. }))
-        .expect("Managed's line");
-    let Shape::Line { points, .. } = &line.shape else {
-        unreachable!()
-    };
-    let end = *points.last().unwrap();
-    let leader = near
-        .part(Part::Guide)
-        .find_map(|g| match &g.shape {
-            Shape::Line { points, width } if points.len() == 2 => {
-                Some((points[0], points[1], *width, g.color))
-            }
-            _ => None,
-        })
-        .expect("M8: a moved name has a leader");
-    let (from, to, width, color) = leader;
-    assert!(
-        (from.0 - end.0).abs() <= 1.0 && (from.1 - end.1).abs() <= 1.0,
-        "M8: the leader starts at the line's end {end:?}, not {from:?}"
-    );
-    assert!(
-        to.0 <= mx && to.0 >= mx - 4.0 && to.1 <= my && to.1 >= my - size,
-        "M8: the leader reaches the moved name at {mx},{my}: {to:?}"
-    );
-    assert!((width - 1.0).abs() < 0.01, "M8: the leader is 1 px");
-    assert_eq!(
-        Rgba { a: 255, ..color },
-        Rgba {
-            a: 255,
-            ..line.color
-        },
-        "M8: the leader takes its line's colour"
-    );
-    // Nothing moves where no name does.
-    assert_eq!(
-        apart
-            .part(Part::Guide)
-            .filter(|g| matches!(g.shape, Shape::Line { .. }))
-            .count(),
-        0,
-        "M8: no leader where no name moved"
-    );
+    // Managed's name moved up or down only: every name keeps one place
+    // across, and no leader is drawn (ADR-257).
+    for (n, nx, _, _) in &all {
+        assert!(
+            (nx - x).abs() < 0.01,
+            "M8: {n} stands at {nx}, not with the others at {x}"
+        );
+    }
+    for s in [&near, &apart] {
+        assert_eq!(
+            s.part(Part::Guide)
+                .filter(|g| matches!(g.shape, Shape::Line { .. }))
+                .count(),
+            0,
+            "M8: no moved name has a leader"
+        );
+    }
 }
