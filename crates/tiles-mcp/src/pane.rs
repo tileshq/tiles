@@ -59,7 +59,7 @@ pub fn tools(fetches: bool, key: bool) -> Vec<Value> {
             "name": OPEN_TOOL,
             "title": "Open a card in the pane",
             "description": format!("Opens a card you drew with Tiles' chart tool as an interactive pane beside \
-                this terminal, where the user can hover, focus a value, hide series, sort and \
+                this terminal, where the user can hover, highlight a value, hide series, sort and \
                 drill. {when} \
                 One pane at a time: another card takes the place of the one in the pane this \
                 session opened before, and the result says what the user had picked there. When \
@@ -87,12 +87,12 @@ pub fn tools(fetches: bool, key: bool) -> Vec<Value> {
             "name": STATE_TOOL,
             "title": "Read the pane",
             "description": "Reads what the user picked on the pane that pane_open opened: the \
-                focused mark, hidden series, sorts and drills, each by card and column. Use it \
+                highlighted value, hidden series, sorts and drills, each by card and column. Use it \
                 when the user refers to what they clicked or selected in the pane. A pick on a \
                 card whose rows you sent names the rows by their position in data.rows, from 1; \
                 labels read from fetched rows stay on the user's machine unless they opted in. \
                 Given a card id, the answer ends with that card's picks as JSON keyed by the \
-                id: focus, hidden, sort and drill.",
+                id: highlight, hidden, sort and drill.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,

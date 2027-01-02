@@ -2426,7 +2426,7 @@ fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
     let titles: Vec<String> = (0..100)
         .map(|i| format!("Card number {i} of many"))
         .collect();
-    let json = json!({ "a1b2c3": { "sort": titles, "focus": null } });
+    let json = json!({ "a1b2c3": { "sort": titles, "highlight": null } });
     let words = format!(
         "The pane is open on card d4e5f6. {}",
         "The user picked a sort. ".repeat(600)

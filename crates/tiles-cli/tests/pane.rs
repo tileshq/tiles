@@ -510,6 +510,50 @@ fn a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses() 
     }
 }
 
+// ADR-222: the tooltip goes when the pane loses the keyboard and when the
+// terminal reports that the pointer left the window (kitty's report, bit 8
+// of its first number), and the pointer's next report has it again.
+#[test]
+fn a_pane_that_loses_the_keyboard_or_the_pointer_takes_its_tooltip_away() {
+    const SHOWN: &[u8] = b"i=6999990,p=1,";
+    const FREED: [&[u8]; 2] = [b"a=d,d=I,q=2,i=6999990\x1b", b"a=d,d=I,q=2,i=6999992\x1b"];
+    let (x, y) = first_bar();
+    let mut pane = Pane::start("tooltip-goes", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let hovered = pane.wait_from(first, b"\x1b[?2026l");
+    assert!(has(&pane.seen[first..hovered], SHOWN), "a tooltip");
+    // The keyboard goes: the ring and the tooltip are freed, nothing placed.
+    pane.send(b"\x1b[O");
+    let away = pane.wait_from(hovered, b"\x1b[?2026l");
+    for freed in FREED {
+        assert!(
+            has(&pane.seen[hovered..away], freed),
+            "freed with the keyboard"
+        );
+    }
+    assert!(!has(&pane.seen[hovered..away], b",p=1,"));
+    pane.send(&report(35, x, y, 'M'));
+    let back = pane.wait_from(away, b"\x1b[?2026l");
+    assert!(has(&pane.seen[away..back], SHOWN), "back with the pointer");
+    // The pointer leaves the window, as kitty reports it.
+    pane.send(b"\x1b[<288;1;1M");
+    let left = pane.wait_from(back, b"\x1b[?2026l");
+    for freed in FREED {
+        assert!(has(&pane.seen[back..left], freed), "freed with the pointer");
+    }
+    assert!(!has(&pane.seen[back..left], b",p=1,"));
+    pane.send(&report(35, x, y, 'M'));
+    let again = pane.wait_from(left, b"\x1b[?2026l");
+    assert!(has(&pane.seen[left..again], SHOWN), "back once more");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "focus").len(), 1, "{trace}");
+    assert_eq!(updates(&trace, "leave").len(), 1, "{trace}");
+    assert_eq!(updates(&trace, "hover").len(), 3, "{trace}");
+}
+
 #[test]
 fn a_click_keeps_the_tooltip_on_the_mark_still_under_the_pointer() {
     let (x, y) = first_bar();
@@ -1964,7 +2008,10 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
         pane.wait_trace("kind=click bytes", 1);
         let said = session.call("pane_state", &nothing);
         assert!(said.contains(&format!("card {id}")), "{said}");
-        assert!(said.contains(": focused a mark by region, row"), "{said}");
+        assert!(
+            said.contains(": highlighted a value by region, row"),
+            "{said}"
+        );
         for label in ["Germany", "France", "Spain", "Italy"] {
             let titles = said.matches('"').count();
             assert!(titles > 0);
@@ -1981,18 +2028,18 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
         let card = &read[&id];
         assert_eq!(
             card.as_object().unwrap().keys().collect::<Vec<_>>(),
-            ["cards", "drill", "focus", "hidden", "sort", "title"]
+            ["cards", "drill", "hidden", "highlight", "sort", "title"]
         );
-        assert_eq!(card["focus"]["column"], "region", "{json}");
+        assert_eq!(card["highlight"]["column"], "region", "{json}");
         assert!(
-            !card["focus"]["rows"].as_array().unwrap().is_empty(),
+            !card["highlight"]["rows"].as_array().unwrap().is_empty(),
             "{json}"
         );
-        assert_eq!(card["focus"]["labels"], serde_json::json!([]), "{json}");
+        assert_eq!(card["highlight"]["labels"], serde_json::json!([]), "{json}");
         // The titles are the model's own words; nothing else names a region.
         let mut untitled = card.clone();
         untitled["title"] = serde_json::Value::Null;
-        untitled["focus"]["title"] = serde_json::Value::Null;
+        untitled["highlight"]["title"] = serde_json::Value::Null;
         for label in ["Germany", "France", "Spain", "Italy"] {
             assert!(!untitled.to_string().contains(label), "{label} in {json}");
         }
@@ -2073,7 +2120,10 @@ fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &nothing);
     assert!(said.contains(&format!("card {id}")), "{said}");
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     let unquoted: String = said.split('"').step_by(2).collect();
     for label in ["Germany", "France", "Spain", "Italy"] {
         assert!(!unquoted.contains(label), "{label} in {said}");
@@ -2083,9 +2133,9 @@ fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
         panic!("{said}");
     };
     let read: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    assert_eq!(read[&id]["highlight"]["column"], "region", "{json}");
     assert_eq!(
-        read[&id]["focus"]["labels"],
+        read[&id]["highlight"]["labels"],
         serde_json::json!([]),
         "{json}"
     );
@@ -2142,7 +2192,10 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
     );
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &nothing);
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     session.begin_again();
     for args in [nothing.clone(), serde_json::json!({ "card": old })] {
         let said = session.call("pane_state", &args);
@@ -2206,7 +2259,7 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
         panic!("{said}");
     };
     let read: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    assert_eq!(read[&id]["highlight"]["column"], "region", "{json}");
     pane.send(b"q");
     let (status, _, _) = pane.finish();
     assert!(status.success(), "{status:?}");
@@ -2305,7 +2358,10 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     );
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &serde_json::json!({}));
-    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    assert!(
+        said.contains(": highlighted a value by region, row"),
+        "{said}"
+    );
     pane.send(b"q");
     let (status, _, _) = pane.finish();
     assert!(status.success(), "{status:?}");
@@ -2712,7 +2768,7 @@ fn opening_another_card_shows_it_in_the_same_pane() {
     );
     assert!(
         opened.contains(&format!("On card {old}, "))
-            && opened.contains(": focused a mark by region, row"),
+            && opened.contains(": highlighted a value by region, row"),
         "{opened}"
     );
     assert!(files(&dir) == before, "a file was made");
