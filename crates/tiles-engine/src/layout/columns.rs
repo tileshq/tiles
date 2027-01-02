@@ -162,7 +162,6 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         .filter(|t| t.part == Part::AxisLabel)
         .filter_map(|t| c.text_box(t))
         .collect();
-    let spot = pts.iter().any(|p| c.is_highlight(&p.label));
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = c.bar_color(hl, any_named, &p.label, &order);
@@ -187,7 +186,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             Item::new(Part::Mark, shape, e, col)
                 .datum(p.rows[0], tip)
                 .highlighted(hl)
-                .finish(c.bar_finish(e, hl || !spot))
+                .finish(c.bar_finish(e, true))
                 .grow(Grow::FromY(zero)),
         );
         if !labelled[i] {

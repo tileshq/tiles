@@ -539,7 +539,6 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
 
     // Columns.
-    let spot = series_hl.iter().any(|b| *b) || x_hl_any;
     let mut col_style: Vec<Vec<(bool, (Emphasis, Rgba))>> =
         vec![vec![(false, (Emphasis::Muted, c.pal.muted)); n]; k];
     for &(xi, si, v, rect) in &col_rects {
@@ -570,7 +569,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             Item::new(Part::Mark, shape, e, col)
                 .datum(rows[0], tip)
                 .highlighted(hl)
-                .finish(c.bar_finish(e, hl || !(spot || line_named)))
+                .finish(c.bar_finish(e, hl || !line_named))
                 .grow(Grow::FromY(zero)),
         );
     }
