@@ -289,6 +289,20 @@ impl Offers {
 }
 /// How long the start-up probe waits for the terminal's replies.
 const PROBE_WAIT: Duration = Duration::from_millis(500);
+
+/// [`PROBE_WAIT`]; in a build with debug assertions, `TILES_TEST_PROBE_WAIT`
+/// milliseconds when set, so a test's terminal, which always answers, is not
+/// taken as one that never does when a loaded runner holds its reply up.
+fn probe_wait() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("TILES_TEST_PROBE_WAIT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    PROBE_WAIT
+}
 /// How long a press may be on its way while the terminal draws another card:
 /// past it, a terminal that answers no [`pane::FENCE`] is taken at its word.
 const FENCE_WAIT: Duration = Duration::from_millis(500);
@@ -3049,7 +3063,7 @@ fn show(
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
-    let probed = screen.probe(PROBE_WAIT, &mut parser);
+    let probed = screen.probe(probe_wait(), &mut parser);
     let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
