@@ -771,20 +771,23 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 
 // Measured at the head across the 1/7 sample (1,628 cards) and full sweep
 // (11,400 cards): least written and most of each residue, and the cards
-// writing fewer line values, column values and category labels than under
-// ADR-143. Measured on the plain tokens: a build from a design pack is not
+// writing fewer line values (than under ADR-143 or than their key points,
+// whichever is fewer), column values and category labels than under
+// ADR-143. Against ADR-143 the key values are 1,528 cards better and 67
+// worse, each of the 67 one key point beside another placed first (ADR-257
+// places named, last, first, lowest, highest). Measured on the plain tokens: a build from a design pack is not
 // held to them (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 20_276;
+const SAMPLE_WRITTEN: usize = 10_348;
 const SAMPLE_COLUMN_WRITTEN: usize = 11_708;
 const SAMPLE_NAMED_FLOAT: usize = 132;
 const SAMPLE_NAMED_MISSING: usize = 16;
 const SAMPLE_LAST_MISSING: usize = 80;
-const SAMPLE_FEWER: (usize, usize, usize) = (69, 64, 407);
-const ALL_WRITTEN: usize = 141_918;
+const SAMPLE_FEWER: (usize, usize, usize) = (272, 64, 407);
+const ALL_WRITTEN: usize = 72_176;
 const ALL_COLUMN_WRITTEN: usize = 81_825;
-const ALL_NAMED_FLOAT: usize = 943;
-const ALL_NAMED_MISSING: usize = 94;
-const ALL_LAST_MISSING: usize = 563;
-const ALL_FEWER: (usize, usize, usize) = (486, 454, 2_885);
+const ALL_NAMED_FLOAT: usize = 945;
+const ALL_NAMED_MISSING: usize = 92;
+const ALL_LAST_MISSING: usize = 565;
+const ALL_FEWER: (usize, usize, usize) = (1_943, 454, 2_885);

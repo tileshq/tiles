@@ -15545,7 +15545,8 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
             );
         }
     }
-    // Each line value sits on a knockout patch.
+    // Each line value sits on a knockout patch: the three key values
+    // (ADR-257).
     let knockouts: Vec<skia_safe::Rect> = s
         .part(Part::Knockout)
         .filter_map(|i| match &i.shape {
@@ -15555,7 +15556,7 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
         .collect();
     assert_eq!(
         knockouts.len(),
-        6,
+        3,
         "M22: every line value sits on a knockout patch"
     );
     // Each point stands over the middle of its month's group.
@@ -16411,11 +16412,10 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
     // column 17 px, too narrow for a contacts value even in two figures
     // (5.1K, 25 px) beside the orders, so the card draws a left axis and
     // writes each value in three figures where it fits, tallest first: all
-    // 12 orders and no contacts. Line values are placed named and last
-    // first, then each where it is clear; February's (39 px) finds no room
-    // between January's and March's (35 px apart) under the orders' value
-    // over its point, so it is left out, read from the right-hand axis.
-    // Every month keeps its label.
+    // 12 orders and no contacts. The line writes its key values only
+    // (ADR-257): January's first, February's highest, October's lowest and
+    // December's last; with March's no longer written, February's finds room
+    // beside January's. Every month keeps its label.
     let (columns, line, left_ticks, months) = combo_on_a_terminal(&e, 12, 576.0);
     assert_eq!(
         columns,
@@ -16425,12 +16425,7 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
         ],
         "combo-12m at 576: the orders' values"
     );
-    let mut without_february = combo_rates(12);
-    without_february.remove(1);
-    assert_eq!(
-        line, without_february,
-        "combo-12m at 576: February's left out"
-    );
+    assert_eq!(line, combo_rates(12), "combo-12m at 576: every key value");
     assert!(left_ticks >= 2, "combo-12m at 576: a left axis");
     assert_eq!(months, combo_months(12), "combo-12m at 576: every month");
 }
