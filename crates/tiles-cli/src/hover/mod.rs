@@ -1,6 +1,7 @@
 //! Cards in the conversation that answer a resting pointer (ADR-173): one
 //! bubble, the ring round the mark under the pointer and its tooltip, over
-//! the card's own cells, on the composed screen.
+//! the card's own cells, on the composed screen. The first bubble waits for
+//! a 150 ms rest and the next swaps in at once (ADR-254).
 //!
 //! Tiles reads the pointer. Every report reaches whoever asked for it,
 //! byte for byte as before ([`crate::wrap::compose::input`]), but a left
@@ -60,6 +61,10 @@ pub const ENV: &str = "TILES_HOVER";
 
 /// Usage of `tiles hover`.
 pub const USAGE: &str = "tiles hover <off|on>";
+
+/// How long the pointer rests on a cell before the first bubble is asked
+/// (ADR-254).
+pub const REST: Duration = Duration::from_millis(150);
 
 /// Whether the person turned hover off: `TILES_HOVER=off` for a session,
 /// else `tiles hover off`, saved, unless `TILES_HOVER=on`. The reason, or
@@ -451,6 +456,13 @@ pub struct Hover {
     /// The card and cell last asked for, with the pipe's count of bubbles
     /// asked away then.
     last: Option<(CardId, Band, u16, u16, u64)>,
+    /// The cell the pointer came onto and when, while it rests for a first
+    /// bubble or on no mark after one (ADR-254): the cell's tuple as
+    /// [`Self::last`] holds it, the start of the rest and the card's id.
+    resting: Option<(CardId, Band, u16, u16, u64, Instant, String)>,
+    /// The pipe's count of bubbles asked away at which a bubble last rose
+    /// (ADR-254).
+    warm: Option<u64>,
     /// The latest bubble asked.
     seq: u64,
     /// The bubble shown, or asked to be.
@@ -499,6 +511,8 @@ impl Hover {
             ids: HashMap::new(),
             known: HashMap::new(),
             last: None,
+            resting: None,
+            warm: None,
             seq: 0,
             standing: None,
             pending: HashMap::new(),
@@ -702,22 +716,32 @@ impl Hover {
     /// `button` was pressed: its action is asked of the drawing thread for
     /// the card it shows over, and answered with [`Done::Acted`]; nothing
     /// where the terminal no longer shows it there ([`Pipe::buttons_at`]).
-    pub fn click(&mut self, pipe: &Pipe, button: Button) {
+    /// A press that asks its action shows the button pressed until the
+    /// answer replaces it (ADR-253).
+    pub fn click(&mut self, pipe: &mut Pipe, button: Button) {
         self.gone(pipe);
         let Some(o) = &self.over else {
             return;
         };
         let shown = pipe.buttons_at();
-        if shown
+        if !shown
             .iter()
             .any(|t| t.button == button && o.laid.targets.contains(t))
         {
-            self.ask(Ask::Act {
-                card: o.card,
-                id: o.id.clone(),
-                button,
-            });
+            return;
         }
+        let card = o.card;
+        let id = o.id.clone();
+        if let Some(o) = &mut self.over {
+            for (b, state, until) in &mut o.states {
+                if *b == button {
+                    *state = State::Pressed;
+                    *until = None;
+                }
+            }
+        }
+        self.place(pipe);
+        self.ask(Ask::Act { card, id, button });
     }
 
     /// Forgets the card the buttons showed over once the frame no longer
@@ -856,6 +880,8 @@ impl Hover {
     fn away(&mut self, pipe: &mut Pipe) {
         self.seq += 1;
         self.last = None;
+        self.resting = None;
+        self.warm = None;
         self.standing = None;
         pipe.hover(None);
     }
@@ -878,6 +904,8 @@ impl Hover {
         });
         self.show(pipe, band, col, row, now);
         let Some(band) = band.filter(|b| b.step >= b.steps) else {
+            self.resting = None;
+            self.warm = None;
             if self.standing.is_some() || self.last.is_some() {
                 self.away(pipe);
             }
@@ -920,13 +948,75 @@ impl Hover {
             self.away(pipe);
             return;
         };
-        self.last = Some(here);
+        if self.warm == Some(pipe.hover_epoch()) && self.last.is_some_and(|l| l.1 == band) {
+            self.resting = None;
+            self.last = Some(here);
+            self.seq += 1;
+            self.ask(Ask::Bubble(Asked {
+                card: band.card,
+                id,
+                col: c,
+                row: r,
+                seq: self.seq,
+                band,
+                epoch,
+                at: at(),
+            }));
+        } else if self
+            .resting
+            .as_ref()
+            .is_some_and(|r| (r.0, r.1, r.2, r.3, r.4) == here)
+        {
+            // The rest goes on; the clock is read only when it starts.
+        } else {
+            if self.standing.is_some_and(|s| s.epoch == epoch) {
+                self.away(pipe);
+            }
+            self.seq += 1;
+            self.last = None;
+            self.warm = None;
+            let epoch = pipe.hover_epoch();
+            self.resting = Some((band.card, band, c, r, epoch, at(), id));
+        }
+    }
+
+    /// When the rest under way for a first bubble ends (ADR-254), if one is.
+    #[must_use]
+    pub fn due(&self) -> Option<Instant> {
+        self.resting
+            .as_ref()
+            .map(|(_, _, _, _, _, start, _)| *start + REST)
+    }
+
+    /// The rest under way has ended: ask its cell's bubble, unless it rested
+    /// on no mark after a bubble, a key, press, wheel, focus change or
+    /// resize asked it away meanwhile or the last frame no longer shows its
+    /// band (ADR-254). Either way the next mark waits for its own rest.
+    pub fn rest(&mut self, pipe: &Pipe, now: Instant) {
+        let Some((_, _, _, _, _, start, _)) = &self.resting else {
+            return;
+        };
+        if now < *start + REST {
+            return;
+        }
+        let Some((card, band, col, row, epoch, _, id)) = self.resting.take() else {
+            return;
+        };
+        // On no mark after a bubble, asked away meanwhile, or its card
+        // moved: the rest ends with nothing shown.
+        if self.warm.take() == Some(epoch)
+            || pipe.hover_epoch() != epoch
+            || !pipe.shown().is_some_and(|f| f.bands.contains(&band))
+        {
+            return;
+        }
+        self.last = Some((card, band, col, row, epoch));
         self.seq += 1;
         self.ask(Ask::Bubble(Asked {
-            card: band.card,
+            card,
             id,
-            col: c,
-            row: r,
+            col,
+            row,
             seq: self.seq,
             band,
             epoch,
@@ -1033,16 +1123,18 @@ impl Hover {
                     return;
                 }
                 let Some((target, pieces, tip)) = shown else {
-                    if self.standing.is_some() {
-                        self.away(pipe);
-                        self.last = Some((
-                            asked.card,
-                            asked.band,
-                            asked.col,
-                            asked.row,
-                            pipe.hover_epoch(),
-                        ));
+                    if self.warm != Some(asked.epoch) {
+                        return;
                     }
+                    if self.standing.is_some_and(|s| s.epoch == asked.epoch) {
+                        self.away(pipe);
+                        self.warm = Some(pipe.hover_epoch());
+                    }
+                    let epoch = pipe.hover_epoch();
+                    self.last = Some((asked.card, asked.band, asked.col, asked.row, epoch));
+                    self.resting = Some((
+                        asked.card, asked.band, asked.col, asked.row, epoch, asked.at, asked.id,
+                    ));
                     return;
                 };
                 let standing = Standing {
@@ -1062,6 +1154,7 @@ impl Hover {
                     return;
                 }
                 self.standing = Some(standing);
+                self.warm = Some(asked.epoch);
                 self.pending
                     .retain(|_, (_, _, at)| at.elapsed().as_secs() < 5);
                 self.pending
@@ -1098,6 +1191,7 @@ impl Hover {
                     if why != "taken away" && self.standing.is_some_and(|s| s.serial == serial) {
                         self.standing = None;
                         self.last = None;
+                        self.warm = None;
                         self.note(|| format!("bubble gone, {why}"));
                     }
                 }

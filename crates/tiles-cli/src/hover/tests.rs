@@ -455,6 +455,8 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     );
     hover.pointer(&mut pipe, 3, 2, || at);
     hover.pointer(&mut pipe, 3, 2, || at);
+    assert!(asked(&rx).is_empty(), "not before the pointer rests");
+    hover.rest(&pipe, at + super::REST);
     let asks = asked(&rx);
     assert_eq!(asks.len(), 1);
     assert_eq!((asks[0].col, asks[0].row), (3, 1));
@@ -463,6 +465,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     assert!(asked(&rx).is_empty());
     // An answer to an ask overtaken is dropped; the latest is shown.
     hover.pointer(&mut pipe, 4, 2, || at);
+    hover.rest(&pipe, at + super::REST);
     let latest = asked(&rx).pop().unwrap();
     let answer = |a: &super::Asked| Done::Bubble {
         asked: Box::new(AskedPublic(a.clone())),
@@ -543,6 +546,7 @@ fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer
         String::from_utf8_lossy(&out).into_owned()
     };
     hover.pointer(&mut pipe, 3, 2, || at);
+    hover.rest(&pipe, at + super::REST);
     let first = asked(&rx).pop().unwrap();
     hover.done(&mut pipe, answer(&first, 0));
     assert!(frames(&mut pipe).contains("o=z"));
@@ -571,6 +575,425 @@ fn a_late_word_of_an_older_bubble_gone_leaves_the_new_one_to_go_with_the_pointer
             .iter()
             .any(|t| matches!(t, Told::Gone { serial, .. } if *serial == second.seq))
     );
+}
+
+/// A card known and laid out for [`shown`]'s cells, its asks drained.
+fn ready_hover() -> (
+    tiles_term::compose::pipe::Pipe,
+    Deck,
+    std::time::Duration,
+    super::Hover,
+    std::sync::mpsc::Receiver<super::Ask>,
+) {
+    let (mut pipe, deck, now) = shown();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut hover = super::Hover::with(Some(tx), false);
+    hover.card(&mut pipe, CARD, "a1b2c3");
+    hover.done(
+        &mut pipe,
+        super::Done::Built {
+            card: CARD,
+            laid: Ok(((30, 4), (8.0, 16.0))),
+        },
+    );
+    let _ = rx.try_iter().count();
+    (pipe, deck, now, hover, rx)
+}
+
+/// The drawing thread's answer to `a`: mark `hit`, or none there.
+fn answer_to(a: &super::Asked, hit: Option<usize>) -> super::Done {
+    super::Done::Bubble {
+        asked: Box::new(super::AskedPublic(a.clone())),
+        shown: hit.map(|hit| {
+            (
+                super::card::Target { card: 0, hit },
+                vec![piece()],
+                format!("mark {hit}"),
+            )
+        }),
+    }
+}
+
+/// The first bytes written from `now` on, a frame 10 ms apart.
+fn first_write(
+    pipe: &mut tiles_term::compose::pipe::Pipe,
+    deck: &mut Deck,
+    now: &mut std::time::Duration,
+) -> String {
+    for _ in 0..20 {
+        let out = pipe.frame(deck, *now);
+        *now += std::time::Duration::from_millis(10);
+        if !out.is_empty() {
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+    }
+    String::new()
+}
+
+/// The first bubble waits for the pointer to rest [`super::REST`], 150 ms,
+/// on one cell of a card (Emil Kowalski's tooltip delay: a pointer passing
+/// over a chart raises nothing); a report on the same cell does not start
+/// the rest again, one on another cell does. The buttons show at once.
+#[test]
+fn the_first_bubble_waits_for_the_pointer_to_rest_150_ms() {
+    use std::time::Duration;
+    use tiles_term::compose::buttons::Button;
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    hover.offer(&[Button::Save]);
+    assert_eq!(super::REST, Duration::from_millis(150));
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    assert_eq!(hover.buttons().len(), 1, "the buttons need no rest");
+    assert!(asked(&rx).is_empty(), "no bubble asked before the rest");
+    assert_eq!(hover.due(), Some(t0 + super::REST));
+    hover.pointer(&mut pipe, 3, 2, || t0 + Duration::from_millis(100));
+    assert_eq!(hover.due(), Some(t0 + super::REST), "the same cell");
+    let t1 = t0 + Duration::from_millis(120);
+    hover.pointer(&mut pipe, 4, 2, || t1);
+    assert_eq!(hover.due(), Some(t1 + super::REST), "another cell");
+    hover.rest(&pipe, t0 + super::REST);
+    hover.rest(&pipe, t1 + Duration::from_millis(149));
+    assert!(asked(&rx).is_empty(), "149 ms of rest asks nothing");
+    hover.rest(&pipe, t1 + super::REST);
+    let asks = asked(&rx);
+    assert_eq!(asks.len(), 1);
+    assert_eq!((asks[0].col, asks[0].row), (4, 1));
+    assert_eq!(hover.due(), None);
+    hover.rest(&pipe, t1 + 3 * super::REST);
+    assert!(asked(&rx).is_empty(), "asked once");
+}
+
+/// Once a bubble is up, the next mark's shows at once, with no second
+/// rest, across a cell with no mark between them too.
+#[test]
+fn once_a_bubble_is_up_the_next_mark_swaps_in_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 4, 2, || t0 + super::REST);
+    let next = asked(&rx);
+    assert_eq!(next.len(), 1, "asked at once");
+    assert_eq!(hover.due(), None);
+    hover.done(&mut pipe, answer_to(&next[0], Some(1)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    // A cell with no mark: the bubble goes, and the mark after it still
+    // shows at once.
+    hover.pointer(&mut pipe, 5, 2, || t0 + super::REST);
+    let gap = asked(&rx).pop().expect("asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 6, 2, || t0 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
+}
+
+/// A bubble goes on a cell with no mark, and the pointer stays there for a
+/// rest: the swap ends, and the next mark waits for its own rest.
+#[test]
+fn a_rest_on_no_mark_after_a_bubble_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 5, 2, || t1);
+    let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    assert!(asked(&rx).is_empty(), "a rest on no mark raises nothing");
+    let t2 = t1 + 4 * super::REST;
+    hover.pointer(&mut pipe, 4, 2, || t2);
+    assert!(asked(&rx).is_empty(), "the next mark waits");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+    hover.rest(&pipe, t2 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked after its own rest");
+}
+
+/// A bubble goes on a cell with no mark and the pointer moves on across
+/// another before a rest ends, as the loop drives it: the next mark still
+/// swaps in at once.
+#[test]
+fn a_gap_crossed_without_a_rest_keeps_the_swap() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let step = super::REST
+        .checked_sub(std::time::Duration::from_millis(10))
+        .unwrap();
+    let mut t = t0 + super::REST;
+    for col in [5, 6] {
+        t += step;
+        hover.pointer(&mut pipe, col, 2, || t);
+        let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+        hover.done(&mut pipe, answer_to(&gap, None));
+        let _ = frames(&mut pipe, &mut deck, &mut now);
+        hover.told(pipe.hover_told());
+        hover.rest(&pipe, t + step);
+        assert!(asked(&rx).is_empty());
+    }
+    t += step;
+    hover.pointer(&mut pipe, 7, 2, || t);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the gap");
+    assert_eq!(hover.due(), None);
+}
+
+/// Two cards shown, a bubble up over the first: one report straight onto
+/// the second takes the bubble away in the next write, and the second's
+/// cell waits for its own rest.
+#[test]
+fn a_report_straight_onto_another_card_takes_the_bubble_away_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let mut text = Vec::new();
+    for n in 1..=4 {
+        text.extend(format!("[tile:a1b2c3 {n:02}/04]\r\n").into_bytes());
+    }
+    pipe.feed(&text, now);
+    for _ in 0..300 {
+        pipe.frame(&mut deck, now);
+        while pipe.upload().is_some() {}
+        now += std::time::Duration::from_millis(10);
+        if pipe
+            .shown()
+            .is_some_and(|f| f.bands.len() == 2 && f.bands.iter().all(|b| b.step >= b.steps))
+            && !pipe.sending()
+        {
+            break;
+        }
+    }
+    let bands = pipe.shown().unwrap().bands.clone();
+    assert_eq!(bands.len(), 2, "two cards shown");
+    let (a, b) = (bands[0], bands[1]);
+    assert_ne!(a.row, b.row);
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, a.row + 1, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 5, b.row + 1, || t1);
+    assert!(
+        first_write(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"),
+        "the first card's bubble goes at once"
+    );
+    hover.told(pipe.hover_told());
+    assert!(asked(&rx).is_empty(), "the other card's cell waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    let next = asked(&rx).pop().expect("asked after its own rest");
+    assert_eq!(next.band, b);
+}
+
+/// A bubble goes on a cell with no mark, then a frame moves the card: the
+/// mark the pointer then comes onto waits for its own rest.
+#[test]
+fn a_frame_that_moves_the_card_after_a_gap_leaves_the_next_mark_to_rest() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    hover.pointer(&mut pipe, 5, 2, || t0 + super::REST);
+    let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    let before = *pipe.shown().unwrap().bands.first().unwrap();
+    pipe.feed(
+        b"more\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\nmore\r\n",
+        now,
+    );
+    let _ = frames(&mut pipe, &mut deck, &mut now);
+    hover.told(pipe.hover_told());
+    let after = *pipe.shown().unwrap().bands.first().unwrap();
+    assert_ne!(after.row, before.row, "the card moved");
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 4, after.row, || t1);
+    assert!(asked(&rx).is_empty(), "the mark waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.rest(&pipe, t1 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked after its own rest");
+}
+
+/// Once a bubble is up, the next mark swaps in at once however many cells
+/// with no mark the pointer crosses on its way, each answered before the
+/// next report.
+#[test]
+fn a_wide_gap_after_a_bubble_still_swaps_the_next_mark_in_at_once() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    for col in [5, 6, 7] {
+        hover.pointer(&mut pipe, col, 2, || t0 + super::REST);
+        let gap = asked(&rx).pop().expect("a gap cell is asked at once");
+        hover.done(&mut pipe, answer_to(&gap, None));
+        let _ = frames(&mut pipe, &mut deck, &mut now);
+        hover.told(pipe.hover_told());
+    }
+    hover.pointer(&mut pipe, 8, 2, || t0 + super::REST);
+    assert_eq!(asked(&rx).len(), 1, "asked at once after the wide gap");
+    assert_eq!(hover.due(), None);
+}
+
+/// After a key takes the bubble away, a rest that ends on no mark raises
+/// nothing, and the mark the pointer then moves onto waits for its own
+/// rest.
+#[test]
+fn after_a_key_a_rest_on_no_mark_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.told(pipe.hover_told());
+    pipe.hover(None);
+    assert!(first_write(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
+    hover.told(pipe.hover_told());
+    let t1 = t0 + 4 * super::REST;
+    hover.pointer(&mut pipe, 5, 2, || t1);
+    assert!(asked(&rx).is_empty(), "the gap waits for a rest");
+    hover.rest(&pipe, t1 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&gap, None));
+    let t2 = t1 + 2 * super::REST;
+    hover.pointer(&mut pipe, 4, 2, || t2);
+    assert!(asked(&rx).is_empty(), "the next mark waits");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+}
+
+/// A rest on no mark whose answer the pointer outruns raises nothing: the
+/// mark it moves onto before the answer comes waits for its own rest.
+#[test]
+fn a_mark_reached_before_a_gap_rest_answers_waits_for_its_own_rest() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 5, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    let t1 = t0 + super::REST + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 3, 2, || t1);
+    assert!(asked(&rx).is_empty(), "the mark waits");
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+    hover.done(&mut pipe, answer_to(&gap, None));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.rest(&pipe, t1 + super::REST);
+    let mark = asked(&rx).pop().expect("asked after its rest");
+    assert_eq!(mark.col, 3, "the mark under the pointer");
+}
+
+/// A rest's answer that comes after the pointer moved to another mark
+/// shows nothing there: that mark waits for its own rest, and so does the
+/// first mark when the pointer comes back to it.
+#[test]
+fn a_rests_late_answer_shows_no_bubble_once_the_pointer_moved_on() {
+    let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let first = asked(&rx).pop().unwrap();
+    let t1 = t0 + super::REST + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 4, 2, || t1);
+    hover.done(&mut pipe, answer_to(&first, Some(0)));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    assert!(asked(&rx).is_empty());
+    let t2 = t1 + std::time::Duration::from_millis(5);
+    hover.pointer(&mut pipe, 3, 2, || t2);
+    assert!(asked(&rx).is_empty(), "back on the first mark, it rests");
+    assert_eq!(hover.due(), Some(t2 + super::REST));
+}
+
+/// A rest that ends on no mark shows nothing, and the mark the pointer
+/// then moves onto waits for its own rest.
+#[test]
+fn a_rest_on_no_mark_leaves_the_next_mark_to_rest_again() {
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 5, 2, || t0);
+    hover.rest(&pipe, t0 + super::REST);
+    let gap = asked(&rx).pop().unwrap();
+    hover.done(&mut pipe, answer_to(&gap, None));
+    let t1 = t0 + 2 * super::REST;
+    hover.pointer(&mut pipe, 3, 2, || t1);
+    assert!(asked(&rx).is_empty());
+    assert_eq!(hover.due(), Some(t1 + super::REST));
+}
+
+/// Every way a bubble goes takes it in the very next write, and the next
+/// bubble then waits for a rest again: a key, paste, press, wheel, focus
+/// change or resize (each asks the pipe's bubble away, as the input and
+/// the loop do), a new chart, and the pointer leaving the card. A key in
+/// the middle of a rest ends that rest with nothing shown.
+#[test]
+fn each_way_a_bubble_goes_is_at_once_and_the_next_rests_again() {
+    for way in [
+        "key, press, wheel, focus or resize",
+        "a new chart",
+        "off the card",
+    ] {
+        let (mut pipe, mut deck, mut now, mut hover, rx) = ready_hover();
+        let t0 = std::time::Instant::now();
+        hover.pointer(&mut pipe, 3, 2, || t0);
+        hover.rest(&pipe, t0 + super::REST);
+        let first = asked(&rx).pop().unwrap();
+        hover.done(&mut pipe, answer_to(&first, Some(0)));
+        assert!(
+            frames(&mut pipe, &mut deck, &mut now).contains("o=z"),
+            "{way}"
+        );
+        hover.told(pipe.hover_told());
+        match way {
+            "a new chart" => hover.card(&mut pipe, 0x00b1_b2c3, "b1b2c3"),
+            "off the card" => hover.pointer(&mut pipe, 3, 0, || t0 + super::REST),
+            _ => pipe.hover(None),
+        }
+        let out = first_write(&mut pipe, &mut deck, &mut now);
+        assert!(out.contains("a=d,d=i"), "{way}: {out:?}");
+        hover.told(pipe.hover_told());
+        let _ = asked(&rx);
+        let t1 = t0 + 4 * super::REST;
+        hover.pointer(&mut pipe, 4, 2, || t1);
+        assert!(asked(&rx).is_empty(), "{way}: the next waits");
+        assert_eq!(hover.due(), Some(t1 + super::REST), "{way}");
+        hover.rest(&pipe, t1 + super::REST);
+        assert_eq!(asked(&rx).len(), 1, "{way}");
+    }
+    // A key in the middle of a rest.
+    let (mut pipe, _deck, _now, mut hover, rx) = ready_hover();
+    let t0 = std::time::Instant::now();
+    hover.pointer(&mut pipe, 3, 2, || t0);
+    pipe.hover(None);
+    hover.rest(&pipe, t0 + super::REST);
+    assert!(asked(&rx).is_empty(), "the key ended the rest");
+    assert_eq!(hover.due(), None);
 }
 
 /// The cost of motion on the loop (ADR-173): a storm of 1,000 motion
@@ -989,7 +1412,7 @@ fn the_pill_stays_200_ms_after_the_pointer_leaves_and_needs_no_rest_back() {
 #[test]
 fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_while() {
     use super::Done;
-    use super::buttons::Face::{Done as Check, Failed, Hovered, Rest};
+    use super::buttons::Face::{Done as Check, Failed, Hovered, Pressed, Rest};
     use tiles_term::compose::buttons::Button::{Copy, Save};
     let both = [Copy, Save];
     let (mut pipe, mut deck, mut now) = shown();
@@ -1003,8 +1426,15 @@ fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_w
     let out = frames(&mut pipe, &mut deck, &mut now);
     assert!(out.contains(&placing(&both, &[Rest, Hovered])), "{out:?}");
     // A click on Download asks it for the card.
-    hover.click(&pipe, Save);
+    hover.click(&mut pipe, Save);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Save)]);
+    // It shows pressed in the next frame, and stays so until its action
+    // answers (ADR-253): no clock ends it.
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Rest, Pressed])), "{out:?}");
+    assert_eq!(hover.buttons_due(), None);
+    hover.tick(&mut pipe, t0 + ms(390));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
     let t3 = t0 + ms(400);
     hover.done(
         &mut pipe,
@@ -1029,8 +1459,10 @@ fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_w
     let out = frames(&mut pipe, &mut deck, &mut now);
     assert!(out.contains(&placing(&both, &[Rest, Hovered])), "{out:?}");
     // A copy that fails says why, and shows its cross for 2000 ms.
-    hover.click(&pipe, Copy);
+    hover.click(&mut pipe, Copy);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Copy)]);
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(out.contains(&placing(&both, &[Pressed, Hovered])), "{out:?}");
     let t4 = t0 + ms(3000);
     hover.done(
         &mut pipe,
@@ -1102,7 +1534,7 @@ fn a_click_on_a_pill_a_frame_took_away_asks_nothing_and_forgets_the_card() {
     hover.pointer(&mut pipe, 3, 2, || t0);
     hover.tick(&mut pipe, t0 + ms(150));
     // Asked, not yet written: nothing on screen to click.
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     frames(&mut pipe, &mut deck, &mut now);
     assert_eq!(pipe.buttons_at(), targets(), "shown");
@@ -1111,7 +1543,7 @@ fn a_click_on_a_pill_a_frame_took_away_asks_nothing_and_forgets_the_card() {
     pipe.feed(b"\x1b[H\x1b[L", now);
     frames(&mut pipe, &mut deck, &mut now);
     assert_eq!(pipe.buttons_at(), []);
-    hover.click(&pipe, Button::Save);
+    hover.click(&mut pipe, Button::Save);
     assert_eq!(acts(&rx), []);
     assert_eq!(hover.buttons(), [], "the card is forgotten");
     // A word come late for it shows no pill.

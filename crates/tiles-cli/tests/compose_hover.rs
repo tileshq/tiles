@@ -195,24 +195,29 @@ impl Session {
         std::thread::sleep(Duration::from_millis(300));
     }
 
-    /// Moves the pointer over the card, a cell at a time, until a bubble
-    /// goes up, as kitty reports a move with no button: the reports sent.
-    fn rest_on_a_mark(&mut self) -> Vec<u8> {
+    /// Moves the pointer over the card, a cell at a time, resting on each
+    /// until a bubble goes up, as kitty reports a move with no button: the
+    /// reports sent, and the shortest time from the last report to the
+    /// bubble seen, if one went up.
+    fn rest_on_a_mark(&mut self) -> (Vec<u8>, Option<Duration>) {
         let mut sent = Vec::new();
         for row in 4..14 {
             for col in (4..60).step_by(3) {
                 let from = self.len();
                 let report = format!("\x1b[<35;{col};{row}M");
+                let at = std::time::Instant::now();
                 self.send(report.as_bytes());
                 sent.extend(report.into_bytes());
-                std::thread::sleep(Duration::from_millis(15));
                 // The bubble, not the pill.
-                if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains(BUBBLE) {
-                    return sent;
+                while at.elapsed() < Duration::from_millis(600) {
+                    if String::from_utf8_lossy(&self.out.lock().unwrap()[from..]).contains(BUBBLE) {
+                        return (sent, Some(at.elapsed()));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
                 }
             }
         }
-        sent
+        (sent, None)
     }
 }
 
@@ -228,12 +233,15 @@ fn on_the_main_screen_tiles_asks_motion_and_focus_and_the_agent_reads_none_of_it
         text.contains("\x1b[?1000h\x1b[?1003h\x1b[?1004h\x1b[?1006h"),
         "Tiles' own mouse asks motion and focus"
     );
-    let sent = s.rest_on_a_mark();
+    let (sent, waited) = s.rest_on_a_mark();
     assert!(
         s.text().contains(BUBBLE),
         "a bubble goes up over the card: {}",
         s.trace()
     );
+    // Only once the pointer rested (150 ms): the first bubble waits.
+    let waited = waited.unwrap();
+    assert!(waited >= Duration::from_millis(150), "{waited:?}");
     // Focus out and in: Tiles' own, and the bubble goes.
     let from = s.len();
     s.send(b"\x1b[O\x1b[I");
@@ -265,7 +273,7 @@ fn on_the_main_screen_tiles_asks_motion_and_focus_and_the_agent_reads_none_of_it
 fn an_agent_that_asked_for_the_mouse_reads_every_report_as_before_with_the_bubble() {
     let mut s = Session::start("alt", &[("ALT", "1")]);
     s.ready(true);
-    let sent = s.rest_on_a_mark();
+    let (sent, _) = s.rest_on_a_mark();
     assert!(s.text().contains(BUBBLE), "a bubble: {}", s.trace());
     let from = s.len();
     s.send(b"\x1b[<64;10;10M");

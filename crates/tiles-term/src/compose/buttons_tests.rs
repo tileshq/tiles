@@ -247,6 +247,22 @@ fn a_pill_that_changes_look_is_sent_again_over_itself() {
     assert!(String::from_utf8_lossy(&out).contains("\x1b[11;55H"));
 }
 
+/// A press shows its button pressed, then its answer replaces that: each
+/// change sends that button alone, over itself.
+#[test]
+fn a_pressed_button_and_then_its_answer_are_each_sent_alone() {
+    let mut layer = Layer::default();
+    let b = band(10, 4, 30, 0);
+    layer.want(Some(both(b, State::Ready, State::Ready)));
+    layer.draw(&[b], &mut Vec::new());
+    for state in [State::Pressed, State::Failed] {
+        assert!(layer.want(Some(both(b, State::Ready, state))), "{state:?}");
+        let mut out = Vec::new();
+        layer.draw(&[b], &mut out);
+        assert_eq!(commands(&out), [(true, IDS[1])], "{state:?}");
+    }
+}
+
 #[test]
 fn the_pill_goes_in_the_write_of_a_frame_that_no_longer_shows_its_band() {
     let b = band(10, 4, 60, 0);
