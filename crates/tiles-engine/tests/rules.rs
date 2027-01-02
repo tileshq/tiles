@@ -7502,7 +7502,8 @@ fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
 }
 
 /// Each line's name sits 5 px past its line's end, at every width, with no
-/// gap that the gridlines run through (M8).
+/// gap that the gridlines run through (M8); a name moved off its line's end
+/// stands 7 px further, at the end of its leader (ADR-257).
 #[test]
 fn m8_each_name_sits_five_px_past_its_lines_end() {
     let e = engine();
@@ -7524,13 +7525,22 @@ fn m8_each_name_sits_five_px_past_its_lines_end() {
             assert!(end.is_finite(), "{}: lines are drawn", v["title"]);
             let names: Vec<&Item> = s.part(Part::Legend).collect();
             assert!(!names.is_empty(), "{}: lines are named", v["title"]);
+            let leader_ends: Vec<f32> = s
+                .part(Part::Guide)
+                .filter_map(|g| match &g.shape {
+                    Shape::Line { points, .. } => points.last().map(|p| p.0),
+                    _ => None,
+                })
+                .collect();
             for n in names {
                 let Shape::Text { x, .. } = n.shape else {
                     panic!("{:?} is text", n.text())
                 };
+                let led = leader_ends.iter().any(|l| (x - 2.0 - l).abs() < 0.5);
+                let past = if led { 12.0 } else { 5.0 };
                 assert!(
-                    (x - end - 5.0).abs() < 0.5,
-                    "M8 at {width}: {:?} starts {} px past the lines' end, not 5",
+                    (x - end - past).abs() < 0.5,
+                    "M8 at {width}: {:?} starts {} px past the lines' end, not {past}",
                     n.text(),
                     x - end
                 );
@@ -8864,11 +8874,27 @@ fn m9_a_callout_reads_as_its_own_marks() {
                     b.join(text_box(&e, l));
                 }
                 let mark = named_mark(&e, &s);
-                let d = distance(&b, &mark);
+                // Within three lines of its mark with the value and name set
+                // beside it, as the layout measures it: a named line's name
+                // stays at its end (ADR-257) and the note may hang under both.
+                let reach =
+                    mark.with_outset((2.0 * t.marks.label_padding, 2.0 * t.marks.label_padding));
+                let mut own = mark;
+                for other in &texts {
+                    let ob = text_box(&e, other);
+                    if matches!(other.part, Part::Value | Part::Legend)
+                        && !lines.iter().any(|l| std::ptr::eq(*l, *other))
+                        && overlaps(&ob, &reach)
+                    {
+                        own.join(ob);
+                    }
+                }
                 assert!(
-                    d <= 3.0 * line_h + 0.5,
-                    "M9 {form} at {width}: {note:?} is {d} px from its mark"
+                    distance(&b, &own) <= 3.0 * line_h + 0.5,
+                    "M9 {form} at {width}: {note:?} is {} px from its mark and its own text",
+                    distance(&b, &own)
                 );
+                let d = distance(&b, &mark);
                 // No row label, tick or other mark's value sits as near the
                 // note as its own mark does.
                 for other in &texts {
