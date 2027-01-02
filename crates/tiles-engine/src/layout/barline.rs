@@ -739,6 +739,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // Right-hand axis: the line's ticks on the shared gridlines, in the line's
     // colour, or in muted text where that colour stands under the 4.5:1 text
     // floor on the card.
+    let right_from = c.items.len();
     for v in &scales.rticks {
         c.text(
             Part::AxisLabel,
@@ -750,6 +751,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             line_text,
         );
     }
+    let rise = scales
+        .rticks
+        .first()
+        .and_then(|v| {
+            let item = c.items.get(right_from)?;
+            Some(scales.ly.map(*v) - c.text_box(item)?.top)
+        })
+        .unwrap_or(0.0);
 
     // A value under a negative column keeps clear of the category labels below
     // the plot.
@@ -764,7 +773,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let highest = c.items[plot_from..]
         .iter()
         .map(|i| c.text_box(i).unwrap_or_else(|| i.bounds()).top)
-        .fold(bars_top, f32::min);
+        // A scale whose top carries no tick keeps the room a tick label there
+        // would take, so a shortened plot gives no more than it was asked
+        // (ADR-204).
+        .fold(bars_top - rise, f32::min);
     let lift = (highest - top).floor().max(0.0);
     for item in &mut c.items[plot_from..] {
         item.shift(0.0, -lift);
