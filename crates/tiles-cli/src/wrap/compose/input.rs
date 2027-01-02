@@ -471,8 +471,10 @@ impl Input {
             _ => (report.x, report.y),
         };
         let (cell_col, cell_row) = (u16::try_from(col).ok()?, u16::try_from(row).ok()?);
-        let _ = (cell_col, cell_row);
-        todo!("ADR-247 pill: the target containing the cell")
+        self.buttons
+            .iter()
+            .find(|t| t.contains(cell_col, cell_row))
+            .map(|t| t.button)
     }
 
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {

@@ -73,16 +73,15 @@ pub type Px = (i64, i64, i64, i64);
 /// cells less 10, from 22 to 28, so it always fits in two rows.
 #[must_use]
 pub fn pill_height(cell_h: f32) -> f32 {
-    let _ = cell_h;
-    todo!("ADR-247 pill")
+    (2.0 * cell_h - 10.0).clamp(22.0, 28.0)
 }
 
 /// The pill's width in CSS pixels holding `n` buttons: padding, each
 /// target, a gap between two, padding.
 #[must_use]
+#[allow(clippy::cast_precision_loss)]
 pub fn pill_width(n: usize) -> f32 {
-    let _ = n;
-    todo!("ADR-247 pill")
+    2.0 * PAD + n as f32 * TARGET + (n.saturating_sub(1)) as f32 * GAP
 }
 
 /// The pill's picture, wherever it stands: its size, the pill inside it,
@@ -105,9 +104,45 @@ pub struct Geometry {
 /// The pill's picture for `buttons`, left to right, at device `scale` on
 /// cells `cell` device pixels, width first.
 #[must_use]
+#[allow(clippy::many_single_char_names)]
 pub fn geometry(buttons: &[Button], cell: (u16, u16), scale: f32) -> Geometry {
-    let _ = (buttons, cell, scale);
-    todo!("ADR-247 pill")
+    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_possible_truncation)]
+    let s = |v: f32| (v * scale).round() as i64;
+    let m = s(MARGIN);
+    let h = s(pill_height(f32::from(cell.1) / scale));
+    let w = s(pill_width(buttons.len()));
+    let pill = (m, m, m + w, m + h);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let width = (w + 2 * m) as u32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let height = (h + 2 * m) as u32;
+    let t = s(TARGET);
+    let pad = s(PAD);
+    let gap = s(GAP);
+    let top = m + (h - t) / 2;
+    #[allow(clippy::cast_possible_wrap)]
+    let boxes = buttons
+        .iter()
+        .enumerate()
+        .map(|(i, button)| {
+            let left = m + pad + i as i64 * (t + gap);
+            (*button, (left, top, left + t, top + t))
+        })
+        .collect();
+    let separator = (buttons.len() >= 2).then(|| {
+        let x = m + pad + t + gap / 2;
+        let sh = s(SEPARATOR);
+        let top = m + (h - sh) / 2;
+        (x, top, x + 1, top + sh)
+    });
+    Geometry {
+        width,
+        height,
+        pill,
+        boxes,
+        separator,
+    }
 }
 
 /// The screen cells one button takes for a click.
@@ -129,8 +164,9 @@ impl Target {
     /// Whether screen cell (`col`, `row`) is one of its.
     #[must_use]
     pub fn contains(&self, col: u16, row: u16) -> bool {
-        let _ = (col, row);
-        todo!("ADR-247 pill")
+        let (col, row) = (u32::from(col), u32::from(row));
+        let (c, r) = (u32::from(self.col), u32::from(self.row));
+        c <= col && col < c + u32::from(self.cols) && r <= row && row < r + u32::from(self.rows)
     }
 }
 
@@ -165,6 +201,7 @@ pub struct Laid {
 /// offered, or the pill would start left of the plate or pass the band's
 /// last row.
 #[must_use]
+#[allow(clippy::many_single_char_names)]
 pub fn lay(
     band: &Band,
     screen_cols: u16,
@@ -173,8 +210,89 @@ pub fn lay(
     plate: Px,
     buttons: &[Button],
 ) -> Option<Laid> {
-    let _ = (band, screen_cols, cell, scale, plate, buttons);
-    todo!("ADR-247 pill")
+    if band.step < band.steps || band.first != 0 || buttons.is_empty() {
+        return None;
+    }
+    let g = geometry(buttons, cell, scale);
+    #[allow(clippy::cast_possible_truncation)]
+    let s = |v: f32| (v * scale).round() as i64;
+    let m = s(MARGIN);
+    let (cw, ch) = (i64::from(cell.0.max(1)), i64::from(cell.1.max(1)));
+    let w = g.pill.2 - g.pill.0;
+    let h = g.pill.3 - g.pill.1;
+    let ox = i64::from(band.col) * cw;
+    let oy = i64::from(band.row) * ch;
+    let right = ox + plate.2 - s(INSET_RIGHT);
+    let top = oy + plate.1 + s(INSET_TOP);
+    let mut x = right - w - m;
+    let y = top - m;
+    let band_end = i64::from(band.col) + i64::from(band.cols);
+    let screen_end = i64::from(screen_cols).saturating_sub(1);
+    let limit = band_end.min(screen_end) * cw;
+    let width = i64::from(g.width);
+    let height = i64::from(g.height);
+    if x + width > limit {
+        x = limit - width;
+    }
+    if x + m < ox + plate.0 || x < ox || y < oy || y + height > oy + i64::from(band.rows) * ch {
+        return None;
+    }
+    let col = u16::try_from(x / cw).ok()?;
+    let x_px = u16::try_from(x % cw).ok()?;
+    let row = u16::try_from(y / ch).ok()?;
+    let y_px = u16::try_from(y % ch).ok()?;
+    let pill = (x + m, y + m, x + m + w, y + m + h);
+    let first_col = pill.0 / cw;
+    let last_col = (pill.2 - 1) / cw;
+    let mut got: Vec<(Option<u16>, u16)> = vec![(None, 0); g.boxes.len()];
+    for c in first_col..=last_col {
+        let overlap = ((c + 1) * cw).min(pill.2) - (c * cw).max(pill.0);
+        if overlap * 2 < cw {
+            continue;
+        }
+        let middle = c * cw + cw / 2;
+        let mut best = 0;
+        let mut best_dist = i64::MAX;
+        for (i, (_, (left, _, right, _))) in g.boxes.iter().enumerate() {
+            let target_middle = (left + x + right + x) / 2;
+            let dist = (target_middle - middle).abs();
+            if dist < best_dist {
+                best_dist = dist;
+                best = i;
+            }
+        }
+        let entry = &mut got[best];
+        if entry.0.is_none() {
+            entry.0 = u16::try_from(c).ok();
+        }
+        entry.1 = entry.1.saturating_add(1);
+    }
+    let rows = u16::try_from((pill.3 - 1) / ch - pill.1 / ch + 1).ok()?;
+    let target_row = u16::try_from(pill.1 / ch).ok()?;
+    let targets = g
+        .boxes
+        .iter()
+        .zip(got)
+        .filter_map(|((button, _), (first, cols))| {
+            let col = first?;
+            Some(Target {
+                button: *button,
+                col,
+                row: target_row,
+                cols,
+                rows,
+            })
+        })
+        .collect();
+    Some(Laid {
+        col,
+        row,
+        x_px,
+        y_px,
+        geometry: g,
+        pill,
+        targets,
+    })
 }
 
 /// The pill to show over one card.
@@ -228,8 +346,35 @@ impl Layer {
         if self.want.is_none() && self.placed.is_none() {
             return;
         }
-        let _ = (bands, out, kitty::unplace(ID));
-        todo!("ADR-247 pill")
+        if let Some(b) = &self.want
+            && (b.band.step < b.band.steps || !bands.contains(&b.band))
+        {
+            self.want = None;
+        }
+        if !self.owes() {
+            return;
+        }
+        let old = self.placed.take();
+        if let Some(b) = &self.want {
+            out.extend_from_slice(
+                format!("\x1b[{};{}H", b.laid.row + 1, b.laid.col + 1).as_bytes(),
+            );
+            out.extend(kitty::show_rgba_zlib(
+                ID,
+                b.laid.geometry.width,
+                b.laid.geometry.height,
+                &b.zlib,
+                kitty::Placement {
+                    placement: 1,
+                    x_px: b.laid.x_px,
+                    y_px: b.laid.y_px,
+                    z: Z,
+                },
+            ));
+            self.placed = Some(b.clone());
+        } else if old.is_some() {
+            out.extend(kitty::unplace(ID));
+        }
     }
 
     /// The screen was cleared for a whole repaint: none stands, and none is
@@ -238,8 +383,10 @@ impl Layer {
         if self.want.is_none() && self.placed.is_none() {
             return;
         }
-        let _ = out;
-        todo!("ADR-247 pill")
+        self.want = None;
+        if self.placed.take().is_some() {
+            out.extend(kitty::unplace(ID));
+        }
     }
 
     /// The terminal is given back: the pill goes.
