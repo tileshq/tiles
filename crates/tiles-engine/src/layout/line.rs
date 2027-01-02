@@ -192,10 +192,10 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     if let Some(ty) = rule {
         ends.push((usize::MAX, ty));
     }
-    let fixed: Vec<usize> = series_hl
-        .iter()
-        .enumerate()
-        .filter_map(|(si, &on)| on.then_some(si))
+    // The names kept at their ends follow the call's highlight, so a focus
+    // moves none (ADR-078).
+    let fixed: Vec<usize> = (0..series.len())
+        .filter(|&si| scol.is_some() && c.leads(&series[si]))
         .collect();
     if direct || rule.is_some() {
         if !direct {

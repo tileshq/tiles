@@ -155,10 +155,10 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
         left_labels.push((si, ya, *a));
         right_labels.push((si, yb, *b));
     }
-    let fixed: Vec<usize> = series_hl
-        .iter()
-        .enumerate()
-        .filter_map(|(si, &on)| on.then_some(si))
+    // The names kept at their ends follow the call's highlight, so a focus
+    // moves none (ADR-078).
+    let fixed: Vec<usize> = (0..series.len())
+        .filter(|&si| c.leads(&series[si]))
         .collect();
     for (labels, left_side) in [(left_labels, true), (right_labels, false)] {
         let mut ys: Vec<(usize, f32)> = labels.iter().map(|(si, yy, _)| (*si, *yy)).collect();

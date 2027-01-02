@@ -208,10 +208,10 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         }
     }
     let mut ends: Vec<(usize, f32)> = column.iter().map(|&(si, r)| (si, ys[r - 1])).collect();
-    let fixed: Vec<usize> = hl
-        .iter()
-        .enumerate()
-        .filter_map(|(si, &on)| on.then_some(si))
+    // The names kept at their ends follow the call's highlight, so a focus
+    // moves none (ADR-078).
+    let fixed: Vec<usize> = (0..series.len())
+        .filter(|&si| c.leads(&series[si]))
         .collect();
     // The named line's name stays at its end (ADR-257).
     spread_round(&mut ends, &fixed, ls.size + 2.0, (top, top + h));
