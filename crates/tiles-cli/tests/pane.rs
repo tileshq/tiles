@@ -43,10 +43,6 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// How long the pane waits for this terminal's probe reply, in
-/// milliseconds: as long as [`Pane::wait_from`] waits for anything.
-const PROBE_WAITS_MS: &str = "120000";
-
 /// How long a pane may take to end once a test has asked it to.
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
@@ -123,11 +119,6 @@ impl Pane {
             .arg(&trace)
             .args(agent.iter().flat_map(|a| ["--agent", *a]))
             .args(linked.then_some("--linked"))
-            // This terminal always answers the probe, but only when the
-            // runner lets the test run: the pane's own half second would
-            // time the runner, and a reply it missed leaves pixel reports
-            // off for every report the test sends after it.
-            .env("TILES_TEST_PROBE_WAIT", PROBE_WAITS_MS)
             .env("TILES_CACHE_DIR", cache)
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .env("TERM", "xterm-256color")
@@ -215,18 +206,13 @@ impl Pane {
     }
 
     /// Waits for the first frame, ended by the status line and the end of
-    /// its update, and returns where it ends. A pane that did not turn
-    /// pixel reports on fails here: it would read every report a test
-    /// sends after it as a cell far off the screen.
+    /// its update, and for pixel reports turned on, with the frame or after
+    /// it when the probe's reply came late, and returns where the later
+    /// ends: no report a test sends after it is read as a cell.
     fn first_frame(&mut self) -> usize {
         let status = self.wait_from(0, b" close");
         let end = self.wait_from(status, b"\x1b[?2026l");
-        assert!(
-            has(&self.seen[..end], PIXEL_MOUSE),
-            "the pane took the terminal as without pixel reports:\n{}",
-            self.trace()
-        );
-        end
+        end.max(self.wait_from(0, PIXEL_MOUSE))
     }
 
     fn send(&mut self, bytes: &[u8]) {
@@ -455,14 +441,15 @@ fn report(button: u8, x: u32, y: u32, end: char) -> Vec<u8> {
 // A test's terminal answers the probe when the runner lets the test run. On
 // macOS CI (30-31 Dec 2026) a reply held up past the pane's half-second
 // probe wait left pixel reports off, the pane read the test's pixel places
-// as cells far off the screen, and no hover was ever drawn.
-#[cfg(debug_assertions)]
+// as cells far off the screen, and no hover was ever drawn. The pane turns
+// pixel reports on when the late reply arrives.
 #[test]
 fn a_probe_reply_held_up_past_half_a_second_still_turns_pixel_reports_on() {
     let (x, y) = first_bar();
     let mut pane = Pane::start("held-reply", &fixture("dashboard.json"), &[]);
     pane.reply_after = Duration::from_millis(700);
     pane.first_frame();
+    pane.wait_trace("pixels late=yes", 1);
     pane.send(&report(35, x, y, 'M'));
     pane.wait_trace("kind=hover bytes", 1);
     pane.send(b"q");

@@ -289,20 +289,6 @@ impl Offers {
 }
 /// How long the start-up probe waits for the terminal's replies.
 const PROBE_WAIT: Duration = Duration::from_millis(500);
-
-/// [`PROBE_WAIT`]; in a build with debug assertions, `TILES_TEST_PROBE_WAIT`
-/// milliseconds when set, so a test's terminal, which always answers, is not
-/// taken as one that never does when a loaded runner holds its reply up.
-fn probe_wait() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("TILES_TEST_PROBE_WAIT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-    {
-        return Duration::from_millis(ms);
-    }
-    PROBE_WAIT
-}
 /// How long a press may be on its way while the terminal draws another card:
 /// past it, a terminal that answers no [`pane::FENCE`] is taken at its word.
 const FENCE_WAIT: Duration = Duration::from_millis(500);
@@ -2392,6 +2378,12 @@ impl App<'_> {
                     );
                     None
                 }
+                Event::PixelMouse(true) if !self.pixels => {
+                    self.pixels = true;
+                    self.tty.write(pane::PIXEL_MOUSE.as_bytes())?;
+                    self.trace.line("pixels", format_args!("late=yes"));
+                    None
+                }
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
@@ -3063,7 +3055,7 @@ fn show(
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
-    let probed = screen.probe(probe_wait(), &mut parser);
+    let probed = screen.probe(PROBE_WAIT, &mut parser);
     let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
@@ -3083,7 +3075,7 @@ fn show(
         return Ok(());
     };
     let cell = cell_of(terminal, probed.cell, look.scale).unwrap_or((16, 32));
-    screen::write(modes(probed).as_bytes())?;
+    screen::write(modes(probed.pixels).as_bytes())?;
     trace.line(
         "start",
         format_args!(
@@ -3164,10 +3156,11 @@ fn show(
     Ok(())
 }
 
-/// The mouse modes the pane turns on once it has its size.
-fn modes(probed: screen::Probed) -> String {
+/// The mouse modes the pane turns on once it has its size, with pixel
+/// reports when `pixels`.
+fn modes(pixels: bool) -> String {
     let mut modes = pane::MOUSE.to_string();
-    if probed.pixels {
+    if pixels {
         modes.push_str(pane::PIXEL_MOUSE);
     }
     modes
@@ -3182,7 +3175,6 @@ fn serve(
     mut parser: Parser,
 ) -> Result<(), String> {
     let mut events = Vec::new();
-    let modes = modes(probed);
     // When the ESC that began nothing yet was read, or the ESC and the
     // byte after it that began no string yet.
     let mut lone: Option<Instant> = None;
@@ -3203,7 +3195,7 @@ fn serve(
         if ready.cont {
             // The shell drew on the screen meanwhile, and the size may be
             // another; every card is drawn again.
-            screen::take_again(&modes)?;
+            screen::take_again(&modes(app.pixels))?;
             app.again(screen::size())?;
         }
         if ready.stop {
@@ -3594,6 +3586,35 @@ mod tests {
                 app.note.as_ref().map(|n| n.long.clone()),
                 Some(format!("{} {READ_TOTAL}", super::CHANGED))
             );
+        });
+    }
+
+    // A terminal whose reply to the probe came after the probe's wait has
+    // pixel reports turned on (DEC private mode 1016, SGR-Pixels) when the
+    // reply arrives, once, and the pane reads the reports after it as
+    // pixels; a reply that it knows no pixel reports turns nothing on.
+    #[test]
+    fn a_late_pixel_reply_turns_pixel_reports_on_once() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.pixels = false;
+            app.handle(&[Event::PixelMouse(false)]).unwrap();
+            assert!(!app.pixels);
+            assert_eq!(*tty.written.borrow(), b"");
+            app.handle(&[Event::PixelMouse(true)]).unwrap();
+            assert!(app.pixels);
+            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h");
+            app.handle(&[Event::PixelMouse(true), Event::PixelMouse(false)])
+                .unwrap();
+            assert!(app.pixels);
+            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h");
+            let moved = Mouse {
+                kind: MouseKind::Move { held: None },
+                x: 100,
+                y: 200,
+            };
+            app.handle(&[Event::Mouse(moved)]).unwrap();
+            assert_eq!(app.pointer, Some((100, 200)));
         });
     }
 
