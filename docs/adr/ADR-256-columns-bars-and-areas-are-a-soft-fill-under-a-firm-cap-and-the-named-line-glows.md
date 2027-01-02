@@ -1,6 +1,6 @@
 # ADR-256: Columns, bars and areas are a soft fill under a firm cap, and the named line glows
 
-- Status: Accepted; amends [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md)'s value over every column for a bar-line whose line the call names, and the area's light fill with no edge stroke (card rule M4), and [ADR-209](ADR-209-frame-bounds-are-model-tested-in-bytes-pictures-cards-and-memory-held.md)'s pane card budget, 128 KB to 160 KB
+- Status: Accepted; amends [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md)'s value over every column for a bar-line whose line the call names, and [ADR-012](ADR-012-prototype-parity.md)'s area with no edge stroke (card rule M4), and [ADR-209](ADR-209-frame-bounds-are-model-tested-in-bytes-pictures-cards-and-memory-held.md)'s pane card budget, 128 KB to 160 KB
 - Date: 2027-01-02
 - Decision: Columns, bars and areas are drawn as their ink at a fill opacity under a solid 2 px cap at the value end, the fill set by the bar's role (Intensity = Role): a fuller fill for primary bars, a translucent one for context bars and areas; a thin glow lies under the one line the title or highlight names, and a bar-line whose line the call names writes no column values
 
