@@ -1,5 +1,5 @@
-//! ADR-256: columns, bars and areas drawn as a soft fill under a firm cap,
-//! a thin glow on the one line a card names, and a bar-line whose line the
+//! ADR-256: columns, bars and areas drawn as a fill under a firm cap, the
+//! fill set by the bar's role (Intensity = Role), a thin glow on the one line a card names, and a bar-line whose line the
 //! call names writing no column values. Each scene check runs in every
 //! theme the build carries (ADR-037), and the fill each mark takes is read
 //! from the tokens, so a design pack and the plain theme meet the same
@@ -166,11 +166,77 @@ fn adr256_a_fill_outside_zero_to_one_is_refused() {
     assert!(err.contains("categorical_fill"), "{err}");
 }
 
-/// M2 (ADR-256): every column, bar and area is drawn soft at its role's
-/// fill under a firm cap, except a mark the highlight names, which is
-/// drawn full, and red on a bad finding as before.
 #[test]
-fn m2_columns_bars_and_areas_are_soft_and_the_named_mark_is_full() {
+fn adr256_the_tokens_give_a_primary_fill_of_about_four_fifths() {
+    let t = engine().tokens().clone();
+    let p = t.marks.primary_fill_opacity;
+    assert!(
+        (0.75..=0.82).contains(&p),
+        "ADR-256: a primary bar is a fuller fill, 75% to 82% of its ink, {p}"
+    );
+    assert!(p > t.marks.fill_opacity, "ADR-256: fuller than context");
+    let mut v = tokens_value();
+    v["marks"]
+        .as_object_mut()
+        .unwrap()
+        .remove("primary_fill_opacity");
+    let t = Tokens::from_json(&v.to_string()).expect("a pack without a primary fill loads");
+    assert!(
+        (t.marks.primary_fill_opacity - 0.78).abs() < 1e-6,
+        "ADR-256: the primary fill defaults to 0.78"
+    );
+    for bad in [0.0, -0.2, 1.5] {
+        let mut v = tokens_value();
+        v["marks"]
+            .as_object_mut()
+            .unwrap()
+            .insert("primary_fill_opacity".into(), bad.into());
+        let err = Tokens::from_json(&v.to_string()).expect_err("a fill outside 0 to 1 is refused");
+        assert!(err.contains("primary_fill_opacity"), "{bad}: {err}");
+    }
+    let mut v = tokens_value();
+    v["marks"]
+        .as_object_mut()
+        .unwrap()
+        .insert("primary_fill_opacity".into(), 0.8.into());
+    let t = Tokens::from_json(&v.to_string()).expect("a pack's own primary fill loads");
+    assert!((t.marks.primary_fill_opacity - 0.8).abs() < 1e-6);
+}
+
+/// The role a column or bar takes (ADR-256, Intensity = Role): a bar the
+/// highlight names is primary; a bar is context beside a bar the highlight
+/// names, or behind a bar-line's line the highlight names; with neither,
+/// every bar is primary.
+fn primary(s: &Scene, m: &Item) -> bool {
+    let named_bar = s
+        .marks()
+        .any(|b| b.highlighted && matches!(b.shape, Shape::Rect { .. }));
+    let named_line = s.form == "bar-line"
+        && s
+            .marks()
+            .any(|l| l.highlighted && matches!(l.shape, Shape::Line { .. }));
+    m.highlighted || !(named_bar || named_line)
+}
+
+/// The finish a column, bar or area takes (ADR-256): an area its role's
+/// fill; a column or bar red on a bad finding full, a primary one the
+/// tokens' primary fill, and a context one its role's fill.
+fn finish_of(t: &Tokens, theme: Theme, s: &Scene, m: &Item) -> Option<Finish> {
+    match m.shape {
+        Shape::Area { .. } => Some(Finish::Soft(fill_of(t, theme, m.emphasis))),
+        Shape::Rect { .. } if m.emphasis == Emphasis::Bad => Some(Finish::Solid),
+        Shape::Rect { .. } if primary(s, m) => Some(Finish::Soft(t.marks.primary_fill_opacity)),
+        Shape::Rect { .. } => Some(Finish::Soft(fill_of(t, theme, m.emphasis))),
+        _ => None,
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): every column, bar and area is drawn at a
+/// fill under a firm cap: a primary column or bar at the tokens' primary
+/// fill, a context one and every area at its role's fill, and one red on a
+/// bad finding full, as before.
+#[test]
+fn m2_columns_bars_and_areas_take_the_fill_of_their_role() {
     let e = engine();
     let t = e.tokens();
     for name in SOFT_FIXTURES {
@@ -179,11 +245,8 @@ fn m2_columns_bars_and_areas_are_soft_and_the_named_mark_is_full() {
             let s = scene_in(&e, &v, theme);
             let mut soft = 0;
             for m in s.marks() {
-                let want = match m.shape {
-                    Shape::Area { .. } => Finish::Soft(fill_of(t, theme, m.emphasis)),
-                    Shape::Rect { .. } if m.highlighted => Finish::Solid,
-                    Shape::Rect { .. } => Finish::Soft(fill_of(t, theme, m.emphasis)),
-                    _ => continue,
+                let Some(want) = finish_of(t, theme, &s, m) else {
+                    continue;
                 };
                 assert_eq!(
                     m.finish, want,
@@ -199,6 +262,99 @@ fn m2_columns_bars_and_areas_are_soft_and_the_named_mark_is_full() {
                 }
             }
             assert!(soft > 0, "M2 {name} {theme:?}: some mark is soft");
+        }
+    }
+}
+
+/// The columns or bars of a scene, with their finishes.
+fn bar_finishes(s: &Scene) -> Vec<(bool, Emphasis, Finish)> {
+    s.marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| (m.highlighted, m.emphasis, m.finish))
+        .collect()
+}
+
+/// `v` with nothing named: no highlight, and a title that names no mark.
+fn naming_nothing(name: &str) -> serde_json::Value {
+    let mut v = fixture(name);
+    v.as_object_mut().unwrap().remove("highlight");
+    v["title"] = "Totals by group".into();
+    v
+}
+
+/// M2 (ADR-256, Intensity = Role): a column, bar, grouped-bar or bar-line
+/// card whose call names nothing draws every bar as primary data, at the
+/// tokens' primary fill.
+#[test]
+fn m2_bars_nothing_names_are_primary() {
+    let e = engine();
+    let p = e.tokens().marks.primary_fill_opacity;
+    for name in ["column", "bar", "grouped-bar", "bar-line-combo"] {
+        let v = naming_nothing(name);
+        for &theme in Theme::all() {
+            let s = scene_in(&e, &v, theme);
+            let bars = bar_finishes(&s);
+            assert!(!bars.is_empty(), "{name}: some bar is drawn");
+            for (_, role, f) in bars {
+                assert_eq!(
+                    f,
+                    Finish::Soft(p),
+                    "M2 {name} {theme:?}: a {role:?} bar nothing names is primary"
+                );
+            }
+        }
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): a bar the highlight names is the hero,
+/// at the primary fill under its cap, and the bars beside it are context,
+/// each at its role's fill.
+#[test]
+fn m2_a_named_bar_is_primary_and_the_bars_beside_it_are_context() {
+    let e = engine();
+    let t = e.tokens();
+    let mut grouped = fixture("grouped-bar");
+    grouped["highlight"] = serde_json::json!(["East"]);
+    grouped["title"] = "East closed the most deals in both years".into();
+    for (name, v) in [("bar", fixture("bar")), ("grouped-bar", grouped)] {
+        for &theme in Theme::all() {
+            let s = scene_in(&e, &v, theme);
+            let bars = bar_finishes(&s);
+            assert!(
+                bars.iter().any(|b| b.0) && bars.iter().any(|b| !b.0),
+                "{name}: a named bar and bars beside it"
+            );
+            for (named, role, f) in bars {
+                let want = if named {
+                    Finish::Soft(t.marks.primary_fill_opacity)
+                } else {
+                    Finish::Soft(fill_of(t, theme, role))
+                };
+                assert_eq!(f, want, "M2 {name} {theme:?}: {role:?} named {named}");
+            }
+        }
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): behind a bar-line's line the call
+/// names, every column is context, at its role's fill.
+#[test]
+fn m2_a_bar_lines_columns_are_context_behind_the_named_line() {
+    let e = engine();
+    let t = e.tokens();
+    for v in [combo_naming_the_line(), fixture("bar-line")] {
+        for &theme in Theme::all() {
+            let s = scene_in(&e, &v, theme);
+            let bars = bar_finishes(&s);
+            assert!(!bars.is_empty());
+            for (_, role, f) in bars {
+                assert_eq!(
+                    f,
+                    Finish::Soft(fill_of(t, theme, role)),
+                    "M2 {} {theme:?}: a {role:?} column behind the named line",
+                    v["title"]
+                );
+            }
         }
     }
 }
@@ -230,13 +386,15 @@ fn adr256_a_themes_own_slot_fill_reaches_its_columns() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("tokens.json"), v.to_string()).unwrap();
     let e = Engine::with_assets(Some(&dir)).unwrap();
+    // A named region makes every other region's columns context, which
+    // take their slot's fill (Intensity = Role).
     let mut intent = fixture("grouped-bar");
-    intent.as_object_mut().unwrap().remove("highlight");
-    intent["title"] = "The finding names no mark".into();
+    intent["highlight"] = serde_json::json!(["East"]);
+    intent["title"] = "East closed the most deals in both years".into();
     let s = scene_in(&e, &intent, Theme::from_name("dark").unwrap());
     let finishes = |slot: usize| -> Vec<Finish> {
         s.marks()
-            .filter(|m| m.emphasis == Emphasis::Series(slot))
+            .filter(|m| !m.highlighted && m.emphasis == Emphasis::Series(slot))
             .map(|m| m.finish)
             .collect()
     };

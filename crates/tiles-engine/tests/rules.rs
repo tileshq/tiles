@@ -105,8 +105,10 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
                 .any(|c| opaque(c) == opaque(y.color)),
             "{theme}: {y:?} takes its role's colour"
         );
-        // A soft mark takes its role's fill in each theme, a glow stays a
-        // glow, and a full mark stays full (ADR-256).
+        // A context mark takes its role's fill in each theme, a primary bar
+        // keeps the one primary fill, a glow stays a glow, and a full mark
+        // stays full (ADR-256, Intensity = Role).
+        let primary = e.tokens().marks.primary_fill_opacity;
         let fill = |role: Emphasis| {
             let default = e.tokens().marks.fill_opacity;
             match role {
@@ -116,6 +118,7 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
             }
         };
         let finish = match x.finish {
+            Finish::Soft(f) if (f - primary).abs() < 1e-6 => Finish::Soft(primary),
             Finish::Soft(_) => Finish::Soft(fill(y.emphasis)),
             other => other,
         };
