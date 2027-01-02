@@ -20,9 +20,9 @@
 //! this process can lay out again, so a card drawn from Omni or warehouse
 //! rows it does not hold gets no pill (see PR 349): one pill inside the card
 //! plate, after a 150 ms rest on the card, gone 200 ms after the pointer
-//! leaves it, a check shown for 1200 ms when a button's action is done and a cross for 2000 ms when
-//! it fails. `TILES_HOVER=off`, or `tiles hover off` for good, turns both
-//! off ([`off_because`]).
+//! leaves it, a check shown for 1200 ms when a button's action is done and
+//! a cross for 2000 ms when it fails. `TILES_HOVER=off`, or `tiles hover
+//! off` for good, turns both off ([`off_because`]).
 //!
 //! [`Hover`] runs on the composed screen's loop; the laying out and the
 //! drawing happen on a thread of their own ([`Worker`]), which takes only
