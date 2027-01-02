@@ -38,15 +38,18 @@
 //!
 //! A band that is not the whole card, as a card standing in its block from
 //! the block's second row (ADR-137), is a picture of its own, decoded, cut
-//! and encoded again. With a thread that makes pictures (ADR-199), none is
-//! made on the loop but where a card has waited one make of its own: the
-//! card's second-row band is made from the moment the card exists, the
-//! steps of an entrance under way ahead of their frames, and a band shown
-//! in place whose picture is not made yet has its text written at once and
-//! its picture placed by the frame after it was made, the copy at its spot
-//! standing meanwhile. A band whose cut changed as its card moved is owed
-//! alike, its old copy gone in the update that moves its text: blank until
-//! its picture is made, never over text that moved.
+//! and encoded again. With a thread that makes pictures (ADR-199), the
+//! card's second-row band is made there from the moment the card exists,
+//! and the steps of an entrance under way ahead of their frames. A band
+//! shown in place whose picture is not made yet is owed to the thread only
+//! where the copy at its spot shows the same card rows and columns, or where
+//! it is its card's second-row band at its first show: its text is written
+//! at once and its picture placed by the frame after it was made, or made
+//! on the loop once its card has waited one make of its own, any copy at
+//! its spot standing meanwhile. Any other band, as one whose cut changed as
+//! its card moved, goes up in the frame that moves its text, its picture
+//! made in that frame, and its old copy goes after it in that update, so
+//! the card is never blank and never over text that moved (ADR-259).
 //!
 //! On a terminal that cuts a placed picture to its source rectangle, as Rex,
 //! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
@@ -621,9 +624,11 @@ impl Precut {
     /// `gone` whose picture shows just what a band shows, that picture
     /// kept, moves to it as a new picture under a new id, the copy gone in
     /// this update unless it stands at the band's spot, where the new one
-    /// covers it a tick (ADR-122); every other band goes up over the copy at its spot, or
-    /// the nearest, which goes in this update unless the new one covers it,
-    /// or is owed with that copy gone, unless it stands for it (ADR-237).
+    /// covers it a tick (ADR-122); every other band goes up over the copy at
+    /// its spot, or the nearest, which goes in this update unless the new one
+    /// covers it, or is owed only where the copy at its spot stands for it or
+    /// no copy of its card is on screen; any other is made in its frame
+    /// (ADR-259).
     fn each(
         &mut self,
         bands: &[Band],
@@ -669,15 +674,15 @@ impl Precut {
                 .min_by_key(|(_, p)| (!p.at(&band), p.band.row.abs_diff(band.row)))
                 .map(|(at, _)| at);
             // The copy at its spot may stand for it while its picture is
-            // made only where it shows the same card rows there and no row
-            // or column more: anything else of it would stand over text that
-            // is no longer the card's.
+            // made only where it shows the same card rows and columns there:
+            // anything else of it would stand over text that is no longer
+            // the card's or leave rows of the band without a picture.
             let stands_in = old.is_some_and(|at| {
                 let was = &gone[at].band;
                 (was.row, was.col) == (band.row, band.col)
                     && was.first == band.first
-                    && band.rows >= was.rows
-                    && band.cols >= was.cols
+                    && band.rows == was.rows
+                    && band.cols == was.cols
             });
             // With no copy of its card left at its spot while a replaced
             // one still stands, as after a resize that cuts the card anew,
@@ -685,26 +690,22 @@ impl Precut {
             // a picture, and the replaced one would go with nothing over
             // it, the card blank for a make (ADR-199).
             let bare = old.is_none() && self.doomed.iter().any(|d| d.card == band.card);
-            if !bare && self.owes(&band) {
+            // A card first shown at its block's second row has that band
+            // made ahead from the moment the card exists (ADR-199).
+            let second_row = band.first == 1 && band.rows + 1 == band.card_rows;
+            if !bare && self.owes(&band) && (stands_in || (old.is_none() && second_row)) {
                 // Its text goes now, its picture once made (ADR-199): the
-                // copy at its spot, a step before or a shorter cut, stands
-                // meanwhile; any other goes in this update, its band blank
-                // until then rather than over text that moved; and none is
-                // made on the loop.
+                // copy at its spot, a step before, stands meanwhile, and
+                // none is made on the loop. A band is owed only where the
+                // copy at its spot stands for it or no copy of its card is
+                // on screen; any other is made in its frame (ADR-259).
                 let stands = match old {
                     Some(at) if stands_in => {
                         let mut copy = gone.remove(at);
                         copy.want = Some(band);
                         copy
                     }
-                    Some(at) => {
-                        let was = gone.remove(at);
-                        if let Some(image) = was.image {
-                            self.free_now(image, out);
-                        }
-                        Placed::owed(band, now)
-                    }
-                    None => Placed::owed(band, now),
+                    _ => Placed::owed(band, now),
                 };
                 self.placed.push(stands);
                 continue;
