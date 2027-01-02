@@ -2175,6 +2175,106 @@ mod tests {
         assert_eq!(pointer, []);
     }
 
+    /// The button presses in what the pointer did.
+    fn clicks(pointer: &[Pointer]) -> Vec<Pointer> {
+        pointer
+            .iter()
+            .filter(|p| matches!(p, Pointer::Click(_)))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_kept_press_ends_on_its_own_release_where_a_release_names_its_button() {
+        use Pointer::Click;
+        let px = View {
+            cell_w: 10,
+            ..view(Mouse::Pixels(20))
+        };
+        // A left press kept on Download, then the right button pressed,
+        // dragged and let go elsewhere while the left is still held: the
+        // agent reads the right button's press, drag and release whole. The
+        // left release ends the kept press, and the next press reaches it.
+        let at = |v: &View, col: u32, row: u32| match v.mouse {
+            Mouse::Pixels(_) => (col * 10 - 5, row * 20 - 5),
+            _ => (col, row),
+        };
+        for v in [&view(Mouse::Cells), &px] {
+            let (sx, sy) = at(v, 34, 11);
+            let (ex, ey) = at(v, 5, 5);
+            let (dx, dy) = at(v, 6, 5);
+            let right = format!("\x1b[<2;{ex};{ey}M\x1b[<34;{dx};{dy}M\x1b[<2;{dx};{dy}m");
+            let next = format!("\x1b[<0;{ex};{ey}M\x1b[<0;{ex};{ey}m");
+            let bytes = format!("\x1b[<0;{sx};{sy}M{right}\x1b[<0;{sx};{sy}m{next}");
+            let (pointer, agent) = with_buttons(bytes.as_bytes(), v, &BUTTONS);
+            assert_eq!(clicks(&pointer), [Click(Button::Save)], "{v:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&agent),
+                format!("{right}{next}"),
+                "{v:?}"
+            );
+        }
+        // The middle button the same.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;31;11M\x1b[<1;5;5M\x1b[<1;5;5m\x1b[<0;31;11m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!(clicks(&pointer), [Click(Button::Copy)]);
+        assert_eq!(agent, b"\x1b[<1;5;5M\x1b[<1;5;5m");
+    }
+
+    #[test]
+    fn a_new_left_press_while_one_is_kept_reaches_the_agent_whole() {
+        use Pointer::Click;
+        // A left press kept on Copy whose release never came, then a left
+        // press elsewhere: that press, its drag and its release reach the
+        // agent, as with no buttons shown.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;31;11M\x1b[<0;5;5M\x1b[<32;6;5M\x1b[<0;6;5m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!(clicks(&pointer), [Click(Button::Copy)]);
+        assert_eq!(agent, b"\x1b[<0;5;5M\x1b[<32;6;5M\x1b[<0;6;5m");
+        // A second left press on a button presses it again.
+        let (pointer, agent) = with_buttons(
+            b"\x1b[<0;31;11M\x1b[<0;34;11M\x1b[<0;34;11m",
+            &view(Mouse::Cells),
+            &BUTTONS,
+        );
+        assert_eq!(clicks(&pointer), [Click(Button::Copy), Click(Button::Save)]);
+        assert_eq!(agent, b"");
+        // In `CSI M` the same: a left press at (30, 10) on Copy, then a left
+        // press at (4, 4), its drag to (5, 4) and its release.
+        for mouse in [Mouse::Bytes, Mouse::Utf8] {
+            let (pointer, agent) = with_buttons(
+                b"\x1b[M ?+\x1b[M %%\x1b[M@&%\x1b[M#&%",
+                &view(mouse),
+                &BUTTONS,
+            );
+            assert_eq!(clicks(&pointer), [Click(Button::Copy)], "{mouse:?}");
+            assert_eq!(agent, b"\x1b[M %%\x1b[M@&%\x1b[M#&%", "{mouse:?}");
+        }
+    }
+
+    #[test]
+    fn where_a_release_names_no_button_any_release_ends_a_kept_press() {
+        use Pointer::Click;
+        // `CSI M` says only that a button was let go: a right press while
+        // the left is kept reaches the agent, and the next release ends the
+        // kept press, as the left's own would.
+        for mouse in [Mouse::Bytes, Mouse::Utf8] {
+            let (pointer, agent) = with_buttons(
+                b"\x1b[M ?+\x1b[M\"%%\x1b[M#%%\x1b[M %%\x1b[M#%%",
+                &view(mouse),
+                &BUTTONS,
+            );
+            assert_eq!(clicks(&pointer), [Click(Button::Copy)], "{mouse:?}");
+            assert_eq!(agent, b"\x1b[M\"%%\x1b[M %%\x1b[M#%%", "{mouse:?}");
+        }
+    }
+
     #[test]
     fn every_other_report_reaches_the_agent_as_it_would_with_no_buttons() {
         let all = [
