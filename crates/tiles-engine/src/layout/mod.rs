@@ -3274,6 +3274,10 @@ struct Sums {
     rows: Vec<usize>,
 }
 
+/// The fill a ranked chart's bars are drawn at (ADR-256's primary fill),
+/// which pull request 541 owns.
+const RAMP_FILL: f32 = 0.78;
+
 impl Ctx<'_> {
     /// The measure `flex` names, as this card draws it: its natural one,
     /// or the one an asked height gives, within the form's limits.
@@ -3563,7 +3567,27 @@ impl Ctx<'_> {
         }
         sums.sort_by(|a, b| b.1.total_cmp(&a.1));
         let r = sums.iter().position(|(l, _)| l == label).unwrap_or(0);
-        let step = (if any_named { 1 + r } else { r }).min(self.pal.ramp.len() - 1);
+        let last = self.pal.ramp.len() - 1;
+        let step = if any_named {
+            let accent = self.pal.card.mix(self.pal.accent, RAMP_FILL);
+            let apart: Vec<usize> = self
+                .pal
+                .ramp
+                .iter()
+                .enumerate()
+                .filter(|(_, colour)| {
+                    self.pal.card.mix(**colour, RAMP_FILL).contrast(accent) >= 1.1
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if apart.is_empty() {
+                (1 + r).min(last)
+            } else {
+                apart[r.min(apart.len() - 1)]
+            }
+        } else {
+            r.min(last)
+        };
         (Emphasis::Ramp(step), self.pal.ramp[step])
     }
 
