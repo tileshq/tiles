@@ -574,8 +574,9 @@ struct App<'a> {
     /// Whether mouse reports are in pixels (mode 1016).
     pixels: bool,
     /// Pixel reports were asked for after the probe, with a
-    /// [`pane::FENCE`]: reports until its answer are in cells.
-    pixels_asked: bool,
+    /// [`pane::FENCE`]: reports until its answer are in cells. The answers
+    /// still due up to and with that one, which come first in, first out.
+    pixels_asked: Option<u32>,
     /// How a scroll shows a card moved, and each slot's picture's size in
     /// pixels as sent.
     moves: Moves,
@@ -2338,6 +2339,9 @@ impl App<'_> {
                 self.answers_due = self.answers_due.saturating_sub(1);
                 if self.answers_due == 0 {
                     self.fence = None;
+                }
+                self.pixels_asked = self.pixels_asked.map(|due| due.saturating_sub(1));
+                if self.pixels_asked == Some(0) {
                     self.pixels_on();
                 }
             }
@@ -2382,9 +2386,9 @@ impl App<'_> {
                     );
                     None
                 }
-                Event::PixelMouse(true) if !self.pixels && !self.pixels_asked => {
-                    self.pixels_asked = true;
+                Event::PixelMouse(true) if !self.pixels && self.pixels_asked.is_none() => {
                     self.answers_due = self.answers_due.saturating_add(1);
+                    self.pixels_asked = Some(self.answers_due);
                     self.tty
                         .write([pane::PIXEL_MOUSE, pane::FENCE].concat().as_bytes())?;
                     None
@@ -2755,8 +2759,7 @@ impl App<'_> {
 
     /// Reads reports as pixels once those asked for after the probe are on.
     fn pixels_on(&mut self) {
-        if self.pixels_asked {
-            self.pixels_asked = false;
+        if self.pixels_asked.take().is_some() {
             self.pixels = true;
             self.trace.line("pixels", format_args!("late=yes"));
         }
@@ -3121,7 +3124,7 @@ fn show(
         cell,
         size,
         pixels: probed.pixels,
-        pixels_asked: false,
+        pixels_asked: None,
         moves: Moves::of(terminal),
         sizes: Vec::new(),
         slots: Vec::new(),
@@ -3211,7 +3214,7 @@ fn serve(
         if ready.cont {
             // The shell drew on the screen meanwhile, and the size may be
             // another; every card is drawn again.
-            screen::take_again(&modes(app.pixels || app.pixels_asked))?;
+            screen::take_again(&modes(app.pixels || app.pixels_asked.is_some()))?;
             app.again(screen::size())?;
         }
         if ready.stop {
@@ -3509,7 +3512,7 @@ mod tests {
             cell: (16, 32),
             size,
             pixels: true,
-            pixels_asked: false,
+            pixels_asked: None,
             moves: super::Moves::of(Terminal::Unknown),
             sizes: Vec::new(),
             slots: Vec::new(),
@@ -3676,6 +3679,45 @@ mod tests {
             app.handle(&[at(MouseKind::Move { held: None }, x, y)])
                 .unwrap();
             assert_eq!(app.pointer, Some((x, y)));
+        });
+    }
+
+    // Device attributes answers come first in, first out: the answer to the
+    // request sent with `CSI ? 1016 h` says the terminal sends pixels from
+    // then on, though a card put in place after it still waits for its own.
+    #[test]
+    fn a_late_pixel_switch_comes_at_its_own_answer_while_a_later_fence_is_out() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let first = app.draw_all("test").unwrap();
+            app.send("test", &first).unwrap();
+            app.pixels = false;
+            app.answers_due = 1;
+            app.handle(&[Event::PixelMouse(true), Event::DeviceAttributes])
+                .unwrap();
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.answers_due, 2);
+            let (x, y) = mark(app);
+            let (cw, ch) = (u32::from(app.cell.0), u32::from(app.cell.1));
+            let (cx, cy) = (x / cw, y / ch);
+            let moved = |x, y| {
+                Event::Mouse(Mouse {
+                    kind: MouseKind::Move { held: None },
+                    x,
+                    y,
+                })
+            };
+            app.handle(&[moved(cx, cy)]).unwrap();
+            assert_eq!(app.pointer, Some((cx * cw + cw / 2, cy * ch + ch / 2)));
+            app.handle(&[Event::DeviceAttributes]).unwrap();
+            assert_eq!(app.answers_due, 1);
+            assert!(app.fence.is_some());
+            app.handle(&[moved(x, y)]).unwrap();
+            assert_eq!(app.pointer, Some((x, y)));
+            assert!(app.pixels);
+            app.handle(&[Event::DeviceAttributes]).unwrap();
+            assert!(app.pixels);
+            assert_eq!(app.pixels_asked, None);
         });
     }
 
@@ -5600,7 +5642,7 @@ mod tests {
             cell: (16, 32),
             size: (24, 80),
             pixels: false,
-            pixels_asked: false,
+            pixels_asked: None,
             moves: super::Moves::of(Terminal::Unknown),
             sizes: Vec::new(),
             slots: Vec::new(),
