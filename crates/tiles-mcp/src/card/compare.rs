@@ -337,7 +337,7 @@ pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
             .filter(|label| {
                 seen.iter()
                     .enumerate()
-                    .any(|(j, ls)| j != i && ls.contains(label))
+                    .any(|(j, ls)| j != i && cards[j].form == "bar" && ls.contains(label))
             })
             .count();
         let need = if cats.len() < 2 { cats.len() } else { 2 };

@@ -3493,9 +3493,11 @@ impl Ctx<'_> {
     /// accent towards the card with the largest first, and Other in the
     /// one context grey. A named bar takes the accent (or red on a bad finding),
     /// and the rest step past it. A bar chart whose categories recur in
-    /// another card of its call keeps ADR-240's category colours keyed to
+    /// another bar card of its call keeps ADR-240's category colours keyed to
     /// the call's category order, any category that order lacks following
-    /// in the card's own order, as does one in a theme without a ramp.
+    /// in the card's own order, when all those categories fit the slots after
+    /// the accent; otherwise it takes its own ramp, or ADR-240's colours in a
+    /// theme without a ramp.
     fn ranked_bar_color(
         &self,
         highlighted: bool,
@@ -3506,11 +3508,28 @@ impl Ctx<'_> {
         if let Some(call) = &self.hues {
             let mut keyed = call.clone();
             for label in order {
+                if is_other(label) {
+                    continue;
+                }
                 if !call.contains(label) && !keyed.contains(label) {
                     keyed.push(label.clone());
                 }
             }
-            return self.bar_color(highlighted, any_named, label, &keyed);
+            if keyed.len() < self.pal.series {
+                if any_named && highlighted {
+                    return self.named();
+                }
+                if is_other(label) {
+                    return self
+                        .pal
+                        .context_grey
+                        .map_or((Emphasis::Grey, self.pal.grey), |g| {
+                            (Emphasis::ContextGrey, g)
+                        });
+                }
+                let p = keyed.iter().position(|l| l == label).unwrap_or(0);
+                return (Emphasis::Series(1 + p), self.pal.categorical[1 + p]);
+            }
         }
         if self.pal.ramp.is_empty() {
             return self.bar_color(highlighted, any_named, label, order);

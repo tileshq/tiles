@@ -20,12 +20,6 @@ const END_LABEL_GAP: f32 = 5.0;
 /// Space between end names, in label sizes, centre to centre (ADR-257).
 const NAME_GAP: f32 = 1.5;
 
-/// How far a name may sit from its line's end before it counts as moved.
-const MOVED: f32 = 3.0;
-
-/// How much further right a moved name stands, for its leader (ADR-257).
-const LEADER_STEP: f32 = 7.0;
-
 /// The periods of one series its line is drawn through: every one where
 /// the plot has a pixel of width for each, else in each pixel the first,
 /// lowest, highest and last, and every one `named`, so a long series keeps
@@ -205,28 +199,12 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         // (ADR-257).
         spread_round(&mut ends, &fixed, gap, (top, top + h));
     }
-    let mut moved = vec![false; series.len()];
-    if direct {
-        for &(si, yy) in &ends {
-            if si == usize::MAX {
-                continue;
-            }
-            if let Some((v, _)) = grid[si].iter().rev().find_map(Option::as_ref) {
-                moved[si] = (yy - ymap(*v)).abs() > MOVED;
-            }
-        }
-    }
     let name_room = if direct {
         names
             .iter()
             .map(|n| c.width_of(n, ls.with_weight(600)))
             .fold(0.0, f32::max)
             + END_LABEL_GAP
-            + if moved.iter().any(|m| *m) {
-                LEADER_STEP
-            } else {
-                0.0
-            }
     } else {
         0.0
     };
@@ -424,29 +402,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             } else {
                 (ls, colors[si])
             };
-            let moved_out = moved[si];
-            let name_x = right + END_LABEL_GAP + if moved_out { LEADER_STEP } else { 0.0 };
-            if moved_out {
-                let (ex, ey) = grid[si]
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
-                    .unwrap_or((name_x - END_LABEL_GAP, yy));
-                let (e, col) = colors[si];
-                c.items.push(
-                    Item::new(
-                        Part::Guide,
-                        Shape::Line {
-                            points: vec![(ex, ey), (name_x - 2.0, yy)],
-                            width: 1.0,
-                        },
-                        e,
-                        col,
-                    )
-                    .grow(Grow::Fade),
-                );
-            }
+            let name_x = right + END_LABEL_GAP;
             let at = c.items.len();
             c.text(
                 Part::Legend,

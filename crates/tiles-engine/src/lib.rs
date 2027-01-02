@@ -251,10 +251,11 @@ pub struct Align {
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
     /// `None`: a lone ranked bar chart takes the tonal ramp (ADR-257).
-    /// `Some(order)`: its categories recur in another card of its call, so
+    /// `Some(order)`: its categories recur in another bar card of its call, so
     /// a bar chart keeps each category's own colour (ADR-240), keyed to the
     /// call's category order `order`, and a category reads in one colour on
-    /// every card of the call.
+    /// every card of the call when all the categories fit the slots after the
+    /// accent; otherwise it keeps its own ramp.
     pub hues: Option<Vec<String>>,
 }
 
