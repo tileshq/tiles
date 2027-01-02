@@ -88,6 +88,13 @@ impl Composed {
         self.sink == Sink::Text
     }
 
+    /// Whether a card in the chat can take a click here: hover is on, so its
+    /// Copy and Download pill may show over its title (ADR-247).
+    #[must_use]
+    pub fn buttons(&self) -> bool {
+        self.hover_off.is_none()
+    }
+
     /// The display's scale, a whole number, that the first round's answers
     /// prove with the terminal's late answer `reply` to `CSI 16 t`, in a
     /// window of `window` px a cell ([`tiles_term::detect::scale`]); `None`

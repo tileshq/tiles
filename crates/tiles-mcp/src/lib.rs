@@ -96,9 +96,11 @@ pub fn cell_px_from(v: &str) -> Option<(f32, f32)> {
 /// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
 /// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
-/// card's block to its text, [`TEXT_BLOCK_ENV`]), `TILES_WINDOW` (`off` keeps
-/// `tiles open`'s window shut, [`window_on`]) and `TILES_SESSION` (the
-/// `tiles run` session's hex token), each ignored when absent or out of range.
+/// card's block to its text, [`TEXT_BLOCK_ENV`]), `TILES_BUTTONS` (`1` leaves
+/// each card's title room for the Copy and Download pill, [`BUTTONS_ENV`]),
+/// `TILES_WINDOW` (`off` keeps `tiles open`'s window shut, [`window_on`]) and
+/// `TILES_SESSION` (the `tiles run` session's hex token), each ignored when
+/// absent or out of range.
 #[must_use]
 pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     let mut look = Look {
@@ -136,6 +138,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
         look.entrance = tiles_engine::Entrance::Whole;
     }
     look.text = env(TEXT_BLOCK_ENV).as_deref() == Some("1");
+    look.buttons = env(BUTTONS_ENV).as_deref() == Some("1");
     look.companion = companion_from_env(env);
     look.window = card::WINDOW && window_on(env);
     {
@@ -256,8 +259,13 @@ pub const BUTTONS_ENV: &str = "TILES_BUTTONS";
 /// else nothing.
 #[must_use]
 pub fn buttons_env(on: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    let _ = (on, env);
-    todo!("ADR-247 title room")
+    if on {
+        vec![(BUTTONS_ENV.to_string(), "1".to_string())]
+    } else if env(BUTTONS_ENV).is_some() {
+        vec![(BUTTONS_ENV.to_string(), "0".to_string())]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The variables that tell this run's server how to write its blocks and

@@ -457,7 +457,16 @@ pub(crate) fn scene(
     }
     .running_as(&intent.title);
     let mut y = t.card.margin_top + inset;
-    let title = fonts.wrap_balanced(&intent.title, title_style, width);
+    // Room at the title's right for the Copy and Download pill (ADR-247):
+    // its lines end `title_room` short of the card's right edge.
+    let title_width = if align.title_room > 0.0 {
+        width
+            .min(card_width - inset - align.title_room)
+            .max(width / 2.0)
+    } else {
+        width
+    };
+    let title = fonts.wrap_balanced(&intent.title, title_style, title_width);
     let title_pad = align.title_lines.saturating_sub(title.len());
     for line in title {
         let baseline = y + fonts.baseline_in_line(t.text.title_size, t.text.title_line);
