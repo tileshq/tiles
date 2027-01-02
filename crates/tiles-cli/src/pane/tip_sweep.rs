@@ -35,6 +35,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         cell,
         size,
         pixels: true,
+        pixels_asked: None,
         moves: Moves::of(Terminal::Ghostty),
         sizes: Vec::new(),
         slots: Vec::new(),

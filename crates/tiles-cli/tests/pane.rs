@@ -15,6 +15,8 @@ const ROWS: u16 = 60;
 const COLS: u16 = 200;
 const CELL: (u16, u16) = (16, 32);
 const PROBE_REPLY: &[u8] = b"\x1b[?1016;2$y\x1b[6;32;16t\x1b[?62;22c";
+/// What the pane sends once the reply said pixel reports are known.
+const PIXEL_MOUSE: &[u8] = b"\x1b[?1016h";
 const LEAVE: &[u8] =
     b"\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b[?2004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
 
@@ -56,6 +58,9 @@ struct Pane {
     seen: Vec<u8>,
     trace: PathBuf,
     dir: PathBuf,
+    /// How long the terminal takes to answer the probe once it is seen:
+    /// a runner that holds the test up past the pane's own wait.
+    reply_after: Duration,
 }
 
 impl Pane {
@@ -152,6 +157,7 @@ impl Pane {
             seen: Vec::new(),
             trace,
             dir,
+            reply_after: Duration::ZERO,
         }
     }
 
@@ -185,6 +191,7 @@ impl Pane {
                 self.seen.extend_from_slice(&chunk);
             }
             if !answered && has(&self.seen, b"\x1b[c") {
+                std::thread::sleep(self.reply_after);
                 self.pty.write_all(PROBE_REPLY).unwrap();
                 answered = true;
             }
@@ -199,10 +206,20 @@ impl Pane {
     }
 
     /// Waits for the first frame, ended by the status line and the end of
-    /// its update, and returns where it ends.
+    /// its update, and for pixel reports turned on, and returns where the
+    /// later ends: no report a test sends after it is read as a cell. A
+    /// pane whose probe reply came late turns them on after the frame, with
+    /// a device attributes request that this terminal answers.
     fn first_frame(&mut self) -> usize {
         let status = self.wait_from(0, b" close");
-        self.wait_from(status, b"\x1b[?2026l")
+        let end = self.wait_from(status, b"\x1b[?2026l");
+        if !self.trace().contains("pixels=no") {
+            return end.max(self.wait_from(0, PIXEL_MOUSE));
+        }
+        let asked = self.wait_from(0, b"\x1b[?1016h\x1b[c");
+        self.send(b"\x1b[?62;22c");
+        self.wait_trace("pixels late=yes", 1);
+        end.max(asked)
     }
 
     fn send(&mut self, bytes: &[u8]) {
@@ -426,6 +443,25 @@ fn updates<'a>(trace: &'a str, kind: &str) -> Vec<&'a str> {
 /// A pointer an SGR pixel report places at `x`, `y`; the report is 1-based.
 fn report(button: u8, x: u32, y: u32, end: char) -> Vec<u8> {
     format!("\x1b[<{button};{};{}{end}", x + 1, y + 1).into_bytes()
+}
+
+// A test's terminal answers the probe when the runner lets the test run. On
+// macOS CI (30-31 Dec 2026) a reply held up past the pane's half-second
+// probe wait left pixel reports off, the pane read the test's pixel places
+// as cells far off the screen, and no hover was ever drawn. The pane turns
+// pixel reports on when the late reply arrives.
+#[test]
+fn a_probe_reply_held_up_past_half_a_second_still_turns_pixel_reports_on() {
+    let (x, y) = first_bar();
+    let mut pane = Pane::start("held-reply", &fixture("dashboard.json"), &[]);
+    pane.reply_after = Duration::from_millis(700);
+    pane.first_frame();
+    pane.wait_trace("pixels late=yes", 1);
+    pane.send(&report(35, x, y, 'M'));
+    pane.wait_trace("kind=hover bytes", 1);
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
 }
 
 #[test]
