@@ -127,7 +127,8 @@ fn adr257_the_plain_themes_carry_every_role() {
 }
 
 #[test]
-fn adr257_tokens_refuse_a_sibling_list_of_another_length_or_a_one_step_ramp() {
+fn adr257_tokens_refuse_a_sibling_list_of_another_length_a_one_step_ramp_or_a_ramp_without_its_grey()
+ {
     let mut short = plain_tokens();
     let siblings = &mut short["themes"]["list"][0]["siblings"];
     siblings.as_array_mut().unwrap().pop();
@@ -137,6 +138,17 @@ fn adr257_tokens_refuse_a_sibling_list_of_another_length_or_a_one_step_ramp() {
     one["themes"]["list"][1]["ramp"] = serde_json::json!(["#2c7a75"]);
     let err = Tokens::from_json(&one.to_string()).unwrap_err();
     assert!(err.contains("ramp"), "{err}");
+    // A ramp's Other is the one context grey, so a ramp needs one.
+    let mut greyless = plain_tokens();
+    greyless["themes"]["list"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("context_grey");
+    let err = Tokens::from_json(&greyless.to_string()).unwrap_err();
+    assert!(
+        err.contains("ramp") && err.contains("context_grey"),
+        "{err}"
+    );
     // A theme with none of the keys still loads, as a pack sealed before them.
     let mut none = plain_tokens();
     for t in none["themes"]["list"].as_array_mut().unwrap() {
