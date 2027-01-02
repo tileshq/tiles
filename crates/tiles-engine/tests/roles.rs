@@ -256,6 +256,13 @@ fn role_failures(p: &Palette) -> Vec<String> {
             }
         }
     }
+    ramp_failures(p, &mut out);
+    out
+}
+
+/// Every way `p`'s tonal ramp misses ADR-257's checks, pushed onto `out`.
+fn ramp_failures(p: &Palette, out: &mut Vec<String>) {
+    let theme = &p.name;
     if !p.ramp.is_empty() {
         let (_, _, accent_hue) = lch(p.accent);
         for (k, s) in p.ramp.iter().enumerate() {
@@ -271,8 +278,8 @@ fn role_failures(p: &Palette) -> Vec<String> {
         let from_card: Vec<f64> = p.ramp.iter().map(|s| distance(*s, p.card, None)).collect();
         if from_card.windows(2).any(|w| w[1] >= w[0]) {
             out.push(format!(
-                "{theme}: each ramp step stands nearer the card than the one before: {from_card:.1?}"
-            ));
+            "{theme}: each ramp step stands nearer the card than the one before: {from_card:.1?}"
+        ));
         }
         // As drawn: a ranked chart's bars take the primary fill over the card.
         for (k, w) in p.ramp.windows(2).enumerate() {
@@ -284,6 +291,18 @@ fn role_failures(p: &Palette) -> Vec<String> {
                     k + 2
                 ));
             }
+        }
+        // With a highlight the unnamed bars take only the steps that stand
+        // apart from the named bar's accent, so a ramp needs three of them.
+        let apart = p
+            .ramp
+            .iter()
+            .filter(|s| contrast(drawn(**s, p.card), drawn(p.accent, p.card)) >= 1.1)
+            .count();
+        if apart < 3 {
+            out.push(format!(
+                "{theme}: only {apart} ramp steps stand 1.1:1 from the accent as drawn"
+            ));
         }
         for (k, s) in p.ramp.iter().enumerate() {
             let r = contrast(drawn(*s, p.card), p.card);
@@ -301,7 +320,6 @@ fn role_failures(p: &Palette) -> Vec<String> {
             }
         }
     }
-    out
 }
 
 #[test]
@@ -356,6 +374,15 @@ fn adr257_a_faint_sibling_a_tinted_grey_or_a_ramp_that_turns_back_fails() {
     let failures = role_failures(&close);
     assert!(
         failures.iter().any(|f| f.contains("ramp steps 2 and 3")),
+        "{failures:?}"
+    );
+    let mut near = e.tokens().themes.default_palette().clone();
+    near.ramp = vec![near.accent; near.ramp.len()];
+    let failures = role_failures(&near);
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.contains("ramp steps stand 1.1:1 from the accent")),
         "{failures:?}"
     );
     let mut off = e.tokens().themes.default_palette().clone();
@@ -567,7 +594,12 @@ fn adr257_a_lone_ranked_bar_chart_takes_the_ramp_by_rank() {
                 );
             }
         }
-        // Named: the named bar takes the accent, the rest the ramp after it.
+        // Named: the named bar takes the accent, the rest, in rank order,
+        // the ramp steps that stand 1.1:1 from the accent as drawn, the last
+        // of them past the end.
+        let apart: Vec<usize> = (0..p.ramp.len())
+            .filter(|&i| contrast(drawn(p.ramp[i], p.card), drawn(p.accent, p.card)) >= 1.1)
+            .collect();
         let v = accounts(Some("Globex"), false, false);
         let intent = parse(&v);
         let s = scene_in(&e, &v, theme);
@@ -581,10 +613,11 @@ fn adr257_a_lone_ranked_bar_chart_takes_the_ramp_by_rank() {
                 );
             } else {
                 let k = unnamed.iter().position(|n| *n == name).unwrap();
+                let q = apart[k.min(apart.len() - 1)];
                 assert_eq!(
                     (emphasis, colour),
-                    (Emphasis::Ramp(1 + k), step(1 + k)),
-                    "{theme:?}: {name}, the {k}-th unnamed bar"
+                    (Emphasis::Ramp(q), p.ramp[q]),
+                    "{theme:?}: {name}, the {k}-th unnamed bar, takes the {k}-th step apart from the accent {apart:?}"
                 );
             }
         }
