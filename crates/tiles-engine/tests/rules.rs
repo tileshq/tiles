@@ -23607,3 +23607,271 @@ fn m25_a_flow_mended_as_a_user_sends_it_keeps_what_its_title_names() {
         );
     }
 }
+
+// ADR-257: a bar-line's line writes its key values only, end names dodge
+// round the named line's, and rates take one decimal.
+
+/// The points of a bar-line's line, left to right, and the point each of
+/// its written values (the `%` values) stands over.
+fn key_written(e: &Engine, v: &serde_json::Value) -> (usize, Vec<usize>) {
+    let (points, labels) = line_values(e, v, 640.0);
+    let mut at: Vec<usize> = labels.iter().map(|(i, _)| *i).collect();
+    at.sort_unstable();
+    (points.len(), at)
+}
+
+#[test]
+fn adr257_a_bar_lines_line_writes_its_value_only_at_its_key_points() {
+    let e = engine();
+    let v = fixture("bar-line-combo");
+    let rates: Vec<f64> = bar_line_rows(&v)
+        .iter()
+        .map(|r| r["contact rate"].as_f64().unwrap())
+        .collect();
+    let lowest = (0..rates.len())
+        .min_by(|a, b| rates[*a].total_cmp(&rates[*b]))
+        .unwrap();
+    let highest = (0..rates.len())
+        .max_by(|a, b| rates[*a].total_cmp(&rates[*b]))
+        .unwrap();
+    let last = rates.len() - 1;
+    let key = [0, highest, lowest, last];
+    let (n, written) = key_written(&e, &v);
+    assert_eq!(n, rates.len(), "ADR-257: every point keeps its dot");
+    assert!(
+        written.iter().all(|i| key.contains(i)),
+        "ADR-257: the line writes its first, last, lowest and highest values only, \
+         not {written:?} (keys {key:?})"
+    );
+    for k in [last, lowest] {
+        assert!(
+            written.contains(&k),
+            "ADR-257: the last and the lowest value are written: {written:?}"
+        );
+    }
+    // A named category's point is a key point too.
+    let mut named = v.clone();
+    named["highlight"] = serde_json::json!(["2026-06"]);
+    let (_, written) = key_written(&e, &named);
+    assert!(
+        written.contains(&5) && written.contains(&last),
+        "ADR-257: the named point and the last are written: {written:?}"
+    );
+    assert!(
+        written.iter().all(|i| key.contains(i) || *i == 5),
+        "ADR-257: besides the named point only the key points: {written:?}"
+    );
+    // Every point still answers hover with its value.
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let tips = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }) && m.tip.is_some())
+        .count();
+    assert_eq!(tips, rates.len(), "ADR-257: every point keeps its hover");
+}
+
+/// A percent value's decimals: the digits after its point.
+fn decimals_of(text: &str) -> usize {
+    let number = text
+        .trim_end_matches('%')
+        .trim_start_matches(['+', '\u{2212}', '-']);
+    number.split_once('.').map_or(0, |(_, d)| d.len())
+}
+
+#[test]
+fn t6_a_rate_written_on_a_chart_takes_one_decimal() {
+    let e = engine();
+    // The line's values and the rate in each point's hover.
+    let v = fixture("bar-line-combo");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let rates: Vec<String> = s
+        .part(Part::Value)
+        .filter_map(|t| t.text().map(String::from))
+        .filter(|t| t.ends_with('%'))
+        .collect();
+    assert!(!rates.is_empty());
+    assert!(
+        rates.iter().all(|t| decimals_of(t) <= 1),
+        "T6: a rate on a mark takes one decimal at most: {rates:?}"
+    );
+    assert!(
+        rates.contains(&"4.3%".to_string()),
+        "T6: 4.26% reads 4.3%: {rates:?}"
+    );
+    for m in s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+    {
+        let tip = m.tip.clone().unwrap_or_default();
+        for word in tip.split_whitespace().filter(|w| w.ends_with('%')) {
+            assert!(decimals_of(word) <= 1, "T6: the hover's rate {tip:?}");
+        }
+    }
+    // Columns of rates over 1%: one decimal; whole rates stay whole.
+    let columns = |values: &[f64]| {
+        let rows: Vec<serde_json::Value> = values
+            .iter()
+            .zip(["North", "South", "East", "West"])
+            .map(|(v, r)| serde_json::json!({"region": r, "rate": v}))
+            .collect();
+        let v = serde_json::json!({
+            "v": 1,
+            "form": "column",
+            "title": "Conversion by region",
+            "claim": {"kind": "compare", "tone": "neutral"},
+            "fields": {"x": "region", "y": "rate"},
+            "unit": "percent",
+            "data": {"rows": rows}
+        });
+        let mut t = texts(&scene_of(&v).unwrap(), Part::Value);
+        t.sort();
+        t
+    };
+    assert_eq!(
+        columns(&[11.83, 12.41, 12.07, 11.62]),
+        ["11.6%", "11.8%", "12.1%", "12.4%"],
+        "T6: rates written to one decimal"
+    );
+    assert_eq!(
+        columns(&[31.0, 45.0, 28.0, 39.0]),
+        ["28%", "31%", "39%", "45%"],
+        "T6: whole rates stay whole"
+    );
+    // Rates all under 1% keep the decimals that tell them apart.
+    assert_eq!(
+        columns(&[0.42, 0.37, 0.51, 0.44]),
+        ["0.37%", "0.42%", "0.44%", "0.51%"],
+        "T6: rates under 1% keep their decimals"
+    );
+}
+
+/// Three tiers of a rate over six months, Self-serve named, Managed's end
+/// at `managed_end`.
+fn three_tiers(managed_end: f64) -> serde_json::Value {
+    let months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let tiers = [
+        ("Self-serve", [11.2, 10.9, 10.5, 10.2, 9.9, 9.6]),
+        ("Managed", [12.4, 12.0, 11.5, 11.0, 10.5, managed_end]),
+        ("Enterprise", [14.8, 15.1, 15.3, 15.6, 15.8, 16.0]),
+    ];
+    let rows: Vec<serde_json::Value> = tiers
+        .iter()
+        .flat_map(|(tier, values)| {
+            months
+                .iter()
+                .zip(values)
+                .map(move |(m, v)| serde_json::json!({"month": m, "tier": tier, "rate": v}))
+        })
+        .collect();
+    serde_json::json!({
+        "v": 1,
+        "form": "multi-line",
+        "title": "Self-serve's contact rate fell fastest",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": "rate", "series": "tier"},
+        "unit": "percent",
+        "highlight": ["Self-serve"],
+        "data": {"rows": rows}
+    })
+}
+
+/// Each end name's text, x, baseline and size.
+fn end_names(s: &Scene, names: &[&str]) -> Vec<(String, f32, f32, f32)> {
+    s.part(Part::Legend)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                text, x, y, style, ..
+            } if names.contains(&text.as_str()) => Some((text.clone(), *x, *y, style.size)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn m8_the_named_lines_end_name_stays_at_its_end_and_the_others_dodge_round_it() {
+    let names = ["Self-serve", "Managed", "Enterprise"];
+    let near = scene_of(&three_tiers(10.0)).unwrap();
+    let apart = scene_of(&three_tiers(12.6)).unwrap();
+    let find = |s: &Scene, n: &str| {
+        end_names(s, &names)
+            .into_iter()
+            .find(|e| e.0 == n)
+            .unwrap_or_else(|| panic!("M8: {n} is named at its end"))
+    };
+    // Its ends sit alone in `apart`, so there it stands at its line's end.
+    let (_, x, y, _) = find(&near, "Self-serve");
+    let (_, _, ay, _) = find(&apart, "Self-serve");
+    assert!(
+        (y - ay).abs() < 0.01,
+        "M8: the named line's name stays at its end when another ends beside it: {y} vs {ay}"
+    );
+    // The names stand one and a half label sizes apart, centre to centre.
+    let all = end_names(&near, &names);
+    assert_eq!(all.len(), 3, "M8: every line is named at its end");
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert!(
+                (a.2 - b.2).abs() >= 1.5 * a.3 - 0.01,
+                "M8: {} and {} stand {} apart, under one and a half label sizes",
+                a.0,
+                b.0,
+                (a.2 - b.2).abs()
+            );
+        }
+    }
+    // Managed's name moved: it steps right and a leader in its colour joins
+    // its line's end to it.
+    let (_, mx, my, size) = find(&near, "Managed");
+    let (_, ex, _, _) = find(&near, "Enterprise");
+    assert!((ex - x).abs() < 0.01, "M8: an unmoved name keeps its place");
+    assert!(
+        (mx - (x + 7.0)).abs() < 0.01,
+        "M8: a moved name steps 7 px right: {mx} vs {x}"
+    );
+    let line = near
+        .marks()
+        .find(|m| m.datum == Some(6) && matches!(m.shape, Shape::Line { .. }))
+        .expect("Managed's line");
+    let Shape::Line { points, .. } = &line.shape else {
+        unreachable!()
+    };
+    let end = *points.last().unwrap();
+    let leader = near
+        .part(Part::Guide)
+        .find_map(|g| match &g.shape {
+            Shape::Line { points, width } if points.len() == 2 => {
+                Some((points[0], points[1], *width, g.color))
+            }
+            _ => None,
+        })
+        .expect("M8: a moved name has a leader");
+    let (from, to, width, color) = leader;
+    assert!(
+        (from.0 - end.0).abs() <= 1.0 && (from.1 - end.1).abs() <= 1.0,
+        "M8: the leader starts at the line's end {end:?}, not {from:?}"
+    );
+    assert!(
+        to.0 <= mx && to.0 >= mx - 4.0 && to.1 <= my && to.1 >= my - size,
+        "M8: the leader reaches the moved name at {mx},{my}: {to:?}"
+    );
+    assert!((width - 1.0).abs() < 0.01, "M8: the leader is 1 px");
+    assert_eq!(
+        Rgba { a: 255, ..color },
+        Rgba {
+            a: 255,
+            ..line.color
+        },
+        "M8: the leader takes its line's colour"
+    );
+    // Nothing moves where no name does.
+    assert_eq!(
+        apart
+            .part(Part::Guide)
+            .filter(|g| matches!(g.shape, Shape::Line { .. }))
+            .count(),
+        0,
+        "M8: no leader where no name moved"
+    );
+}

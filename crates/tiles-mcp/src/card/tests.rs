@@ -6020,3 +6020,94 @@ fn the_needs_its_session_line_names_a_file_as_where_the_rows_came_from() {
         "{omni}"
     );
 }
+
+/// ADR-257: a lone ranked bar chart takes one colour's ramp, and a bar
+/// chart whose categories recur in another card of its call keeps their
+/// category colours (ADR-240), on the chat and on the pane.
+mod recurring_categories {
+    use super::super::{EnginePainter, Look, Tile};
+    use tiles_engine::scene::{Emphasis, Shape};
+
+    fn bar(title: &str, names: &[&str]) -> tiles_intent::Intent {
+        let rows: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| serde_json::json!({"region": n, "deals": 90 - 7 * i}))
+            .collect();
+        let call = serde_json::json!({"v": 1, "form": "bar", "title": title,
+            "claim": {"kind": "rank", "tone": "neutral"},
+            "fields": {"x": "region", "y": "deals"}, "data": {"rows": rows}});
+        tiles_intent::parse(&call.to_string()).unwrap()
+    }
+
+    /// Each card's bar roles, laid out one card a row.
+    fn roles(cards: &[tiles_intent::Intent], look: &Look, pane: bool) -> Vec<Vec<Emphasis>> {
+        let rows: Vec<Vec<Tile<'_>>> = cards
+            .iter()
+            .map(|intent| {
+                vec![Tile {
+                    intent,
+                    cols: 90,
+                    key: "",
+                }]
+            })
+            .collect();
+        let painter = EnginePainter::new().unwrap();
+        let laid = if pane {
+            painter.lay_out_pane(&rows, None, look, None)
+        } else {
+            painter.lay_out(&rows, None, look)
+        }
+        .unwrap();
+        laid.cards
+            .iter()
+            .filter(|c| c.face.is_some())
+            .map(|c| {
+                c.scene
+                    .marks()
+                    .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+                    .map(|m| m.emphasis)
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn ramp(r: &[Emphasis]) -> bool {
+        !r.is_empty() && r.iter().all(|e| matches!(e, Emphasis::Ramp(_)))
+    }
+
+    fn hues(r: &[Emphasis]) -> bool {
+        !r.is_empty() && r.iter().all(|e| matches!(e, Emphasis::Series(_)))
+    }
+
+    #[test]
+    fn a_bar_chart_whose_categories_recur_keeps_their_colours() {
+        let regions = ["North", "South", "East", "West"];
+        let shared = [
+            bar("Deals by region in Q3", &regions),
+            bar("Deals by region in Q4", &["West", "North", "East", "South"]),
+        ];
+        let apart = [
+            bar("Deals by region", &regions),
+            bar("Deals by team", &["Alpha", "Bravo", "Charlie", "Delta"]),
+        ];
+        for look in [
+            Look::default(),
+            Look {
+                beside: true,
+                term_cols: 200,
+                ..Look::default()
+            },
+        ] {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&shared, &look, pane);
+                assert!(r.iter().all(|r| hues(r)), "{what}: recurring {r:?}");
+                let r = roles(&apart, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: apart {r:?}");
+                let r = roles(&shared[..1], &look, pane);
+                assert!(ramp(&r[0]), "{what}: alone {r:?}");
+            }
+        }
+    }
+}

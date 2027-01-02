@@ -202,6 +202,9 @@ struct Tally {
     /// Left axis missing when column values were dropped, or drawn needlessly
     /// when every column carries its value (M1).
     left_axis_mismatch: usize,
+    /// A line value written at a point that is none of the key points: the
+    /// named ones, the first, the last, the lowest and the highest (ADR-257).
+    off_key: usize,
     /// A line value within 8 px of a left-axis label.
     near_left_labels: usize,
     /// Paired columns whose pair gap exceeds 2 px or group gap exceeds 0.1 step.
@@ -398,6 +401,12 @@ fn judge(
 
     let last = points.len().saturating_sub(1);
     let is_named = |at: usize| named.contains(&at);
+    for (at, _, text) in &values {
+        if !is_key(rate_values, named, *at) {
+            t.off_key += 1;
+            println!("OFF KEY {tag}: {text} at point {at}");
+        }
+    }
     let written = |at: usize| values.iter().any(|(l, _, _)| *l == at);
     for at in 0..points.len() {
         if written(at) {
@@ -544,6 +553,18 @@ fn judge(
     }
 }
 
+/// Whether point `at` of a line through `rates` is a key point, whose value
+/// the line writes (ADR-257): one the highlight names, the first, the last,
+/// or one of the lowest or the highest value.
+fn is_key(rates: &[f64], named: &[usize], at: usize) -> bool {
+    let lo = rates.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = rates.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    named.contains(&at)
+        || at == 0
+        || at + 1 == rates.len()
+        || rates.get(at).is_some_and(|r| *r == lo || *r == hi)
+}
+
 /// Judges every `every`-th card of the sweep.
 fn sweep(every: usize) -> Tally {
     let e = Engine::new().unwrap();
@@ -610,9 +631,15 @@ fn sweep(every: usize) -> Tally {
                                     t.category_labels - cats
                                 );
                             }
-                            if t.written - lines < was {
+                            // A line writes its key points only (ADR-257): it is
+                            // short when it writes fewer than it did under
+                            // ADR-143 or than it has key points, whichever is
+                            // fewer.
+                            let keys = (0..r.len()).filter(|&i| is_key(&r, hl, i)).count();
+                            let owed = was.min(keys);
+                            if t.written - lines < owed {
                                 t.fewer_values += 1;
-                                println!("FEWER VALUES {tag}: {} of {was}", t.written - lines);
+                                println!("FEWER VALUES {tag}: {} of {owed}", t.written - lines);
                             }
                             if t.column_written - cols < was_cols {
                                 t.fewer_column_values += 1;
@@ -652,8 +679,9 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             t.left_axis_mismatch,
             t.near_left_labels,
             t.wide_column_faults,
+            t.off_key,
         ],
-        [0; 13],
+        [0; 14],
         "M22 sweep invariants violated: {t:#?}"
     );
     assert_eq!(
