@@ -3496,8 +3496,8 @@ impl Ctx<'_> {
     /// another bar card of its call keeps ADR-240's category colours keyed to
     /// the call's category order, any category that order lacks following
     /// in the card's own order, when all those categories fit the slots after
-    /// the accent; otherwise it takes its own ramp, or ADR-240's colours in a
-    /// theme without a ramp.
+    /// the accent; otherwise it takes its own ramp. A theme without a ramp
+    /// or a context grey keeps ADR-240's colours, recurring cards too.
     fn ranked_bar_color(
         &self,
         highlighted: bool,
@@ -3505,7 +3505,9 @@ impl Ctx<'_> {
         label: &str,
         order: &[String],
     ) -> (Emphasis, Rgba) {
-        if let Some(call) = &self.hues {
+        if !self.pal.ramp.is_empty()
+            && let (Some(call), Some(grey)) = (&self.hues, self.pal.context_grey)
+        {
             let mut keyed = call.clone();
             for label in order {
                 if is_other(label) {
@@ -3520,12 +3522,7 @@ impl Ctx<'_> {
                     return self.named();
                 }
                 if is_other(label) {
-                    return self
-                        .pal
-                        .context_grey
-                        .map_or((Emphasis::Grey, self.pal.grey), |g| {
-                            (Emphasis::ContextGrey, g)
-                        });
+                    return (Emphasis::ContextGrey, grey);
                 }
                 let p = keyed.iter().position(|l| l == label).unwrap_or(0);
                 return (Emphasis::Series(1 + p), self.pal.categorical[1 + p]);
