@@ -212,8 +212,7 @@ fn primary(s: &Scene, m: &Item) -> bool {
         .marks()
         .any(|b| b.highlighted && matches!(b.shape, Shape::Rect { .. }));
     let named_line = s.form == "bar-line"
-        && s
-            .marks()
+        && s.marks()
             .any(|l| l.highlighted && matches!(l.shape, Shape::Line { .. }));
     m.highlighted || !(named_bar || named_line)
 }
