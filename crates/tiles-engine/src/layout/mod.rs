@@ -5280,6 +5280,44 @@ fn cells(c: &Ctx, xs: &[String], series: &[String]) -> Cells {
     out
 }
 
+/// [`spread`] keeping the labels whose ids `fixed` lists where they are:
+/// the others are pushed apart round them, above and below, at least `gap`
+/// apart, centre to centre (ADR-257). Where they cannot all stand between
+/// `top` and `bottom` that way, or the fixed ones stand closer than `gap`,
+/// every label is spread as [`spread`] does.
+fn spread_round(ys: &mut [(usize, f32)], fixed: &[usize], gap: f32, (top, bottom): (f32, f32)) {
+    if !ys.iter().any(|(id, _)| fixed.contains(id)) {
+        spread(ys, gap, (top, bottom));
+        return;
+    }
+    let input = ys.to_vec();
+    ys.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for i in 1..ys.len() {
+        if !fixed.contains(&ys[i].0) {
+            ys[i].1 = ys[i].1.max(ys[i - 1].1 + gap);
+        }
+    }
+    for i in (0..ys.len().saturating_sub(1)).rev() {
+        if !fixed.contains(&ys[i].0) {
+            ys[i].1 = ys[i].1.min(ys[i + 1].1 - gap);
+        }
+    }
+    let held = ys.iter().all(|(id, y)| {
+        !fixed.contains(id)
+            || input
+                .iter()
+                .any(|(iid, iy)| iid == id && (iy - y).abs() < 0.01)
+    });
+    let fits = ys.windows(2).all(|w| w[1].1 - w[0].1 >= gap - 0.01)
+        && held
+        && ys.first().is_none_or(|e| e.1 >= top)
+        && ys.last().is_none_or(|e| e.1 <= bottom);
+    if !fits {
+        ys.copy_from_slice(&input);
+        spread(ys, gap, (top, bottom));
+    }
+}
+
 /// Pushes label centres apart so none sit closer than `gap`, moving the
 /// stack up where it would run below `bottom` but never above `top`.
 fn spread(ys: &mut [(usize, f32)], gap: f32, (top, bottom): (f32, f32)) {

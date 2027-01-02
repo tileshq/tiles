@@ -6,7 +6,9 @@ use skia_safe::Rect;
 use tiles_intent::Scale;
 
 use super::bandline::clear_of_line;
-use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, overlaps, series_colors, spread};
+use super::{
+    Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, overlaps, series_colors, spread_round,
+};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Linear, log_domain, nice, points};
@@ -14,6 +16,15 @@ use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
 
 /// Space between a line's end and its name.
 const END_LABEL_GAP: f32 = 5.0;
+
+/// Space between end names, in label sizes, centre to centre (ADR-257).
+const NAME_GAP: f32 = 1.5;
+
+/// How far a name may sit from its line's end before it counts as moved.
+const MOVED: f32 = 3.0;
+
+/// How much further right a moved name stands, for its leader (ADR-257).
+const LEADER_STEP: f32 = 7.0;
 
 /// The periods of one series its line is drawn through: every one where
 /// the plot has a pixel of width for each, else in each pixel the first,
@@ -146,19 +157,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     // when the names fit down the plot; otherwise a legend names them.
     let ls = c.label_style();
     let names = c.fit_all(&series, ls.with_weight(600), LABEL_SHARE / 2.0);
-    let direct = scol.is_some() && f(series.len()) * (ls.size + 2.0) <= h;
-    let name_room = if direct {
-        names
-            .iter()
-            .map(|n| c.width_of(n, ls.with_weight(600)))
-            .fold(0.0, f32::max)
-            + END_LABEL_GAP
-    } else {
-        0.0
-    };
+    let gap = NAME_GAP * ls.size;
+    let direct = scol.is_some() && f(series.len()) * gap <= h;
     let target_text = c.target_text(&nf);
-    let right = c.left + c.width - PAD - name_room.max(c.target_room(&nf));
-    let step = c.intent.step;
 
     let (colors, series_hl) = if scol.is_some() {
         series_colors(c, &series, false)
@@ -179,6 +180,58 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         r1: top,
     };
     let ymap = |v: f64| y.map(if log { v.log10() } else { v });
+    let mut ends: Vec<(usize, f32)> = Vec::new();
+    for (si, row) in grid.iter().enumerate() {
+        if let Some((v, _)) = row.iter().rev().find_map(Option::as_ref) {
+            ends.push((si, ymap(*v)));
+        }
+    }
+    // The target's text sits at its rule among the lines' names, pushed
+    // apart with them (ADR-165).
+    let rule = target.map(ymap);
+    if let Some(ty) = rule {
+        ends.push((usize::MAX, ty));
+    }
+    let fixed: Vec<usize> = series_hl
+        .iter()
+        .enumerate()
+        .filter_map(|(si, &on)| on.then_some(si))
+        .collect();
+    if direct || rule.is_some() {
+        if !direct {
+            ends.retain(|e| e.0 == usize::MAX);
+        }
+        // The named line's name stays at its end; the others spread round it
+        // (ADR-257).
+        spread_round(&mut ends, &fixed, gap, (top, top + h));
+    }
+    let mut moved = vec![false; series.len()];
+    if direct {
+        for &(si, yy) in &ends {
+            if si == usize::MAX {
+                continue;
+            }
+            if let Some((v, _)) = grid[si].iter().rev().find_map(Option::as_ref) {
+                moved[si] = (yy - ymap(*v)).abs() > MOVED;
+            }
+        }
+    }
+    let name_room = if direct {
+        names
+            .iter()
+            .map(|n| c.width_of(n, ls.with_weight(600)))
+            .fold(0.0, f32::max)
+            + END_LABEL_GAP
+            + if moved.iter().any(|m| *m) {
+                LEADER_STEP
+            } else {
+                0.0
+            }
+    } else {
+        0.0
+    };
+    let right = c.left + c.width - PAD - name_room.max(c.target_room(&nf));
+    let step = c.intent.step;
     if log {
         c.log_y_axis(&y, left, right);
     } else {
@@ -355,23 +408,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         }
     }
     let spotlight_any = series_hl.iter().any(|h| *h) || c.highlight_hidden();
-    let mut ends: Vec<(usize, f32)> = Vec::new();
-    for (si, row) in grid.iter().enumerate() {
-        if let Some((v, _)) = row.iter().rev().find_map(Option::as_ref) {
-            ends.push((si, ymap(*v)));
-        }
-    }
-    // The target's text sits at its rule among the lines' names, pushed
-    // apart with them (ADR-165).
-    let rule = target.map(ymap);
-    if let Some(ty) = rule {
-        ends.push((usize::MAX, ty));
-    }
     if direct || rule.is_some() {
-        if !direct {
-            ends.retain(|e| e.0 == usize::MAX);
-        }
-        spread(&mut ends, ls.size + 2.0, (top, top + h));
         for &(si, yy) in &ends {
             if si == usize::MAX {
                 if let (Some(text), Some(ty)) = (target_text.clone(), rule) {
@@ -387,11 +424,34 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             } else {
                 (ls, colors[si])
             };
+            let moved_out = moved[si];
+            let name_x = right + END_LABEL_GAP + if moved_out { LEADER_STEP } else { 0.0 };
+            if moved_out {
+                let (ex, ey) = grid[si]
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
+                    .unwrap_or((name_x - END_LABEL_GAP, yy));
+                let (e, col) = colors[si];
+                c.items.push(
+                    Item::new(
+                        Part::Guide,
+                        Shape::Line {
+                            points: vec![(ex, ey), (name_x - 2.0, yy)],
+                            width: 1.0,
+                        },
+                        e,
+                        col,
+                    )
+                    .grow(Grow::Fade),
+                );
+            }
             let at = c.items.len();
             c.text(
                 Part::Legend,
                 names[si].clone(),
-                right + END_LABEL_GAP,
+                name_x,
                 yy + (MIDDLE * style.size).round(),
                 style,
                 Anchor::Start,
