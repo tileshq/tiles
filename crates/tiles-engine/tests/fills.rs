@@ -476,6 +476,9 @@ fn adr256_a_themes_own_slot_fill_reaches_its_context_bars() {
     let mut v = tokens_value();
     let dark = dark_index(&v);
     v["themes"]["list"][dark]["categorical_fill"] = serde_json::json!(fills);
+    // A lone ranked bar chart takes the theme's tonal ramp, not its slots
+    // (ADR-257); without a ramp its bars keep their category slots.
+    v["themes"]["list"][dark]["ramp"] = serde_json::json!([]);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("adr256-slot-fill");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("tokens.json"), v.to_string()).unwrap();
@@ -727,7 +730,7 @@ fn rects(s: &Scene) -> Vec<Rect> {
 
 /// M22 (ADR-256): where the call names a bar-line's line, the line carries
 /// the claim and the columns carry no values: a left axis reads them, and
-/// every line value is still written. A focus on the pane moves none of it
+/// the line's key values are still written (ADR-257). A focus on the pane moves none of it
 /// (ADR-078).
 #[test]
 fn m22_a_bar_line_whose_line_the_call_names_writes_no_column_value() {
@@ -747,8 +750,8 @@ fn m22_a_bar_line_whose_line_the_call_names_writes_no_column_value() {
             );
             assert!(s.y_axis, "M22 {theme:?}: a left axis reads the columns");
             assert!(
-                s.part(Part::Value).count() >= 6,
-                "M22 {theme:?}: the line's values are still written"
+                s.part(Part::Value).count() >= 2,
+                "M22 {theme:?}: the line's key values are still written"
             );
         }
         // Nothing named: every column keeps its value.
