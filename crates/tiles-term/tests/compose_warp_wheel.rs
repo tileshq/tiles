@@ -1344,8 +1344,8 @@ fn seen_rex() -> &'static [Seen] {
 
 /// With a maker, as the session runs, a chart still never stands over text
 /// that moved, is never at two places or in two pieces, and nothing is
-/// taken away outside a synchronized update: a band owed is blank until its
-/// picture is made, under the wheel and in every recording.
+/// taken away outside a synchronized update, under the wheel and in every
+/// recording.
 #[test]
 fn with_a_maker_a_card_never_stands_over_text_that_moved() {
     for s in seen_made() {
@@ -1375,6 +1375,35 @@ fn with_a_maker_a_card_never_stands_over_text_that_moved() {
 #[test]
 fn with_a_maker_a_card_the_frame_shows_never_blinks() {
     for s in seen_rex() {
+        let (long, what) = &s.rows_blank;
+        assert_eq!(
+            *long,
+            Duration::ZERO,
+            "{}: rows out of sight, {what}",
+            s.name
+        );
+        let (long, at, what) = &s.blank;
+        assert_eq!(
+            *long,
+            Duration::ZERO,
+            "{}: no picture at {at:?}, {what}",
+            s.name
+        );
+    }
+}
+
+/// On Warp, which ignores crop rectangles, a chart with a maker never blinks
+/// either: no frame that moves a card's rows, a wheel step at the view's
+/// edge or a line streamed under it, leaves one of the rows it shows
+/// without its picture, nor a card the frame shows with no picture at all,
+/// at a terminal that shows a picture once placed. A band whose cut changed
+/// as its card moved goes up in the frame that moves it, its picture made
+/// in that frame, where main owed it to the maker and left the card blank
+/// for a make: the acceptance suite's Warp blink and vanish on nightly .34
+/// (ADR-259).
+#[test]
+fn on_warp_with_a_maker_a_card_the_frame_shows_never_blinks() {
+    for s in seen_made() {
         let (long, what) = &s.rows_blank;
         assert_eq!(
             *long,
@@ -1521,11 +1550,12 @@ fn zz_report() {
     let rex = seen_rex().iter().map(|s| (s, " with a maker on Rex"));
     for (s, how) in seen().iter().map(|s| (s, "")).chain(made).chain(rex) {
         println!(
-            "{}{how} | two {:?} | twice {:?} | blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
+            "{}{how} | two {:?} | twice {:?} | blank {:?} | rows blank {:?} | stale {:?} | linger {:?} | early {} (least {:?}) | loose {} | swaps {} (cold {}) | steps {} | step blank at 33 ms {:?}/{:?} | at 100 ms {:?}/{:?} | step picture bytes {}/{} (median/p95)",
             s.name,
             s.two_places.0,
             s.doubled.0,
             s.blank.0,
+            s.rows_blank.0,
             s.stale.0,
             s.lingers.0,
             s.early.len(),
