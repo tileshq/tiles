@@ -4728,7 +4728,7 @@ fn bad_bar_line_over(xs: &[&str]) -> serde_json::Value {
 }
 
 /// A bad bar-line whose x holds categories, not periods, writes no change
-/// chip (ADR-250): the gap from its first category to its last is no change
+/// chip (ADR-255): the gap from its first category to its last is no change
 /// over time, so "+3.0 pts vs North" or "+3.0 pts vs 18-24" would misread
 /// it. Regions, age bands, numeric bins and store numbers are all names.
 #[test]
@@ -4751,7 +4751,7 @@ fn a_bad_bar_line_over_categories_writes_no_change_chip() {
 }
 
 /// A bad bar-line over years or quarters writes its change chip against the
-/// first period as given (ADR-250): `vs 2022`, `vs Q1 2025`, `vs Q1`.
+/// first period as given (ADR-255): `vs 2022`, `vs Q1 2025`, `vs Q1`.
 #[test]
 fn a_bad_bar_line_over_years_or_quarters_writes_its_change_chip() {
     for (xs, want) in [
@@ -4776,7 +4776,7 @@ fn a_bad_bar_line_over_years_or_quarters_writes_its_change_chip() {
 
 /// A bad bar-line's change chip stays inside the card's padding on the
 /// narrowest card the engine lays out, its text cut to the room the card
-/// leaves and its plate around the cut text (ADR-250, ADR-049).
+/// leaves and its plate around the cut text (ADR-255, ADR-049).
 #[test]
 fn a_bad_bar_lines_change_chip_stays_inside_the_card_on_a_narrow_card() {
     let e = engine();

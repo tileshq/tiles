@@ -229,7 +229,7 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
 /// The bar-line combo fixture with a bad finding that names its line, at
 /// the same 960 px, in every theme, at scale 1: the line keeps its slot
 /// on a card halo where it crosses a column, and the change chip stands
-/// beside the subtitle (ADR-250).
+/// beside the subtitle (ADR-255).
 #[test]
 fn a_bad_bar_line_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");

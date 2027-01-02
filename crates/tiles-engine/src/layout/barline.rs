@@ -36,11 +36,11 @@ const MAX_COL_LIFT_LINES: f32 = 2.0;
 /// The least contrast a line's values and right-hand ticks keep on the card:
 /// the text floor `ink` and `muted` meet (ADR-163).
 const LINE_TEXT_CONTRAST: f32 = 4.5;
-/// How far a line's or a dot's halo reaches past its edge, in CSS px (ADR-250).
+/// How far a line's or a dot's halo reaches past its edge, in CSS px (ADR-255).
 const HALO: f32 = 1.5;
-/// Across and down padding around a change chip's text, in CSS px (ADR-250).
+/// Across and down padding around a change chip's text, in CSS px (ADR-255).
 const CHIP_PAD: (f32, f32) = (6.0, 3.0);
-/// Least space between a subtitle and a change chip beside it (ADR-250).
+/// Least space between a subtitle and a change chip beside it (ADR-255).
 const CHIP_GAP: f32 = 8.0;
 
 /// The categories in data order, the series that hold a column value in
@@ -143,7 +143,7 @@ struct Scales {
 /// where every category is a month's name, a four-digit year (in order) or
 /// a quarter ([`quarter`]). `None` for any other categories, names or
 /// numbers alike: a change from the first to the last is no change over
-/// time there (ADR-250).
+/// time there (ADR-255).
 fn chip_period(xs: &[String], f: usize) -> Option<String> {
     #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
     let all: Vec<(String, f32)> = xs
@@ -210,7 +210,7 @@ fn quarter(label: &str) -> bool {
 /// the third category slot when its columns use fewer than three slots, and
 /// the slot after its columns otherwise; a named line is drawn firm and keeps
 /// its slot on every finding, a bad one too, where a change chip carries the
-/// bad reading (ADR-240, ADR-250), and the columns keep their series colours.
+/// bad reading (ADR-240, ADR-255), and the columns keep their series colours.
 /// The line's values and right-hand ticks are written in its colour, or in
 /// muted text where that colour stands under the 4.5:1 text floor on the
 /// card.
@@ -249,7 +249,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
 
-    // Colours (ADR-240, ADR-250): columns keep their series colours, or
+    // Colours (ADR-240, ADR-255): columns keep their series colours, or
     // beside a single-series bar-line's named category the named one takes
     // the highlight and the rest slot 2; the line takes the third categorical
     // slot below three column series and the slot right after them otherwise,
@@ -309,7 +309,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         c.t.marks.line_width
     };
     // The bad reading of a line the highlight names moves into a change chip
-    // beside the subtitle, or on a line of its own above the legend (ADR-250),
+    // beside the subtitle, or on a line of its own above the legend (ADR-255),
     // following the call's finding so a focus moves nothing (ADR-078).
     let call = if let Some(lead) = &c.intent.lead {
         super::without_focus(c.intent, lead)
@@ -760,7 +760,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     }
 
     // Card-coloured halo pieces where the line and its dots cross columns,
-    // clipped to each column's rectangle (ADR-250).
+    // clipped to each column's rectangle (ADR-255).
     let mut halo_shapes: Vec<Vec<(f32, f32)>> = Vec::new();
     let halo_r = line_width / 2.0 + HALO;
     let dot_halo_r = dot_r + HALO;
@@ -1034,7 +1034,7 @@ fn clip_to(poly: &[(f32, f32)], r: Rect) -> Vec<(f32, f32)> {
 }
 
 /// The largest faint red plate opacity that keeps the chip's text at 4.5:1
-/// on the plate in every theme, or `None` where none does (ADR-250).
+/// on the plate in every theme, or `None` where none does (ADR-255).
 fn chip_plate_alpha(c: &Ctx) -> Option<f32> {
     [0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.04, 0.02]
         .into_iter()

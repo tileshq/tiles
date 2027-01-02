@@ -1,4 +1,4 @@
-# ADR-250: A bar-line's line keeps its slot on a bad finding and stands on a card halo over its columns
+# ADR-255: A bar-line's line keeps its slot on a bad finding and stands on a card halo over its columns
 
 - Status: Accepted; amends [ADR-240](ADR-240-every-series-and-every-bar-takes-its-own-category-colour.md)'s "A bar-line's line", which drew a line the highlight names red on a bad finding
 - Date: 2027-01-01
