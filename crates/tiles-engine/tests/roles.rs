@@ -279,7 +279,7 @@ fn adr257_a_faint_sibling_a_tinted_grey_or_a_ramp_that_turns_back_fails() {
             .iter()
             .any(|f| f.contains("context_grey"))
     );
-    let mut back = good.clone();
+    let mut back = good;
     back.ramp = vec![back.accent, back.card, back.accent];
     assert!(role_failures(&back).iter().any(|f| f.contains("ramp step")));
 }

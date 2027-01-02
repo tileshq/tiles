@@ -562,7 +562,9 @@ fn is_key(rates: &[f64], named: &[usize], at: usize) -> bool {
     named.contains(&at)
         || at == 0
         || at + 1 == rates.len()
-        || rates.get(at).is_some_and(|r| *r == lo || *r == hi)
+        || rates
+            .get(at)
+            .is_some_and(|r| r.total_cmp(&lo).is_eq() || r.total_cmp(&hi).is_eq())
 }
 
 /// Judges every `every`-th card of the sweep.

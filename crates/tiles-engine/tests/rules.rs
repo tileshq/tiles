@@ -1829,8 +1829,6 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
             "bar-line at 280",
             "bar-line at 288",
             "bar-line at 296",
-            "bar-line at 312",
-            "bar-line at 408",
             "flow at 288",
             "flow at 296",
             "flow at 472",
@@ -15464,12 +15462,14 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
     let points = line_points(&s);
     assert_eq!(points.len(), 6, "M22: a point a month");
     let values = texts(&s, Part::Value);
+    // ADR-257: the line writes its key values only, January's first,
+    // February's lowest and June's last and highest.
     assert_eq!(
         values.len(),
-        18,
-        "M22: every column's value and every point's"
+        15,
+        "M22: every column's value and the line's key values"
     );
-    for v in ["312", "4,100", "498", "4,700", "7.6%", "10.6%"] {
+    for v in ["312", "4,100", "498", "4,700", "7.6%", "7.5%", "10.6%"] {
         assert!(
             values.iter().any(|t| t == v),
             "M22: {v} written: {values:?}"
@@ -16227,14 +16227,16 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
             .filter(|t| t.text().unwrap().ends_with('%'))
             .map(|t| (t, text_box(&e, t)))
             .collect();
+        // ADR-257: the line writes its key values, January's first,
+        // February's highest, October's lowest and December's last.
         assert_eq!(
             line_vals.len(),
-            12,
-            "{at}: every line point carries its value"
+            4,
+            "{at}: every key line point carries its value"
         );
         assert_eq!(
             s.part(Part::Knockout).count(),
-            12,
+            4,
             "{at}: every line value sits on a knockout"
         );
         assert_eq!(
@@ -16324,13 +16326,17 @@ fn combo_on_a_terminal(
     (values(false), values(true), left_ticks, labels_under(e, &s))
 }
 
-/// The combo fixture's line values, its first `months` of them.
+/// The combo fixture's line values over its first `months` (6 or 12), as
+/// the line writes them: at its key points only, its first, highest,
+/// lowest and last, each to one decimal (ADR-257). Over 6 months 4.91%,
+/// 4.94% and 4.25%, the last also the lowest; over 12, 4.91%, 4.94%, 3.94%
+/// and 4.26%.
 fn combo_rates(months: usize) -> Vec<&'static str> {
-    [
-        "4.91%", "4.94%", "4.72%", "4.55%", "4.28%", "4.25%", "4.31%", "4.43%", "4.24%", "3.94%",
-        "4.28%", "4.26%",
-    ][..months]
-        .to_vec()
+    match months {
+        6 => vec!["4.9%", "4.9%", "4.2%"],
+        12 => vec!["4.9%", "4.9%", "3.9%", "4.3%"],
+        _ => unreachable!("the combo fixture is read over 6 or 12 months"),
+    }
 }
 
 /// Its month labels: the year once, on the first, as every month is in 2026.
@@ -16653,7 +16659,9 @@ fn m22_the_line_never_runs_through_its_own_values() {
         &rows,
     );
     v["line_unit"] = "percent".into();
-    v["highlight"] = serde_json::json!(["W3"]);
+    // The peak and its neighbours are named, so the line writes their
+    // values, with its first and its last and lowest (ADR-257): all but W5.
+    v["highlight"] = serde_json::json!(["W2", "W3", "W4"]);
     for width in [432.0, 640.0, 856.0] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         let s = e
@@ -16677,7 +16685,7 @@ fn m22_the_line_never_runs_through_its_own_values() {
             .filter(|t| t.text().unwrap().ends_with('%'))
             .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
             .collect();
-        assert_eq!(labels.len(), 6, "{width}: every week's rate written");
+        assert_eq!(labels.len(), 5, "{width}: every key week's rate written");
         for (text, label) in &labels {
             for pair in path.windows(2) {
                 let (from, to) = (pair[0], pair[1]);
@@ -17486,6 +17494,17 @@ fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
                     "{shape} at {width}: M{at:02}'s value nearer its own point than M{k:02}"
                 );
             }
+        }
+        // ADR-257: a rising or falling line writes only its key points, the
+        // named, the first and the last (its lowest and highest); a flat
+        // line's every point is its lowest and highest, so each is written
+        // where there is room.
+        if shape != "flat" {
+            assert!(
+                written.iter().all(|at| [0, named, n - 1].contains(at)) && written.contains(&0),
+                "{shape} at {width}: only the key values written, got {written:?}"
+            );
+            continue;
         }
         let widest = labels.iter().map(|(_, b)| b.width()).fold(0.0, f32::max);
         for (at, &(px, _)) in points.iter().enumerate() {
@@ -19792,11 +19811,12 @@ fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
     multi["target"] = serde_json::json!({"value": 300.25, "label": "Budget ceiling"});
     let mut column = fixture("column-target");
     column["data"]["rows"].as_array_mut().unwrap().truncate(5);
-    column["target"] = serde_json::json!({"value": 95.25, "label": "Budget ceiling"});
+    // A rate on the chart takes one decimal (ADR-257).
+    column["target"] = serde_json::json!({"value": 95.26, "label": "Budget ceiling"});
     for (name, v, value) in [
         ("band-line", band, "$500,000"),
         ("multi-line", multi, "300.25 ms"),
-        ("column", column, "95.25%"),
+        ("column", column, "95.3%"),
     ] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         let width = tiles_engine::MIN_WIDTH;
@@ -23726,7 +23746,7 @@ fn t6_a_rate_written_on_a_chart_takes_one_decimal() {
         .filter_map(|t| t.text().map(String::from))
         .filter(|t| t.ends_with('%'))
         .collect();
-    assert!(!rates.is_empty());
+    assert!(!rates.is_empty(), "T6: the card writes its rates");
     assert!(
         rates.iter().all(|t| decimals_of(t) <= 1),
         "T6: a rate on a mark takes one decimal at most: {rates:?}"
@@ -23774,12 +23794,8 @@ fn t6_a_rate_written_on_a_chart_takes_one_decimal() {
         ["28%", "31%", "39%", "45%"],
         "T6: whole rates stay whole"
     );
-    // Rates all under 1% keep the decimals that tell them apart.
-    assert_eq!(
-        columns(&[0.42, 0.37, 0.51, 0.44]),
-        ["0.37%", "0.42%", "0.44%", "0.51%"],
-        "T6: rates under 1% keep their decimals"
-    );
+    // Rates all under 1% keep the decimals that tell them apart: a call's
+    // own rows that low are refused as fractions, so `format.rs` checks it.
 }
 
 /// Three tiers of a rate over six months, Self-serve named, Managed's end
