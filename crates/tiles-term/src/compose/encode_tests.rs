@@ -1585,3 +1585,82 @@ fn ab_streams() {
         }
     }
 }
+
+/// Any card's picture, as bytes.
+struct AnyArt;
+
+impl Art for AnyArt {
+    fn png(&mut self, card: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        Some(card.to_be_bytes().to_vec())
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        None
+    }
+}
+
+/// In a terminal that keeps a picture a cell (xterm.js), the cells a card's
+/// picture leaves when it goes are written again as the screen stands, in
+/// the update that deletes it and before that update's pictures: the next
+/// card's picture over some of them keeps them. Elsewhere none is, nor in
+/// a frame written whole, whose clear took every cell's picture.
+#[test]
+fn a_deleted_pictures_cells_are_written_again_before_the_new_pictures() {
+    let old = Band {
+        card: CARD,
+        ..band(1, 0, 3, 10)
+    };
+    let new = Band {
+        card: CARD + 2,
+        ..band(2, 5, 3, 10)
+    };
+    let mut f = blank(6, 20);
+    put(&mut f, 1, 0, "ab");
+    let mut first = f.clone();
+    first.bands = vec![old];
+    let mut then = f;
+    then.bands = vec![new];
+    let whole: Vec<Vec<u8>> = [true, false]
+        .into_iter()
+        .map(|per_cell| {
+            let mut encoder = Encoder::default();
+            let mut sink = Precut::new(0).per_cell(per_cell);
+            encoder.frame(&first, &mut sink, &mut AnyArt);
+            encoder.reset();
+            encoder.frame(&then, &mut sink, &mut AnyArt)
+        })
+        .collect();
+    assert_eq!(whole[0], whole[1], "a frame written whole");
+    for per_cell in [true, false] {
+        let mut encoder = Encoder::default();
+        let mut sink = Precut::new(0).per_cell(per_cell);
+        encoder.frame(&first, &mut sink, &mut AnyArt);
+        let out =
+            String::from_utf8_lossy(&encoder.frame(&then, &mut sink, &mut AnyArt)).into_owned();
+        let placed = out.find("a=T").expect("the new card's picture");
+        let deleted = out.find("a=d").expect("the old card's goes");
+        assert!(placed < deleted, "{out:?}");
+        if !per_cell {
+            assert!(!out.contains("ab"), "no cell written again: {out:?}");
+            continue;
+        }
+        // Rows 2 to 4, the old picture's, written up to the new one's
+        // column on the rows it covers, from what the screen holds.
+        let rows = [
+            ("\x1b[2;1Hab", "        "),
+            ("\x1b[3;1H", "     "),
+            ("\x1b[4;1H", "     "),
+        ];
+        let mut from = 0;
+        for (at, cells) in rows {
+            let write = format!("{at}{cells}");
+            let found = out[from..].find(&write).map(|i| i + from);
+            let found = found.unwrap_or_else(|| panic!("{write:?} in {out:?}"));
+            assert!(found < placed, "before the pictures: {out:?}");
+            from = found + write.len();
+        }
+        assert!(
+            !out[from..placed].contains(' '),
+            "no cell under the new picture: {out:?}"
+        );
+    }
+}

@@ -55,6 +55,13 @@
 //! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
 //! source rectangle: nothing is made and nothing is owed (ADR-245). Warp
 //! keeps the rules above.
+//!
+//! VS Code's xterm.js keeps a picture a cell, and a cell of a deleted one
+//! draws a hatched pattern until text is written there: the cells a
+//! deleted copy leaves with no later picture over them are written again,
+//! as the screen stands, in the update that deletes it, before its
+//! pictures ([`Precut::per_cell`]). Every other terminal on the route drops
+//! a deleted picture whole, and gets no such cell.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -107,11 +114,14 @@ struct Placed {
     /// frame places it once made (ADR-199). Meanwhile this stands for its
     /// card: the copy that was at its spot, or none.
     want: Option<Band>,
+    /// Its picture's stacking order: one placed later has a higher one.
+    z: i32,
 }
 
 impl Placed {
-    /// `band`, its picture `image` placed by the draw at `now`.
-    fn new(band: Band, image: Option<u32>, now: Duration) -> Self {
+    /// `band`, its picture `image` placed by the draw at `now` at stacking
+    /// order `z`.
+    fn new(band: Band, image: Option<u32>, now: Duration, z: i32) -> Self {
         Self {
             band,
             image,
@@ -119,6 +129,7 @@ impl Placed {
             up: now,
             landed: false,
             want: None,
+            z,
         }
     }
 
@@ -127,7 +138,7 @@ impl Placed {
     fn owed(band: Band, now: Duration) -> Self {
         Self {
             want: Some(band),
-            ..Self::new(band, None, now)
+            ..Self::new(band, None, now, 0)
         }
     }
 
@@ -186,6 +197,8 @@ struct Doomed {
     size: (u16, u16),
     /// When the terminal had it.
     up: Duration,
+    /// Its stacking order.
+    z: i32,
 }
 
 impl Doomed {
@@ -198,6 +211,7 @@ impl Doomed {
             first: was.band.first,
             size: (was.band.rows, was.band.cols),
             up: was.up,
+            z: was.z,
         })
     }
 }
@@ -324,6 +338,14 @@ pub struct Precut {
     /// How long each card's last make away took, and the last of any card.
     makes: BTreeMap<CardId, Duration>,
     last_make: Option<Duration>,
+    /// The terminal keeps a picture a cell, and shows a deleted one's cells
+    /// as a pattern until text is written there: xterm.js, VS Code's.
+    per_cell: bool,
+    /// The copies on screen the draw under way deleted.
+    freed: Vec<Doomed>,
+    /// The cells the last draw's deleted pictures left with nothing over
+    /// them, a span a row: row, first column, end.
+    bare: Vec<(u16, u16, u16)>,
 }
 
 impl Precut {
@@ -360,6 +382,9 @@ impl Precut {
             owed_since: BTreeMap::new(),
             makes: BTreeMap::new(),
             last_make: None,
+            per_cell: false,
+            freed: Vec::new(),
+            bare: Vec::new(),
         }
     }
 
@@ -377,6 +402,15 @@ impl Precut {
     #[must_use]
     pub fn crops(mut self, on: bool) -> Self {
         self.crops = on;
+        self
+    }
+
+    /// The same sink for a terminal that keeps a picture a cell, `per_cell`
+    /// (xterm.js): the cells a deleted picture leaves bare are written
+    /// again in the update that deletes it ([`BandSink::bare`]).
+    #[must_use]
+    pub fn per_cell(mut self, per_cell: bool) -> Self {
+        self.per_cell = per_cell;
         self
     }
 
@@ -511,6 +545,13 @@ impl Precut {
             out.extend(kitty::delete(waiting));
         }
         self.lose_waiting(out);
+    }
+
+    /// Frees copy `d`, on screen until now, as [`Precut::free_now`] does,
+    /// and notes it for the cells it leaves bare.
+    fn free_copy(&mut self, d: Doomed, out: &mut Vec<u8>) {
+        self.free_now(d.image, out);
+        self.freed.push(d);
     }
 
     /// The entrance frame sent ahead that `band` shows, or the settled card
@@ -655,13 +696,14 @@ impl Precut {
             match same {
                 Some(at) => {
                     let was = gone.remove(at);
+                    let z = self.z;
                     let image = self.place(&band, art, out);
                     if was.at(&band) {
                         self.doomed.extend(Doomed::of(&was));
-                    } else if let Some(old) = was.image {
-                        self.free_now(old, out);
+                    } else if let Some(old) = Doomed::of(&was) {
+                        self.free_copy(old, out);
                     }
-                    self.placed.push(Placed::new(band, image, now));
+                    self.placed.push(Placed::new(band, image, now, z));
                 }
                 None => rest.push(band),
             }
@@ -710,6 +752,7 @@ impl Precut {
                 self.placed.push(stands);
                 continue;
             }
+            let z = self.z;
             let put = self.place(&band, art, out);
             // The copy this one takes the place of, nearest first, waits
             // under it until it has been in the terminal a tick where it
@@ -718,7 +761,7 @@ impl Precut {
                 let old = gone.remove(at);
                 self.doomed.extend(Doomed::of(&old));
             }
-            self.placed.push(Placed::new(band, put, now));
+            self.placed.push(Placed::new(band, put, now, z));
         }
     }
 
@@ -940,6 +983,44 @@ fn whole_crop(band: &Band, png: &[u8]) -> Option<kitty::Crop> {
     })
 }
 
+/// The cells of the pictures `freed` deleted that no copy in `placed`
+/// placed after it stands over, a span a row: row, first column, end. In a
+/// terminal that keeps a picture a cell, a cell under a later picture shows
+/// that one, and every other cell of a deleted picture shows its pattern
+/// until text is written there.
+fn bare(freed: &[Doomed], placed: &[Placed]) -> Vec<(u16, u16, u16)> {
+    let mut out = Vec::new();
+    for d in freed {
+        let ((row, col), (rows, cols), z) = (d.spot, d.size, d.z);
+        for y in row..row.saturating_add(rows) {
+            let mut spans = vec![(col, col.saturating_add(cols))];
+            let over = placed.iter().filter(|p| {
+                let b = &p.band;
+                p.image.is_some() && p.z > z && (b.row..b.row.saturating_add(b.rows)).contains(&y)
+            });
+            for p in over {
+                let (from, to) = (p.band.col, p.band.col.saturating_add(p.band.cols));
+                spans = spans
+                    .into_iter()
+                    .flat_map(|(a, b)| [(a, b.min(from)), (a.max(to), b)])
+                    .filter(|(a, b)| a < b)
+                    .collect();
+            }
+            out.extend(spans.into_iter().map(|(a, b)| (y, a, b)));
+        }
+    }
+    // Two pictures over the same cells: each cell once.
+    out.sort_unstable();
+    let mut merged: Vec<(u16, u16, u16)> = Vec::with_capacity(out.len());
+    for (y, a, b) in out {
+        match merged.last_mut() {
+            Some(last) if last.0 == y && a <= last.2 => last.2 = last.2.max(b),
+            _ => merged.push((y, a, b)),
+        }
+    }
+    merged
+}
+
 impl BandSink for Precut {
     fn bubbles(&self) -> bool {
         true
@@ -1144,8 +1225,13 @@ impl BandSink for Precut {
         None
     }
 
+    fn bare(&mut self) -> Vec<(u16, u16, u16)> {
+        std::mem::take(&mut self.bare)
+    }
+
     fn draw(&mut self, _prev: &[Band], next: &[Band], art: &mut dyn Art, out: &mut Vec<u8>) {
         let now = self.now;
+        self.freed.clear();
         self.trapped = self
             .doomed
             .iter()
@@ -1185,21 +1271,23 @@ impl BandSink for Precut {
         // draw's update, after what replaces it was placed. Never before the
         // frame: the card would show nowhere while the terminal reads it.
         let placed = &self.placed;
-        let mut leave = Vec::new();
-        self.doomed.retain(|d| {
-            let stays = placed.iter().any(|p| p.covers(d));
-            if !stays {
-                leave.push(d.image);
-            }
-            stays
-        });
-        for image in leave {
-            self.free_now(image, out);
+        let (stay, leave): (Vec<Doomed>, Vec<Doomed>) = std::mem::take(&mut self.doomed)
+            .into_iter()
+            .partition(|d| placed.iter().any(|p| p.covers(d)));
+        self.doomed = stay;
+        for d in leave {
+            self.free_copy(d, out);
         }
         // A copy with nothing in its place has nothing to wait for.
-        for image in gone.iter().filter_map(|p| p.image) {
-            self.free_now(image, out);
+        for d in gone.iter().filter_map(Doomed::of) {
+            self.free_copy(d, out);
         }
+        let freed = std::mem::take(&mut self.freed);
+        self.bare = if self.per_cell {
+            bare(&freed, &self.placed)
+        } else {
+            Vec::new()
+        };
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         // A cut no band on screen shows goes.
         let shown: Vec<(CardId, Cut)> = self

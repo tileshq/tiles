@@ -5,6 +5,7 @@
 //! frame. No line feed is ever part of a frame.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use crate::diacritics::DIACRITICS;
 use crate::kitty;
@@ -496,8 +497,21 @@ impl Encoder {
             self.row(&mut out, y, written, (was, left), &new, now);
             written.copy_from_slice(&new);
         }
+        let mut pictures = Vec::new();
+        sink.draw(&shown.bands, &next.bands, art, &mut pictures);
+        // A cleared screen holds no picture's cells.
+        let bare = sink.bare();
+        if !whole {
+            for (y, from, to) in bare {
+                let at = usize::from(y) * cols;
+                let Some(row) = shown.written.get(at..at + cols) else {
+                    continue;
+                };
+                self.again(&mut out, y, row, usize::from(from)..usize::from(to));
+            }
+        }
         let drawn = out.len();
-        sink.draw(&shown.bands, &next.bands, art, &mut out);
+        out.extend(pictures);
         self.layer.draw(&next.bands, &mut out);
         self.buttons.draw(&next.bands, &mut out);
         if out.len() > drawn {
@@ -619,6 +633,19 @@ impl Encoder {
         }
         for (mark, _) in now.iter().zip(again).filter(|(_, a)| *a) {
             self.mark(out, y, mark, new.len());
+        }
+    }
+
+    /// Cells `span` of row `y`, written as they stand in `row`, from the
+    /// start of a wide cell the span begins inside.
+    fn again(&mut self, out: &mut Vec<u8>, y: u16, row: &[Cell], span: Range<usize>) {
+        let end = span.end.min(row.len());
+        let mut x = span.start.min(end);
+        while x > 0 && row.get(x).is_some_and(|c| c.width == 0) {
+            x -= 1;
+        }
+        for (i, cell) in row.iter().enumerate().take(end).skip(x) {
+            self.cell(out, y, i, cell, row.len());
         }
     }
 

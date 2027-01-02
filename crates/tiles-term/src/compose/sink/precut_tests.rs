@@ -845,3 +845,82 @@ proptest! {
         }
     }
 }
+
+/// Card `card`'s whole picture of `rows` by `cols` at `row`, `col`.
+fn at(card: CardId, (row, col): (u16, u16), (rows, cols): (u16, u16)) -> Band {
+    Band {
+        card,
+        row,
+        col,
+        rows,
+        cols,
+        first: 0,
+        card_rows: rows,
+        card_cols: cols,
+        step: 0,
+        steps: 0,
+        surround: Colour::Default,
+    }
+}
+
+/// The spans each draw of `draws` leaves bare, in a terminal that keeps a
+/// picture a cell.
+fn bare_after(draws: &[&[Band]]) -> Vec<Vec<(u16, u16, u16)>> {
+    let mut sink = Precut::new(0).per_cell(true);
+    let mut art = Cards { size: 10 };
+    let mut shown: Vec<Band> = Vec::new();
+    draws
+        .iter()
+        .map(|next| {
+            sink.draw(&shown, next, &mut art, &mut Vec::new());
+            shown = next.to_vec();
+            sink.bare()
+        })
+        .collect()
+}
+
+/// A card's picture that goes leaves its cells bare but where a picture
+/// placed after it stands: a cell shows the last picture placed over it.
+#[test]
+fn a_picture_placed_after_a_deleted_one_keeps_its_cells() {
+    let a = at(1, (0, 0), (4, 10));
+    let b = at(2, (2, 5), (4, 10));
+    let bare = bare_after(&[&[a], &[a, b], &[b]]);
+    assert_eq!(bare[0], [], "nothing went");
+    assert_eq!(bare[1], [], "nothing went");
+    assert_eq!(bare[2], [(0, 0, 10), (1, 0, 10), (2, 0, 5), (3, 0, 5)]);
+}
+
+/// Where the picture that goes was placed over one that stays, that one
+/// no longer has those cells: they are bare too.
+#[test]
+fn an_older_picture_under_a_deleted_one_has_lost_those_cells() {
+    let a = at(1, (0, 0), (4, 10));
+    let b = at(2, (2, 5), (4, 10));
+    let bare = bare_after(&[&[b], &[b, a], &[b]]);
+    assert_eq!(bare[2], [(0, 0, 10), (1, 0, 10), (2, 0, 10), (3, 0, 10)]);
+}
+
+/// A terminal that drops a deleted picture whole leaves nothing bare.
+#[test]
+fn a_terminal_that_drops_a_picture_whole_has_nothing_written_again() {
+    let mut sink = Precut::new(0);
+    let mut art = Cards { size: 10 };
+    let a = at(1, (0, 0), (4, 10));
+    sink.draw(&[], &[a], &mut art, &mut Vec::new());
+    let mut out = Vec::new();
+    sink.draw(&[a], &[], &mut art, &mut out);
+    assert!(String::from_utf8_lossy(&out).contains("a=d"), "it went");
+    assert_eq!(sink.bare(), []);
+}
+
+/// A card that moves with its picture kept goes up at its new cells and
+/// its old copy goes in the same update: the old cells the new copy does
+/// not stand over are bare.
+#[test]
+fn a_moved_cards_old_cells_it_left_are_bare() {
+    let a = at(1, (0, 0), (4, 10));
+    let down = at(1, (2, 0), (4, 10));
+    let bare = bare_after(&[&[a], &[down]]);
+    assert_eq!(bare[1], [(0, 0, 10), (1, 0, 10)]);
+}
