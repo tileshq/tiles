@@ -222,10 +222,11 @@ fn primary(s: &Scene, m: &Item) -> bool {
 /// tokens' primary fill, and a context one its role's fill.
 fn finish_of(t: &Tokens, theme: Theme, s: &Scene, m: &Item) -> Option<Finish> {
     match m.shape {
-        Shape::Area { .. } => Some(Finish::Soft(fill_of(t, theme, m.emphasis))),
         Shape::Rect { .. } if m.emphasis == Emphasis::Bad => Some(Finish::Solid),
         Shape::Rect { .. } if primary(s, m) => Some(Finish::Soft(t.marks.primary_fill_opacity)),
-        Shape::Rect { .. } => Some(Finish::Soft(fill_of(t, theme, m.emphasis))),
+        Shape::Area { .. } | Shape::Rect { .. } => {
+            Some(Finish::Soft(fill_of(t, theme, m.emphasis)))
+        }
         _ => None,
     }
 }
@@ -345,7 +346,7 @@ fn m2_a_bar_lines_columns_are_context_behind_the_named_line() {
         for &theme in Theme::all() {
             let s = scene_in(&e, &v, theme);
             let bars = bar_finishes(&s);
-            assert!(!bars.is_empty());
+            assert!(!bars.is_empty(), "{}: some column is drawn", v["title"]);
             for (_, role, f) in bars {
                 assert_eq!(
                     f,
@@ -520,7 +521,10 @@ fn m4_the_named_line_alone_glows() {
         }
 
         // Nothing named: no glow.
-        assert!(glowing(&scene_in(&e, &fixture("line"), theme)).is_empty());
+        assert!(
+            glowing(&scene_in(&e, &fixture("line"), theme)).is_empty(),
+            "M4 {theme:?}: a line nothing names keeps no glow"
+        );
         let mut v = fixture("multi-line");
         v.as_object_mut().unwrap().remove("highlight");
         v["title"] = "Win rate by channel".into();
