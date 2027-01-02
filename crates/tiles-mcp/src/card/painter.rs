@@ -423,10 +423,16 @@ impl EnginePainter {
         among: bool,
     ) -> Result<Vec<Vec<super::compare::Shared>>, Refusal> {
         use super::compare;
-        if !look.beside {
-            return Ok(Vec::new());
-        }
         let mut shared = compare::shared(rows);
+        if !look.beside {
+            for s in shared.iter_mut().flatten() {
+                *s = compare::Shared {
+                    hues: s.hues,
+                    ..compare::Shared::default()
+                };
+            }
+            return Ok(shared);
+        }
         if !compare::any_bars(rows, &shared) {
             return Ok(shared);
         }

@@ -1,6 +1,6 @@
 # ADR-078: A value focused on the pane changes a card's colours, weights and written values, and never its order, its room, its note or a mark's hover target
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-257](ADR-257-a-bar-lines-line-writes-its-key-values-end-names-dodge-round-the-named-one-and-colour-roles-take-their-own-tokens.md)
 - Date: 2026-11-30
 - Decision: What the call named orders and spaces a card and what the user focused on the pane colours it: `Intent::lead` keeps the call's highlight and tone while a value is focused, so a focus moves no mark, row, axis label, note or target on any form, and a focused mark is painted above the rest without changing which mark a click picks
 - Amends: [ADR-070](ADR-070-pane-polish-and-focus-on-click.md), whose focus replaced the card's highlight and so laid the card out again by the focused value

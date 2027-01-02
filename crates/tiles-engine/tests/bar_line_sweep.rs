@@ -10,8 +10,12 @@
 //! line, or stands within 4 px of another on one line of type; a left axis
 //! appears if and only if any column value is left out (M1); paired columns
 //! keep a pair gap of at most 2 px and group padding of at most 0.1 of the
-//! band step; no gridline strikes any written value; and a named
-//! value is left out only beside another named or the last point. ADR-159's
+//! band step; no gridline strikes any written value; a named
+//! value is left out only beside another named or the last point; and the
+//! line writes a value only at a key point, one the highlight names, its
+//! first, its last, or one at its lowest or highest value (ADR-257), so a
+//! card is held to fewer line values than under ADR-143 only where a key
+//! point goes unwritten. ADR-159's
 //! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
 //! its fallback, so it may write fewer line values, column values or
 //! category labels than it did under ADR-143, as `bar_line_sweep_adr143.txt`
@@ -202,6 +206,9 @@ struct Tally {
     /// Left axis missing when column values were dropped, or drawn needlessly
     /// when every column carries its value (M1).
     left_axis_mismatch: usize,
+    /// A line value written at a point that is none of the key points: the
+    /// named ones, the first, the last, the lowest and the highest (ADR-257).
+    off_key: usize,
     /// A line value within 8 px of a left-axis label.
     near_left_labels: usize,
     /// Paired columns whose pair gap exceeds 2 px or group gap exceeds 0.1 step.
@@ -398,6 +405,12 @@ fn judge(
 
     let last = points.len().saturating_sub(1);
     let is_named = |at: usize| named.contains(&at);
+    for (at, _, text) in &values {
+        if !is_key(rate_values, named, *at) {
+            t.off_key += 1;
+            println!("OFF KEY {tag}: {text} at point {at}");
+        }
+    }
     let written = |at: usize| values.iter().any(|(l, _, _)| *l == at);
     for at in 0..points.len() {
         if written(at) {
@@ -544,6 +557,20 @@ fn judge(
     }
 }
 
+/// Whether point `at` of a line through `rates` is a key point, whose value
+/// the line writes (ADR-257): one the highlight names, the first, the last,
+/// or one of the lowest or the highest value.
+fn is_key(rates: &[f64], named: &[usize], at: usize) -> bool {
+    let lo = rates.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = rates.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    named.contains(&at)
+        || at == 0
+        || at + 1 == rates.len()
+        || rates
+            .get(at)
+            .is_some_and(|r| r.total_cmp(&lo).is_eq() || r.total_cmp(&hi).is_eq())
+}
+
 /// Judges every `every`-th card of the sweep.
 fn sweep(every: usize) -> Tally {
     let e = Engine::new().unwrap();
@@ -610,9 +637,15 @@ fn sweep(every: usize) -> Tally {
                                     t.category_labels - cats
                                 );
                             }
-                            if t.written - lines < was {
+                            // A line writes its key points only (ADR-257): it is
+                            // short when it writes fewer than it did under
+                            // ADR-143 or than it has key points, whichever is
+                            // fewer.
+                            let keys = (0..r.len()).filter(|&i| is_key(&r, hl, i)).count();
+                            let owed = was.min(keys);
+                            if t.written - lines < owed {
                                 t.fewer_values += 1;
-                                println!("FEWER VALUES {tag}: {} of {was}", t.written - lines);
+                                println!("FEWER VALUES {tag}: {} of {owed}", t.written - lines);
                             }
                             if t.column_written - cols < was_cols {
                                 t.fewer_column_values += 1;
@@ -652,8 +685,9 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             t.left_axis_mismatch,
             t.near_left_labels,
             t.wide_column_faults,
+            t.off_key,
         ],
-        [0; 13],
+        [0; 14],
         "M22 sweep invariants violated: {t:#?}"
     );
     assert_eq!(
@@ -737,20 +771,23 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 
 // Measured at the head across the 1/7 sample (1,628 cards) and full sweep
 // (11,400 cards): least written and most of each residue, and the cards
-// writing fewer line values, column values and category labels than under
-// ADR-143. Measured on the plain tokens: a build from a design pack is not
+// writing fewer line values (than under ADR-143 or than their key points,
+// whichever is fewer), column values and category labels than under
+// ADR-143. Against ADR-143 the key values are 1,528 cards better and 67
+// worse, each of the 67 one key point beside another placed first (ADR-257
+// places named, last, first, lowest, highest). Measured on the plain tokens: a build from a design pack is not
 // held to them (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 20_276;
+const SAMPLE_WRITTEN: usize = 10_348;
 const SAMPLE_COLUMN_WRITTEN: usize = 11_708;
 const SAMPLE_NAMED_FLOAT: usize = 132;
 const SAMPLE_NAMED_MISSING: usize = 16;
 const SAMPLE_LAST_MISSING: usize = 80;
-const SAMPLE_FEWER: (usize, usize, usize) = (69, 64, 407);
-const ALL_WRITTEN: usize = 141_918;
+const SAMPLE_FEWER: (usize, usize, usize) = (272, 64, 407);
+const ALL_WRITTEN: usize = 72_176;
 const ALL_COLUMN_WRITTEN: usize = 81_825;
-const ALL_NAMED_FLOAT: usize = 943;
-const ALL_NAMED_MISSING: usize = 94;
-const ALL_LAST_MISSING: usize = 563;
-const ALL_FEWER: (usize, usize, usize) = (486, 454, 2_885);
+const ALL_NAMED_FLOAT: usize = 945;
+const ALL_NAMED_MISSING: usize = 92;
+const ALL_LAST_MISSING: usize = 565;
+const ALL_FEWER: (usize, usize, usize) = (1_943, 454, 2_885);

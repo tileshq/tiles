@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use tiles_engine::Align;
+use tiles_engine::{Align, is_other};
 use tiles_intent::{Intent, Unit};
 
 use super::Tile;
@@ -98,6 +98,9 @@ pub(super) struct Shared {
     /// It stands among charts of its form that show something else, so it
     /// says what it shows: the measure under its title, and its own axis.
     pub own: bool,
+    /// Its bar chart's categories recur in another card of the call, so it
+    /// keeps each category's own colour (ADR-257).
+    pub hues: bool,
 }
 
 impl Shared {
@@ -106,6 +109,7 @@ impl Shared {
         align.reach = self.reach;
         align.bars = self.bars;
         align.own = self.own;
+        align.hues = self.hues;
     }
 }
 
@@ -289,11 +293,53 @@ fn what(name: &str) -> Vec<String> {
     out
 }
 
+/// The labels of a card's `x` and `series` columns.
+fn labels(i: &Intent) -> Vec<String> {
+    let mut out = Vec::new();
+    for role in ["x", "series"] {
+        let Some(c) = i.column(role) else { continue };
+        for row in &i.table.rows {
+            let Some(cell) = row.get(c) else { continue };
+            let label = cell.label();
+            if !out.contains(&label) {
+                out.push(label);
+            }
+        }
+    }
+    out
+}
+
 /// What each card of a call shares, row by row; bars come after a layout
 /// ([`bars`]).
 pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
     let cards: Vec<&Intent> = rows.iter().flatten().map(|t| t.intent).collect();
     let mut out = vec![Shared::default(); cards.len()];
+    let seen: Vec<Vec<String>> = cards.iter().map(|c| labels(c)).collect();
+    for (i, card) in cards.iter().enumerate() {
+        if card.form != "bar" {
+            continue;
+        }
+        let Some(x) = card.column("x") else { continue };
+        let mut cats: Vec<String> = Vec::new();
+        for row in &card.table.rows {
+            let Some(cell) = row.get(x) else { continue };
+            let label = cell.label();
+            if is_other(&label) || cats.contains(&label) {
+                continue;
+            }
+            cats.push(label);
+        }
+        let recur = cats
+            .iter()
+            .filter(|label| {
+                seen.iter()
+                    .enumerate()
+                    .any(|(j, ls)| j != i && ls.contains(label))
+            })
+            .count();
+        let need = if cats.len() < 2 { cats.len() } else { 2 };
+        out[i].hues = !cats.is_empty() && recur >= need;
+    }
     let families = families(&cards);
     for family in &families {
         let form = &cards[family[0]].form;

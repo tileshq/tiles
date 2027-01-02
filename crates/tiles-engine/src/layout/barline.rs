@@ -211,9 +211,10 @@ fn quarter(label: &str) -> bool {
 /// the slot after its columns otherwise; a named line is drawn firm and keeps
 /// its slot on every finding, a bad one too, where a change chip carries the
 /// bad reading (ADR-240, ADR-255), and the columns keep their series colours.
-/// The line's values and right-hand ticks are written in its colour, or in
-/// muted text where that colour stands under the 4.5:1 text floor on the
-/// card.
+/// The line writes its values only at its key points, the named ones and the
+/// last first, then the first, the lowest and the highest (ADR-257). Its
+/// values and right-hand ticks are written in its colour, or in muted text
+/// where that colour stands under the 4.5:1 text floor on the card.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -1387,15 +1388,17 @@ struct LineRoom<'a> {
     dot_r: f32,
 }
 
-/// Where each of the line's values at points `pts` is written, by category:
-/// its baseline, or `None` where no clear place exists.
+/// Where each of the line's key values at points `pts` is written, by
+/// category: its baseline, or `None` where no clear place exists.
 ///
-/// Each point prefers over its point, or under it where both neighbours are
-/// higher. Named points and the last point are chosen first and together; then
-/// points with only one clear side; then remaining points fitting beside or
-/// clear of those already written. Every written value stays clear of column
-/// values, other line values, other points' dots, the line itself and both
-/// axes, and every non-named value sits nearer its own point than any other.
+/// The line writes its values only at its key points (ADR-257): the points the
+/// call names, the last, the first, and every point at its lowest or highest
+/// value. Each point prefers over its point, or under it where both neighbours
+/// are higher. Named points and the last point are chosen first and together;
+/// then the first, lowest and highest points, each where it fits by the same
+/// rules. Every written value stays clear of column values, other line values,
+/// other points' dots, the line itself and both axes, and every non-named
+/// value sits nearer its own point than any other.
 #[allow(clippy::too_many_lines)] // Four placement passes read top to bottom.
 fn placed(
     c: &Ctx,
@@ -1407,6 +1410,19 @@ fn placed(
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
+    let (min_py, max_py) = pts.iter().fold(
+        (f32::INFINITY, f32::NEG_INFINITY),
+        |(lo, hi), &(_, _, py)| (lo.min(py), hi.max(py)),
+    );
+    // Equal values map to equal pixels, so the extremes compare exactly.
+    #[allow(clippy::float_cmp)]
+    let key: Vec<bool> = pts
+        .iter()
+        .enumerate()
+        .map(|(i, &(xi, _, py))| {
+            c.leads(&xs[xi]) || i == 0 || i + 1 == pts.len() || py == min_py || py == max_py
+        })
+        .collect();
 
     let span = |xi: usize, px: f32, py: f32| {
         let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
@@ -1586,7 +1602,7 @@ fn placed(
         // Pass 2a: points constrained from the start to a single clear side
         // claim it before unconstrained neighbours cascade into them.
         for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
-            if baselines[xi].is_some() || candidates[i].len() != 1 {
+            if !key[i] || baselines[xi].is_some() || candidates[i].len() != 1 {
                 continue;
             }
             let b = candidates[i][0];
@@ -1597,7 +1613,7 @@ fn placed(
 
         // Pass 2b: points with only one clear candidate left after Pass 2a.
         for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
-            if baselines[xi].is_some() {
+            if !key[i] || baselines[xi].is_some() {
                 continue;
             }
             let open: Vec<f32> = candidates[i]
@@ -1612,7 +1628,8 @@ fn placed(
 
         // Pass 3: remaining points that fit horizontally beside everything written.
         for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
-            if baselines[xi].is_some()
+            if !key[i]
+                || baselines[xi].is_some()
                 || !beside(&written, label_rect(px, 0.0, widths[xi], vs.size))
             {
                 continue;
@@ -1627,7 +1644,7 @@ fn placed(
         // Pass 4: any remaining points that fit over or under clear of everything
         // written.
         for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
-            if baselines[xi].is_some() {
+            if !key[i] || baselines[xi].is_some() {
                 continue;
             }
             let pick = candidates[i]

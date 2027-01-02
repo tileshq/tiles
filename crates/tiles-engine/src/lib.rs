@@ -35,7 +35,7 @@ pub mod tokens;
 use tiles_intent::{Intent, IntentError};
 
 pub use forms::Form;
-pub use layout::MAX_CATEGORIES;
+pub use layout::{MAX_CATEGORIES, is_other};
 pub use motion::{Entrance, Moment};
 pub use scene::{Board, Fit, Placed, Scene};
 pub use tokens::Tokens;
@@ -250,6 +250,10 @@ pub struct Align {
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
+    /// Its categories recur in another card of its call: a bar chart keeps
+    /// each category's own colour (ADR-240) and takes no tonal ramp
+    /// (ADR-257).
+    pub hues: bool,
 }
 
 impl Default for Options {

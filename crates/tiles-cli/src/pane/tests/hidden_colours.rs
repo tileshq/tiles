@@ -267,9 +267,9 @@ fn hiding_the_first_series_moves_no_series_to_its_colour() {
 }
 
 #[test]
-fn hiding_the_series_a_card_names_leaves_the_rest_grey() {
+fn hiding_the_series_a_card_names_leaves_the_rest_in_their_siblings() {
     // The fixture names Self-serve, its first series: the other two are
-    // drawn in context greys beside it.
+    // drawn in their sibling colours beside it (ADR-257).
     let json = fixture("multi-line").to_string();
     on_pane(&json, (60, 120), |app| {
         let whole = card(app);
@@ -283,8 +283,8 @@ fn hiding_the_series_a_card_names_leaves_the_rest_grey() {
             let marks = scene.items.iter().filter(|i| i.part == Part::Mark);
             for mark in marks.filter(|i| !matches!(i.shape, Shape::Text { .. })) {
                 assert!(
-                    matches!(mark.emphasis, Emphasis::Context(_)),
-                    "a mark left takes {:?}, no context grey",
+                    matches!(mark.emphasis, Emphasis::Sibling(_)),
+                    "a mark left takes {:?}, no sibling colour",
                     mark.emphasis
                 );
             }

@@ -243,14 +243,18 @@ pub(super) fn histogram(c: &mut Ctx) -> f32 {
         COUNT_TICKS
     };
     let edges: Vec<f64> = bins.iter().flat_map(|b| [b.start, b.end]).collect();
-    let xf = NumberFormat::for_values(&edges).with_unit(c.intent.unit);
+    let xf = NumberFormat::for_values(&edges)
+        .as_ticks()
+        .with_unit(c.intent.unit);
     let cf = NumberFormat::for_values(&counts);
     let left = c.left
         + PAD
         + c.tick_label_width_with(0.0, top_count, count_ticks, false)
         + c.t.marks.label_padding;
     let value_ticks = ticks(lo, hi, VALUE_TICKS);
-    let tf = NumberFormat::for_values(&value_ticks).with_unit(c.intent.unit);
+    let tf = NumberFormat::for_values(&value_ticks)
+        .as_ticks()
+        .with_unit(c.intent.unit);
     let right = c.left + c.width - PAD - c.width_of(&tf.format(hi), ls) / 2.0;
     let right = right.max(left + 1.0);
     let x = Linear {
@@ -348,6 +352,7 @@ pub(super) fn histogram(c: &mut Ctx) -> f32 {
             "{}% at {} or more",
             share_text(&NumberFormat::for_values(&[0.0]), pct),
             NumberFormat::for_values(&[t])
+                .as_ticks()
                 .with_unit(c.intent.unit)
                 .format(t)
         );

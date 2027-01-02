@@ -185,7 +185,7 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = if style == BarStyle::Bar {
-            c.bar_color(hl, any_named, &p.label, &order)
+            c.ranked_bar_color(hl, any_named, &p.label, &order)
         } else {
             c.mark_color(hl)
         };

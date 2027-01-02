@@ -6,7 +6,7 @@ use tiles_intent::{Intent, IntentError};
 
 use super::barline::segment_hits_rect;
 use super::boxes::quantile;
-use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, spread};
+use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, spread_round};
 use crate::format::NumberFormat;
 use crate::scale::{Linear, nice, points};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, PathOp, Shape};
@@ -603,7 +603,8 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
 
     // The names at the right ends: the outer band's over the line, the inner
     // band's under it, the line's at its end, and the target's at its rule,
-    // pushed apart so none touch.
+    // pushed apart so none touch; the named line's name stays at its end
+    // (ADR-257).
     let last = wins.len() - 1;
     let end = &wins[last];
     let mut ends: Vec<(usize, f32)> = vec![(
@@ -618,7 +619,12 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
     if let Some(ty) = rule {
         ends.push((3, ty));
     }
-    spread(&mut ends, ls.size + 2.0, (top + ls.size * 0.5, top + h));
+    spread_round(
+        &mut ends,
+        &[2],
+        ls.size + 2.0,
+        (top + ls.size * 0.5, top + h),
+    );
     for &(k, yy) in &ends {
         let baseline = yy + (MIDDLE * ls.size).round();
         // A name that shows nothing is not written.
