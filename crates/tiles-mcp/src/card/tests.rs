@@ -6060,8 +6060,13 @@ mod recurring_categories {
         tiles_intent::parse(&call.to_string()).unwrap()
     }
 
-    /// Each card's bar roles, laid out one card a row.
-    fn roles(cards: &[tiles_intent::Intent], look: &Look, pane: bool) -> Vec<Vec<Emphasis>> {
+    /// Each card's bars, as their categories and roles, laid out one card a
+    /// row.
+    fn roles(
+        cards: &[tiles_intent::Intent],
+        look: &Look,
+        pane: bool,
+    ) -> Vec<Vec<(String, Emphasis)>> {
         let rows: Vec<Vec<Tile<'_>>> = cards
             .iter()
             .map(|intent| {
@@ -6081,23 +6086,35 @@ mod recurring_categories {
         .unwrap();
         laid.cards
             .iter()
-            .filter(|c| c.face.is_some())
-            .map(|c| {
+            .zip(cards)
+            .filter(|(c, _)| c.face.is_some())
+            .map(|(c, intent)| {
+                let x = intent.column("x").unwrap();
                 c.scene
                     .marks()
                     .filter(|m| matches!(m.shape, Shape::Rect { .. }))
-                    .map(|m| m.emphasis)
+                    .map(|m| {
+                        let d = m.datum.expect("a bar stands for a row");
+                        (intent.table.rows[d][x].label(), m.emphasis)
+                    })
                     .collect()
             })
             .collect()
     }
 
-    fn ramp(r: &[Emphasis]) -> bool {
-        !r.is_empty() && r.iter().all(|e| matches!(e, Emphasis::Ramp(_)))
+    fn ramp(r: &[(String, Emphasis)]) -> bool {
+        !r.is_empty() && r.iter().all(|(_, e)| matches!(e, Emphasis::Ramp(_)))
     }
 
-    fn hues(r: &[Emphasis]) -> bool {
-        !r.is_empty() && r.iter().all(|e| matches!(e, Emphasis::Series(_)))
+    fn hues(r: &[(String, Emphasis)]) -> bool {
+        !r.is_empty() && r.iter().all(|(_, e)| matches!(e, Emphasis::Series(_)))
+    }
+
+    fn role_of(r: &[(String, Emphasis)], name: &str) -> Emphasis {
+        r.iter()
+            .find(|(l, _)| l == name)
+            .map(|(_, e)| *e)
+            .unwrap_or_else(|| panic!("no bar for {name} in {r:?}"))
     }
 
     #[test]
@@ -6123,6 +6140,13 @@ mod recurring_categories {
                 let what = format!("beside {} pane {pane}", look.beside);
                 let r = roles(&shared, &look, pane);
                 assert!(r.iter().all(|r| hues(r)), "{what}: recurring {r:?}");
+                for name in regions {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
                 let r = roles(&apart, &look, pane);
                 assert!(r.iter().all(|r| ramp(r)), "{what}: apart {r:?}");
                 let r = roles(&shared[..1], &look, pane);
