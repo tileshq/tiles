@@ -573,6 +573,9 @@ struct App<'a> {
     size: (u16, u16),
     /// Whether mouse reports are in pixels (mode 1016).
     pixels: bool,
+    /// Pixel reports were asked for after the probe, with a
+    /// [`pane::FENCE`]: reports until its answer are in cells.
+    pixels_asked: bool,
     /// How a scroll shows a card moved, and each slot's picture's size in
     /// pixels as sent.
     moves: Moves,
@@ -2335,6 +2338,7 @@ impl App<'_> {
                 self.answers_due = self.answers_due.saturating_sub(1);
                 if self.answers_due == 0 {
                     self.fence = None;
+                    self.pixels_on();
                 }
             }
             if self.leaving && matches!(event, Event::Key(Key::Char('d'))) {
@@ -2378,10 +2382,11 @@ impl App<'_> {
                     );
                     None
                 }
-                Event::PixelMouse(true) if !self.pixels => {
-                    self.pixels = true;
-                    self.tty.write(pane::PIXEL_MOUSE.as_bytes())?;
-                    self.trace.line("pixels", format_args!("late=yes"));
+                Event::PixelMouse(true) if !self.pixels && !self.pixels_asked => {
+                    self.pixels_asked = true;
+                    self.answers_due = self.answers_due.saturating_add(1);
+                    self.tty
+                        .write([pane::PIXEL_MOUSE, pane::FENCE].concat().as_bytes())?;
                     None
                 }
                 Event::CellSize { width, height } => {
@@ -2744,7 +2749,17 @@ impl App<'_> {
         self.size = size;
         self.fence = None;
         self.answers_due = 0;
+        self.pixels_on();
         self.resize()
+    }
+
+    /// Reads reports as pixels once those asked for after the probe are on.
+    fn pixels_on(&mut self) {
+        if self.pixels_asked {
+            self.pixels_asked = false;
+            self.pixels = true;
+            self.trace.line("pixels", format_args!("late=yes"));
+        }
     }
 
     fn resize(&mut self) -> Result<(), String> {
@@ -3106,6 +3121,7 @@ fn show(
         cell,
         size,
         pixels: probed.pixels,
+        pixels_asked: false,
         moves: Moves::of(terminal),
         sizes: Vec::new(),
         slots: Vec::new(),
@@ -3195,7 +3211,7 @@ fn serve(
         if ready.cont {
             // The shell drew on the screen meanwhile, and the size may be
             // another; every card is drawn again.
-            screen::take_again(&modes(app.pixels))?;
+            screen::take_again(&modes(app.pixels || app.pixels_asked))?;
             app.again(screen::size())?;
         }
         if ready.stop {
@@ -3493,6 +3509,7 @@ mod tests {
             cell: (16, 32),
             size,
             pixels: true,
+            pixels_asked: false,
             moves: super::Moves::of(Terminal::Unknown),
             sizes: Vec::new(),
             slots: Vec::new(),
@@ -3591,8 +3608,9 @@ mod tests {
 
     // A terminal whose reply to the probe came after the probe's wait has
     // pixel reports turned on (DEC private mode 1016, SGR-Pixels) when the
-    // reply arrives, once, and the pane reads the reports after it as
-    // pixels; a reply that it knows no pixel reports turns nothing on.
+    // reply arrives, once, with a device attributes request (DA1, `CSI c`)
+    // after it, and the pane reads the reports after its answer as pixels;
+    // a reply that it knows no pixel reports turns nothing on.
     #[test]
     fn a_late_pixel_reply_turns_pixel_reports_on_once() {
         let tty = Screen::default();
@@ -3602,12 +3620,18 @@ mod tests {
             assert!(!app.pixels);
             assert_eq!(*tty.written.borrow(), b"");
             app.handle(&[Event::PixelMouse(true)]).unwrap();
+            assert!(!app.pixels);
+            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h\x1b[c");
+            app.handle(&[Event::PixelMouse(true), Event::PixelMouse(false)])
+                .unwrap();
+            assert!(!app.pixels);
+            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h\x1b[c");
+            app.handle(&[Event::DeviceAttributes]).unwrap();
             assert!(app.pixels);
-            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h");
             app.handle(&[Event::PixelMouse(true), Event::PixelMouse(false)])
                 .unwrap();
             assert!(app.pixels);
-            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h");
+            assert_eq!(*tty.written.borrow(), b"\x1b[?1016h\x1b[c");
             let moved = Mouse {
                 kind: MouseKind::Move { held: None },
                 x: 100,
@@ -3615,6 +3639,43 @@ mod tests {
             };
             app.handle(&[Event::Mouse(moved)]).unwrap();
             assert_eq!(app.pointer, Some((100, 200)));
+        });
+    }
+
+    // Until the terminal answers the request after `CSI ? 1016 h`, what it
+    // sends was sent before it turned pixel reports on: an SGR report
+    // there names a cell, and a click in it is on the card under that
+    // cell, not on the pane's top-left corner.
+    #[test]
+    fn reports_sent_before_a_late_pixel_switch_is_answered_are_read_as_cells() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let first = app.draw_all("test").unwrap();
+            app.send("test", &first).unwrap();
+            app.pixels = false;
+            app.answers_due = 1;
+            let (x, y) = mark(app);
+            let (cw, ch) = (u32::from(app.cell.0), u32::from(app.cell.1));
+            let (cx, cy) = (x / cw, y / ch);
+            let at = |kind, x, y| Event::Mouse(Mouse { kind, x, y });
+            app.handle(&[Event::PixelMouse(true), Event::DeviceAttributes])
+                .unwrap();
+            app.handle(&[at(MouseKind::Move { held: None }, cx, cy)])
+                .unwrap();
+            assert_eq!(app.pointer, Some((cx * cw + cw / 2, cy * ch + ch / 2)));
+            assert!(app.overlay.is_some());
+            app.handle(&[
+                at(MouseKind::Press(0), cx, cy),
+                at(MouseKind::Release(0), cx, cy),
+            ])
+            .unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            assert!(!app.pixels);
+            app.handle(&[Event::DeviceAttributes]).unwrap();
+            assert!(app.pixels);
+            app.handle(&[at(MouseKind::Move { held: None }, x, y)])
+                .unwrap();
+            assert_eq!(app.pointer, Some((x, y)));
         });
     }
 
@@ -5539,6 +5600,7 @@ mod tests {
             cell: (16, 32),
             size: (24, 80),
             pixels: false,
+            pixels_asked: false,
             moves: super::Moves::of(Terminal::Unknown),
             sizes: Vec::new(),
             slots: Vec::new(),

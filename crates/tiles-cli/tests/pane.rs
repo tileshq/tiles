@@ -206,13 +206,20 @@ impl Pane {
     }
 
     /// Waits for the first frame, ended by the status line and the end of
-    /// its update, and for pixel reports turned on, with the frame or after
-    /// it when the probe's reply came late, and returns where the later
-    /// ends: no report a test sends after it is read as a cell.
+    /// its update, and for pixel reports turned on, and returns where the
+    /// later ends: no report a test sends after it is read as a cell. A
+    /// pane whose probe reply came late turns them on after the frame, with
+    /// a device attributes request that this terminal answers.
     fn first_frame(&mut self) -> usize {
         let status = self.wait_from(0, b" close");
         let end = self.wait_from(status, b"\x1b[?2026l");
-        end.max(self.wait_from(0, PIXEL_MOUSE))
+        if !self.trace().contains("pixels=no") {
+            return end.max(self.wait_from(0, PIXEL_MOUSE));
+        }
+        let asked = self.wait_from(0, b"\x1b[?1016h\x1b[c");
+        self.send(b"\x1b[?62;22c");
+        self.wait_trace("pixels late=yes", 1);
+        end.max(asked)
     }
 
     fn send(&mut self, bytes: &[u8]) {
