@@ -4304,9 +4304,11 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
 /// The room a card shown ahead keeps for its block's rows at its stall
 /// ([`Room`]), where its layout put the agent's box lower; with the blank
 /// rows under the box, the agent's row of it and what its rows read, where a
-/// layout kept at a resize put it lower than those rows let it go.
+/// layout kept at a resize put it lower than those rows let it go. None
+/// where the pin is no row of this screen: a stall on the first frame after
+/// a shrink, before a layout at the new size, has the old screen's pin.
 fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
-    let pin = ahead.pin?;
+    let pin = ahead.pin.filter(|pin| *pin < grid.rows)?;
     let under = blank_up(grid, edge);
     let cut = boxed(grid, g.to, edge)
         .filter(|foot| ahead.kept.is_some() && pin.saturating_sub(*foot) > under);

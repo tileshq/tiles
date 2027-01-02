@@ -1897,4 +1897,51 @@ mod tests {
         lines.extend(foot);
         s.step(&lines).expect("no line twice");
     }
+
+    /// `OpenCode`'s card shown ahead over a long conversation, the window
+    /// shrunk, grown, a character typed, then shrunk again, each said in
+    /// words; the person's wheel 4 s later is the first look at the last
+    /// size and the card's stall. The stall keeps no room for the block's
+    /// rows, since the 40-row screen's layout put its row past the new
+    /// screen's foot, so the agent's drawing for the new size shows with
+    /// every look passing.
+    /// The daily tear budget found it (scheduled run 53142661573 at
+    /// 5111b41eb): `Scene::keep_box` subtracted with overflow at the redraw.
+    #[test]
+    fn a_stall_on_the_first_look_after_a_shrink_keeps_no_room_past_its_foot() {
+        let resize = |rows| ScreenAction::Resize {
+            ms: 0,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let mut s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 40,
+                intro: 0,
+                rows: 37,
+                cols: 58,
+            },
+            ScreenAction::Type { ms: 0, chars: 60 },
+        ]);
+        assert!(s.card_shown(), "the card shown ahead");
+        for a in [
+            resize(16),
+            resize(40),
+            ScreenAction::Type { ms: 0, chars: 1 },
+            resize(16),
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        for a in [
+            ScreenAction::Wheel { ms: 4000, by: 0 },
+            ScreenAction::Redraw { ms: 0 },
+        ] {
+            s.act(&a).expect("the trial's looks pass");
+        }
+        assert!(s.notes.contains(&"early: stalled"), "{:?}", s.notes);
+    }
 }
