@@ -38,16 +38,18 @@
 //!
 //! A band that is not the whole card, as a card standing in its block from
 //! the block's second row (ADR-137), is a picture of its own, decoded, cut
-//! and encoded again. With a thread that makes pictures (ADR-199), none is
-//! made on the loop but where a card has waited one make of its own: the
-//! card's second-row band is made from the moment the card exists, the
-//! steps of an entrance under way ahead of their frames, and a band shown
-//! in place whose picture is not made yet has its text written at once and
-//! its picture placed by the frame after it was made, the copy at its spot
-//! standing meanwhile. A band whose cut changed as its card moved goes up
-//! in the frame that moves its text, its picture made in that frame, and its
-//! old copy goes after it in that update, so the card is never blank and
-//! never over text that moved (ADR-259).
+//! and encoded again. With a thread that makes pictures (ADR-199), the
+//! card's second-row band is made there from the moment the card exists,
+//! and the steps of an entrance under way ahead of their frames. A band
+//! shown in place whose picture is not made yet is owed to the thread only
+//! where the copy at its spot shows the same card rows and columns, or where
+//! it is its card's second-row band at its first show: its text is written
+//! at once and its picture placed by the frame after it was made, or made
+//! on the loop once its card has waited one make of its own, any copy at
+//! its spot standing meanwhile. Any other band, as one whose cut changed as
+//! its card moved, goes up in the frame that moves its text, its picture
+//! made in that frame, and its old copy goes after it in that update, so
+//! the card is never blank and never over text that moved (ADR-259).
 //!
 //! On a terminal that cuts a placed picture to its source rectangle, as Rex,
 //! `WezTerm` and VS Code do, a band is its card's whole picture placed with a
