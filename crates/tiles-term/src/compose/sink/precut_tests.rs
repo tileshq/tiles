@@ -385,12 +385,13 @@ fn a_moved_card_leaves_no_copy_where_it_was() {
     assert_eq!(screen.placed.len(), 1, "one copy, at its new cell");
 }
 
-/// A card moved with its cut changed, as it leaves past the top edge, has
-/// its picture made away from the loop (ADR-199): its old copy goes in the
-/// update that moves its text, the band blank until the picture is made,
-/// never over text that moved.
+/// A card moved with its cut changed, as it leaves past the top edge, on a
+/// terminal that does not cut a placed picture to its source rectangle, as
+/// Warp does not, goes up in the draw that moves its text, its picture made
+/// in that frame, and its old copy goes after it in that update: never a
+/// frame with no copy of it, never one over text that moved (ADR-259).
 #[test]
-fn a_card_moved_with_its_cut_changed_is_owed_and_its_copy_goes_at_once() {
+fn a_card_moved_with_its_cut_changed_goes_up_in_the_draw_that_moves_it() {
     let mut art = Cards { size: 10 };
     let mut sink = sink();
     let mut screen = Screen::default();
@@ -412,17 +413,9 @@ fn a_card_moved_with_its_cut_changed_is_owed_and_its_copy_goes_at_once() {
     sink.expired(&mut out);
     sink.draw(&[at], &[clipped], &mut art, &mut out);
     screen.feed(&out);
-    assert_eq!(sink.owed(), [7], "made away, not in this frame");
-    assert!(screen.placed.is_empty(), "no copy over text that moved");
-    make_all(&mut sink, &mut art);
-    sink.at(Duration::from_millis(32));
-    let mut out = Vec::new();
-    sink.expired(&mut out);
-    sink.draw(&[clipped], &[clipped], &mut art, &mut out);
-    screen.feed(&out);
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "made in its frame");
     assert_eq!(screen.astray(&[clipped]), Vec::<String>::new());
-    assert_eq!(screen.placed.len(), 1, "placed once made");
-    assert_eq!(sink.owed(), Vec::<CardId>::new());
+    assert_eq!(screen.placed.len(), 1, "one copy, at its new cut");
 }
 
 /// The image id of the first placement in `bytes`.
@@ -570,10 +563,11 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_picture_of_no_size_is_not_placed()
     assert!(!text.contains("a=T"), "nothing placed: {text:?}");
 }
 
-/// Without source rectangles, a band whose cut changed is owed: its old copy
-/// goes at once and nothing is placed until its picture is made.
+/// Without source rectangles, a band whose cut changed as its card moved is
+/// not owed: its new cut goes up in that draw, and its old copy is taken
+/// away after it, in the same update (ADR-259).
 #[test]
-fn without_crops_a_band_whose_cut_changed_is_owed_and_its_copy_goes_at_once() {
+fn without_crops_a_band_whose_cut_changed_goes_up_at_once_and_its_copy_after_it() {
     let mut art = PngCards::default();
     let mut sink = Precut::new(0).crops(false);
     sink.owing(true);
@@ -598,11 +592,16 @@ fn without_crops_a_band_whose_cut_changed_is_owed_and_its_copy_goes_at_once() {
     let mut out = Vec::new();
     sink.draw(&[at], &[moved], &mut art, &mut out);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(sink.owed(), [7], "owed to the maker");
-    assert!(!text.contains("a=T"), "nothing placed: {text:?}");
+    assert_eq!(sink.owed(), Vec::<CardId>::new(), "nothing owed");
+    let put = text.find("a=T").expect("its new cut placed");
+    let gone = text
+        .find(&format!("a=d,d=I,q=2,i={old}"))
+        .expect("old copy gone");
+    assert!(put < gone, "the old copy goes after the new one: {text:?}");
     assert!(
-        text.contains(&format!("a=d,d=I,q=2,i={old}")),
-        "old copy gone: {text:?}"
+        art.calls.contains(&(u8::MAX, 2, 7)),
+        "its cut made: {:?}",
+        art.calls
     );
 }
 
@@ -674,6 +673,58 @@ fn on_a_terminal_that_cuts_to_a_source_rect_a_card_moved_past_the_top_edge_is_ne
         past(4, 5),
         past(4, 5),
         past(5, 4),
+    ];
+    let mut placed = BTreeMap::new();
+    let mut was: Vec<Band> = Vec::new();
+    for (n, band) in steps.into_iter().enumerate() {
+        sink.at(Duration::from_millis(16 * u64::try_from(n).unwrap_or(0)));
+        let mut out = Vec::new();
+        sink.expired(&mut out);
+        sink.draw(&was, &[band], &mut art, &mut out);
+        standing(&mut placed, &out);
+        let rows: Vec<u16> = placed.values().copied().collect();
+        assert_eq!(rows, [band.row], "frame {n}: one copy, at its band's row");
+        assert_eq!(sink.owed(), Vec::<CardId>::new(), "frame {n}: nothing owed");
+        if n % 2 == 1 {
+            make_all(&mut sink, &mut art);
+        }
+        was = vec![band];
+    }
+}
+
+/// On a terminal that does not cut a placed picture to its source
+/// rectangle, as Warp ignores crop rectangles, a card on screen that moves
+/// past the top edge, its cut changing as it goes, is never left with no
+/// picture and never keeps a copy where it was, with a maker that takes two
+/// frames a make: each frame that moves it places it at its new row, its
+/// cut made in that frame, and takes the old copy away. As the acceptance
+/// suite's Warp row saw on nightly .34, main's rule left it blank for a make
+/// at each such step, a blink at each wheel step at the view's edge
+/// (ADR-259).
+#[test]
+fn without_crops_a_card_moved_past_the_top_edge_is_never_blank() {
+    let mut art = PngCards::default();
+    let mut sink = Precut::new(0).crops(false);
+    sink.owing(true);
+    sink.prepare(7, &mut art, &mut Vec::new());
+    make_all(&mut sink, &mut art);
+    let at = band(7);
+    let past = |first, rows| Band {
+        row: 0,
+        first,
+        rows,
+        ..at
+    };
+    let steps = [
+        at,
+        Band { row: 2, ..at },
+        past(2, 7),
+        past(2, 7),
+        past(4, 5),
+        past(4, 5),
+        past(5, 4),
+        past(3, 6),
+        Band { row: 1, ..at },
     ];
     let mut placed = BTreeMap::new();
     let mut was: Vec<Band> = Vec::new();
