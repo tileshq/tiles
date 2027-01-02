@@ -476,19 +476,9 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
         )),
     };
     hover.done(&mut pipe, answer(&asks[0]));
-    let mut out = Vec::new();
-    for _ in 0..20 {
-        out.extend(pipe.frame(&mut deck, now));
-        now += std::time::Duration::from_millis(10);
-    }
-    assert!(!String::from_utf8_lossy(&out).contains("o=z"));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
     hover.done(&mut pipe, answer(&latest));
-    let mut out = Vec::new();
-    for _ in 0..20 {
-        out.extend(pipe.frame(&mut deck, now));
-        now += std::time::Duration::from_millis(10);
-    }
-    assert!(String::from_utf8_lossy(&out).contains("o=z"));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
     hover.told(pipe.hover_told());
     let trace = hover.take_trace();
     assert!(
@@ -499,12 +489,7 @@ fn the_loop_asks_a_bubble_only_over_a_settled_card_laid_out_for_this_terminals_c
     );
     // A new card comes: the bubble goes.
     hover.card(&mut pipe, 0x00b1_b2c3, "b1b2c3");
-    let mut out = Vec::new();
-    for _ in 0..20 {
-        out.extend(pipe.frame(&mut deck, now));
-        now += std::time::Duration::from_millis(10);
-    }
-    assert!(String::from_utf8_lossy(&out).contains("a=d,d=i"));
+    assert!(frames(&mut pipe, &mut deck, &mut now).contains("a=d,d=i"));
     assert!(
         pipe.hover_told()
             .iter()
@@ -594,6 +579,7 @@ fn ready_hover() -> (
         super::Done::Built {
             card: CARD,
             laid: Ok(((30, 4), (8.0, 16.0))),
+            pill: None,
         },
     );
     let _ = rx.try_iter().count();
@@ -633,7 +619,8 @@ fn first_write(
 /// The first bubble waits for the pointer to rest [`super::REST`], 150 ms,
 /// on one cell of a card (Emil Kowalski's tooltip delay: a pointer passing
 /// over a chart raises nothing); a report on the same cell does not start
-/// the rest again, one on another cell does. The buttons show at once.
+/// the rest again, one on another cell does. The pill waits for its own
+/// rest (ADR-247), shown in `the_pill_shows_after_a_150_ms_rest_...`.
 #[test]
 fn the_first_bubble_waits_for_the_pointer_to_rest_150_ms() {
     use std::time::Duration;
@@ -643,7 +630,7 @@ fn the_first_bubble_waits_for_the_pointer_to_rest_150_ms() {
     assert_eq!(super::REST, Duration::from_millis(150));
     let t0 = std::time::Instant::now();
     hover.pointer(&mut pipe, 3, 2, || t0);
-    assert_eq!(hover.buttons().len(), 1, "the buttons need no rest");
+    assert!(hover.buttons().is_empty(), "the pill waits for a rest");
     assert!(asked(&rx).is_empty(), "no bubble asked before the rest");
     assert_eq!(hover.due(), Some(t0 + super::REST));
     hover.pointer(&mut pipe, 3, 2, || t0 + Duration::from_millis(100));
@@ -1462,7 +1449,10 @@ fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_w
     hover.click(&mut pipe, Copy);
     assert_eq!(acts(&rx), [(CARD, "a1b2c3".to_string(), Copy)]);
     let out = frames(&mut pipe, &mut deck, &mut now);
-    assert!(out.contains(&placing(&both, &[Pressed, Hovered])), "{out:?}");
+    assert!(
+        out.contains(&placing(&both, &[Pressed, Hovered])),
+        "{out:?}"
+    );
     let t4 = t0 + ms(3000);
     hover.done(
         &mut pipe,

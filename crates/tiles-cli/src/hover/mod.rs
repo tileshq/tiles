@@ -888,8 +888,8 @@ impl Hover {
 
     /// The pointer moved onto screen cell (`col`, `row`): the bubble for
     /// the mark there is asked of the drawing thread, stamped with `at`,
-    /// the clock read only then, and the one shown goes where no card that
-    /// answers is there.
+    /// the clock `at` read once for the pill's rest and the bubble's, and the
+    /// one shown goes where no card that answers is there.
     pub fn pointer(&mut self, pipe: &mut Pipe, col: u16, row: u16, at: impl FnOnce() -> Instant) {
         let now = at();
         let epoch = pipe.hover_epoch();
@@ -960,14 +960,14 @@ impl Hover {
                 seq: self.seq,
                 band,
                 epoch,
-                at: at(),
+                at: now,
             }));
         } else if self
             .resting
             .as_ref()
             .is_some_and(|r| (r.0, r.1, r.2, r.3, r.4) == here)
         {
-            // The rest goes on; the clock is read only when it starts.
+            // The rest goes on from when it started.
         } else {
             if self.standing.is_some_and(|s| s.epoch == epoch) {
                 self.away(pipe);
@@ -976,7 +976,7 @@ impl Hover {
             self.last = None;
             self.warm = None;
             let epoch = pipe.hover_epoch();
-            self.resting = Some((band.card, band, c, r, epoch, at(), id));
+            self.resting = Some((band.card, band, c, r, epoch, now, id));
         }
     }
 
