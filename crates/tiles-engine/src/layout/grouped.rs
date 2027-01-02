@@ -6,7 +6,7 @@ use super::{Ctx, MIDDLE, PAD, Under, cells, f, series_colors};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
-use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Finish, Grow, Item, Part, Shape};
 
 /// Columns side by side per category, one per series.
 #[allow(
@@ -104,6 +104,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
                 Item::new(Part::Mark, shape, e, col)
                     .datum(rows[0], tip)
                     .highlighted(hl)
+                    .finish(if hl { Finish::Solid } else { c.soft(e) })
                     .grow(Grow::FromY(zero)),
             );
             if fits {

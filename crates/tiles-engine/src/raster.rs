@@ -12,7 +12,9 @@ use skia_safe::{
 
 use crate::color::Rgba;
 use crate::motion::Moment;
-use crate::scene::{Anchor, Board, Corners, Grow, Item, Part, PathOp, Scene, Shape};
+use crate::scene::{
+    Anchor, Board, CAP_WIDTH, Corners, Finish, GLOW_REACH, Grow, Item, Part, PathOp, Scene, Shape,
+};
 use crate::text::{Fonts, Shaped};
 use crate::tokens::{Shadow, Tokens};
 
@@ -26,6 +28,9 @@ fn paint(c: Rgba) -> Paint {
     p.set_color(color(c));
     p
 }
+
+/// How strong a glowing line's glow is (ADR-256).
+const GLOW_OPACITY: f32 = 0.55;
 
 /// The scene with every text outline shaped once, ready to draw any number
 /// of frames.
@@ -225,7 +230,7 @@ impl<'a> Prepared<'a> {
                 radius,
                 corners,
             } => {
-                let rect = &snap.map_or(*rect, |s| s.rect(*rect));
+                let rect = snap.map_or(*rect, |s| s.rect(*rect));
                 let r = radius
                     .min(rect.width() / 2.0)
                     .min(rect.height() / 2.0)
@@ -240,7 +245,14 @@ impl<'a> Prepared<'a> {
                     Corners::Left => [v, z, z, v],
                     Corners::All => [v, v, v, v],
                 };
-                canvas.draw_rrect(RRect::new_rect_radii(rect, &radii), &p);
+                let rr = RRect::new_rect_radii(rect, &radii);
+                if let Finish::Soft(fill) = item.finish {
+                    let cap = item.color.with_opacity(opacity);
+                    let body = item.color.with_opacity(opacity * fill);
+                    soft_rect(canvas, rr, rect, *corners, snap, body, cap);
+                } else {
+                    canvas.draw_rrect(rr, &p);
+                }
             }
             Shape::Circle { cx, cy, r } => {
                 let (mut x, mut y) = (*cx, *cy);
@@ -258,15 +270,11 @@ impl<'a> Prepared<'a> {
                         Some(s) => s.stroke(points, *width, butt),
                         None => (points.clone(), *width),
                     };
-                    p.set_style(PaintStyle::Stroke);
-                    p.set_stroke_width(width);
-                    p.set_stroke_join(PaintJoin::Round);
-                    p.set_stroke_cap(if butt {
-                        PaintCap::Butt
-                    } else {
-                        PaintCap::Round
-                    });
-                    canvas.draw_path(&polyline(&points, None), &p);
+                    let path = polyline(&points, None);
+                    if item.finish == Finish::Glow {
+                        draw_glow(canvas, &path, item.color, width, butt, opacity);
+                    }
+                    stroke_line(canvas, &path, &mut p, width, butt);
                 }
             }
             Shape::Dashed {
@@ -294,7 +302,13 @@ impl<'a> Prepared<'a> {
             Shape::Area { points, base } => {
                 if points.len() > 1 {
                     let base = snap.map_or(*base, |s| s.y(*base));
-                    canvas.draw_path(&polyline(points, Some(base)), &p);
+                    if let Finish::Soft(fill) = item.finish {
+                        let cap = item.color.with_opacity(opacity);
+                        let body = item.color.with_opacity(opacity * fill);
+                        soft_area(canvas, points, base, body, cap);
+                    } else {
+                        canvas.draw_path(&polyline(points, Some(base)), &p);
+                    }
                 }
             }
             Shape::Text { y, .. } => {
@@ -622,6 +636,88 @@ impl Snap {
             .collect();
         (out, width)
     }
+}
+
+/// A soft rectangle: its body at the fill, then its cap clipped to the same
+/// rounded rectangle in full ink at the value end (ADR-256).
+fn soft_rect(
+    canvas: &skia_safe::Canvas,
+    rr: RRect,
+    rect: Rect,
+    corners: Corners,
+    snap: Option<Snap>,
+    body: Rgba,
+    cap: Rgba,
+) {
+    canvas.draw_rrect(rr, &paint(body));
+    let depth = |s: f32| (CAP_WIDTH * s).round().max(1.0) / s;
+    let (sx, sy) = snap.map_or((1.0, 1.0), |s| (s.sx, s.sy));
+    let band = match corners {
+        Corners::Top | Corners::All => {
+            let d = depth(sy).min(rect.height().max(0.0));
+            Rect::from_ltrb(rect.left, rect.top, rect.right, rect.top + d)
+        }
+        Corners::Bottom => {
+            let d = depth(sy).min(rect.height().max(0.0));
+            Rect::from_ltrb(rect.left, rect.bottom - d, rect.right, rect.bottom)
+        }
+        Corners::Right => {
+            let d = depth(sx).min(rect.width().max(0.0));
+            Rect::from_ltrb(rect.right - d, rect.top, rect.right, rect.bottom)
+        }
+        Corners::Left => {
+            let d = depth(sx).min(rect.width().max(0.0));
+            Rect::from_ltrb(rect.left, rect.top, rect.left + d, rect.bottom)
+        }
+    };
+    canvas.save();
+    canvas.clip_rrect(rr, ClipOp::Intersect, true);
+    canvas.draw_rect(band, &paint(cap));
+    canvas.restore();
+}
+
+/// A soft area: its body at the fill, then its top edge stroked firm
+/// (ADR-256).
+fn soft_area(canvas: &skia_safe::Canvas, points: &[(f32, f32)], base: f32, body: Rgba, cap: Rgba) {
+    canvas.draw_path(&polyline(points, Some(base)), &paint(body));
+    let mut edge = paint(cap);
+    edge.set_style(PaintStyle::Stroke);
+    edge.set_stroke_width(CAP_WIDTH);
+    edge.set_stroke_cap(PaintCap::Butt);
+    edge.set_stroke_join(PaintJoin::Round);
+    // The edge sits inside the area along its top, from the polyline down.
+    let top: Vec<(f32, f32)> = points
+        .iter()
+        .map(|&(x, y)| (x, y + CAP_WIDTH / 2.0))
+        .collect();
+    canvas.draw_path(&polyline(&top, None), &edge);
+}
+
+/// Strokes `path` as a line with the mark's cap and join.
+fn stroke_line(canvas: &skia_safe::Canvas, path: &Path, paint: &mut Paint, width: f32, butt: bool) {
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(width);
+    paint.set_stroke_join(PaintJoin::Round);
+    paint.set_stroke_cap(if butt {
+        PaintCap::Butt
+    } else {
+        PaintCap::Round
+    });
+    canvas.draw_path(path, paint);
+}
+
+/// The glow under a glowing line: its path blurred in its own ink (ADR-256).
+fn draw_glow(
+    canvas: &skia_safe::Canvas,
+    path: &Path,
+    color: Rgba,
+    width: f32,
+    butt: bool,
+    opacity: f32,
+) {
+    let mut glow = paint(color.with_opacity(opacity * GLOW_OPACITY));
+    glow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, GLOW_REACH / 3.0, true));
+    stroke_line(canvas, path, &mut glow, width, butt);
 }
 
 /// A [`Shape::Path`]'s outline as a Skia path, filled by the nonzero rule.

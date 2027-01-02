@@ -44,7 +44,7 @@ use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
-use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Finish, Fit, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, starts_right_to_left, whole};
 use crate::tokens::{Palette, Tokens};
 
@@ -3481,6 +3481,19 @@ impl Ctx<'_> {
             1 + k % (self.pal.series - 1)
         };
         (Emphasis::Series(slot), self.pal.categorical[slot])
+    }
+
+    /// The soft finish of a mark in role `e` (ADR-256): `Series(i)` takes slot
+    /// `i`'s fill, the accent the first slot's, any other role the tokens'
+    /// fill opacity.
+    fn soft(&self, e: Emphasis) -> Finish {
+        let default = self.t.marks.fill_opacity;
+        let fill = match e {
+            Emphasis::Series(i) => self.pal.fill_opacity(i, default),
+            Emphasis::Accent => self.pal.fill_opacity(0, default),
+            _ => default,
+        };
+        Finish::Soft(fill)
     }
 
     /// A value label's colour (playbook K4).
