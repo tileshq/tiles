@@ -160,6 +160,7 @@ pub(super) fn draw_saved(
             text: false,
             companion: false,
             window: super::WINDOW,
+            buttons: geometry["buttons"] == true,
         })
     };
     let look = match look {
@@ -370,6 +371,7 @@ pub fn refit(
         cell_px,
         scale,
         beside: geometry["beside"] == true,
+        buttons: geometry["buttons"] == true,
         ..Look::default()
     };
     let mut best = None;

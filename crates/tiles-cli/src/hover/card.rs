@@ -15,6 +15,7 @@ use tiles_engine::scene::Scene;
 use tiles_engine::{Engine, Moment};
 use tiles_mcp::card::Live;
 use tiles_term::compose::bubble::Piece;
+use tiles_term::compose::buttons::Px;
 
 /// A box in the picture's pixels: left, top, right, bottom.
 type Box4 = (i64, i64, i64, i64);
@@ -163,6 +164,25 @@ impl Card {
         s.hits.get(target.hit).map(|h| h.tip.as_str())
     }
 
+    /// The card plate among the boxed cards drawn, in the picture's device
+    /// pixels: the one with the least top, and of those the greatest right.
+    #[must_use]
+    pub fn plate(&self) -> Option<Px> {
+        self.shown
+            .iter()
+            .filter(|s| s.scene.boxed)
+            .map(|s| {
+                let card = s.scene.card;
+                (
+                    s.at.0 + px(card.left * self.scale),
+                    s.at.1 + px(card.top * self.scale),
+                    s.at.0 + px(card.right * self.scale),
+                    s.at.1 + px(card.bottom * self.scale),
+                )
+            })
+            .min_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.cmp(&a.2)))
+    }
+
     /// The bubble for `target` with the pointer on cell column `col`: the
     /// mark's ring and its tooltip (the pane's, ADR-063), each a picture
     /// placed at a cell of the card with pixel offsets.
@@ -236,7 +256,7 @@ fn cell_of(at: i64, len: u32, size: f64) -> (u16, u16, u16) {
 
 /// `data` zlib-compressed, as kitty takes RGBA with `o=z`: the default
 /// level: a third smaller than the fastest's for about 1.5 ms a tooltip.
-fn zlib(data: &[u8]) -> Vec<u8> {
+pub(super) fn zlib(data: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let mut z = flate2::write::ZlibEncoder::new(
         Vec::with_capacity(data.len() / 8),

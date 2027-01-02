@@ -686,6 +686,37 @@ impl Pipe {
         self.encoder.layer().told()
     }
 
+    /// Shows the Copy and Download pill over its card from the next frame,
+    /// or takes the one shown away (ADR-247): written in that frame's own
+    /// update, after the bubble, and gone in the write of any frame that no
+    /// longer shows its band. Nothing for a sink that places no bubble.
+    pub fn buttons(&mut self, buttons: Option<super::buttons::Buttons>) {
+        if buttons.is_some() && !self.sink.bubbles() {
+            return;
+        }
+        if self.encoder.buttons().want(buttons) {
+            self.body.ready = true;
+        }
+    }
+
+    /// Whether the Copy and Download pill is wanted or on screen: neither
+    /// once it was taken away, or a whole repaint cleared it (ADR-247).
+    #[must_use]
+    pub fn buttons_wanted(&self) -> bool {
+        self.encoder.buttons_ref().any()
+    }
+
+    /// The cells each button on screen now takes: where a press is kept
+    /// from the agent (ADR-247).
+    #[must_use]
+    pub fn buttons_at(&self) -> Vec<super::buttons::Target> {
+        self.encoder
+            .buttons_ref()
+            .shown()
+            .map(|b| b.laid.targets.clone())
+            .unwrap_or_default()
+    }
+
     /// Whether a picture waits to be made: ahead, so that a step of an
     /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
     /// `Some(true)` where a frame owes it or the next step writes it,
@@ -1272,6 +1303,7 @@ impl Pipe {
         self.kept = None;
         self.uploads.clear();
         self.encoder.layer().leave(out);
+        self.encoder.buttons().leave(out);
         let sink = &mut self.sink;
         let _ = contained(|| sink.leave(out));
     }

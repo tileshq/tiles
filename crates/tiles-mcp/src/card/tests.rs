@@ -6157,3 +6157,93 @@ mod recurring_categories {
         }
     }
 }
+
+/// A card in the chat of a session whose pill of Copy and Download may show
+/// over its top right (`TILES_BUTTONS`, ADR-247) leaves its title room for
+/// the pill, and is laid out again, as the hover thread lays it, with that
+/// room too: the same picture.
+#[test]
+fn a_card_drawn_for_the_buttons_leaves_its_title_room_and_is_laid_out_again_alike() {
+    use tiles_engine::scene::{Anchor, Part, Shape};
+    let on = |k: &str| (k == crate::BUTTONS_ENV).then(|| "1".to_string());
+    assert!(crate::look_from_env(&on).buttons);
+    assert!(!crate::look_from_env(&|_| None).buttons);
+    let painter = EnginePainter::new().unwrap();
+    let engine = painter.engine();
+    let right = |scene: &tiles_engine::Scene| {
+        scene
+            .part(Part::Title)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text,
+                    x,
+                    style,
+                    anchor: Anchor::Start,
+                    ..
+                } => Some(x + engine.text_width(text, *style)),
+                _ => None,
+            })
+            .fold(f32::MIN, f32::max)
+    };
+    let call = serde_json::json!({
+        "v": 1, "form": "column",
+        "title": "Signups dipped in the third week after the pricing page changed its layout and copy",
+        "fields": { "x": "week", "y": "signups" },
+        "data": { "rows": [ { "week": "W1", "signups": 412 }, { "week": "W2", "signups": 405 },
+            { "week": "W3", "signups": 298 }, { "week": "W4", "signups": 431 } ] }
+    })
+    .to_string();
+    let store = cache();
+    for term_cols in [60, 100, 160] {
+        let look = Look {
+            term_cols,
+            buttons: true,
+            ..Look::default()
+        };
+        let card = make(&call, &painter, &no_omni, &store, &look).unwrap();
+        let live = super::live(&card.id, &painter, &store, None).unwrap();
+        assert!(live.look.buttons, "{term_cols}: the saved look keeps it");
+        let scene = &live.cards[0].laid.scene;
+        assert!(
+            right(scene) <= scene.card.right() - super::TITLE_ROOM + 0.5,
+            "{term_cols}: the title ends at {}, the card at {}",
+            right(scene),
+            scene.card.right()
+        );
+        // With no buttons the same call draws its title as before.
+        let plain = Look {
+            term_cols,
+            ..Look::default()
+        };
+        let card = make(&call, &painter, &no_omni, &store, &plain).unwrap();
+        let live = super::live(&card.id, &painter, &store, None).unwrap();
+        assert!(!live.look.buttons);
+        let scene = &live.cards[0].laid.scene;
+        assert_eq!(
+            live.cards[0].laid.align.map(|a| a.title_room),
+            Some(0.0),
+            "{term_cols}"
+        );
+        assert!(right(scene) <= scene.card.right(), "{term_cols}");
+    }
+}
+
+#[test]
+fn only_a_session_whose_cards_take_a_click_asks_for_the_buttons_room() {
+    let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+    assert_eq!(
+        crate::buttons_env(true, &|_| None),
+        [pair("TILES_BUTTONS", "1")]
+    );
+    assert_eq!(crate::buttons_env(false, &|_| None), []);
+    // One inherited from an agent this run was started in is taken back.
+    let inherited = |k: &str| (k == "TILES_BUTTONS").then(|| "1".to_string());
+    assert_eq!(
+        crate::buttons_env(false, &inherited),
+        [pair("TILES_BUTTONS", "0")]
+    );
+    assert_eq!(
+        crate::buttons_env(true, &inherited),
+        [pair("TILES_BUTTONS", "1")]
+    );
+}

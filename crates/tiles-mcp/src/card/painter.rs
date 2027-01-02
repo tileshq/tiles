@@ -40,6 +40,10 @@ impl EnginePainter {
         align: tiles_engine::Align,
         all: Option<&Intent>,
     ) -> Result<(tiles_engine::Scene, Face), Refusal> {
+        let align = tiles_engine::Align {
+            title_room: if look.buttons { super::TITLE_ROOM } else { 0.0 },
+            ..align
+        };
         // A scorecard among others may be a tile narrower than a card.
         let least = if align.compact {
             tiles_engine::MIN_TILE

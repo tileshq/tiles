@@ -11,7 +11,7 @@ use tiles_mcp::card::{EnginePainter, Theme};
 
 use super::{
     Action, Clipboard, Picture, act, allowed, downloads, file_name, find, pasteboard_command, run,
-    save, which,
+    save, take, which,
 };
 
 /// A folder of its own for test `name`, emptied.
@@ -395,5 +395,84 @@ fn on_macos_the_png_goes_on_the_pasteboard_as_public_png() {
         n,
         i64::try_from(std::fs::read(&png).unwrap().len()).unwrap()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_cards_button_takes_the_card_as_the_command_does_and_is_the_persons_own() {
+    // The Copy and Download buttons on a card in the chat (ADR-247) run
+    // `take`, the same finding and acting `tiles copy <id>` and
+    // `tiles save <id>` run after their id and session checks.
+    let dir = scratch("take");
+    let cache = cache_with(&dir, "a1b2c3", "Orders by week", Theme::default().name());
+    // Drawn from fetched rows: a click is the person's own, as their
+    // command in their own terminal is, so it is taken even where the
+    // session's variables are set.
+    cache
+        .write_call(
+            "a1b2c3",
+            &serde_json::json!({
+                "call": { "v": 1, "form": "column", "data": { "omni": { "topic": "orders" } } },
+                "fetched": ["Omni"],
+            }),
+        )
+        .unwrap();
+    let painter = EnginePainter::new().unwrap();
+    let home = dir.join("home");
+    let home_s = home.display().to_string();
+    let env = env_of(&[("HOME", home_s.as_str()), ("TILES_RUN", "1")]);
+    let clip = Stand::default();
+    let said = take(
+        Action::Save,
+        "a1b2c3",
+        &cache,
+        &painter,
+        Theme::default(),
+        &env,
+        &clip,
+    )
+    .unwrap();
+    let saved = home.join("Downloads").join("orders-by-week-a1b2c3.png");
+    assert_eq!(std::fs::read(&saved).unwrap(), b"\x89PNG card bytes");
+    assert!(said.contains(&saved.display().to_string()), "{said}");
+    let said = take(
+        Action::Copy,
+        "a1b2c3",
+        &cache,
+        &painter,
+        Theme::default(),
+        &env,
+        &clip,
+    )
+    .unwrap();
+    assert_eq!(*clip.given.borrow(), [cache.card_path("a1b2c3")]);
+    assert_eq!(said, "Copied card a1b2c3's picture to the clipboard.");
+    // What the clipboard refuses, or a card the cache lost, is said.
+    let refusing = Stand {
+        refuse: Some("no pasteboard".into()),
+        ..Stand::default()
+    };
+    let e = take(
+        Action::Copy,
+        "a1b2c3",
+        &cache,
+        &painter,
+        Theme::default(),
+        &env,
+        &refusing,
+    )
+    .unwrap_err();
+    assert_eq!(e, "no pasteboard");
+    let e = take(
+        Action::Save,
+        "d4e5f6",
+        &cache,
+        &painter,
+        Theme::default(),
+        &env,
+        &clip,
+    )
+    .unwrap_err();
+    assert!(e.contains("no card d4e5f6 in the cache"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
