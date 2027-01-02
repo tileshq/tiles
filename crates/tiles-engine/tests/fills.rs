@@ -979,3 +979,59 @@ fn m4_a_glow_is_thin_and_only_on_the_glowing_line() {
         );
     }
 }
+
+/// The pane's hover wash (ADR-070) over a context bar, drawn at its
+/// translucent fill under a cap: a wash of white at 0.12 in the bar's
+/// shape, as even over the bar's body as over its cap, not the bar's own
+/// soft fill under a cap of white.
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)] // Device pixels in the ring's picture.
+fn a_hover_wash_over_a_soft_bar_is_drawn_solid() {
+    let e = engine();
+    let scale = 2.0_f32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let want = (0.12_f32 * 255.0).round() as i32;
+    for &theme in Theme::all() {
+        let s = scene_in(&e, &fixture("bar"), theme);
+        let bar = s
+            .marks()
+            .find(|m| {
+                !m.highlighted
+                    && matches!(m.shape, Shape::Rect { .. })
+                    && matches!(m.finish, Finish::Soft(f) if f < 0.5)
+            })
+            .expect("a context bar beside the named one");
+        let Shape::Rect { rect, .. } = bar.shape else {
+            unreachable!()
+        };
+        let hit = tiles_engine::hit::hit_map(&s, scale)
+            .into_iter()
+            .find(|h| h.row == bar.datum)
+            .expect("the context bar's hit");
+        let ring = e
+            .hover(&s, &hit, scale, tiles_engine::pane::Cue::default())
+            .ring;
+        let f = e.frame_at(&ring.scene, scale, Moment::FINAL).unwrap();
+        let alpha = |x: f32, y: f32| {
+            let px = (x * scale).floor() as i32 - ring.left;
+            let py = (y * scale).floor() as i32 - ring.top;
+            assert!(px >= 0 && py >= 0 && px < f.width && py < f.height);
+            i32::from(f.rgba[((py * f.width + px) * 4 + 3) as usize])
+        };
+        let cy = rect.center_y();
+        let body = alpha(rect.left + rect.width() / 3.0, cy);
+        let cap = alpha(rect.right - CAP_WIDTH / 2.0, cy);
+        assert!(
+            (body - want).abs() <= 2,
+            "{theme:?}: the wash over the bar's body is white at 0.12, alpha {body}"
+        );
+        assert!(
+            (cap - want).abs() <= 2,
+            "{theme:?}: the wash over the bar's cap is the same, alpha {cap}"
+        );
+    }
+}
