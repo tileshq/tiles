@@ -98,9 +98,9 @@ pub(super) struct Shared {
     /// It stands among charts of its form that show something else, so it
     /// says what it shows: the measure under its title, and its own axis.
     pub own: bool,
-    /// Its bar chart's categories recur in another card of the call, so it
-    /// keeps each category's own colour keyed to the call's category order
-    /// (ADR-257), which is `None` when they do not.
+    /// Its bar chart shares at least two categories with another bar card of
+    /// the call, so it keeps each category's own colour keyed to the call's
+    /// category order (ADR-257), which is `None` when it does not.
     pub hues: Option<Vec<String>>,
 }
 
