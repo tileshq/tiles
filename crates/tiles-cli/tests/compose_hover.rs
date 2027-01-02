@@ -336,7 +336,6 @@ fn with_hover_off_no_mode_is_asked_and_no_bubble_goes_up() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Download's image id (`tiles_term::compose::buttons::IDS`).
 /// The Copy and Download pill's image id (`tiles_term::compose::buttons`).
 const PILL: &str = "i=5242632,";
 
