@@ -44,7 +44,7 @@ fn dark() -> Theme {
 
 /// The plain tokens made like a house design's: a chat card's wide margins
 /// and padding, a round corner, two shadows in every theme and semibold
-/// titles tracked a hair tight.
+/// titles at 17/22 tracked a hair tight.
 fn house_like() -> Engine {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain");
     let mut tokens: serde_json::Value =
@@ -54,6 +54,8 @@ fn house_like() -> Engine {
         "radius": 14, "padding": 18, "border": 1,
         "margin_x": 10, "margin_top": 6, "margin_bottom": 14
     });
+    tokens["type"]["title_size"] = 17.into();
+    tokens["type"]["title_line"] = 22.into();
     tokens["type"]["title_weight"] = 600.into();
     tokens["type"]["title_tracking_em"] = serde_json::json!(-0.005);
     for theme in tokens["themes"]["list"].as_array_mut().unwrap() {
@@ -229,6 +231,44 @@ fn a_pane_card_title_stands_under_the_heading() {
     }
 }
 
+// ADR-117: a pane card's title is 15 px on a 19 px line whatever size and
+// line the tokens give it, here 17/22, so a title that wraps steps down 19
+// px a line; the same card in a chat keeps the tokens' 17/22.
+#[test]
+fn a_pane_card_title_keeps_its_size_whatever_the_tokens() {
+    let e = house_like();
+    let text = e.tokens().text.clone();
+    assert_eq!((text.title_size, text.title_line), (17.0, 22.0));
+    let narrow = Options {
+        width: 280.0,
+        ..opts(dark())
+    };
+    let baselines = |scene: &Scene| -> Vec<(f32, f32)> {
+        scene
+            .part(Part::Title)
+            .filter_map(|i| match &i.shape {
+                Shape::Text { style, y, .. } => Some((style.size, *y)),
+                _ => None,
+            })
+            .collect()
+    };
+    let intent = intent("bar");
+    for (align, size, line) in [(on_pane(), 15.0, 19.0), (in_chat(), 17.0, 22.0)] {
+        let scene = e.scene_aligned(&intent, &narrow, align).unwrap();
+        let titles = baselines(&scene);
+        assert!(titles.len() > 1, "the title wraps: {titles:?}");
+        for (s, _) in &titles {
+            assert_eq!(*s, size, "{titles:?}");
+        }
+        for pair in titles.windows(2) {
+            assert!(
+                (pair[1].1 - pair[0].1 - line).abs() < 1e-3,
+                "{line} px a line: {titles:?}"
+            );
+        }
+    }
+}
+
 // ADR-117: the pane's heading is 18/24 at weight 600,
 // tracked -0.015 em, its left edge on the cards' outer edge; its note is
 // 12/16 at weight 400. The title kept at the top of a scrolled page is in
@@ -346,8 +386,9 @@ fn a_pane_card_draws_the_panes_frame() {
 
 // ADR-220 with ADR-204: a waiting card on the pane stands in the pane's
 // frame and grid, says what it waits for in 12/16 muted, and a card left
-// without rows says what could not be read in the ink at weight 500 after
-// a 6 px dot in the theme's bad colour, and why under it in the muted ink.
+// without rows says in words alone what could not be read in the ink at
+// weight 500 and why under it in the muted ink, both from the card's text
+// edge, with no dot or other mark.
 #[test]
 fn a_waiting_card_says_in_plain_words() {
     for (name, e) in engines() {
@@ -375,13 +416,18 @@ fn a_waiting_card_says_in_plain_words() {
             0.0,
             &opts(dark()),
         );
+        let edge = SIDE + e.tokens().card.border + PADDING;
         let said: Vec<(String, u16, Rgba)> = failed
             .items
             .iter()
             .filter(|i| i.part != Part::Title)
-            .filter_map(|i| match &i.shape {
-                Shape::Text { text, style, .. } => Some((text.clone(), style.weight, i.color)),
-                _ => None,
+            .map(|i| match &i.shape {
+                Shape::Text { text, style, x, .. } => {
+                    assert_eq!(*x, edge, "{name}: {text}");
+                    assert_eq!(style.size, 12.0, "{name}: {text}");
+                    (text.clone(), style.weight, i.color)
+                }
+                other => panic!("{name}: a failed card draws words alone, not {other:?}"),
             })
             .collect();
         let what = said
@@ -394,18 +440,9 @@ fn a_waiting_card_says_in_plain_words() {
             .find(|(t, _, _)| t.contains("week"))
             .unwrap_or_else(|| panic!("{name}: {said:?}"));
         assert_eq!((why.1, why.2), (400, pal.muted), "{name}");
-        let dots: Vec<f32> = failed
-            .items
-            .iter()
-            .filter_map(|i| match i.shape {
-                Shape::Circle { r, .. } if i.color == pal.bad => Some(r),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(dots, [3.0], "{name}: one 6 px dot in the bad colour");
         assert!(
-            !wait.items.iter().any(|i| i.color == pal.bad),
-            "{name}: a loading card has no dot"
+            !failed.items.iter().any(|i| i.color == pal.bad),
+            "{name}: a failed card draws nothing in the bad colour"
         );
     }
 }

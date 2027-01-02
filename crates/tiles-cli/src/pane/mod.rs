@@ -71,7 +71,7 @@ use tiles_engine::pane::Wait;
 use tiles_engine::{Moment, Scene};
 use tiles_intent::document::{self, Document};
 use tiles_intent::source::OmniSource;
-use tiles_intent::{Intent, one_line};
+use tiles_intent::{Intent, MissingColumn, one_line};
 use tiles_mcp::card::{
     Call, EnginePainter, Fetch, Fetched, Look, Painter as _, Pending, Query, RowsFrom, Tile,
 };
@@ -666,12 +666,13 @@ enum Content {
 }
 
 /// Why a pane's first cards were left without rows: the reason, which may
-/// quote a row, and the card it is about, by its place in the call, where
-/// it is about one.
+/// quote a row, the card it is about, by its place in the call, where it is
+/// about one, and the column it named that its rows lack, where that is why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Lost {
     why: String,
     card: Option<usize>,
+    missing: Option<Box<MissingColumn>>,
 }
 
 /// What card `i` of `cards` says under its title: what it waits for, in
@@ -700,9 +701,19 @@ fn failed_what(cards: &Pending, i: usize) -> String {
     }
 }
 
+/// Why the card of `cards` that `lost` is about failed, in plain words
+/// (ADR-220): a column it named that its rows lack said with the names its
+/// rows have, else the reason in plain words.
+fn lost_in_plain_words(cards: &Pending, lost: &Lost) -> String {
+    let from = cards.cards.get(lost.card.unwrap_or(0)).map(|c| &c.from);
+    match &lost.missing {
+        Some(missing) => column_reason(missing, from),
+        None => reason_in_plain_words(&lost.why),
+    }
+}
+
 /// The reason a card failed in plain words (ADR-220): one line with leading
-/// `name: ` tags dropped, a missing column said as the file's or rows' own
-/// names, and any other reason capitalised and ended with a full stop.
+/// `name: ` tags dropped, capitalised and ended with a full stop.
 fn reason_in_plain_words(reason: &str) -> String {
     let mut said = one_line(reason);
     while let Some((tag, rest)) = said.split_once(": ") {
@@ -710,9 +721,6 @@ fn reason_in_plain_words(reason: &str) -> String {
             break;
         }
         said = rest.to_string();
-    }
-    if let Some(plain) = column_reason(&said) {
-        return plain;
     }
     if let Some((at, c)) = said.char_indices().find(|(_, c)| c.is_alphabetic()) {
         let upper: String = c.to_uppercase().collect();
@@ -724,39 +732,30 @@ fn reason_in_plain_words(reason: &str) -> String {
     said
 }
 
-/// A reason of the form `column "X" is not in ORIGIN; use one of: a, b, c`
-/// in plain words, naming the column and the names there are; `None` for
-/// any other reason.
-fn column_reason(said: &str) -> Option<String> {
-    let rest = said.strip_prefix("column \"")?;
-    let (column, rest) = rest.split_once("\" is not in ")?;
-    let (origin, names) = rest.split_once("; use one of: ")?;
-    let names: Vec<&str> = names
-        .split(',')
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .collect();
-    let quoted: Vec<String> = names
+/// A column a card named that its rows lack, in plain words: the column and
+/// the names there are, each whole, said as the file's, the query's, the
+/// Omni fields or the call's rows, as `from` says the card's rows come.
+fn column_reason(missing: &MissingColumn, from: Option<&RowsFrom>) -> String {
+    let quoted: Vec<String> = missing
+        .columns
         .iter()
         .map(|name| format!("\u{201c}{name}\u{201d}"))
         .collect();
-    let list = match quoted.as_slice() {
-        [] => String::new(),
-        [one] => one.clone(),
-        [two, three] => format!("{two} and {three}"),
-        _ => {
-            let (last, head) = quoted.split_last()?;
-            format!("{} and {last}", head.join(", "))
-        }
+    let list = match quoted.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, head)) => format!("{} and {last}", head.join(", ")),
     };
-    let has = if origin == "the file's columns" {
-        "the file has"
-    } else {
-        "the rows have"
+    let has = match from {
+        Some(RowsFrom::File(_)) => "the file has",
+        Some(RowsFrom::Warehouse) => "the query has",
+        Some(RowsFrom::Omni(_)) => "the Omni fields are",
+        Some(RowsFrom::Call) | None => "the rows have",
     };
-    Some(format!(
-        "The card names a column \u{201c}{column}\u{201d}; {has} {list}."
-    ))
+    format!(
+        "The card names a column \u{201c}{}\u{201d}; {has} {list}.",
+        missing.column
+    )
 }
 
 /// Where the rows of `call`'s cards came from, in a few words of the
@@ -969,9 +968,26 @@ struct Fail {
     /// The card it is about, by its place in the call, where it is about
     /// one.
     card: Option<usize>,
+    /// The column the card named that its rows lack, where that is why.
+    missing: Option<Box<MissingColumn>>,
 }
 
 impl Fail {
+    /// The failure of a call refused while its rows were read, about `card`
+    /// where it is about one.
+    fn refused((card, e): (Option<usize>, tiles_mcp::card::Refusal)) -> Self {
+        let missing = match &e {
+            tiles_mcp::card::Refusal::Intent(e) => e.missing.clone(),
+            _ => None,
+        };
+        Self {
+            why: e.to_string(),
+            elsewhere: false,
+            card,
+            missing,
+        }
+    }
+
     /// The same as the agent may read it.
     fn not(self) -> Not {
         if self.elsewhere {
@@ -1150,12 +1166,9 @@ fn read_held(
         why,
         elsewhere: false,
         card: None,
+        missing: None,
     })?;
-    Call::read_naming(json, &painter, &fetch).map_err(|(card, e)| Fail {
-        why: e.to_string(),
-        elsewhere: false,
-        card,
-    })
+    Call::read_naming(json, &painter, &fetch).map_err(Fail::refused)
 }
 
 /// Runs `job` on a thread: where what it gets arrives, and what ends once it
@@ -1413,7 +1426,7 @@ impl App<'_> {
                     .collect()
             }
             Content::Waiting { cards, lost } => {
-                let why = lost.as_ref().map(|l| reason_in_plain_words(&l.why));
+                let why = lost.as_ref().map(|l| lost_in_plain_words(cards, l));
                 let says: Vec<String> = (0..cards.cards.len())
                     .map(|i| waits(cards, lost.as_ref(), i))
                     .collect();
@@ -3719,11 +3732,7 @@ impl App<'_> {
         let (id, said) = (self.card.clone(), self.note.clone());
         let Some(job) = job else {
             let (got, sent) = self.asking(parser, |app, fetch| {
-                Call::read_naming(json, &app.painter, fetch).map_err(|(card, e)| Fail {
-                    why: e.to_string(),
-                    elsewhere: false,
-                    card,
-                })
+                Call::read_naming(json, &app.painter, fetch).map_err(Fail::refused)
             })?;
             // Made on the waiting cards.
             if !self.held(&sent)? {
@@ -3851,7 +3860,11 @@ impl App<'_> {
                     job: None,
                 };
                 match self.put(None, id, saved, content, parser) {
-                    Err(e) => Lost { why: e, card: None },
+                    Err(e) => Lost {
+                        why: e,
+                        card: None,
+                        missing: None,
+                    },
                     Ok(open) => {
                         // As at a first frame that has its rows: why the
                         // picks are not there stands for what the cards say.
@@ -3882,6 +3895,7 @@ impl App<'_> {
             Err(fail) => Lost {
                 why: fail.why,
                 card: fail.card,
+                missing: fail.missing,
             },
         };
         if self.by_agent {
@@ -4348,6 +4362,7 @@ fn read_job(json: String, omni: crate::serve::SharedOmni, by: By, asks_omni: boo
                 why,
                 elsewhere: true,
                 card: None,
+                missing: None,
             })?;
         }
         let ask = |query: Query<'_>| match query {
@@ -9354,8 +9369,7 @@ mod tests {
     }
 
     // ADR-220: what a failed card says in plain words: one line, no
-    // source's or parser's leading tag, a missing column named as the file's
-    // or rows' names, and any other reason capitalised and stopped.
+    // source's or parser's leading tag, capitalised and stopped.
     #[test]
     fn a_failed_cards_reason_reads_in_plain_words() {
         use super::reason_in_plain_words;
@@ -9366,26 +9380,6 @@ mod tests {
         assert_eq!(
             reason_in_plain_words("omni: Omni answered 404: no topic named orders"),
             "Omni answered 404: no topic named orders."
-        );
-        assert_eq!(
-            reason_in_plain_words(
-                "rows[0][0].fields.x: column \"week\" is not in the file's columns; use one of: n, wk"
-            ),
-            "The card names a column \u{201c}week\u{201d}; the file has \u{201c}n\u{201d} and \u{201c}wk\u{201d}."
-        );
-        assert_eq!(
-            reason_in_plain_words(
-                "column \"week\" is not in the file's columns; use one of: a, b, c"
-            ),
-            "The card names a column \u{201c}week\u{201d}; the file has \u{201c}a\u{201d}, \u{201c}b\u{201d} and \u{201c}c\u{201d}."
-        );
-        assert_eq!(
-            reason_in_plain_words("column \"week\" is not in the rows; use one of: a"),
-            "The card names a column \u{201c}week\u{201d}; the rows have \u{201c}a\u{201d}."
-        );
-        assert_eq!(
-            reason_in_plain_words("column \"week\" is not in the rows; use one of: a, b"),
-            "The card names a column \u{201c}week\u{201d}; the rows have \u{201c}a\u{201d} and \u{201c}b\u{201d}."
         );
         // A tag with a space is the sentence, not a tag; punctuation it
         // ends with is kept and not doubled.
@@ -9404,6 +9398,38 @@ mod tests {
         assert_eq!(
             reason_in_plain_words("omni: no field named x! already stops"),
             "No field named x! already stops."
+        );
+    }
+
+    // ADR-220: a column a card named that its rows lack is said with the
+    // names its rows have, each whole even where it holds a comma, as the
+    // file's, the query's, the Omni fields or the call's rows.
+    #[test]
+    fn a_missing_column_is_said_as_its_source_names_it() {
+        use super::{MissingColumn, RowsFrom, column_reason};
+        let missing = |columns: &[&str]| MissingColumn {
+            column: "week".into(),
+            columns: columns.iter().map(|c| (*c).to_string()).collect(),
+        };
+        let file = RowsFrom::File("signups.json".into());
+        assert_eq!(
+            column_reason(&missing(&["Revenue, EUR", "wk"]), Some(&file)),
+            "The card names a column \u{201c}week\u{201d}; the file has \u{201c}Revenue, EUR\u{201d} and \u{201c}wk\u{201d}."
+        );
+        assert_eq!(
+            column_reason(&missing(&["a", "b", "c"]), Some(&RowsFrom::Warehouse)),
+            "The card names a column \u{201c}week\u{201d}; the query has \u{201c}a\u{201d}, \u{201c}b\u{201d} and \u{201c}c\u{201d}."
+        );
+        assert_eq!(
+            column_reason(
+                &missing(&["orders.day", "orders.count"]),
+                Some(&RowsFrom::Omni("orders".into()))
+            ),
+            "The card names a column \u{201c}week\u{201d}; the Omni fields are \u{201c}orders.day\u{201d} and \u{201c}orders.count\u{201d}."
+        );
+        assert_eq!(
+            column_reason(&missing(&["a"]), Some(&RowsFrom::Call)),
+            "The card names a column \u{201c}week\u{201d}; the rows have \u{201c}a\u{201d}."
         );
     }
 }

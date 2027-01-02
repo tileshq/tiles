@@ -101,11 +101,7 @@ fn read_at(json: &str, client: &Arc<OmniClient>, gate: &Gate) -> Job {
     Box::new(move || {
         wait();
         let painter = EnginePainter::new().unwrap();
-        Call::read_naming(&json, &painter, &omni(&client)).map_err(|(card, e)| Fail {
-            why: e.to_string(),
-            elsewhere: false,
-            card,
-        })
+        Call::read_naming(&json, &painter, &omni(&client)).map_err(Fail::refused)
     })
 }
 
@@ -280,11 +276,7 @@ fn a_failed_fetch_says_why_on_its_card() {
         let json = json.to_string();
         Box::new(move || {
             let painter = EnginePainter::new().unwrap();
-            Call::read_naming(&json, &painter, &refuses).map_err(|(card, e)| Fail {
-                why: e.to_string(),
-                elsewhere: false,
-                card,
-            })
+            Call::read_naming(&json, &painter, &refuses).map_err(Fail::refused)
         })
     };
     let tty = Screen::default();
@@ -300,7 +292,12 @@ fn a_failed_fetch_says_why_on_its_card() {
             panic!("the waiting cards stay");
         };
         let why = format!("omni: {WHY}");
-        assert_eq!(lost.as_ref(), Some(&Lost { why, card: Some(1) }));
+        let lost_why = Lost {
+            why,
+            card: Some(1),
+            missing: None,
+        };
+        assert_eq!(lost.as_ref(), Some(&lost_why));
         assert!(!app.opening && app.loading.is_none());
         let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
         assert!(said[1].contains("Orders by day"), "{said:?}");
@@ -370,6 +367,7 @@ fn a_failure_that_names_no_card_says_why_on_the_first() {
             why: WHY.into(),
             elsewhere: true,
             card: None,
+            missing: None,
         })
     });
     let tty = Screen::default();
@@ -384,6 +382,7 @@ fn a_failure_that_names_no_card_says_why_on_the_first() {
         let why = Lost {
             why: WHY.into(),
             card: None,
+            missing: None,
         };
         assert_eq!(lost.as_ref(), Some(&why));
         // The heading, then the two cards.
@@ -402,67 +401,77 @@ fn a_failure_that_names_no_card_says_why_on_the_first() {
     });
 }
 
-// ADR-220 with ADR-204: a card whose file lacks a column it names says
+// ADR-220 with ADR-204: a card whose rows lack a column it names says
 // what it could not read and, in plain words, which column it named and
-// which the file has, after a dot in the theme's bad colour; never the
-// parser's line with its path into the call. The card that waits on it
-// says it is not drawn yet, with no dot.
+// which its source has, each name whole even where it holds a comma, as the
+// file's, the query's or the Omni fields; never the parser's line with its
+// path into the call, and no dot or other mark. The card that waits on it
+// says it is not drawn yet.
 #[test]
-fn a_card_whose_file_lacks_its_column_says_so_in_plain_words() {
-    const WHY: &str =
-        "rows[0][0].fields.x: column \"week\" is not in the file's columns; use one of: n, wk";
-    let json = board(
-        &bars_from(r#""file":{"path":"reports/signups.json"}"#),
-        BY_MONTH,
-        None,
-    );
-    let failing: Job = Box::new(|| {
-        Err(Fail {
-            why: WHY.into(),
-            elsewhere: false,
-            card: Some(0),
-        })
-    });
-    let tty = Screen::default();
-    with_waiting(&json, &tty, &no_source, |app| {
-        first_line(app, &tty);
-        let waiting = words(&app.slots[1].scene);
-        assert!(
-            waiting.contains("Reading rows from signups.json…"),
-            "{waiting}"
-        );
-        let mut parser = Parser::new();
-        assert!(app.ask_first(&json, Some(failing), &mut parser).unwrap());
-        assert!(settle(app).unwrap(), "the pane stays open");
-        let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
-        assert!(said[1].contains("Could not read signups.json"), "{said:?}");
-        assert!(
-            said[1].contains("The card names a column \u{201c}week\u{201d}; the file has \u{201c}n\u{201d} and \u{201c}wk\u{201d}."),
-            "{said:?}"
-        );
-        assert!(
-            !said[1].contains("rows[0]")
-                && !said[1].contains("fields.x")
-                && !said[1].contains("use one of"),
-            "{said:?}"
-        );
-        assert!(said[2].contains("Not drawn yet"), "{said:?}");
-        let bad = app.engine().tokens().palette(app.look.theme).bad;
-        let dots = |i: usize| {
-            app.slots[i]
-                .scene
-                .items
-                .iter()
-                .filter(|it| it.color == bad)
-                .count()
-        };
-        assert_eq!((dots(1), dots(2)), (1, 0), "{said:?}");
-        let line = lines_written(&tty).pop().unwrap();
-        assert!(
-            line.contains("1 card could not be drawn; it says why"),
-            "{line}"
-        );
-    });
+fn a_card_whose_rows_lack_its_column_says_so_in_plain_words() {
+    let cases = [
+        (
+            r#""file":{"path":"reports/signups.json"}"#,
+            "Could not read signups.json",
+            "the file has",
+        ),
+        (
+            r#""warehouse":{"sql":"SELECT n, wk FROM signups"}"#,
+            "Could not read the warehouse",
+            "the query has",
+        ),
+        (
+            r#""omni":{"topic":"signups","fields":["signups.n","signups.wk"]}"#,
+            "Could not read Omni's signups topic",
+            "the Omni fields are",
+        ),
+    ];
+    for (source, what, has) in cases {
+        let json = board(&bars_from(source), BY_MONTH, None);
+        let reading = json.clone();
+        let failing: Job = Box::new(move || {
+            let painter = EnginePainter::new().unwrap();
+            let rows = br#"[{"Revenue, EUR":3,"wk":"W1"},{"Revenue, EUR":5,"wk":"W2"}]"#;
+            let lacking =
+                tiles_intent::source::read_rows(rows, tiles_intent::source::FileFormat::Json)
+                    .unwrap();
+            let fetch = |_: Query<'_>, _: Instant| Ok(Fetched::omni(lacking.clone()));
+            Call::read_naming(&reading, &painter, &fetch).map_err(Fail::refused)
+        });
+        let tty = Screen::default();
+        with_waiting(&json, &tty, &no_source, |app| {
+            first_line(app, &tty);
+            let mut parser = Parser::new();
+            assert!(app.ask_first(&json, Some(failing), &mut parser).unwrap());
+            assert!(settle(app).unwrap(), "the pane stays open");
+            let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
+            assert!(said[1].contains(what), "{said:?}");
+            let why = format!(
+                "The card names a column \u{201c}day\u{201d}; {has} \u{201c}Revenue, EUR\u{201d} and \u{201c}wk\u{201d}."
+            );
+            assert!(said[1].contains(&why), "{said:?}");
+            assert!(
+                !said[1].contains("rows[0]")
+                    && !said[1].contains("fields.x")
+                    && !said[1].contains("use one of")
+                    && !said[1].contains("the rows have"),
+                "{said:?}"
+            );
+            assert!(said[2].contains("Not drawn yet"), "{said:?}");
+            let bad = app.engine().tokens().palette(app.look.theme).bad;
+            for slot in &app.slots[1..] {
+                assert!(
+                    slot.scene.items.iter().all(|it| it.color != bad),
+                    "no dot or other mark in the bad colour: {said:?}"
+                );
+            }
+            let line = lines_written(&tty).pop().unwrap();
+            assert!(
+                line.contains("1 card could not be drawn; it says why"),
+                "{line}"
+            );
+        });
+    }
 }
 
 // ADR-198 with ADR-220: a dashboard opened from its file waits for its
@@ -1190,6 +1199,7 @@ fn refused_on_a_thread(_: &str) -> Result<Saved, Not> {
                 why: "omni: Omni answered 404".into(),
                 elsewhere: false,
                 card: None,
+                missing: None,
             })
         })),
     })

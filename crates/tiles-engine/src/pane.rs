@@ -30,6 +30,12 @@ pub const PANE_CARD_RADIUS: f32 = 10.0;
 /// A pane card title's weight (ADR-117, ADR-204), one step under the pane's
 /// heading whatever the tokens say.
 pub const PANE_CARD_TITLE_WEIGHT: u16 = 500;
+/// A pane card title's size in CSS pixels (ADR-117, ADR-204), whatever the
+/// tokens say.
+pub const PANE_CARD_TITLE_SIZE: f32 = 15.0;
+/// A pane card title's line height in CSS pixels (ADR-117, ADR-204),
+/// whatever the tokens say.
+pub const PANE_CARD_TITLE_LINE: f32 = 19.0;
 /// A pane card title's tracking in em (ADR-117, ADR-204), whatever the
 /// tokens say.
 pub const PANE_CARD_TITLE_TRACKING_EM: f32 = -0.01;
@@ -66,12 +72,6 @@ pub const PANE_WAIT_LINE: f32 = 16.0;
 pub const PANE_WAIT_WHAT_WEIGHT: u16 = 500;
 /// The weight of a waiting card's words and a failed card's `why` (ADR-220).
 pub const PANE_WAIT_WEIGHT: u16 = 400;
-/// A failed card's dot diameter and its gap before `what`, in CSS pixels
-/// (ADR-220).
-pub const PANE_WAIT_DOT: f32 = 6.0;
-/// The gap between a failed card's dot and its `what`, in CSS pixels
-/// (ADR-220).
-pub const PANE_WAIT_DOT_GAP: f32 = 6.0;
 
 /// The tokens a pane card is laid out on (ADR-204): the pane's own fixed
 /// margins, padding, corner radius and title type, whatever the tokens say.
@@ -86,6 +86,8 @@ pub(crate) fn card_tokens(tokens: &Tokens, pane: bool) -> std::borrow::Cow<'_, T
     out.card.margin_bottom = PANE_CARD_MARGIN_BOTTOM;
     out.card.padding = PANE_CARD_PADDING;
     out.card.radius = PANE_CARD_RADIUS;
+    out.text.title_size = PANE_CARD_TITLE_SIZE;
+    out.text.title_line = PANE_CARD_TITLE_LINE;
     out.text.title_weight = PANE_CARD_TITLE_WEIGHT;
     out.text.title_tracking_em = PANE_CARD_TITLE_TRACKING_EM;
     std::borrow::Cow::Owned(out)
@@ -1531,8 +1533,8 @@ fn waiting_text(
 
 /// A card that waits for its rows, or was left without them: its title as a
 /// pane card writes it and, under it, what [`Wait`] says, in the muted ink
-/// while it loads and, once it failed, a dot in the bad colour before what
-/// could not be read in the ink and why in the muted ink. It is at least
+/// while it loads and, once it failed, what could not be read in the ink
+/// and why in the muted ink. It is at least
 /// `min_height` CSS pixels tall, so a page of waiting cards stands roughly
 /// where its charts will, and it ends on whole cells with the rest inside
 /// its box, as a card does.
@@ -1595,48 +1597,22 @@ pub(crate) fn waiting(
         Wait::Failed { what, why } => {
             let what_style = Style::new(PANE_WAIT_SIZE, PANE_WAIT_WHAT_WEIGHT).running_as(what);
             let why_style = Style::new(PANE_WAIT_SIZE, PANE_WAIT_WEIGHT).running_as(why);
-            let indent = PANE_WAIT_DOT + PANE_WAIT_DOT_GAP;
-            let room = (width - indent).max(1.0);
-            let what_lines = fonts.wrap_balanced(what, what_style, room);
-            let why_lines = fonts.wrap_balanced(why, why_style, room);
+            let what_lines = fonts.wrap_balanced(what, what_style, width);
+            let why_lines = fonts.wrap_balanced(why, why_style, width);
             if !what_lines.is_empty() || !why_lines.is_empty() {
                 y += t.text.subtitle_gap;
             }
-            let cy = y + PANE_WAIT_LINE / 2.0;
-            items.push(Item::new(
-                Part::Legend,
-                Shape::Circle {
-                    cx: left + PANE_WAIT_DOT / 2.0,
-                    cy,
-                    r: PANE_WAIT_DOT / 2.0,
-                },
-                Emphasis::Bad,
-                pal.bad,
-            ));
-            for line in what_lines {
-                let baseline = y + fonts.baseline_in_line(PANE_WAIT_SIZE, PANE_WAIT_LINE);
-                waiting_text(
-                    &mut items,
-                    line,
-                    left + indent,
-                    baseline,
-                    Part::Subtitle,
-                    what_style,
-                    (Emphasis::Ink, pal.ink),
+            let lines = what_lines
+                .into_iter()
+                .map(|line| (line, what_style, (Emphasis::Ink, pal.ink)))
+                .chain(
+                    why_lines
+                        .into_iter()
+                        .map(|line| (line, why_style, (Emphasis::Muted, pal.muted))),
                 );
-                y += PANE_WAIT_LINE;
-            }
-            for line in why_lines {
+            for (line, style, ink) in lines {
                 let baseline = y + fonts.baseline_in_line(PANE_WAIT_SIZE, PANE_WAIT_LINE);
-                waiting_text(
-                    &mut items,
-                    line,
-                    left + indent,
-                    baseline,
-                    Part::Subtitle,
-                    why_style,
-                    (Emphasis::Muted, pal.muted),
-                );
+                waiting_text(&mut items, line, left, baseline, Part::Subtitle, style, ink);
                 y += PANE_WAIT_LINE;
             }
         }
