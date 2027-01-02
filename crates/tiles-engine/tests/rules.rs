@@ -4343,10 +4343,28 @@ fn a_bar_lines_line_and_dots_wear_a_card_halo_over_its_columns_only() {
                 unreachable!()
             };
             let half = width / 2.0;
+            // Each column as drawn: a soft column (ADR-256) is its colour at
+            // its fill over the card.
             let columns: Vec<(skia_safe::Rect, Rgba)> = s
                 .marks()
                 .filter_map(|m| match m.shape {
-                    Shape::Rect { rect, .. } => Some((rect, m.color)),
+                    Shape::Rect { rect, .. } => Some((
+                        rect,
+                        match m.finish {
+                            tiles_engine::scene::Finish::Soft(a) => {
+                                let mix = |c: u8, k: u8| {
+                                    (f32::from(c) * a + f32::from(k) * (1.0 - a)).round() as u8
+                                };
+                                Rgba {
+                                    r: mix(m.color.r, pal.card.r),
+                                    g: mix(m.color.g, pal.card.g),
+                                    b: mix(m.color.b, pal.card.b),
+                                    a: 255,
+                                }
+                            }
+                            _ => m.color,
+                        },
+                    )),
                     _ => None,
                 })
                 .collect();
