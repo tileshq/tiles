@@ -69,6 +69,13 @@ fn default_fill_opacity() -> f32 {
     FILL_OPACITY
 }
 
+/// The default fill of a primary column or bar (ADR-256, Intensity = Role).
+pub const PRIMARY_FILL_OPACITY: f32 = 0.78;
+
+fn default_primary_fill_opacity() -> f32 {
+    PRIMARY_FILL_OPACITY
+}
+
 /// Marks (playbook M1 to M5).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +104,9 @@ pub struct MarkTokens {
     /// The soft fill of a mark's body (ADR-256).
     #[serde(default = "default_fill_opacity")]
     pub fill_opacity: f32,
+    /// The fuller fill of a primary column or bar (ADR-256, Intensity = Role).
+    #[serde(default = "default_primary_fill_opacity")]
+    pub primary_fill_opacity: f32,
     pub stem_width: f32,
     pub dot_radius: f32,
     pub head_radius: f32,
@@ -414,6 +424,14 @@ impl Tokens {
             || t.marks.fill_opacity > 1.0
         {
             return Err("tokens.json: marks.fill_opacity must be over 0 and at most 1".into());
+        }
+        if !t.marks.primary_fill_opacity.is_finite()
+            || t.marks.primary_fill_opacity <= 0.0
+            || t.marks.primary_fill_opacity > 1.0
+        {
+            return Err(
+                "tokens.json: marks.primary_fill_opacity must be over 0 and at most 1".into(),
+            );
         }
         let series = t
             .themes

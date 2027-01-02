@@ -3496,6 +3496,19 @@ impl Ctx<'_> {
         Finish::Soft(fill)
     }
 
+    /// A column's or bar's finish by its role (ADR-256, Intensity = Role):
+    /// red on a bad finding full, as before; a primary bar the tokens'
+    /// fuller primary fill; a context bar its role's soft fill.
+    fn bar_finish(&self, e: Emphasis, primary: bool) -> Finish {
+        if e == Emphasis::Bad {
+            Finish::Solid
+        } else if primary {
+            Finish::Soft(self.t.marks.primary_fill_opacity)
+        } else {
+            self.soft(e)
+        }
+    }
+
     /// A value label's colour (playbook K4).
     fn value_color(&self, highlighted: bool) -> (Emphasis, Rgba) {
         if self.any_highlight() && highlighted {

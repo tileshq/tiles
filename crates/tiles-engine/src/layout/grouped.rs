@@ -6,7 +6,7 @@ use super::{Ctx, MIDDLE, PAD, Under, cells, f, series_colors};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
-use crate::scene::{Anchor, Corners, Emphasis, Finish, Grow, Item, Part, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Columns side by side per category, one per series.
 #[allow(
@@ -76,6 +76,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
     if !fits {
         c.y_axis(&y, None, band.start, band.at(xs.len() - 1) + band.width);
     }
+    let spot = series_hl.iter().any(|b| *b) || (x_hl_any && xs.iter().any(|l| c.is_highlight(l)));
     for (xi, label) in xs.iter().enumerate() {
         for (si, cell) in grid[xi].iter().enumerate() {
             let Some((v, rows)) = cell else { continue };
@@ -104,7 +105,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
                 Item::new(Part::Mark, shape, e, col)
                     .datum(rows[0], tip)
                     .highlighted(hl)
-                    .finish(if hl { Finish::Solid } else { c.soft(e) })
+                    .finish(c.bar_finish(e, hl || !spot))
                     .grow(Grow::FromY(zero)),
             );
             if fits {
