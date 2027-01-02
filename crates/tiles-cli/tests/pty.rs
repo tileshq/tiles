@@ -49,7 +49,11 @@ fn lab_beside(name: &str, prefix: &str, suffix: &str) -> Lab {
 /// alone (`TILES_BARE_BLOCK`), as `tiles run` asks of its server in a
 /// terminal that shows no picture.
 fn text_lab(name: &str) -> Lab {
-    let vars = [("TILES_TEXT_BLOCK", "1"), ("TILES_BARE_BLOCK", "1")];
+    let vars = [
+        ("TILES_TEXT_BLOCK", "1"),
+        ("TILES_BARE_BLOCK", "1"),
+        ("TILES_COLS", "120"),
+    ];
     lab_made(name, "", "", &vars)
 }
 
@@ -239,6 +243,62 @@ fn rex_draws_a_placed_picture_without_placeholders() {
     assert!(
         !has(&out, "\u{10EEEE}".as_bytes()),
         "no placeholders in Rex"
+    );
+    done(&lab);
+}
+
+/// ADR-236: herdr hides the terminal it runs in and answers its questions
+/// itself, but leaves Rex's `REX_*` in its panes. With them a card is a
+/// placed picture, which herdr passes on to Rex; in a Terminal.app, which
+/// draws none, it is its text.
+#[test]
+fn a_picture_passes_a_multiplexer_to_the_terminal_its_variables_name() {
+    let lab = lab("mux-rex");
+    // What a herdr 0.9.5 pane answered the first round in a lab.
+    let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty\x1b\\\x1b[6;16;8t\x1b[?62;22c";
+    let (block, card) = (lab.block.to_str().unwrap(), lab.card.to_str().unwrap());
+    let pane = [
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("TILES_TEST_BLOCK", block),
+        ("TILES_TEST_CARD", card),
+        ("TILES_MOTION", "on"),
+        ("TILES_DISPLAYS", "off"),
+        ("REX_BLOCK", "b1"),
+    ];
+    let line = "\"$TILES\" run codex";
+    let out = typed_answering(&lab, line, &pane, herdr);
+    assert!(
+        has(&out, b"\x1b_Ga=T,f=100,t=d,q=2,C=1,i="),
+        "a placed picture: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(!has(&out, "\u{10EEEE}".as_bytes()), "no placeholders");
+    done(&lab);
+    let lab = text_lab("mux-none");
+    let (block, card) = (lab.block.to_str().unwrap(), lab.card.to_str().unwrap());
+    let pane = [
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1:p1"),
+        ("TILES_TEST_BLOCK", block),
+        ("TILES_TEST_CARD", card),
+        ("TILES_MOTION", "on"),
+        ("TILES_DISPLAYS", "off"),
+        ("__CFBundleIdentifier", "com.apple.Terminal"),
+    ];
+    let out = typed_answering(&lab, line, &pane, herdr);
+    assert!(!has(&out, b"\x1b_Ga="), "no picture");
+    assert!(
+        has(&out, "Signups dipped in W3 · ".as_bytes()),
+        "the card as text: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !has(&out, b"PNG: ") && !has(&out, b".png"),
+        "no path of the card's picture: {}",
+        String::from_utf8_lossy(&out)
     );
     done(&lab);
 }
@@ -454,11 +514,11 @@ fn foot_draws_sixel() {
 }
 
 /// ADR-201: a terminal that shows no picture is composed too, and the card
-/// is drawn as its text in its block's place: its title, and the path of
-/// its picture on its last row, with no picture sent and no marker shown.
+/// is drawn as its text in its block's place: its title, and where it is,
+/// with no picture sent and no marker shown.
 #[test]
 fn a_terminal_without_images_draws_each_card_as_its_text() {
-    let lab = lab("text");
+    let lab = text_lab("text");
     let out = run(&lab, "apple-terminal");
     assert!(
         !has(&out, b"\x1b_Ga=") && !has(&out, b"\x1bP0;1;0q"),
@@ -468,22 +528,22 @@ fn a_terminal_without_images_draws_each_card_as_its_text() {
         !has(&out, b"[tile:") && !has(&out, "\u{10EEEE}".as_bytes()),
         "no marker is shown"
     );
-    assert!(has(&out, b"Signups dipped in W3"), "the card's title");
     assert!(
-        has(&out, b"PNG: /"),
-        "the path of the card's picture: {}",
+        has(&out, "Signups dipped in W3 · ".as_bytes()),
+        "the card's title and where it is: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !has(&out, b"PNG: ") && !has(&out, b".png"),
+        "no path of the card's picture: {}",
         String::from_utf8_lossy(&out)
     );
     done(&lab);
 }
 
-/// Seen in tmux and as Terminal.app on 25 December 2026: a six-value card
-/// drawn as text took its picture's rows, eight of text and then fifteen
-/// blank before the reply went on, its values' dot was written `?`, their
-/// indent was gone and the picture's path was cut at the card's width. The
-/// block of a session that draws text is the text's: the reply goes on on
-/// the row under the card's last line, each line is whole, and the path
-/// can be read to its end.
+/// Since SAI-517 a card drawn as text is one line, its title and where it
+/// is: the card takes one row at 120 columns, the reply goes on under it,
+/// and no value or path is drawn.
 #[test]
 fn a_card_drawn_as_text_takes_the_rows_of_its_text_and_no_more() {
     let lab = text_lab("text-rows");
@@ -503,34 +563,21 @@ fn a_card_drawn_as_text_takes_the_rows_of_its_text_and_no_more() {
             .position(|r| r.trim_end() == what)
             .unwrap_or_else(|| panic!("no row {what:?} in:\n{shown}"))
     };
-    let title = at("\u{258d} Signups dipped in W3");
-    for (n, value) in ["W1 \u{b7} signups: 412", "W6 \u{b7} signups: 489"]
-        .iter()
-        .enumerate()
-    {
-        let row = &rows[title + 1 + n * 5];
-        assert_eq!(row.trim_end(), format!("  week: {value}"), "{shown}");
-    }
-    let path = rows[title + 7..]
-        .iter()
-        .take_while(|r| r.starts_with("  "))
-        .map(|r| r.trim())
-        .collect::<String>();
-    // The folder may be written by another of its names (macOS).
     let id = lab.card.file_stem().unwrap().to_str().unwrap();
-    assert!(
-        path.starts_with("PNG: /") && path.ends_with(&format!("/cache/cards/{id}.png")),
-        "{path:?} in:\n{shown}"
-    );
-    // The reply goes on under the card: no blank row of a picture's height.
+    let place = if cfg!(target_os = "macos") {
+        format!("tiles open {id} shows it in a window of its own")
+    } else {
+        format!("tiles open {id} prints its file's path")
+    };
+    let title = at(&format!("▍ Signups dipped in W3 · {place}"));
+    for row in &rows {
+        for drawn in ["signups: ", "PNG"] {
+            assert!(!row.contains(drawn), "{drawn:?} in:\n{shown}");
+        }
+    }
+    // The reply goes on right under the card: no blank row of a picture's height.
     let after = at("done");
-    let last = rows[..after].iter().rposition(|r| !r.trim().is_empty());
-    assert_eq!(last, Some(after - 1), "{shown}");
-    assert!(
-        after - title <= 12,
-        "{} rows for a card of text:\n{shown}",
-        after - title
-    );
+    assert_eq!(after, title + 1, "{shown}");
     assert!(!shown.contains("[tile:") && !shown.contains('?'), "{shown}");
     done(&lab);
 }
@@ -1290,7 +1337,7 @@ fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
 
 /// [`typed`] in a terminal that answers `answer` when first asked device
 /// attributes, and device attributes each time after that.
-fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> {
+fn typed_answering(lab: &Lab, line: &str, vars: &[(&str, &str)], answer: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1510,7 +1557,7 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
         ),
         "{doctor}"
     );
-    // herdr's own answer keeps it herdr.
+    // herdr's own answer keeps it herdr, which passes the pictures on.
     let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c";
     let doctor = printed(&typed_answering(
         &lab,
@@ -1519,15 +1566,36 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
         herdr,
     ));
     assert!(
-        doctor.contains("terminal: ghostty inside herdr, route text"),
+        doctor.contains("terminal: ghostty inside herdr, route kitty-precut")
+            && doctor.contains("  herdr: pictures pass through to ghostty"),
         "{doctor}"
     );
     done(&lab);
 }
 
+/// Zed opened from Ghostty keeps Ghostty's `GHOSTTY_RESOURCES_DIR` beside its
+/// own `TERM_PROGRAM`: `tiles doctor` names no terminal by that leftover.
+#[test]
+fn doctor_names_no_terminal_by_another_terminals_leftover_variable() {
+    let lab = quiet_lab("unknown-program-stray");
+    let vars: Vars = &[
+        ("TERM", "xterm-256color"),
+        ("TERM_PROGRAM", "zed"),
+        (
+            "GHOSTTY_RESOURCES_DIR",
+            "/Applications/Ghostty.app/Contents/Resources/ghostty",
+        ),
+    ];
+    let doctor = printed(&typed(&lab, "\"$TILES\" doctor | head -5", vars));
+    assert!(doctor.contains("terminal: unknown, "), "{doctor}");
+    assert!(!doctor.contains("ghostty"), "{doctor}");
+    done(&lab);
+}
+
 /// `tiles run --dry-run` reports the route `tiles run` draws with: Konsole,
 /// which Tiles does not know, by the kitty graphics it answered, and a herdr
-/// pane as text, though herdr passes kitty graphics on.
+/// pane, whether a variable it leaves names Rex or nothing names the
+/// terminal, by the cut pictures herdr passes on.
 #[test]
 fn a_dry_run_reports_the_route_tiles_run_draws_with() {
     let lab = quiet_lab("dry-drawn");
@@ -1552,11 +1620,26 @@ fn a_dry_run_reports_the_route_tiles_run_draws_with() {
     );
     let said = String::from_utf8_lossy(&out);
     assert!(
-        has(&out, b"terminal: unknown inside herdr, route text (")
-            && has(
-                &out,
-                b"drawn as text: herdr is between Tiles and the terminal"
-            ),
+        has(
+            &out,
+            b"terminal: unknown inside herdr, route kitty-precut ("
+        ) && has(&out, b"herdr passes kitty graphics through"),
+        "{said}"
+    );
+    let rex: Vars = &[
+        ("TERM_PROGRAM", "herdr"),
+        ("HERDR_PANE_ID", "w1-t1-p2"),
+        ("REX_BLOCK", "b1"),
+    ];
+    let out = typed_answering(
+        &lab,
+        "\"$TILES\" run --dry-run codex",
+        rex,
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+    );
+    let said = String::from_utf8_lossy(&out);
+    assert!(
+        has(&out, b"terminal: rex inside herdr, route kitty-precut ("),
         "{said}"
     );
     done(&lab);

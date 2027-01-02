@@ -1,6 +1,6 @@
 # ADR-183: The release can build the arm64 binary on GitHub's free Intel runners, and checks its architecture
 
-- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on, and how [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s release check reads a cross-built binary's version; [ADR-216](ADR-216-release-jobs-that-run-dependency-code-hold-no-secret.md) adds a `package` job, on `sign`'s runner, to the switch and to the dry run, which then has four jobs
+- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on, and how [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s release check reads a cross-built binary's version; [ADR-216](ADR-216-release-jobs-that-run-dependency-code-hold-no-secret.md) adds a `package` job, on `sign`'s runner, to the switch and to the dry run, which then has four jobs; amended 2026-12-30 (below): a nightly ([ADR-229](ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)) always takes the cross route, whatever the switch; its `RELEASE_ARM64_CROSS` switch and its 2026-12-30 amendment are superseded by [ADR-243](ADR-243-every-macos-job-but-the-intel-build-runs-on-apple-silicon-and-a-refused-one-is-re-run.md): every job runs on a runner of its target's or Apple silicon's architecture, for a release and a nightly, and no route moves one to Intel; the architecture and version checks and the dry run stay
 - Date: 2026-12-23
 - Decision: `.github/workflows/release.yml` builds and signs on Apple silicon (`macos-15`) as before, unless the repository variable `RELEASE_ARM64_CROSS` is `true`; then every job that would run there runs on the free `macos-15-intel` runner, which cross-compiles `aarch64-apple-darwin`. Each build checks with `lipo -info` and `file` that its binary is its target's architecture, a binary the runner cannot run has its version read from a marker stamped in its bytes, and `.github/workflows/release-dry-run.yml` runs the same steps without secrets on a pull request that changes them
 
@@ -27,3 +27,18 @@ Two free routes were open: the `macos-14` arm64 label, which draws on the same a
 - The switch stays on until someone turns it off. With it on, both builds and `sign` then share Intel capacity, three macOS jobs at most at once, under the free plan's five.
 - When GitHub retires `macos-15-intel`, the arm64 builds go back to an arm64 label, and the x86_64 one needs the reverse cross-compile.
 - Tests: `CheckBinaryArch`, `CheckReleaseVersion`, `ReleaseArm64Switch` and `ReleaseDryRun` in `scripts/test_policy_scripts.py`, with stand-ins for `lipo`, `file` and `rustc`; `the_binary_is_stamped_with_the_version_it_prints` in `crates/tiles-cli/tests/help.rs`, which reads the built `tiles` for its marker; the dry run on the pull request that brought this record.
+
+## Amendment, 2026-12-30: a nightly always cross-builds arm64 on Intel
+
+GitHub's Apple silicon pool stopped running nightlies outright: on nightly run 52769794941 of 2f6ad32c the `aarch64-apple-darwin` build on `macos-15` got no runner on its first try or on three retries, while the Intel build got one every time. A paid runner is not decided. v0.4.0 shipped with this record's switch on, its arm64 binary cross-built on Intel.
+
+- **A nightly takes the cross route, always.** In `release.yml` the arm64 build leg and `sign` run on `macos-15-intel` when the gate's channel is `nightly` or `RELEASE_ARM64_CROSS` is `true`, and on `macos-15` otherwise. A nightly has no `bottle-tag` or `package` job, so the switch alone still moves those. Always, rather than only after the arm64 build gets no runner: a fallback would wait the 15 minutes GitHub takes to turn a job away and add a path of its own to go wrong, while the cross route is the one v0.4.0 shipped and every dry run proves.
+- **The same steps.** The nightly's arm64 leg is the same matrix entry as a release's: `--target aarch64-apple-darwin`, the architecture check by `lipo -info` and `file`, the version read from the release marker, the leak check, the hash, and `sign` checking each hash. Signing, the nightly key and `SHA256SUMS` are unchanged.
+- **The notes say so.** The nightly prerelease's notes name the Apple Silicon tarball as arm64 cross-built on an Intel Mac runner. A release's notes are unchanged, and a release builds arm64 natively unless the switch is on.
+
+Consequences:
+
+- Nothing executes a nightly's arm64 binary before it ships; the first run is on an Apple silicon Mac, where `tiles --version` should print the nightly's tag from a native arm64 process, not one under Rosetta. CI still runs the tests on Apple silicon for pushes to main.
+- A nightly's build and sign share Intel capacity, three macOS jobs at most at once.
+- The nightly build cache of the arm64 leg is now written on an Intel host; the first nightly after this change may build it cold.
+- Tests: `ReleaseArm64Switch.test_a_nightly_always_cross_builds_arm64_on_intel` and the nightly publish test's notes check in `scripts/test_policy_scripts.py`.

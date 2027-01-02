@@ -50,6 +50,7 @@ mod doctor;
 mod file_rows;
 mod harness;
 mod help;
+mod hover;
 mod install;
 mod login;
 mod motion;
@@ -119,6 +120,9 @@ enum Command {
     Mcp,
     Card(String),
     Theme(Option<String>),
+    /// `tiles hover off` or `tiles hover on` (ADR-173): whether cards in
+    /// the chat show the value under a resting pointer.
+    Hover(bool),
     Open(String),
     /// `tiles copy [id]` or `tiles save [id]`: with no id, the most recent
     /// card (ADR-217).
@@ -207,6 +211,15 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
             }
             [name] => Ok(Command::Theme(Some(name.clone()))),
             _ => Err(Misuse::of("theme", "theme takes one theme name")),
+        },
+        "hover" => match rest {
+            [word] if word == "off" => Ok(Command::Hover(false)),
+            [word] if word == "on" => Ok(Command::Hover(true)),
+            [] => Err(Misuse::of("hover", "hover needs off or on")),
+            [word] if word.starts_with('-') => {
+                Err(Misuse::of("hover", help::unexpected("hover", word)))
+            }
+            _ => Err(Misuse::of("hover", "hover takes off or on")),
         },
         "open" => card_id("open", rest).map(Command::Open),
         "copy" if rest.is_empty() => Ok(Command::Picture(picture::Action::Copy, None)),
@@ -605,7 +618,7 @@ fn ask_terminal() -> (
     let named = tiles_term::detect::names(&serve::env, None);
     let questions = tiles_term::detect::questions(&serve::env);
     let replies = probe.as_mut().ok().map(|p| p.query(questions, named));
-    let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
+    let typed = probe.as_mut().is_ok_and(|p| p.take_typed().held());
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err(), typed)
 }
@@ -634,11 +647,16 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         ));
     }
     let versions = versions(asking, opencode.as_ref());
+    let track = update::track(
+        &serve::env,
+        tiles_intent::TILES_VERSION,
+        update::installed_here(&serve::env),
+    );
     let update = update::refresh(
         &serve::env,
         tiles_intent::TILES_VERSION,
         update::now(),
-        &update::fetch_latest,
+        &|repo| update::fetch_on(track, repo),
     );
     let reach = serve::reach(sources, false);
     let mut lines = doctor::report(&doctor::Inputs {
@@ -675,6 +693,23 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         lines.push(KEYS_NOT_KEPT.to_string());
     }
     lines.join("\n")
+}
+
+/// Prints `tiles doctor`'s lines to `out`. A reader that is gone, as `head
+/// -1` is once it has its line, ends the printing without a word and exits
+/// 1, as `tiles setup` ends on a write that fails: Rust ignores the broken
+/// pipe's signal, and `println!` would panic there instead. Any other write
+/// that fails is said on standard error.
+fn print_doctor(out: &mut impl Write, text: &str) -> ExitCode {
+    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
+        Err(e) => {
+            let said = refusal(&format!("could not print the doctor lines: {e}"), None);
+            let _ = writeln!(std::io::stderr(), "{said}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Prints one line per check and fails when any check fails.
@@ -889,12 +924,15 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Install(rest)) => return install_main(&rest, sources),
         Ok(Command::Setup(rest)) => return setup::main(&rest, sources),
         Ok(Command::Shell(rest)) => return shell::main(&rest),
-        Ok(Command::Doctor) => Ok(doctor_main(sources)),
+        Ok(Command::Doctor) => {
+            return print_doctor(&mut std::io::stdout().lock(), &doctor_main(sources));
+        }
         Ok(Command::Check(tag)) => return check_main(tag.as_deref()),
         Ok(Command::Update(rest)) => return update::main(&rest, sources),
         Ok(Command::Mcp) => return serve::mcp(sources),
         Ok(Command::Card(input)) => return serve::card(&input, sources),
         Ok(Command::Theme(name)) => serve::theme(name.as_deref()),
+        Ok(Command::Hover(on)) => hover::switch(on, &serve::env),
         Ok(Command::Open(id)) => serve::open(&id, sources),
         Ok(Command::Picture(action, id)) => picture::main(action, id.as_deref()),
         Ok(Command::CacheClear) => serve::cache_clear(),

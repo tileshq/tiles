@@ -524,42 +524,116 @@ pub fn string_len(bytes: &[u8]) -> Option<usize> {
     bel.into_iter().chain(st).min().map(|n| n + 2)
 }
 
-/// Which wait read `bytes`, which says what happens to an answer cut by its
-/// end ([`Answer::Cut`]).
+/// Which wait read `bytes`, which says which answers [`typed`] takes out.
+/// In both, an answer cut by the end of `bytes` ([`Answer::Cut`]) stays
+/// with the keys, where it is: it may be a key pressed last, an Escape or
+/// Alt with `_`, and an answer's rest comes after it, to the composed
+/// screen's input, which reads the kept keys first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
     /// The first wait: only the answers to [`QUERIES`] are taken out, so a
     /// key typed before another answer, Alt and `_` among them, stays a key.
-    /// A cut answer is dropped: its rest arrives after Tiles lets go, and
-    /// would reach the agent as keys.
     First,
     /// The live stream: every answer but a status report
     /// ([`Answer::Status`]) is taken out, and a PM string stays whole, as the
-    /// router reads them. A cut answer stays with the keys, as its rest comes
-    /// in the same stream as them.
+    /// router reads them.
     Live,
 }
 
 /// The keys the person typed among `bytes`, the terminal's answers taken
 /// out, in the order they were typed: what Tiles read while it waited is
 /// passed on, never lost (ADR-109). `wait` says which answers ([`answer`])
-/// are taken out, only those to [`QUERIES`] for [`Wait::First`], and
-/// whether one cut by the end of `bytes` is dropped or kept ([`Wait`]).
+/// are taken out, only those to [`QUERIES`] for [`Wait::First`]. An answer
+/// cut by the end of `bytes` stays among the keys in both waits ([`Wait`]).
 #[must_use]
 pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
-    keys_and_cut(bytes, wait).0
+    keys_and_cut(bytes, wait, false).0
+}
+
+/// Keys kept while Tiles waited for the terminal's answers, over one wait
+/// or more, in the order they were typed (ADR-109), and how many of the
+/// last are an answer the last wait's end cut ([`Answer::Cut`]). Those
+/// are kept for the harness, where the composed screen's input joins
+/// them with their rest, but are no key the person is known to have
+/// typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    bytes: Vec<u8>,
+    cut: usize,
+}
+
+impl Kept {
+    /// Keeps the keys among `read`, which `wait` read ([`typed`]), after
+    /// those kept so far. An answer the last wait left cut is read again
+    /// with `read` when `read` holds its rest, which makes it whole and it
+    /// is taken out; otherwise it was keys, and stays so, and no key typed
+    /// after it is lost (ADR-109).
+    pub fn read(&mut self, read: &[u8], wait: Wait) {
+        let earlier = self.bytes.split_off(self.bytes.len() - self.cut);
+        let mut bytes = [&earlier[..], read].concat();
+        let joined = match answer(&bytes) {
+            Some(Answer::Cut) => true,
+            Some(Answer::Own(n)) => n > earlier.len() && asked(&bytes[..n]),
+            _ => false,
+        };
+        if !earlier.is_empty() && !read.is_empty() && !joined {
+            self.bytes.extend(earlier);
+            bytes = read.to_vec();
+        }
+        let (kept, _) = keys_and_cut(&bytes, wait, false);
+        let (before, cut) = keys_and_cut(&bytes, wait, true);
+        self.cut = cut.map_or(0, |_| kept.len() - before.len());
+        self.bytes.extend(kept);
+    }
+
+    /// Keeps `keys`, typed before Tiles asked ([`typed_ahead`]), after
+    /// those kept so far.
+    pub fn push(&mut self, keys: &[u8]) {
+        if !keys.is_empty() {
+            self.cut = 0;
+        }
+        self.bytes.extend_from_slice(keys);
+    }
+
+    /// Keeps what `later` kept after those kept so far.
+    pub fn append(&mut self, later: Self) {
+        if !later.bytes.is_empty() {
+            self.cut = later.cut;
+        }
+        self.bytes.extend(later.bytes);
+    }
+
+    /// Whether the person typed a key among those kept: an answer the
+    /// last wait's end cut, alone, is none.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.bytes.len() > self.cut
+    }
+
+    /// The kept bytes, keys and a cut answer, in order.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The kept bytes, for the harness.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
 }
 
 /// [`typed`], and where an answer cut by the end of `bytes` starts, if one
-/// does: only [`Wait::First`] cuts one.
-fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
+/// does. With `hand_on` the cut piece is left out of the keys, for the read
+/// after it ([`typed_ahead`]); without it, it stays among them where it is.
+fn keys_and_cut(bytes: &[u8], wait: Wait, hand_on: bool) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
         let rest = &bytes[i..];
         match answer(rest) {
             Some(Answer::Own(n)) if wait == Wait::Live || asked(&rest[..n]) => i += n,
-            Some(Answer::Cut) if wait == Wait::First => return (keys, Some(i)),
+            Some(Answer::Cut) if hand_on => return (keys, Some(i)),
             _ => {
                 let n = match wait {
                     Wait::First => 1,
@@ -582,7 +656,7 @@ fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
 /// pressed alone (ADR-149).
 #[must_use]
 pub fn typed_ahead(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let (keys, cut) = keys_and_cut(bytes, Wait::First);
+    let (keys, cut) = keys_and_cut(bytes, Wait::First, true);
     (keys, cut.map_or_else(Vec::new, |at| bytes[at..].to_vec()))
 }
 
@@ -942,26 +1016,44 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     // a multiplexer or SSH rewrote. Rex comes before them all, since a stray
     // GHOSTTY_RESOURCES_DIR or KITTY_WINDOW_ID must not name it, and only by
     // these two: a tmux or herdr inside Rex inherits its REX_* variables.
+    // Then a TERM_PROGRAM the terminal sets itself, before the variables
+    // another terminal left in the shell it was started from: VS Code
+    // opened from iTerm2 keeps ITERM_SESSION_ID, and iTerm2 opened from
+    // Ghostty keeps GHOSTTY_RESOURCES_DIR. kitty sets no TERM_PROGRAM and
+    // keeps the one it was started with, so its own variable comes first.
+    // Those leftovers name a terminal only when TERM_PROGRAM names none, or
+    // names a multiplexer that set it in place of the terminal's: Zed opened
+    // from Ghostty keeps GHOSTTY_RESOURCES_DIR beside TERM_PROGRAM=zed, and
+    // is left unknown, to be drawn by what it answers.
+    let leftovers = matches!(program.as_str(), "" | "tmux" | "herdr");
     let found = if program == "rex" || term == "xterm-rex" {
         (Terminal::Rex, "TERM_PROGRAM=rex or TERM=xterm-rex")
     } else if has("KITTY_WINDOW_ID") || program == "kitty" || term == "xterm-kitty" {
         (Terminal::Kitty, "KITTY_WINDOW_ID or TERM")
-    } else if program == "ghostty" || term.contains("ghostty") || has("GHOSTTY_RESOURCES_DIR") {
+    } else if program == "ghostty" || term.contains("ghostty") {
         (Terminal::Ghostty, "TERM_PROGRAM=ghostty")
-    } else if program == "warpterminal"
-        || has("WARP_SESSION_ID")
-        || has("WARP_TERMINAL_SESSION_UUID")
-        || has("WARP_IS_LOCAL_SHELL_SESSION")
-    {
-        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal or WARP_*")
-    } else if program == "iterm.app" || has("ITERM_SESSION_ID") {
+    } else if program == "warpterminal" {
+        (Terminal::Warp, "TERM_PROGRAM=WarpTerminal")
+    } else if program == "iterm.app" {
         (Terminal::Iterm2, "TERM_PROGRAM=iTerm.app")
-    } else if program == "wezterm" || has("WEZTERM_PANE") {
+    } else if program == "wezterm" {
         (Terminal::Wezterm, "TERM_PROGRAM=WezTerm")
     } else if program == "vscode" {
         (Terminal::Vscode, "TERM_PROGRAM=vscode")
     } else if program == "apple_terminal" {
         (Terminal::AppleTerminal, "TERM_PROGRAM=Apple_Terminal")
+    } else if leftovers && has("GHOSTTY_RESOURCES_DIR") {
+        (Terminal::Ghostty, "GHOSTTY_RESOURCES_DIR")
+    } else if leftovers
+        && (has("WARP_SESSION_ID")
+            || has("WARP_TERMINAL_SESSION_UUID")
+            || has("WARP_IS_LOCAL_SHELL_SESSION"))
+    {
+        (Terminal::Warp, "WARP_*")
+    } else if leftovers && has("ITERM_SESSION_ID") {
+        (Terminal::Iterm2, "ITERM_SESSION_ID")
+    } else if leftovers && has("WEZTERM_PANE") {
+        (Terminal::Wezterm, "WEZTERM_PANE")
     } else if has("WT_SESSION") {
         (Terminal::WindowsTerminal, "WT_SESSION")
     } else if has("ALACRITTY_WINDOW_ID") || term == "alacritty" {
@@ -974,6 +1066,45 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
         return None;
     };
     Some(found)
+}
+
+/// The terminal a herdr pane runs in, by a variable of its own that herdr
+/// leaves in the pane: herdr sets `TERM` and `TERM_PROGRAM` itself and takes
+/// out `KITTY_WINDOW_ID`, `WEZTERM_PANE` and `ITERM_SESSION_ID`, but keeps the
+/// rest of the shell it was started from (herdr 0.9.5, read in a lab on
+/// 29 December 2026). Ghostty's and Warp's are read by `terminal_from_env`
+/// already; Terminal.app is named last, by the bundle macOS starts its
+/// shells from, since a terminal started from one of them keeps it. herdr
+/// answers the terminal's questions itself, so these are all that names it
+/// (ADR-236). Only an unknown terminal no override names, in a herdr pane,
+/// is named so.
+fn behind_herdr(
+    env: &dyn Fn(&str) -> Option<String>,
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: Option<Terminal>,
+) -> Option<(Terminal, &'static str)> {
+    let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
+    if multiplexer != Some(Multiplexer::Herdr) || terminal != Terminal::Unknown || forced.is_some()
+    {
+        None
+    } else if has("REX_BLOCK") || has("REX_BIN_DIR") || has("REX_SESSION") {
+        Some((Terminal::Rex, "REX_* left in the herdr pane"))
+    } else if has("KITTY_PID") || has("KITTY_PUBLIC_KEY") {
+        Some((Terminal::Kitty, "KITTY_PID left in the herdr pane"))
+    } else if has("WEZTERM_UNIX_SOCKET") || has("WEZTERM_EXECUTABLE") {
+        Some((
+            Terminal::Wezterm,
+            "WEZTERM_UNIX_SOCKET left in the herdr pane",
+        ))
+    } else if env("__CFBundleIdentifier").is_some_and(|b| b == "com.apple.Terminal") {
+        Some((
+            Terminal::AppleTerminal,
+            "__CFBundleIdentifier=com.apple.Terminal left in the herdr pane",
+        ))
+    } else {
+        None
+    }
 }
 
 /// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
@@ -1114,6 +1245,46 @@ fn native_route(
     terminal.native_route()
 }
 
+/// The route a card takes through the multiplexer between, and why, where
+/// it is not the terminal's own (ADR-236).
+fn through(
+    multiplexer: Option<Multiplexer>,
+    terminal: Terminal,
+    forced: bool,
+    replies: Option<&Replies>,
+    route: Route,
+) -> Option<(Route, &'static str)> {
+    match multiplexer {
+        // herdr leaves the kitty graphics query unanswered where its own
+        // kitty graphics are off (`terminal.kitty_graphics = false`); it
+        // answers it itself otherwise, whatever the terminal.
+        Some(Multiplexer::Herdr)
+            if (route.draws_images() || terminal == Terminal::Unknown)
+                && replies.is_some_and(|r| r.complete && !r.kitty_graphics) =>
+        {
+            Some((
+                Route::Text,
+                "; herdr answered no kitty graphics query, so its kitty graphics are off",
+            ))
+        }
+        // A terminal nothing names behind herdr is drawn as herdr draws.
+        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && !forced => {
+            Some((Route::KittyPrecut, "; herdr passes kitty graphics through"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::Sixel => {
+            Some((Route::Text, "; herdr passes no sixel"))
+        }
+        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => Some((
+            Route::KittyPrecut,
+            "; herdr ignores the placeholder row mark",
+        )),
+        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
+            Some((Route::Text, "; the multiplexer passes no graphics"))
+        }
+        _ => None,
+    }
+}
+
 /// Detects the terminal and route from the environment (`env` looks up one
 /// variable) and the query replies, if any were read.
 ///
@@ -1172,7 +1343,7 @@ pub fn detect(
         })?),
         None => None,
     };
-    let (terminal, mut reason) = match forced_terminal {
+    let (mut terminal, mut reason) = match forced_terminal {
         Some(t) => (t, format!("{ENV_TERMINAL} override")),
         None => found_terminal(env, replies, multiplexer.is_some()),
     };
@@ -1190,6 +1361,9 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR_UNKNOWN);
     }
+    if let Some((t, why)) = behind_herdr(env, multiplexer, terminal, forced_terminal) {
+        (terminal, reason) = (t, why.to_string());
+    }
     let mut route = native_route(
         terminal,
         forced_terminal,
@@ -1197,20 +1371,15 @@ pub fn detect(
         replies,
         &mut reason,
     );
-    match multiplexer {
-        Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && forced_terminal.is_none() => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr passes kitty graphics through");
-        }
-        Some(Multiplexer::Herdr) if route == Route::KittyPlaceholders => {
-            route = Route::KittyPrecut;
-            reason.push_str("; herdr ignores the placeholder row mark");
-        }
-        Some(Multiplexer::Tmux | Multiplexer::Screen) if route.draws_images() => {
-            route = Route::Text;
-            reason.push_str("; the multiplexer passes no graphics");
-        }
-        _ => {}
+    if let Some((r, why)) = through(
+        multiplexer,
+        terminal,
+        forced_terminal.is_some(),
+        replies,
+        route,
+    ) {
+        route = r;
+        reason.push_str(why);
     }
     if let Some(why) = ignored {
         reason.push_str("; ");
@@ -1295,8 +1464,10 @@ mod tests {
         assert!(d.reason.contains("herdr"));
     }
 
+    /// A pane whose terminal nothing names is drawn as herdr draws: herdr
+    /// passes kitty graphics on, as v0.3.3 drew there.
     #[test]
-    fn herdr_hiding_the_outer_terminal_still_draws() {
+    fn a_multiplexer_pane_that_names_no_terminal_still_draws() {
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
@@ -1306,9 +1477,138 @@ mod tests {
                 Route::KittyPrecut
             )
         );
-        let r = Replies::parse(b"\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), Some(&r)).unwrap();
         assert_eq!(d.route, Route::KittyPrecut);
+        // A terminal the person named is drawn as that terminal draws.
+        let named = [("TERM_PROGRAM", "herdr"), ("TILES_TERMINAL", "kitty")];
+        let d = detect(&env(&named), Some(&r)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Kitty, Route::KittyPrecut));
+    }
+
+    /// The variables a herdr 0.9.5 pane kept of the shell it was started
+    /// from, read in a lab on 29 December 2026, name the terminal behind it;
+    /// those it takes out name none.
+    #[test]
+    fn the_terminal_behind_a_multiplexer_is_named_by_what_it_leaves() {
+        let pane = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "herdr")];
+        for (left, terminal, route) in [
+            (
+                &[("REX_BLOCK", "b1")][..],
+                Terminal::Rex,
+                Route::KittyPrecut,
+            ),
+            (&[("REX_BIN_DIR", "/r")], Terminal::Rex, Route::KittyPrecut),
+            (&[("REX_SESSION", "s")], Terminal::Rex, Route::KittyPrecut),
+            (&[("KITTY_PID", "42")], Terminal::Kitty, Route::KittyPrecut),
+            (
+                &[("KITTY_PUBLIC_KEY", "k")],
+                Terminal::Kitty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_UNIX_SOCKET", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WEZTERM_EXECUTABLE", "/w")],
+                Terminal::Wezterm,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("WARP_SESSION_ID", "w")],
+                Terminal::Warp,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ALACRITTY_WINDOW_ID", "5")],
+                Terminal::Alacritty,
+                Route::Text,
+            ),
+            (&[("VTE_VERSION", "7600")], Terminal::Vte, Route::Text),
+            (
+                &[("__CFBundleIdentifier", "com.apple.Terminal")],
+                Terminal::AppleTerminal,
+                Route::Text,
+            ),
+            // A terminal started from a Terminal.app shell keeps its bundle.
+            (
+                &[
+                    ("REX_BLOCK", "b1"),
+                    ("__CFBundleIdentifier", "com.apple.Terminal"),
+                ],
+                Terminal::Rex,
+                Route::KittyPrecut,
+            ),
+            // Ghostty's own variable wins over a stray one of Rex's.
+            (
+                &[("GHOSTTY_RESOURCES_DIR", "/g"), ("REX_BLOCK", "b1")],
+                Terminal::Ghostty,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("TERM_SESSION_ID", "t")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+            (
+                &[("ITERM_PROFILE", "p")],
+                Terminal::Unknown,
+                Route::KittyPrecut,
+            ),
+        ] {
+            let mut pairs = pane.to_vec();
+            pairs.extend_from_slice(left);
+            let d = detect(&env(&pairs), None).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route),
+                (terminal, Some(Multiplexer::Herdr), route),
+                "{left:?}: {d}"
+            );
+        }
+        // Outside herdr they name nothing.
+        for alone in [
+            "REX_BLOCK",
+            "KITTY_PID",
+            "WEZTERM_UNIX_SOCKET",
+            "__CFBundleIdentifier",
+        ] {
+            assert_eq!(terminal(&[(alone, "x")]), Terminal::Unknown, "{alone}");
+            assert_eq!(
+                terminal(&[(alone, "x"), ("TMUX", "/t,1,0")]),
+                Terminal::Unknown,
+                "{alone}"
+            );
+        }
+    }
+
+    /// herdr with `terminal.kitty_graphics = false` leaves the kitty
+    /// graphics query unanswered and draws no picture.
+    #[test]
+    fn a_multiplexer_with_its_kitty_graphics_off_is_drawn_as_text() {
+        let pane = [("TERM_PROGRAM", "herdr"), ("REX_BLOCK", "b1")];
+        let off = Replies::parse(b"\x1bP>|libghostty\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pane), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Rex, Route::Text));
+        assert!(
+            d.reason.ends_with("so its kitty graphics are off"),
+            "{}",
+            d.reason
+        );
+        let d = detect(&env(&pane[..1]), Some(&off)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
+        // Answers cut short by the time-out say nothing of it.
+        let cut = Replies::parse(b"\x1bP>|libghostty\x1b\\");
+        assert_eq!(
+            detect(&env(&pane), Some(&cut)).unwrap().route,
+            Route::KittyPrecut
+        );
     }
 
     /// The variables of a herdr pane, as herdr sets them in its own panes.
@@ -1729,6 +2029,126 @@ mod tests {
     }
 
     #[test]
+    fn a_terminals_own_term_program_wins_over_a_stray_variable_of_another() {
+        // A terminal started from another one's shell keeps that shell's
+        // variables beside the TERM_PROGRAM it sets itself.
+        let own = [
+            ("ghostty", Terminal::Ghostty),
+            ("WarpTerminal", Terminal::Warp),
+            ("iTerm.app", Terminal::Iterm2),
+            ("WezTerm", Terminal::Wezterm),
+            ("vscode", Terminal::Vscode),
+            ("Apple_Terminal", Terminal::AppleTerminal),
+        ];
+        let strays = [
+            ("GHOSTTY_RESOURCES_DIR", "/g"),
+            ("WARP_SESSION_ID", "w"),
+            ("ITERM_SESSION_ID", "w0t0p0:ABC"),
+            ("WEZTERM_PANE", "0"),
+        ];
+        let mut wrong = Vec::new();
+        for (program, named) in own {
+            for stray in strays {
+                let got = terminal(&[("TERM_PROGRAM", program), stray]);
+                if got != named {
+                    wrong.push(format!(
+                        "TERM_PROGRAM={program}, {}: {}",
+                        stray.0,
+                        got.name()
+                    ));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "named by a stray variable:\n{}",
+            wrong.join("\n")
+        );
+        // Under tmux, whose TERM_PROGRAM names no terminal, each variable
+        // still names its own.
+        let theirs = [
+            Terminal::Ghostty,
+            Terminal::Warp,
+            Terminal::Iterm2,
+            Terminal::Wezterm,
+        ];
+        for (stray, named) in strays.into_iter().zip(theirs) {
+            let d = detect(&env(&[("TERM_PROGRAM", "tmux"), stray]), None).unwrap();
+            assert_eq!(d.terminal, named);
+            let family = &stray.0[..=stray.0.find('_').unwrap()];
+            assert!(
+                d.reason.starts_with(family) && !d.reason.contains("TERM_PROGRAM="),
+                "{stray:?}: {}",
+                d.reason
+            );
+        }
+        // kitty sets no TERM_PROGRAM and keeps the one it was started with.
+        let kitty_from_iterm2 = [
+            ("TERM_PROGRAM", "iTerm.app"),
+            ("ITERM_SESSION_ID", "w0t0p0:ABC"),
+            ("KITTY_WINDOW_ID", "1"),
+        ];
+        assert_eq!(terminal(&kitty_from_iterm2), Terminal::Kitty);
+    }
+
+    #[test]
+    fn a_leftover_variable_names_no_terminal_whose_term_program_tiles_does_not_know() {
+        // Zed opened from Ghostty, Hyper and Tabby from iTerm2: each sets a
+        // TERM_PROGRAM of its own and keeps the shell's leftover. It is left
+        // unknown, to be drawn by what it answers, not named by the leftover.
+        let ghostty = ("GHOSTTY_RESOURCES_DIR", "/g");
+        let iterm2 = ("ITERM_SESSION_ID", "w0t0p0:ABC");
+        let wezterm = ("WEZTERM_PANE", "0");
+        let warp = ("WARP_SESSION_ID", "w");
+        for (program, stray) in [
+            ("zed", ghostty),
+            ("Hyper", iterm2),
+            ("Tabby", iterm2),
+            ("zed", wezterm),
+            ("zed", warp),
+        ] {
+            let d = detect(
+                &env(&[("TERM_PROGRAM", program), ("TERM", "xterm-256color"), stray]),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer),
+                (Terminal::Unknown, None),
+                "TERM_PROGRAM={program}, {}: {}",
+                stray.0,
+                d.reason
+            );
+        }
+        // With no TERM_PROGRAM, or the one a multiplexer set in its panes,
+        // the leftover still names the terminal it came from.
+        let named = [
+            (ghostty, Terminal::Ghostty),
+            (iterm2, Terminal::Iterm2),
+            (wezterm, Terminal::Wezterm),
+            (warp, Terminal::Warp),
+        ];
+        for (stray, terminal) in named {
+            let alone = detect(&env(&[("TERM", "xterm-256color"), stray]), None).unwrap();
+            assert_eq!(alone.terminal, terminal, "{}: {}", stray.0, alone.reason);
+            let tmux = detect(&env(&[("TERM_PROGRAM", "tmux"), stray]), None).unwrap();
+            assert_eq!(
+                (tmux.terminal, tmux.multiplexer),
+                (terminal, Some(Multiplexer::Tmux)),
+                "tmux, {}: {}",
+                stray.0,
+                tmux.reason
+            );
+        }
+        let in_tmux = detect(&env(&[("TERM_PROGRAM", "tmux"), ghostty]), None).unwrap();
+        assert!(
+            in_tmux.reason.starts_with("GHOSTTY_RESOURCES_DIR"),
+            "{}",
+            in_tmux.reason
+        );
+    }
+
+    #[test]
     fn tmux_inside_rex_stays_on_text() {
         // tmux rewrites TERM_PROGRAM and TERM and inherits REX_*.
         let rewritten = [
@@ -1752,7 +2172,8 @@ mod tests {
 
     #[test]
     fn herdr_inside_rex_stays_on_precut() {
-        // herdr rewrites TERM_PROGRAM and inherits REX_*.
+        // herdr rewrites TERM_PROGRAM and inherits REX_*, which name Rex
+        // behind it (ADR-236).
         let rewritten = [
             ("TERM_PROGRAM", "herdr"),
             ("TERM", "xterm-256color"),
@@ -1761,11 +2182,7 @@ mod tests {
         let d = detect(&env(&rewritten), None).unwrap();
         assert_eq!(
             (d.terminal, d.multiplexer, d.route),
-            (
-                Terminal::Unknown,
-                Some(Multiplexer::Herdr),
-                Route::KittyPrecut
-            )
+            (Terminal::Rex, Some(Multiplexer::Herdr), Route::KittyPrecut)
         );
         for kept in [
             [("TERM_PROGRAM", "herdr"), ("TERM", "xterm-rex")],
@@ -1834,9 +2251,15 @@ mod tests {
     #[test]
     fn each_plain_terminal_is_named_before_it_is_asked() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let named: [(&[(&str, &str)], &str); 11] = [
+        let named: [(&[(&str, &str)], &str); 12] = [
             (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
             (&[apple], "Terminal.app"),
+            // Terminal.app opened from Warp keeps WARP_*, and its own
+            // TERM_PROGRAM names it.
+            (
+                &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
+                "Terminal.app",
+            ),
             (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
             (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux"),
             (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
@@ -1874,13 +2297,12 @@ mod tests {
     #[test]
     fn a_terminal_not_named_plain_is_asked_everything() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let asked: [&[(&str, &str)]; 16] = [
+        let asked: [&[(&str, &str)]; 15] = [
             &[],
             &[("TERM", "xterm-256color")],
             &[("TERM", "dumb")],
             &[apple, ("KITTY_WINDOW_ID", "1")],
             &[apple, ("TERM", "xterm-256color"), ("KITTY_WINDOW_ID", "1")],
-            &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
             &[apple, ("TILES_TERMINAL", "no-such")],
             &[("TERM", "linux"), ("TILES_TERMINAL", "unknown")],
             &[apple, ("TERM", "xterm-kitty")],
@@ -2345,14 +2767,20 @@ mod tests {
         mixed.extend_from_slice(&answers[31..]);
         mixed.extend_from_slice(b"b\r\x1bb");
         assert_eq!(super::typed(&mixed, super::Wait::First), b"a\x1b[Ab\r\x1bb");
-        // An answer cut where the wait ended is no key.
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
+        // An answer cut where the wait ended stays with the keys.
+        assert_eq!(
+            super::typed(b"x\x1bP>|kit", super::Wait::First),
+            b"x\x1bP>|kit"
+        );
+        assert_eq!(
+            super::typed(b"x\x1b[6;36", super::Wait::First),
+            b"x\x1b[6;36"
+        );
+        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x\x1b");
         // Keys that only look like an answer's start are keys.
         assert_eq!(
             super::typed(b"\x1b[6;5~\x1b[?", super::Wait::First),
-            b"\x1b[6;5~"
+            b"\x1b[6;5~\x1b[?"
         );
     }
 
@@ -2402,17 +2830,40 @@ mod tests {
         );
     }
 
+    /// A read that ends inside what starts as an answer to Tiles' questions
+    /// keeps those bytes among the keys, where they are, in both waits: they
+    /// may be a key pressed last, and an answer's rest comes after them.
     #[test]
-    fn an_answer_cut_by_the_first_waits_end_is_dropped() {
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b]11;rgb:0", super::Wait::First), b"x");
-        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
+    fn an_answer_cut_by_either_waits_end_stays_with_the_keys() {
+        use super::Wait::{First, Live};
+        for read in [
+            &b"x\x1bP>|kit"[..],
+            b"x\x1b[6;36",
+            b"x\x1b]11;rgb:0",
+            b"x\x1b_Gi=31",
+            b"x\x1b[?64;1",
+            b"x\x1b",
+        ] {
+            for wait in [First, Live] {
+                assert_eq!(super::typed(read, wait), read, "{read:?} {wait:?}");
+            }
+        }
+        // Whole answers before the cut one are still taken out.
+        for wait in [First, Live] {
+            assert_eq!(
+                super::typed(b"a\x1b[6;36;18tb\x1b[6;3", wait),
+                b"ab\x1b[6;3",
+                "{wait:?}"
+            );
+        }
     }
 
     #[test]
-    fn the_shared_filter_keeps_or_drops_a_cut_answer_by_wait() {
-        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
+    fn the_shared_filter_keeps_a_cut_answer_in_both_waits() {
+        assert_eq!(
+            super::typed(b"x\x1bP>|kit", super::Wait::First),
+            b"x\x1bP>|kit"
+        );
         assert_eq!(
             super::typed(b"x\x1bP>|kit", super::Wait::Live),
             b"x\x1bP>|kit"
@@ -2443,8 +2894,8 @@ mod tests {
                 assert_eq!(super::typed(status, wait), status, "{wait:?}");
             }
         }
-        // Cut by the end, only an answer to Tiles' own questions is
-        // dropped, by the first wait only.
+        // Cut by the end, an answer to other questions stays with the
+        // keys in both waits, as one to Tiles' own does.
         for cut in [&b"\x1b[?2026;2$"[..], b"\x1b[>1;40", b"\x1b]10;rgb:ff"] {
             let read = [&b"x"[..], cut].concat();
             for wait in [First, Live] {
@@ -2464,10 +2915,10 @@ mod tests {
                 assert_eq!(super::typed(read, wait), read, "{read:?} {wait:?}");
             }
         }
-        // The start of one of Tiles' answers is cut, and dropped there.
+        // The start of one of Tiles' answers is cut, and stays with the keys in both waits.
         for cut in [&b"\x1b]1"[..], b"\x1b_", b"\x1bP1+r6b", b"\x1b[?64;1"] {
             let read = [&b"x"[..], cut].concat();
-            assert_eq!(super::typed(&read, First), b"x", "{cut:?}");
+            assert_eq!(super::typed(&read, First), read, "{cut:?}");
             assert_eq!(super::typed(&read, Live), read, "{cut:?}");
         }
         // A string runs to its first BEL or ST, whatever comes before it.
@@ -2536,5 +2987,132 @@ mod tests {
         let replies = Replies::parse(b"\x1bP>|WezTerm 20240203\x1b\\");
         assert!(super::names(&env(&[]), Some(&replies)));
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
+    }
+
+    /// What [`super::Kept`] keeps of `reads`, each read by its wait in turn.
+    fn kept(reads: &[(&[u8], super::Wait)]) -> super::Kept {
+        let mut kept = super::Kept::default();
+        for &(read, wait) in reads {
+            kept.read(read, wait);
+        }
+        kept
+    }
+
+    #[test]
+    fn kept_answers_alone_hold_no_key() {
+        use super::Wait::{First, Live};
+        // The person typed nothing in each: what stays is an answer cut by
+        // the last wait's end, or nothing.
+        for (reads, left) in [
+            (&[][..], &b""[..]),
+            (&[(&b"\x1b[?62;"[..], First)][..], &b"\x1b[?62;"[..]),
+            // A lone Escape at the cut.
+            (&[(&b"\x1b"[..], First)][..], &b"\x1b"[..]),
+            (&[(&b"\x1bP>|kit"[..], First)][..], &b"\x1bP>|kit"[..]),
+            (
+                &[(&b"\x1b_Gi=31;OK\x1b\\\x1b[?62;"[..], First)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            // The second round reads the cut answer again with its rest.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c"[..], Live)][..],
+                &b""[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b""[..], Live)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c\x1b[6;"[..], Live)][..],
+                &b"\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+    }
+
+    #[test]
+    fn keys_typed_around_a_cut_answer_are_held() {
+        use super::Wait::{First, Live};
+        for (reads, left) in [
+            (&[(&b"l"[..], First)][..], &b"l"[..]),
+            // Typed before the cut.
+            (&[(&b"l\x1b[?62;"[..], First)][..], &b"l\x1b[?62;"[..]),
+            // An Escape, and Alt and `[`, typed while Tiles waited, answers
+            // after them: keys.
+            (
+                &[(&b"\x1b\x1b_Gi=31;OK\x1b\\"[..], First)][..],
+                &b"\x1b"[..],
+            ),
+            (
+                &[(&b"\x1b[\x1bP>|kitty(0.32.2)\x1b\\"[..], First)][..],
+                &b"\x1b["[..],
+            ),
+            // Typed after the joined answer, and between two answers.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl"[..], Live)][..],
+                &b"l"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl\x1b[6;"[..], Live)][..],
+                &b"l\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // Keys typed before Tiles asked count, whatever the wait kept after.
+        let mut ahead = super::Kept::default();
+        ahead.push(b"q");
+        ahead.append(kept(&[(b"\x1b[?62;", First)]));
+        assert!(ahead.held());
+        assert_eq!(ahead.bytes(), b"q\x1b[?62;");
+    }
+
+    #[test]
+    fn keys_typed_after_a_cut_that_is_no_answer_are_kept() {
+        use super::Wait::{First, Live};
+        // Alt and `]` or `_` pressed as the first wait ends, then keys typed
+        // in the second round before its answer: no rest of a cut answer.
+        for (reads, left) in [
+            (
+                &[
+                    (&b"\x1b]"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b]ab"[..],
+            ),
+            (
+                &[
+                    (&b"\x1b_"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b_ab"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // A cut answer's rest still makes it whole, in one read or two.
+        for reads in [
+            &[
+                (&b"\x1b]11;rgb:12"[..], First),
+                (&b"34/5678/9abc\x1b\\"[..], Live),
+            ][..],
+            &[(&b"\x1b_Gi=3"[..], First), (&b"1;OK\x1b\\"[..], Live)][..],
+            &[
+                (&b"\x1b[?62;"[..], First),
+                (&b"4"[..], Live),
+                (&b"c"[..], Live),
+            ][..],
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), b"", "{reads:?}");
+        }
     }
 }

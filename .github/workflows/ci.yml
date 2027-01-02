@@ -5,6 +5,14 @@
 #
 # The macOS jobs and the daily run wait for the repository variable PUBLIC to be
 # "true" (ADR-101), since a private repository pays for its runner minutes.
+#
+# A draft pull request runs every job but lint and test (macOS); marking it
+# ready starts a run with every job. On a pull request that is not a draft,
+# `checks passed` fails unless that job ran and passed or the plan skipped it;
+# it reads the draft state live from the API, so a re-run of a draft's run
+# after the pull request is ready needs macOS too. A draft run's green
+# `checks passed` can still stand on a pull request just marked ready until
+# the ready run's own finishes (ADR-191).
 name: CI
 
 on:
@@ -13,7 +21,9 @@ on:
     # request's full suite (ADR-064). Any other label runs the whole workflow
     # again, as a push would: a run that skipped its jobs would publish
     # skipped checks over the ones it replaced and hide a failure.
-    types: [opened, synchronize, reopened, labeled]
+    # ready_for_review starts the run with macOS that a draft's runs left out
+    # (ADR-191).
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   push:
     branches: [main]
   # Once a day every job runs on main and saves its cache, the only caches a
@@ -71,10 +81,14 @@ jobs:
         run: python3 scripts/ci-main-gate.py
 
   # Decides which jobs this run may skip (ADR-064): a change to docs text
-  # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
-  # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
+  # alone skips the build, tear, formal and frame-model jobs, a change to
+  # docs text and add-ons alone skips tear, formal and frame-model,
   # and an outside pull request without the full-ci label runs only policy
-  # and secrets. Only an output of `true` skips a job, so a crash, which
+  # and secrets. On a pull request whose changed files none of them can build
+  # or test differently on macOS, the macOS leg skips (ADR-239). On a pull
+  # request that changes none of the frame model's inputs, the frame model
+  # skips (ADR-026, amended 2026-12-31). It also names the fuzz targets the
+  # fuzz job runs. Only an output of `true` skips a job, so a crash, which
   # leaves no output, runs everything.
   plan:
     name: plan
@@ -85,6 +99,9 @@ jobs:
       outside: ${{ steps.decide.outputs.outside }}
       skip-build: ${{ steps.decide.outputs.skip-build }}
       skip-deep: ${{ steps.decide.outputs.skip-deep }}
+      skip-macos: ${{ steps.decide.outputs.skip-macos }}
+      skip-frame-model: ${{ steps.decide.outputs.skip-frame-model }}
+      fuzz-targets: ${{ steps.decide.outputs.fuzz-targets }}
     steps:
       # Two commits: a pull request's merge commit and main, its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -186,10 +203,19 @@ jobs:
   # the installer tests. rustfmt reads the same files on every system, so it
   # runs on Linux alone. It restores main's macOS `test` cache, the larger
   # build of the two.
+  #
+  # Every event runs it on Apple silicon, the machine most users run
+  # (ADR-243). A push to main, the daily run and a run by hand run it
+  # whatever the main gate says, since a pull request's leg may have
+  # skipped (ADR-239). A pull request whose files cannot build or test
+  # differently on macOS skips it (plan's skip-macos), and `checks passed`
+  # takes the skip as a pass. A draft pull request skips it until it is
+  # marked ready, which `checks passed` allows only on a draft (ADR-191). A
+  # cancel for want of a runner is re-run by macos-rerun.yml.
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
-    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
+    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
     # this one replaces; clippy adds a few, and tiles-term's compose tests
@@ -211,6 +237,7 @@ jobs:
       # included (about 9 minutes more), as the release job runs them on
       # macOS, so a macOS-only failure shows on the pull request.
       - name: tests
+        id: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
@@ -222,6 +249,36 @@ jobs:
           name: golden-diff-macOS
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      # The macOS baselines beyond Inter as this runner draws them (ADR-260):
+      # the one golden test again, in the same build, with TILES_BLESS=1,
+      # which rewrites worst-case-macos/ with this runner's fonts.txt and
+      # images. When that changes a file, the job summary names it and the
+      # folder is kept as the macos-baselines artifact: the set a pull
+      # request whose macOS images went stale commits, and the set to commit
+      # after a new runner image changed the fonts and failed the daily run.
+      # It runs whether the tests passed or failed, but not after a cancel.
+      - name: Redraw the macOS baselines on this runner
+        id: redraw
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        shell: bash
+        run: |
+          TILES_BLESS=1 cargo test --workspace --locked --test golden -- --exact worst_cases_beyond_inter_match_their_macos_baselines
+          changed="$(git status --porcelain -- crates/tiles-engine/tests/golden-plain/worst-case-macos)"
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo '```'
+              echo "worst-case-macos/ as this runner draws it differs from the committed folder; the macos-baselines artifact holds it:"
+              echo "$changed"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the macOS baselines this runner drew
+        if: ${{ !cancelled() && steps.redraw.outputs.changed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-baselines
+          path: crates/tiles-engine/tests/golden-plain/worst-case-macos
       # tiles open's real window under osascript (ADR-217): the test opens a
       # card, the window presses its own Download button, and it fails unless
       # the window comes up and the card's PNG lands in a throwaway home's
@@ -501,31 +558,36 @@ jobs:
         run: python3 -m unittest scripts/test_policy_scripts.py
 
   # Every parser of untrusted input under libFuzzer and AddressSanitizer for
-  # 60 s, from the committed seed corpus (ADR-009, ADR-024), one job per
-  # target at once (ADR-064). The list is every file in fuzz/fuzz_targets/,
-  # which scripts/test_policy_scripts.py checks. A crash fails the job and its
-  # input is kept as an artifact.
+  # 60 s each, from the committed seed corpus (ADR-009, ADR-024), one target
+  # after another in one job, which asks for one runner, not eleven (ADR-064,
+  # amended 2026-12-31). It builds every target in fuzz/fuzz_targets/, which
+  # scripts/test_policy_scripts.py checks the plan knows, so a change that
+  # breaks one fails here even when it does not run. On a pull request it runs
+  # the security readers whatever changed and the targets a changed file
+  # reaches, as the plan's fuzz-targets output names them; a push, the daily
+  # run and a run by hand run every target, whatever the main gate says. An
+  # empty output, as a crashed plan leaves, runs every target. A crash fails
+  # the job after the other targets ran, and its input is kept as an artifact.
   fuzz:
-    name: fuzz (${{ matrix.target }})
-    needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, update_release, warehouse_rows, warehouse_source, wrap_input]
+    name: fuzz
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.outside != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Measured on the matrix's legs (28 to 31 Dec 2026): about 26 s of setup,
+    # 32 s to build tiles-term and tiles-intent from a warm cache, under 2 s
+    # to link each target and 61 s to fuzz each, so every target takes about
+    # 13 minutes, and about 15 from a cold cache.
+    timeout-minutes: 30
     env:
       NIGHTLY: nightly-2026-10-01
-      TARGET: ${{ matrix.target }}
+      TARGETS: ${{ needs.plan.outputs.fuzz-targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned toolchain and a dated nightly for the sanitizer
         run: rustup toolchain install && rustup toolchain install "$NIGHTLY" --profile minimal
-      # One cache for every target: the sanitized dependencies and cargo-fuzz
-      # itself, in ~/.cargo/bin.
+      # The sanitized dependencies and cargo-fuzz itself, in ~/.cargo/bin.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: fuzz
@@ -533,12 +595,28 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-fuzz
         run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --version 0.13.2 --locked
-      - name: Fuzz the parser for 60 seconds
-        run: cargo "+$NIGHTLY" fuzz run "$TARGET" "fuzz/corpus/$TARGET" -- -max_total_time=60
+      - name: Build every target
+        run: cargo "+$NIGHTLY" fuzz build
+      - name: Fuzz each chosen parser for 60 seconds, one after another
+        run: |
+          set -u
+          if [ -z "$TARGETS" ]; then
+            TARGETS="$(cargo "+$NIGHTLY" fuzz list | tr '\n' ' ')"
+          fi
+          crashed=""
+          for target in $TARGETS; do
+            echo "::group::fuzz $target"
+            cargo "+$NIGHTLY" fuzz run "$target" "fuzz/corpus/$target" -- -max_total_time=60 || crashed="$crashed $target"
+            echo "::endgroup::"
+          done
+          if [ -n "$crashed" ]; then
+            echo "::error::A fuzz target failed:$crashed. Its input is in the fuzz-crashes artifact, under its name."
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: fuzz-crashes-${{ matrix.target }}
+          name: fuzz-crashes
           path: fuzz/artifacts
           if-no-files-found: ignore
 
@@ -686,11 +764,14 @@ jobs:
   # they must catch. It runs apart from the proofs job and its Kani install,
   # and uses the runner's own Java. Its bounds are the same states on every
   # run, but the runners differ in speed: they take 21 to 41 minutes, so the
-  # limit is half again the slowest.
+  # limit is half again the slowest. On a pull request it runs only when one
+  # of its inputs changed, as scripts/ci-plan.py lists them; a push to main
+  # runs it whatever the main gate finds, and the daily run and a run by hand
+  # keep their rules (ADR-026, amended 2026-12-31).
   frame-model:
     name: frame model
     needs: [main-gate, plan]
-    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-deep != 'true' && needs.plan.outputs.skip-frame-model != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -795,6 +876,66 @@ jobs:
           done < "$RUNNER_TEMP/files.tsv"
           exit "$status"
 
+  # On a push to main, dispatches release.yml's nightly of this commit once
+  # its Linux checks passed, the frame model among them, without waiting for
+  # the macOS job (ADR-229, amended 2026-12-30). The release workflow's gate
+  # reads those checks again from the API, every matrix leg, so this job only
+  # saves the wait for the schedule. Its token can start a workflow and nothing
+  # else; it checks out and runs no code. PAUSE_NIGHTLY stops it as it stops
+  # the schedule, and a dispatch by hand still builds.
+  nightly:
+    name: dispatch a nightly
+    needs: [main-gate, plan, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && vars.PUBLIC == 'true' && vars.PAUSE_NIGHTLY != 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch release.yml's nightly of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f channel=nightly
+
+  # A nightly does not wait for the macOS job, so when it fails on a push to
+  # main, or times out, the nightly of that commit is bad: this job turns it
+  # back into a draft whose notes say BAD, which no install reads and no
+  # release can promote; the next nightly supersedes it. GitHub concludes a
+  # timed-out job cancelled, and the whole run with it, so this job runs
+  # always(); nightly-gate.py tells a timeout by the job having run its full
+  # time limit, and a cancel for want of a runner or by a newer push marks
+  # nothing. A nightly published after this job looked is caught by
+  # release.yml's prune-nightly job, which runs the same step after its
+  # publish. It runs no dependency code, only scripts/nightly-gate.py and gh.
+  nightly-bad:
+    name: mark a failed nightly
+    needs: [rust-macos]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tileshq/tiles' && (needs.rust-macos.result == 'failure' || needs.rust-macos.result == 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/nightly-gate.py
+          sparse-checkout-cone-mode: false
+      - name: Mark each nightly of this commit bad when a job it did not wait for failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          python3 scripts/nightly-gate.py bad "$SHA" > "$RUNNER_TEMP/bad"
+          tab="$(printf '\t')"
+          while IFS="$tab" read -r tag notes; do
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=true --notes "$notes"
+            echo "::warning::$tag is marked bad. $notes"
+          done < "$RUNNER_TEMP/bad"
+
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
   # It does not wait for bench, which is advisory until its noise on a hosted
@@ -802,35 +943,60 @@ jobs:
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
-  # job of this run attempt, legs one by one, from the API (ADR-180).
+  # job of this run attempt, legs one by one, from the API (ADR-180). On a
+  # pull request that is not a draft, it fails unless lint and test (macOS)
+  # ran and passed, the plan skipped it, or a mac-verdict stands in for its
+  # refusal as below. It reads the draft state live from the API, not from
+  # the event, which a re-run of a draft's run replays after the pull
+  # request is ready, and fails when it cannot read it. A draft run's green
+  # check can still stand on a pull request marked ready with no new push
+  # until the ready run's own finishes (ADR-191). On any pull request, the
+  # frame model may skip only by the plan (ADR-026, amended 2026-12-31).
+  # On a pull request, a macOS job GitHub refused a runner passes only when the
+  # run is still its open pull request's newest run at that pull request's
+  # head, and a `mac-verdict` commit status on the run's head commit is
+  # `success`: a Mac verdict a maintainer set after judging a batch's logs
+  # from Apple silicon at that exact head (ADR-239, amended 2026-12-30). A
+  # status is per commit, so a new push has none; one set before the run was
+  # created is not read, and an older run's re-run reads none. Once the status
+  # is set, re-run this one job of the newest run, not the failed jobs, which
+  # would queue the macOS job again:
+  #   gh run rerun <run id> --job <this job's id in the newest attempt>
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      statuses: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
         env:
           FULL: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || github.event.pull_request.author_association == 'OWNER' || github.event.pull_request.author_association == 'MEMBER' || github.event.pull_request.author_association == 'COLLABORATOR' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          # A cancelled macOS job is left to the next step, which passes it
+          # only when GitHub refused it a runner and a mac-verdict stands in.
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$FULL" != true ]; then
             echo "::error::An outside pull request runs the full suite only after a maintainer adds the full-ci label (CONTRIBUTING.md)."
             exit 1
           fi
-          if [ "$FAILED" = true ]; then
-            echo "::error::A job failed or was cancelled; see the failed jobs in this run."
+          failed="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or (.value.result == "cancelled" and .key != "rust-macos")) | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::A job failed or was cancelled ($(printf '%s' "$failed" | paste -sd ' ')); see the failed jobs in this run."
             exit 1
           fi
           echo "Every job passed or skipped by plan."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-checks-passed.py
+          sparse-checkout: |
+            scripts/ci-checks-passed.py
+            scripts/ci-macos-rerun.py
           sparse-checkout-cone-mode: false
       - name: Require every job of this run attempt, each matrix leg on its own, to pass or skip
         timeout-minutes: 3
@@ -843,14 +1009,24 @@ jobs:
           ADVISORY: |
             time budget
             bench
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SKIP_MACOS: ${{ needs.plan.outputs.skip-macos }}
+          MACOS: lint and test (macOS)
+          SKIP_FRAME_MODEL: ${{ needs.plan.outputs.skip-frame-model }}
+          FRAME_MODEL: frame model
         run: python3 scripts/ci-checks-passed.py
 
-  # Warns, never fails, when a job ran longer than the budget (ADR-064): three
+  # Warns, never fails, when a job ran longer than its budget (ADR-064): three
   # minutes, above the slowest job measured before the split but fuzz, so a
-  # warning marks a job that has grown and should be split or sped up.
+  # warning marks a job that has grown and should be split or sped up. The
+  # fuzz job, which fuzzes its targets one after another, has its own (amended
+  # 2026-12-31): 90 s for setup, the build and linking every target, and 68 s
+  # for each target the plan gave it, every target in fuzz/fuzz_targets/ when
+  # the plan named none.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets, nightly, nightly-bad]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -861,12 +1037,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-budget.py
+          sparse-checkout: |
+            scripts/ci-budget.py
+            fuzz/fuzz_targets/
           sparse-checkout-cone-mode: false
-      - name: Warn about any job over three minutes
+      - name: Warn about any job over its budget
         continue-on-error: true
         timeout-minutes: 3
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BUDGET_SECONDS: "180"
+          FUZZ_TARGETS: ${{ needs.plan.outputs.fuzz-targets }}
         run: python3 scripts/ci-budget.py

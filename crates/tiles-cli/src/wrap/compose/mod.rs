@@ -26,7 +26,7 @@ use tiles_term::compose::pipe::{Deck, Job, Made, Pipe};
 use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
-use tiles_term::compose::types::Rec;
+use tiles_term::compose::types::{CardId, Rec};
 use tiles_term::detect::{Detected, Replies, Route, Terminal};
 
 use self::art::Cards;
@@ -61,8 +61,9 @@ pub struct Composed {
     sink: Sink,
     /// What is known of the cell's size.
     cell: CellSize,
-    /// Whose cards show at their block's first row.
-    early: When,
+    /// Whether a card stands whole where its block will, its rows laid ahead
+    /// of the typed ones (ADR-238), from the block's first row (ADR-246).
+    ahead: bool,
     /// The harness stops at a second Escape only, as `OpenCode`.
     twice: bool,
     /// The terminal, and its first round of answers, which with a cell
@@ -74,6 +75,9 @@ pub struct Composed {
     /// The scale the server draws at, where the terminal gives its cell in
     /// CSS pixels (VS Code), so that a cell it answers late is read at it.
     css_scale: Option<f32>,
+    /// Why cards in the chat stay still under the pointer; `None` where
+    /// they show the value under it (ADR-173).
+    hover_off: Option<String>,
 }
 
 impl Composed {
@@ -129,8 +133,10 @@ impl Composed {
 /// How the run is composed: by the sink [`route`] takes for the harness in
 /// the terminal that answered `replies`. Only a terminal shown pictures is
 /// asked the second round of questions: others may print them. Keys typed
-/// while it answers are kept in `session` with the first round's. Why a
-/// terminal is drawn as text goes to the trace only.
+/// while it answers are kept in `session` with the first round's: an
+/// answer the first round's wait cut is read again with this round's, so
+/// its rest, there, makes it whole. Why a terminal is drawn as text goes
+/// to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
@@ -158,7 +164,7 @@ pub fn choose(
         } else {
             Vec::new()
         };
-        session.typed.extend(input::typed(&answers));
+        session.kept.read(&answers, tiles_term::detect::Wait::Live);
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
             late = Some(answer);
@@ -170,11 +176,12 @@ pub fn choose(
     {
         let _ = writeln!(file, "compose: as text, {why}");
     }
+    facts.source_rect = tiles_term::compose::route::source_rect(detected);
     let mut composed = Composed {
         facts,
         sink: choice.sink(),
         cell,
-        early: early_cards(harness),
+        ahead: ahead_of(std::env::var("TILES_COMPOSE_EARLY").ok().as_deref()),
         twice: harness == Harness::OpenCode,
         terminal: detected.terminal,
         first: replies.cloned().unwrap_or_default(),
@@ -190,6 +197,12 @@ pub fn choose(
             )
             .map_or_else(|| tiles_mcp::look_from_env(&env).scale, |(s, _)| s)
         }),
+        hover_off: crate::hover::off_because(
+            detected.terminal,
+            detected.multiplexer,
+            choice.sink(),
+            &|k| std::env::var(k).ok(),
+        ),
     };
     if let Some(answer) = late {
         composed.cell = composed.late(answer, winsize_cell_px(), None);
@@ -216,28 +229,13 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whose cards show at their block's first row in `harness`, as
-/// `TILES_COMPOSE_EARLY` says ([`early_of`]).
-fn early_cards(harness: Harness) -> When {
-    early_of(
-        std::env::var("TILES_COMPOSE_EARLY").ok().as_deref(),
-        harness,
-    )
-}
-
-/// Whose cards show at their block's first row in `harness`:
-/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
-/// nobody's. Anything else, unset too, is [`When::ByDefault`] for the agents
-/// whose card stands in its block's own place from the block's second row
-/// (ADR-137), and nobody's for `OpenCode`: its early card is held as before
-/// until it is proved for Escape and a drag.
-fn early_of(value: Option<&str>, harness: Harness) -> When {
-    match value {
-        Some("1") => When::Always,
-        Some("0") => When::Never,
-        _ if harness == Harness::OpenCode => When::Never,
-        _ => When::ByDefault,
-    }
+/// Whether cards stand whole where their blocks will, their rows laid ahead
+/// (ADR-238), as `TILES_COMPOSE_EARLY` says: 0 holds every block to its
+/// last row instead, to enter whole there, as before; anything else, unset
+/// too, is the default. A block whose place can not be made ahead is held
+/// to its last row either way: no card grows row by row.
+fn ahead_of(value: Option<&str>) -> bool {
+    value != Some("0")
 }
 
 /// What `tiles run <first>` does when Tiles started it as the invisible
@@ -266,6 +264,8 @@ enum Event {
     Signal(i32),
     /// The maker made a picture (ADR-144).
     Made(Made),
+    /// The hover thread laid a card out or drew a bubble (ADR-173).
+    Hover(crate::hover::Done),
 }
 
 /// Asks the terminal the second round and reads its answers into `facts`,
@@ -594,6 +594,14 @@ pub fn run(
         })
     };
     let maker = maker(tx.clone());
+    let mut hover = composed.hover_off.is_none().then(|| {
+        let woke = tx.clone();
+        crate::hover::Hover::start(
+            cache,
+            std::env::var_os("TILES_TRACE").is_some(),
+            move |done| woke.send(Event::Hover(done)).is_ok(),
+        )
+    });
     drop(tx);
     let mut cell = composed.cell;
     // The person's own size stands, whatever the window does.
@@ -622,6 +630,12 @@ pub fn run(
             );
         }
     }
+    if let Some(file) = &mut trace {
+        let _ = match &composed.hover_off {
+            None => writeln!(file, "hover: on"),
+            Some(why) => writeln!(file, "hover: off because {why}"),
+        };
+    }
     let (entrance, sink_steps) = sink::entrance(sink.as_ref(), frames);
     let mut screen = Screen {
         pipe: Pipe::new(at, composed.facts.clone(), sink, motion.panel),
@@ -633,6 +647,8 @@ pub fn run(
     if let Some(guard) = &mut screen.guard {
         guard.stands();
     }
+    // Tiles' own mouse asks motion and focus too, before it is first taken.
+    screen.pipe.router.ledger.hover(hover.is_some());
     let mut input = if composed.twice {
         Input::twice()
     } else {
@@ -649,7 +665,9 @@ pub fn run(
     // frame makes one only for a card that has waited one make of its own,
     // unless the maker has begun that very picture (ADR-144).
     screen.pipe.owing(maker.is_some());
-    screen.pipe.scene.early(composed.early);
+    screen.pipe.scene.early(When::Never);
+    screen.pipe.scene.ahead_cards(composed.ahead);
+    screen.pipe.scene.reading_order(true);
     let enter = screen.pipe.enter();
     screen.write(&enter);
     let mut known = std::collections::HashSet::new();
@@ -664,6 +682,9 @@ pub fn run(
     let mut stopping: Option<Instant> = None;
     // The maker is making a picture.
     let mut busy = false;
+    // When the cache is next looked at for a card made while the agent
+    // writes nothing (ADR-238).
+    let mut next_look = composed.ahead.then_some(Duration::ZERO);
     'run: loop {
         let wake = screen
             .pipe
@@ -687,6 +708,7 @@ pub fn run(
             .chain(asking)
             .chain(window.due())
             .chain(screen.pipe.router.due())
+            .chain(next_look)
             .min()
             .map(|d| d.saturating_sub(started.elapsed()));
         let event = match wake.into_iter().chain(left).chain(cut).min() {
@@ -762,6 +784,16 @@ pub fn run(
                     busy = false;
                     screen.pipe.made(made);
                 }
+                Event::Hover(done) => {
+                    if let Some(hover) = &mut hover {
+                        hover.done(&mut screen.pipe, done);
+                    }
+                }
+            }
+            if let Some(hover) = &mut hover
+                && let Some((col, row)) = input.pointed()
+            {
+                hover.pointer(&mut screen.pipe, col, row, Instant::now);
             }
             if batch.elapsed() >= BATCH {
                 break;
@@ -788,6 +820,11 @@ pub fn run(
             || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
         {
             break;
+        }
+        if let Some(hover) = &mut hover
+            && let Some((col, row)) = input.pointed()
+        {
+            hover.pointer(&mut screen.pipe, col, row, Instant::now);
         }
         // The terminal's theme changed: its colours are asked, then the agent
         // is told.
@@ -836,6 +873,8 @@ pub fn run(
         })
         .is_some()
         {
+            // The bubble goes at a resize, whatever the frame shows.
+            screen.pipe.hover(None);
             note(run, at, cell);
             recorder.write(&Rec::Resize {
                 rows: at.0,
@@ -862,13 +901,30 @@ pub fn run(
         }
         for drawn in drawer.take() {
             if let Some((png, cols)) = drawn.picture {
+                if let Some(hover) = &mut hover {
+                    let refitted = tiles_mcp::card::Refitted {
+                        cols,
+                        zoom: drawn.zoom,
+                        rows: drawn.rows,
+                    };
+                    let card = art::card_id(&drawn.id);
+                    hover.refitted(&mut screen.pipe, card, refitted, png.clone());
+                }
                 cards.fit(&drawn.id, png, cols);
                 screen.pipe.again();
             }
         }
+        if let Some(due) = next_look
+            && now >= due
+        {
+            screen.pipe.look(&mut cards);
+            next_look = Some(now + tiles_term::compose::pipe::POLL);
+        }
         // A maker come free takes what a frame owes before the frame is
         // made, which then makes none of it (ADR-144).
         give(&mut screen.pipe, &mut cards, maker.as_ref(), &mut busy);
+        let mut fresh: Vec<(CardId, String)> = Vec::new();
+        let mut told = Vec::new();
         let ended = turn_end(
             &mut screen.pipe,
             &mut screen.out,
@@ -889,8 +945,10 @@ pub fn run(
                         recorder.write(&Rec::Card { id, cols, rows });
                     }
                 }
+                fresh.extend(cards.take_known());
             },
             &mut |pipe, bytes, wrote| {
+                told.extend(pipe.hover_told());
                 if let Some(file) = &mut trace {
                     for note in pipe.scene.notes() {
                         let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
@@ -916,6 +974,21 @@ pub fn run(
                 }
             },
         );
+        if let Some(hover) = &mut hover {
+            for (card, id) in fresh {
+                hover.card(&mut screen.pipe, card, &id);
+            }
+            for card in cards.take_redrawn() {
+                hover.redrawn(&mut screen.pipe, card);
+            }
+            hover.told(told);
+            hover.heard(&screen.pipe);
+            if let Some(file) = &mut trace {
+                for line in hover.take_trace() {
+                    let _ = writeln!(file, "{:9.1} {line}", now.as_secs_f64() * 1000.0);
+                }
+            }
+        }
         match ended {
             End::Goes => {}
             End::Gone => break,
@@ -953,6 +1026,11 @@ pub fn run(
         if let Some(file) = &mut trace {
             let _ = writeln!(file, "compose: gave up, {}", why.name());
         }
+        // From here no screen draws over a block, whose rows would reach
+        // the terminal raw: the server is told, so the session's later
+        // cards take the text route (ADR-230).
+        let gave_up = tiles_mcp::cache::gave_up_file(run.cache, run.motion.session);
+        let _ = std::fs::write(&gave_up, why.name());
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
         // What waited for a frame kept back is not lost: the harness's own
@@ -971,8 +1049,13 @@ pub fn run(
             agent,
         };
         let code = passed(&wires, run, at);
+        let _ = std::fs::remove_file(&gave_up);
         drop(raw);
         drop(pty);
+        drop(rx);
+        if let Some(hover) = hover {
+            hover.join();
+        }
         eprintln!("{}", why.line());
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
@@ -988,6 +1071,10 @@ pub fn run(
     // The terminal first: the harness is told its own has gone after it.
     drop(screen);
     drop(pty);
+    drop(rx);
+    if let Some(hover) = hover {
+        hover.join();
+    }
     Ok(code.unwrap_or(1))
 }
 
@@ -1274,7 +1361,7 @@ fn passed(wires: &Wires<'_>, run: &Run<'_>, mut at: (u16, u16)) -> i32 {
                 let _ = kill_process(wires.agent, Signal::CONT);
                 Vec::new()
             }
-            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_))
+            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_) | Event::Hover(_))
             | Err(mpsc::RecvTimeoutError::Timeout) => Vec::new(),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
@@ -1325,42 +1412,13 @@ mod tests {
     use super::input::Input;
     use super::{End, Event, SLICE, in_slices, pass, turn_end, typed};
 
-    /// Unset, `tiles run` shows Claude Code's, Codex's and Pi's cards in
-    /// their block's own place from its second row, so no first chart
-    /// stands blank until its last row, and holds `OpenCode`'s as before.
-    /// 1 is every agent's, 0 nobody's.
+    /// Cards stand ahead unless `TILES_COMPOSE_EARLY` is 0.
     #[test]
-    fn the_first_row_is_on_unless_it_is_turned_off() {
-        use crate::harness::Harness;
-        use tiles_term::compose::scene::When;
-        for harness in Harness::ALL {
-            let default = if harness == Harness::OpenCode {
-                When::Never
-            } else {
-                When::ByDefault
-            };
-            for unset in [None, Some(""), Some("yes")] {
-                assert_eq!(
-                    super::early_of(unset, harness),
-                    default,
-                    "{harness:?} {unset:?}"
-                );
-            }
-            assert_eq!(
-                super::early_of(Some("1"), harness),
-                When::Always,
-                "{harness:?}"
-            );
-            assert_eq!(
-                super::early_of(Some("0"), harness),
-                When::Never,
-                "{harness:?}"
-            );
+    fn cards_stand_ahead_unless_it_is_turned_off() {
+        for unset in [None, Some(""), Some("1"), Some("yes")] {
+            assert!(super::ahead_of(unset), "{unset:?}");
         }
-        assert_eq!(super::early_of(None, Harness::Claude), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Pi), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::OpenCode), When::Never);
+        assert!(!super::ahead_of(Some("0")));
     }
 
     #[test]
@@ -1380,7 +1438,7 @@ mod tests {
             .unwrap();
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
-                typed: Vec::new(),
+                kept: tiles_term::detect::Kept::default(),
             };
             super::choose(&mut session, h, &d, r).sink
         };
@@ -1427,7 +1485,7 @@ mod tests {
         let d = detect(&env, Some(&on)).unwrap();
         let mut session = crate::wrap::Session {
             raw: crate::wrap::RawGuard(None),
-            typed: Vec::new(),
+            kept: tiles_term::detect::Kept::default(),
         };
         let mut composed = super::choose(&mut session, Harness::Codex, &d, Some(&on));
         assert!(composed.css_scale.is_some());
@@ -2242,6 +2300,64 @@ mod tests {
             pipe.feed(b"\x1b[?2026l", at);
             seen.borrow_mut().screen_mut().set_size(24, 100);
             assert!(!seen.borrow().screen().contents().contains(ASK));
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            assert_eq!(
+                got.into_inner(),
+                [(b"\x1b".to_vec(), true)],
+                "turn's end {at_turns_end}"
+            );
+        }
+    }
+
+    /// A key while the question under a block settles, after the window
+    /// narrowed and the harness drew its late frame for the old width, its
+    /// cursor past the new last column: no frame is drawn from its screen
+    /// for a second at most, so the key waits for that too, and the question
+    /// is on screen before it reaches the agent. Whether the key was read
+    /// while the screen was held, or taken at the turn's end, as a lone Esc
+    /// is, and waited.
+    #[test]
+    fn a_key_waits_for_a_screen_held_for_the_old_width() {
+        for at_turns_end in [false, true] {
+            let (mut pipe, mut term, seen, t0) = settling("");
+            let at = t0 + Duration::from_millis(50);
+            pipe.resize(24, 70, at);
+            seen.borrow_mut().screen_mut().set_size(24, 70);
+            // The harness's late frame for 80 columns.
+            pipe.feed(b"\x1b[24;75H", at + Duration::from_millis(5));
+            let (tx, keys) = mpsc::channel();
+            let mut input = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            let at = t0 + Duration::from_millis(60);
+            let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            if at_turns_end {
+                let key = b"\x1b".to_vec();
+                assert!(pass(key, &mut pipe, &mut input, at, &mut show, &mut send));
+            } else {
+                tx.send(b"\x1b".to_vec()).unwrap();
+                assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            }
+            assert!(
+                !seen.borrow().screen().contents().contains(ASK),
+                "turn's end {at_turns_end}: the screen is held"
+            );
+            assert!(
+                got.borrow().is_empty(),
+                "turn's end {at_turns_end}: the key waits for the held screen"
+            );
+            // A second after the late frame the hold ends: the frame then
+            // shows the question, and the key goes after it.
+            let at = t0 + Duration::from_millis(55) + tiles_term::compose::pipe::SYNC_WAIT;
+            if pipe.due().is_some_and(|d| d <= at) {
+                let frame = pipe.frame(&mut One, at);
+                term.write_all(&frame).unwrap();
+            }
             let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
             assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
             assert_eq!(

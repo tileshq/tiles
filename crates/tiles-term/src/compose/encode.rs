@@ -10,6 +10,7 @@ use std::ops::Range;
 use crate::diacritics::DIACRITICS;
 use crate::kitty;
 
+use super::bubble::Layer;
 use super::types::{
     Art, BLINK, BOLD, Band, BandSink, CardId, Cell, Colour, DIM, Frame, INVERSE, ITALIC, OVERLINE,
     STRIKE, Style, Text, UNDERLINE, Underline, printable,
@@ -314,6 +315,8 @@ pub struct Encoder {
     /// What the terminal shows; `None` before the first frame and after
     /// [`Encoder::reset`].
     shown: Option<Shown>,
+    /// The hover bubble, written in each frame's update (ADR-173).
+    layer: Layer,
 }
 
 #[derive(Default)]
@@ -401,6 +404,17 @@ impl Encoder {
         self.shown = None;
     }
 
+    /// The hover bubble's layer (ADR-173).
+    pub fn layer(&mut self) -> &mut Layer {
+        &mut self.layer
+    }
+
+    /// The hover bubble's layer, to read.
+    #[must_use]
+    pub fn layer_ref(&self) -> &Layer {
+        &self.layer
+    }
+
     /// The bytes that turn what the terminal shows into `next`, in one
     /// synchronized update; nothing when it shows it already. The sink's
     /// pictures are drawn after the text, before the cursor.
@@ -423,6 +437,9 @@ impl Encoder {
             // scroll, whatever size the terminal has come to since.
             out.extend_from_slice(b"\x1b[?7l\x1b[m\x1b[H\x1b[2J");
             self.at = Some((0, Some(0)));
+            // The clear takes a placed picture off in kitty: the bubble is
+            // asked again, never assumed to stand.
+            self.layer.cleared(&mut out);
             if std::mem::replace(&mut self.written, true) {
                 let before = out.len();
                 sink.reset(&mut out);
@@ -479,8 +496,10 @@ impl Encoder {
                 self.again(&mut out, y, row, usize::from(from)..usize::from(to));
             }
         }
-        if !pictures.is_empty() {
-            out.extend(pictures);
+        let drawn = out.len();
+        out.extend(pictures);
+        self.layer.draw(&next.bands, &mut out);
+        if out.len() > drawn {
             self.at = None;
         }
         let drew = !out.is_empty();

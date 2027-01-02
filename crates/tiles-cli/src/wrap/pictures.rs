@@ -831,13 +831,15 @@ impl CachePictures {
             if ours && before.is_some_and(|b| b.ours) {
                 self.redrawn.push(id);
             } else if ours {
-                out.push(id);
+                out.push((stamp.written, id));
             }
         }
+        // In the order they were written, as their tools returned: each
+        // card's place is made under the one before it (ADR-238).
         out.sort();
         self.redrawn.sort();
         self.redrawn.dedup();
-        out
+        out.into_iter().map(|(_, id)| id).collect()
     }
 }
 

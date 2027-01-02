@@ -81,6 +81,8 @@ struct Lab {
     edge: u16,
     now: Duration,
     cursor: (u16, bool),
+    /// The cursor's column.
+    col: u16,
     up: u32,
     card_rows: u16,
     /// The cards are not in the cache yet.
@@ -108,6 +110,7 @@ impl Lab {
             edge: cols,
             now: Duration::ZERO,
             cursor: (0, false),
+            col: 0,
             up: 0,
             card_rows: N,
             late: false,
@@ -122,6 +125,7 @@ impl Lab {
         self.now = now;
         let mut live = grid(self.rows, self.cols, lines);
         (live.cursor.row, live.cursor.shown) = self.cursor;
+        live.cursor.col = self.col;
         live.up = self.up;
         live.alternate = self.alternate;
         live.in_update = self.torn;
@@ -243,12 +247,30 @@ fn screen(l: Layout, talk: &[String], tick: usize) -> Vec<String> {
 /// The states of a reply with a block of `n` rows, typed in pieces; the last
 /// is the first with the block whole.
 fn typed(l: Layout, n: u16) -> Vec<Vec<String>> {
-    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    let said = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    reply(l, n, said, usize::MAX)
+}
+
+/// [`typed`]'s states after the lines `said`, each line of the conversation
+/// drawn on as many rows of `cols` columns as it takes.
+fn reply(l: Layout, n: u16, mut talk: Vec<String>, cols: usize) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut tick = 0;
     let mut draw = |talk: &[String]| {
         tick += 1;
-        out.push(screen(l, talk, tick));
+        let rows: Vec<String> = talk
+            .iter()
+            .flat_map(|line| {
+                let c: Vec<char> = line.chars().collect();
+                let rows: Vec<String> = c.chunks(cols).map(|r| r.iter().collect()).collect();
+                if rows.is_empty() {
+                    vec![String::new()]
+                } else {
+                    rows
+                }
+            })
+            .collect();
+        out.push(screen(l, &rows, tick));
     };
     draw(&talk);
     talk.push("  Here is".into());
@@ -1878,21 +1900,22 @@ fn a_conversation_drawn_again_shows_its_cards_settled() {
 }
 
 /// On the main screen and on the alternate screen, where a held screen is
-/// made again from the agent's redraw only when its box moves
-/// ([`Scene::redrawn`]): no row here moves it.
+/// made again from the agent's redraw only when its box moves, or after a
+/// width alone when its lines over the box are wrapped anew
+/// ([`Scene::redrawn`]): no row here moves it, and none is wider than the
+/// window.
 #[test]
 fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for said in [4, 80] {
-            let what = format!("alternate {alternate}, said {said}");
+            let what = format!("alternate {alternate}, narrow {narrow}, said {said}");
             let l = Layout { said, ..FULL };
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
             assert_eq!(lab.scene.notes(), ["hold: resized"], "{what}");
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held && first.bands.is_empty(), "{what}");
@@ -1911,12 +1934,23 @@ fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
     }
 }
 
+/// The window 36 rows high, or 50 columns wide as high as it was, and the
+/// layout the agent draws for it.
+fn resize_to(lab: &mut Lab, l: Layout, narrow: bool) -> Layout {
+    if narrow {
+        (lab.cols, lab.edge) = (50, 50);
+        return l;
+    }
+    lab.rows = 36;
+    Layout { rows: 36, ..l }
+}
+
 /// The same with a row over the agent's box that turns by itself: Pi's
 /// working line, a blank row and its editor under it; a status line under
 /// the conversation; a clock pinned at the top; `OpenCode`'s own. The agent
 /// draws for the new size at once and then only types its block, so every
 /// held frame keeps the conversation's lines from the top, as the first did,
-/// on either screen.
+/// on either screen, after fewer rows or fewer columns.
 #[test]
 fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
     let ticks = |row: &str| row.contains("spin ") || turns(row);
@@ -1938,15 +1972,14 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
             },
         ),
     ];
-    for alternate in [false, true] {
+    for (alternate, narrow) in [(false, false), (true, false), (false, true), (true, true)] {
         for (name, l) in layouts {
-            let name = format!("{name}, alternate {alternate}");
+            let name = format!("{name}, alternate {alternate}, narrow {narrow}");
             let mut lab = Lab::new(40, 60);
             lab.alternate = alternate;
             half(&mut lab, l, 5 + 30);
             lab.scene.resized();
-            lab.rows = 36;
-            let l = Layout { rows: 36, ..l };
+            let l = resize_to(&mut lab, l, narrow);
             let all = typed(l, N);
             let first = lab.step(&all[35]);
             assert!(first.held, "{name}: held");
@@ -2367,6 +2400,94 @@ fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let s = lab.step(&all[35]);
     assert!(s.held);
     assert_eq!(s.text[..36], held.text[..36]);
+}
+
+/// The window grown in a hold, the person reading above in Tiles' own view
+/// while the agent draws its screen for the new size and types the block
+/// whole, then back: a line the agent writes under the block just after
+/// waits for the settle before the card enters, as it does with no resize.
+#[test]
+fn a_block_typed_whole_while_tiles_view_reads_above_after_a_resize_settles() {
+    const ROWS: u16 = 6;
+    for rows in [40, 41] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.settle = SETTLE;
+        lab.card_rows = ROWS;
+        let mut s = None;
+        for state in &typed(FULL, ROWS)[..5 + 3 * 3] {
+            s = Some(lab.step(state));
+        }
+        assert!(s.is_some_and(|s| s.held), "{rows}");
+        let l = Layout { rows, ..FULL };
+        if rows != lab.rows {
+            lab.scene.resized();
+            lab.rows = rows;
+        }
+        lab.up = 5;
+        let all = typed(l, ROWS);
+        let whole = all.last().expect("states");
+        assert!(!lab.step(whole).held, "{rows}");
+        lab.up = 0;
+        let s = lab.step(whole);
+        assert!(s.held && s.bands.is_empty(), "{rows}: {s:#?}");
+        let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+        talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+        talk.extend((1..=ROWS).map(|r| format!("  [tile:a1b2c3 {r:02}/{ROWS:02}]")));
+        talk.push("  more".into());
+        let more = screen(l, &talk, 2);
+        let t0 = lab.now + 40 * MS;
+        let s = lab.at(t0, &more);
+        assert!(s.held && s.bands.is_empty(), "{rows}: {s:#?}");
+        assert!(!s.text.contains(&"  more".to_owned()), "{rows}: {s:#?}");
+        let s = lab.at(t0 + SETTLE.0, &more);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{rows}: {s:#?}");
+        assert!(s.text.contains(&"  more".to_owned()), "{rows}: {s:#?}");
+    }
+}
+
+/// The window grown while the block is typed, with no scroll in Tiles' own
+/// view, and the block whole on the first look after: no held screen is
+/// made again for a settle, so the card shows at once on the live screen.
+#[test]
+fn a_block_whole_on_the_first_look_after_a_resize_shows_at_once() {
+    const ROWS: u16 = 6;
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    lab.card_rows = ROWS;
+    let mut s = None;
+    for state in &typed(FULL, ROWS)[..5 + 3 * 3] {
+        s = Some(lab.step(state));
+    }
+    assert!(s.is_some_and(|s| s.held));
+    let l = Layout { rows: 41, ..FULL };
+    lab.scene.resized();
+    lab.rows = l.rows;
+    let all = typed(l, ROWS);
+    let s = lab.step(all.last().expect("states"));
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{s:#?}");
+}
+
+/// The window grown while the block's settle runs, with no scroll in Tiles'
+/// own view: no held screen is made again for the settle, so the card shows
+/// at once on the live screen.
+#[test]
+fn a_resize_in_a_running_settle_shows_the_card_at_once() {
+    const ROWS: u16 = 6;
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    lab.card_rows = ROWS;
+    let all = typed(FULL, ROWS);
+    let mut s = None;
+    for state in &all {
+        s = Some(lab.step(state));
+    }
+    assert!(s.is_some_and(|s| s.held && s.bands.is_empty()));
+    let l = Layout { rows: 41, ..FULL };
+    lab.scene.resized();
+    lab.rows = l.rows;
+    let grown = typed(l, ROWS);
+    let s = lab.at(lab.now + 20 * MS, grown.last().expect("states"));
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{s:#?}");
 }
 
 #[test]
@@ -3917,6 +4038,62 @@ fn a_hold_is_the_wheels_only_when_begun_within_follows_after_it() {
         }
         assert!(lab.scene.notes().is_empty(), "{wheel:?}");
         assert!(!lab.scene.still.as_ref().expect("a hold").wheeled);
+    }
+}
+
+/// The frames of a reply whose first block ends, its card not known yet,
+/// in the frame where the next block begins, half a row typed; then that
+/// block typed on, a row whole and the next begun, on a screen of 40 rows.
+/// The person's wheel, if any, is told `wheel` before the first of them.
+fn begun_as_one_ends(wheel: Option<Duration>) -> (Lab, Vec<Shown>) {
+    let l = Layout {
+        rows: 40,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(40, 60);
+    let all = typed(l, N);
+    for s in &all[..all.len() - 1] {
+        lab.step(s);
+    }
+    assert!(lab.scene.still.as_ref().is_some_and(|s| s.peak > 1));
+    lab.late = true;
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    talk.extend((1..=N).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    talk.extend(["  ```", "", "  And another.", "  ```tiles"].map(String::from));
+    let t = lab.now + 45 * MS;
+    if let Some(before) = wheel {
+        lab.scene.wheel(t - before);
+    }
+    let mut shown = Vec::new();
+    for k in 1..=N {
+        let mut said = talk.clone();
+        said.extend((1..k).map(|r| format!("  [tile:0d0e0f {r:02}/{N:02}]")));
+        said.push(format!("  [tile:0d0e0f {k:02}/{N:02}]")[..15].to_owned());
+        shown.push(lab.step(&screen(l, &said, all.len() + usize::from(k))));
+    }
+    (lab, shown)
+}
+
+/// A wheel that moved nothing, at most `FOLLOWS` before a block begins in
+/// the very frame the last one ends with no card known: the last one's
+/// rows all stand in view, none went, so the new hold does not take its
+/// peak. It holds the conversation still as with no wheel while the agent
+/// scrolls it, and is never taken as wheeled.
+#[test]
+fn a_block_begun_as_the_last_ends_keeps_its_hold_after_a_wheel_that_moved_nothing() {
+    let (mut quiet, none) = begun_as_one_ends(None);
+    assert!(none.iter().all(|s| s.held && s.text != s.live));
+    assert!(quiet.scene.notes().is_empty());
+    for before in [20 * MS, FOLLOWS] {
+        let (mut lab, shown) = begun_as_one_ends(Some(before));
+        for (k, (s, n)) in shown.iter().zip(&none).enumerate() {
+            assert_eq!((s.held, &s.text), (n.held, &n.text), "{before:?} {k}");
+        }
+        assert!(lab.scene.notes().is_empty(), "{before:?}");
+        let still = lab.scene.still.as_ref().expect("a hold");
+        assert_eq!((still.id.as_str(), still.wheeled), ("0d0e0f", false));
     }
 }
 
@@ -5827,40 +6004,203 @@ fn an_early_card_is_kept_at_a_resize_while_the_agent_types_on_its_old_screen() {
     assert_eq!(kept(&lab), (false, true));
 }
 
-/// A window two rows taller: the agent's old screen, two blank rows under
-/// its box, has the box at the foot for all that can be told, but no plan.
-/// The block grows into the room over the box, its top where it stood. The
-/// card stays while nothing tells the agent has drawn for the new size; a
-/// row it types [`REDRAW`] or more after the first look lays the card out
-/// from its screen as it stands.
+/// A window one to four rows taller: the agent's old screen, its box on
+/// the row it stood on at the resize over the blank rows the window grew
+/// by, has the box at the foot for all a region can tell (up to four rows
+/// may stand under a box). It is the old screen all the same: rows the
+/// agent types there, under [`REDRAW`] or past it, tell nothing of where
+/// the block ends at the new size, so the card stays where it stood and
+/// moves once, at the agent's redraw for the new size, and not again as
+/// the block grows there (before, a row past [`REDRAW`] laid the card out
+/// from the old screen, and the redraw moved it again; with one row, a plan
+/// was made from the old screen at once).
 #[test]
-fn an_early_card_kept_with_the_box_at_the_foot_is_laid_out_at_a_row_past_redraw() {
-    let l = Layout {
-        said: 4,
-        ..OPENCODE
-    };
-    let taller = |s: &[String]| [s, &[String::new(), String::new()]].concat();
-    for (at, stays) in [(100 * MS, true), (REDRAW + MS, false)] {
+fn an_early_card_kept_with_the_box_on_its_row_over_rows_the_window_grew_by_moves_once() {
+    let mut cases = Vec::new();
+    for said in [4, 20, 80] {
+        for by in 1..=4u16 {
+            let l = Layout { said, ..OPENCODE };
+            let taller = |s: &[String]| {
+                let mut out = s.to_vec();
+                out.resize(s.len() + usize::from(by), String::new());
+                out
+            };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.cursor = (INPUT, true);
+            let (all, before) = half(&mut lab, l, 5 + 30);
+            assert_eq!((before.held, before.bands.len()), (false, 1));
+            lab.scene.resized();
+            lab.rows = 40 + by;
+            let t = lab.now + 45 * MS;
+            // Rows 10 to 12 on the old screen, the last two past REDRAW.
+            let mut old = Vec::new();
+            for (i, after) in [(34, Duration::ZERO), (37, REDRAW + MS), (40, 3 * REDRAW)] {
+                let s = lab.at(t + after, &taller(&all[i]));
+                old.push((s.text[..40] == before.text[..], s.bands, kept(&lab)));
+            }
+            // The agent's screen for the new size, and the block growing on
+            // there.
+            lab.cursor.0 = INPUT + by;
+            let new = typed(Layout { rows: 40 + by, ..l }, N);
+            let mut drawn = Vec::new();
+            for (i, after) in [(40, 40 * MS), (43, 85 * MS), (46, 130 * MS)] {
+                let s = lab.at(t + 3 * REDRAW + after, &new[i]);
+                drawn.push((s.held, s.bands, kept(&lab)));
+            }
+            cases.push((
+                format!("said {said}, {by} rows taller"),
+                before.bands,
+                old,
+                drawn,
+            ));
+        }
+    }
+    // Where the card shows: where it stood, then where the block ends on
+    // the agent's new screen, once.
+    let moved: Vec<_> = cases
+        .iter()
+        .filter(|(_, before, old, drawn)| {
+            let stood = old.iter().all(|(same, b, _)| *same && b == before);
+            let once = drawn
+                .iter()
+                .all(|(held, b, _)| !held && b.len() == 1 && *b == drawn[0].1);
+            !(stood && once)
+        })
+        .map(|(at, before, old, drawn)| {
+            let old: Vec<_> = old.iter().map(|(same, b, _)| (same, b)).collect();
+            let drawn: Vec<_> = drawn.iter().map(|(_, b, _)| b).collect();
+            format!("{at}: {before:?} then {old:?} then {drawn:?}")
+        })
+        .collect();
+    assert!(moved.is_empty(), "{moved:#?}");
+    // Kept at the resize till the agent's drawing, then laid out from it:
+    // by a plan, but where the room over its box is two rows (said 20, a
+    // row taller), which the plan refuses as the gap a harness may keep.
+    for (at, _, old, drawn) in &cases {
+        assert!(old.iter().all(|o| o.2 == (true, false)), "{at}: {old:?}");
+        let plan = at != "said 20, 1 rows taller";
+        assert!(
+            drawn.iter().all(|d| d.2 == (false, plan)),
+            "{at}: {drawn:?}"
+        );
+    }
+}
+
+/// The states of [`typed`]'s reply where each line said is 55 characters
+/// long, as the agent draws them `cols` columns wide: on two rows each
+/// where they do not fit.
+fn typed_wide(l: Layout, n: u16, cols: usize) -> Vec<Vec<String>> {
+    let said = (1..=l.said)
+        .map(|i| format!("  line {i:03} {}", "x".repeat(44)))
+        .collect();
+    reply(l, n, said, cols)
+}
+
+/// A window narrower and as tall: the agent's old screen, its rows cut at
+/// the new width, has its box on the row it stood on, as the agent's
+/// drawing for the new width has. The card stays where it stood until that
+/// drawing is told, here by the block it moves down as the lines over it
+/// wrap, and then moves once, whole, to where the block ends there; not
+/// again as the block grows (before, a plan and the agent's view of the
+/// block were read from the old screen at once, so the drawing read as the
+/// view scrolled: the card was cut to its typed rows and rose with each).
+/// A row typed on the old screen past [`REDRAW`] lays the card out from it,
+/// where it stood; the drawing then, with no wheel nor key since the
+/// resize, is no scroll either, nor when the pointer moved over the
+/// agent's rows with no button, or the terminal's focus came back.
+#[test]
+fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawing() {
+    let mut cases = Vec::new();
+    let ways = [
+        (50, false, false),
+        (40, false, false),
+        (50, true, false),
+        (50, true, true),
+    ];
+    for (said, cols, late, hover) in [12, 20]
+        .into_iter()
+        .flat_map(|said| ways.map(|(c, l, h)| (said, c, l, h)))
+    {
+        let l = Layout { said, ..OPENCODE };
+        let all = typed_wide(l, N, 60);
         let mut lab = Lab::new(40, 60);
         lab.scene.early(When::ByDefault);
         lab.cursor = (INPUT, true);
-        let (all, before) = half(&mut lab, l, 5 + 30);
+        let mut before = None;
+        for screen in &all[..35] {
+            before = Some(lab.step(screen));
+        }
+        let before = before.expect("a frame");
         assert_eq!((before.held, before.bands.len()), (false, 1));
         lab.scene.resized();
-        lab.rows = 42;
+        (lab.cols, lab.edge) = (cols, cols);
+        let cut = |s: &[String]| -> Vec<String> {
+            s.iter()
+                .map(|r| r.chars().take(usize::from(cols)).collect())
+                .collect()
+        };
+        // Rows 10 and 11 on the old screen, 11 past REDRAW when late:
+        // then the card is laid out from that screen, where it stood.
         let t = lab.now + 45 * MS;
-        let s = lab.at(t, &taller(&all[34]));
-        assert_eq!(
-            (&s.bands, kept(&lab)),
-            (&before.bands, (true, false)),
-            "{at:?}"
+        let eleven = if late { REDRAW + MS } else { 100 * MS };
+        let mut old = Vec::new();
+        for (i, after) in [(34, Duration::ZERO), (37, eleven)] {
+            let s = lab.at(t + after, &cut(&all[i]));
+            old.push((s.bands, kept(&lab)));
+        }
+        if hover {
+            // The pointer moved over the agent's rows with no button, and
+            // the terminal's focus came back: neither scrolls its view.
+            for report in [&b"\x1b[<35;10;5M"[..], b"\x1b[I"] {
+                lab.scene.sent(report);
+            }
+        }
+        // The agent's screen for the new width, and the block growing
+        // on there.
+        let new = typed_wide(l, N, usize::from(cols));
+        let mut drawn = Vec::new();
+        for (i, after) in [(37, 50 * MS), (40, 95 * MS), (43, 140 * MS)] {
+            let s = lab.at(t + eleven + after, &new[i]);
+            drawn.push((s.held, s.bands, kept(&lab)));
+        }
+        let late = if late { ", row 11 past REDRAW" } else { "" };
+        let hover = if hover { ", hovered" } else { "" };
+        cases.push((
+            format!("said {said}, {cols} columns{hover}{late}"),
+            before.bands,
+            old,
+            drawn,
+        ));
+    }
+    // Where the card shows: where it stood, then whole where the block
+    // ends on the agent's new screen, once.
+    let moved: Vec<_> = cases
+        .iter()
+        .filter(|(_, before, old, drawn)| {
+            let stood = old.iter().all(|(b, _)| b == before);
+            let whole = drawn[0].1.first().is_some_and(|b| b.2 == N);
+            let once = drawn
+                .iter()
+                .all(|(held, b, _)| !held && b.len() == 1 && *b == drawn[0].1);
+            !(stood && whole && once)
+        })
+        .map(|(at, before, old, drawn)| {
+            let old: Vec<_> = old.iter().map(|(b, _)| b).collect();
+            let drawn: Vec<_> = drawn.iter().map(|(_, b, _)| b).collect();
+            format!("{at}: {before:?} then {old:?} then {drawn:?}")
+        })
+        .collect();
+    assert!(moved.is_empty(), "{moved:#?}");
+    // Kept at the resize till the agent's drawing, or till a row past
+    // REDRAW on the old screen; then a plan from the drawing.
+    for (at, _, old, drawn) in &cases {
+        let late = at.ends_with("REDRAW");
+        assert_eq!((old[0].1, old[1].1.0), ((true, false), !late), "{at}");
+        assert!(
+            drawn.iter().all(|d| d.2 == (false, true)),
+            "{at}: {drawn:?}"
         );
-        // Row 11, whole.
-        let s = lab.at(t + at, &taller(&all[37]));
-        assert_eq!((s.held, s.bands.len()), (false, 1), "{at:?}");
-        assert_eq!(kept(&lab), (stays, false), "{at:?}");
-        let loose = lab.scene.ahead.as_ref().is_some_and(|a| a.loose);
-        assert_eq!(loose, !stays, "{at:?}");
     }
 }
 
@@ -6178,13 +6518,18 @@ fn a_box_the_agent_moves_under_a_kept_layout_stands_where_the_agent_has_it_at_th
 /// rows and says so; the agent draws nothing for it, so 3 blank rows stand
 /// under its screen. A row typed shows the card ahead, which lays the box out
 /// lower, at the foot, with room over it for the block's rows to come. The
-/// window then says it is 60 columns wide, and the agent draws nothing more:
-/// the layout kept at that resize shows the box's rules as wide as the old
-/// size cut them, the window shows the agent's as wide as the new one does.
+/// window then reports a width of 60 columns once or twice. The agent draws
+/// nothing more. The kept layout still shows 58 columns of each rule, while
+/// the window now shows all 60 on the agent's screen.
 /// When the block stalls, the whole box stands where that room put it, the
 /// cursor in it.
 #[test]
 fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
+    check_pi_box_after_width_reports(1);
+    check_pi_box_after_width_reports(2);
+}
+
+fn check_pi_box_after_width_reports(reports: u16) {
     let rule = "─".repeat(60);
     // The agent's 16-row screen cut at `cols`: `k` rows of a 6-row block
     // typed, and `part` characters of the next.
@@ -6217,29 +6562,36 @@ fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
     assert_eq!(s.bands.len(), 1, "{s:#?}");
     let at = work(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
     assert!(at > 14, "the box's line at {at}, the agent's at 14");
-    lab.scene.resized();
     (lab.cols, lab.edge) = (60, 60);
-    let s = lab.step(&draw(60, 2, 0));
-    assert!(
-        lab.scene.notes().contains(&"early: kept at a resize"),
-        "{:?}",
-        lab.scene.notes()
-    );
-    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    for report in 1..=reports {
+        lab.scene.resized();
+        let s = lab.step(&draw(60, 2, 0));
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "report {report} of {reports}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(
+            work(&s),
+            Some(at),
+            "report {report} of {reports}: {:#?}",
+            s.text
+        );
+    }
     let s = lab.at(grew(&lab) + MOST, &draw(60, 2, 0));
     assert!(
         lab.scene.notes().contains(&"early: stalled"),
-        "{:?}",
+        "{reports} reports: {:?}",
         lab.scene.notes()
     );
-    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    assert_eq!(work(&s), Some(at), "{reports} reports: {:#?}", s.text);
     assert_eq!(
         s.text[at - 3..at],
         [rule.clone(), String::new(), rule.clone()],
-        "{:#?}",
+        "{reports} reports: {:#?}",
         s.text
     );
-    assert_eq!(s.cursor, Some(at as u16 - 2));
+    assert_eq!(s.cursor, Some(at as u16 - 2), "{reports} reports");
 }
 
 /// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
@@ -7463,6 +7815,80 @@ fn a_resize_while_the_agents_view_is_wheeled_up_leaves_the_wheel_as_it_was() {
 #[test]
 fn a_resize_that_cuts_nothing_while_the_agents_view_is_wheeled_up_leaves_the_wheel_as_it_was() {
     wheeled_and_resized(0, 40);
+}
+
+/// The agent's view already scrolled, its card cut, when the window is
+/// resized: the resize is no drawing that ends the scroll, so the card
+/// stays cut in the agent's view until the block ends.
+#[test]
+fn a_resize_after_the_agents_view_is_wheeled_up_leaves_the_card_cut() {
+    for rows in [38, 40, 42] {
+        wheeled_and_resized(3, rows);
+    }
+}
+
+/// A window narrowed by width alone, the lines over the block short enough
+/// that none wraps anew: the agent's drawing for the new width is its old
+/// screen cut, its box and the block's top where they stood. A row typed
+/// past [`REDRAW`] lays the card out from that screen. Then the person's
+/// key (`OpenCode`'s Page Up) scrolls the agent's view: that is no drawing
+/// for the new size, but a scroll, so the card stays cut in the agent's
+/// view until the block ends, as with no resize.
+#[test]
+fn a_key_that_scrolls_the_agents_view_after_a_narrower_window_leaves_the_card_cut() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&screen(OPENCODE, &talk, 1));
+    for r in 1..=10 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&screen(OPENCODE, &talk, 2));
+    }
+    // Row 11, half typed.
+    let row = |r: u16| format!("  [tile:a1b2c3 {r:02}/{N:02}]");
+    talk.push(row(11)[..15].into());
+    let before = lab.step(&screen(OPENCODE, &talk, 2));
+    assert_eq!((before.held, before.bands.len()), (false, 1));
+    lab.scene.resized();
+    (lab.cols, lab.edge) = (50, 50);
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &screen(OPENCODE, &talk, 2));
+    assert_eq!((&s.bands, kept(&lab)), (&before.bands, (true, false)));
+    // Row 11 whole, past REDRAW: laid out from the screen as it stands.
+    *talk.last_mut().expect("row 11") = row(11);
+    let s = lab.at(t + 2 * REDRAW, &screen(OPENCODE, &talk, 2));
+    assert_eq!(
+        (s.held, s.bands.len(), kept(&lab)),
+        (false, 1, (false, true))
+    );
+    // Page Up, and the agent's view scrolled there as it types on.
+    lab.scene.sent(b"\x1b[5~");
+    lab.scene.pressed();
+    let at = talk.len();
+    let mut r = 12;
+    for up in [6; 4] {
+        talk.push(row(r));
+        r += 1;
+        lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk[..at - up], 3));
+    }
+    let mut shown = Vec::new();
+    for r in r..=N {
+        talk.push(row(r));
+        let s = lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk, 4));
+        let bands: Vec<_> = s.bands.iter().map(|b| (b.1, b.2)).collect();
+        shown.push(bands);
+    }
+    // Back at the end, the card stays cut in the agent's view: each frame
+    // shows the rows typed where the agent has them, its last row standing
+    // still, so it moves only with the agent's rows.
+    let end = shown.last().expect("frames").clone();
+    assert_eq!(end.iter().map(|b| b.1).collect::<Vec<_>>(), [N]);
+    let foot = end[0].0 + end[0].1;
+    for ((n, s), typed) in shown.iter().enumerate().zip(r..=N) {
+        assert_eq!(s, &vec![(foot - typed, typed)], "frame {n} back");
+    }
 }
 
 /// The agent's own view wheeled up 4 rows and held there, the agent typing
@@ -9755,6 +10181,18 @@ impl Redrawn {
         self.look();
     }
 
+    /// The window is each of `cols` wide in turn, as high as it was, and
+    /// says so each time, as in a drag: it is looked at only at the last.
+    fn drag(&mut self, cols: &[u16]) {
+        self.advance(0);
+        for &cols in cols {
+            self.cols = cols;
+            self.fit();
+            self.scene.resized();
+        }
+        self.look();
+    }
+
     /// The agent draws its screen for the window's size, `chars` more
     /// characters of its reply typed in the same screen.
     fn redraw(&mut self, chars: usize) {
@@ -10264,27 +10702,68 @@ fn a_hold_of_a_block_that_took_the_blank_rows_shows_the_agent_s_redraw() {
 /// on shows, over the box, only lines the agent's new screen has, in its
 /// order, not the old screen's lines it pushed off.
 #[test]
-#[ignore = "a width alone moves no box, so the held screen is not made again from the new wrap; follow-up"]
 fn a_hold_after_a_narrower_window_shows_the_agent_s_new_wrap() {
-    const LONG: &str = "  The numbers for the whole quarter are in the chart";
-    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
-    said.extend([LONG.to_owned(), LONG.to_owned()]);
-    let said: Vec<&str> = said.iter().map(String::as_str).collect();
-    let mut s = Redrawn::with(16, &said, When::Never);
+    let mut s = wrapped();
     s.type_on(0, 1);
     s.type_on(0, 1);
     s.type_on(0, 2);
     assert!(s.shots.last().unwrap().held, "the block begun is held");
     s.narrow(40);
+    new_wrap(s, "58 to 40 columns");
+}
+
+/// The same with the window dragged through 50 columns to 40 before the
+/// scene looks: the hold knows the width it had before the first.
+#[test]
+fn a_hold_after_a_window_dragged_narrower_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    s.drag(&[50, 40]);
+    new_wrap(s, "58 to 50 to 40 columns, one look");
+}
+
+/// The same with the window narrowed before the block is begun, and the
+/// block begun on the agent's screen for 58 columns, before it draws for
+/// 40: a hold begun so soon after a resize is one the window's width
+/// changed in (docs/invisible-screen.md).
+#[test]
+fn a_hold_begun_after_a_narrower_window_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.narrow(40);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    new_wrap(s, "58 to 40 columns, then the block");
+}
+
+const HELD_LONG: &str = "  The numbers for the whole quarter are in the chart";
+
+/// `OpenCode`'s screen 16 rows by 58, its conversation filling the view and
+/// ending in two lines of 52 columns, no early cards.
+fn wrapped() -> Redrawn {
+    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
+    said.extend([HELD_LONG.to_owned(), HELD_LONG.to_owned()]);
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    Redrawn::with(16, &said, When::Never)
+}
+
+/// The agent draws its screen for 40 columns, its long lines wrapped over
+/// two rows each, and types on: every frame from that redraw on shows, over
+/// the box, only lines the agent's new screen has, in its order.
+fn new_wrap(mut s: Redrawn, what: &str) {
     s.redraw(0);
     let from = s.shots.len() - 1;
     assert_eq!(
         s.shots[from].drawn[7..9],
-        [&LONG[..40], &LONG[40..]].map(str::trim_end)
+        [&HELD_LONG[..40], &HELD_LONG[40..]].map(str::trim_end)
     );
     s.type_on(40, 1);
     s.type_on(4000, 1);
-    s.as_drawn(from, "58 to 40 columns");
+    s.as_drawn(from, what);
     for f in &s.shots[from..] {
         let foot = f.shown.0.unwrap_or(f.text.len());
         let mut agent = f.drawn.iter();
@@ -10513,4 +10992,659 @@ fn a_row_past_the_cards_last_is_blank() {
     );
     // Its token's cells keep the page's colour.
     assert!(out.row(2).iter().all(|c| c.text.is_blank()));
+}
+
+/// How a turn whose chart tool returned ends with no row of its block on
+/// the agent's screen.
+#[derive(Debug, Clone, Copy)]
+enum NoBlock {
+    /// The person's Escape stops the model before it types the block.
+    Escape,
+    /// The model answers in words and writes no block.
+    Words,
+    /// The model types the block under an id one letter off its card's,
+    /// an id of no card.
+    Misspelled,
+    /// The model writes no block and ends its turn asking the person a
+    /// question with numbered answers, in its own words.
+    Question,
+}
+
+/// The card of [`never_typed`]'s turn: its id one letter off `ffffff`, the
+/// [`card`] of no card in the lab.
+const NEVER_TYPED: u32 = 0x00ff_fffe;
+
+/// `OpenCode`'s screen, its box pinned and a status line under the
+/// conversation, with `talk`; while the agent `works`, its foot says how to
+/// stop it.
+fn turn_screen(talk: &[String], works: bool, tick: usize) -> Vec<String> {
+    let l = Layout {
+        said: 0,
+        status: true,
+        ..OPENCODE
+    };
+    let mut rows = screen(l, talk, tick);
+    for row in rows.iter_mut().filter(|r| works && r.starts_with("spin ")) {
+        row.push_str("  esc interrupt");
+    }
+    // The box empty, as `OpenCode` draws it at the end of a turn.
+    rows[usize::from(INPUT)] = "  ┃".into();
+    rows
+}
+
+/// A lab as `tiles run` sets its scene: cards made ahead, in reading
+/// order (ADR-246), on `OpenCode`'s alternate screen, its blocks of four
+/// rows.
+fn reading_lab() -> Lab {
+    let mut lab = Lab::new(40, 60);
+    lab.alternate = true;
+    lab.cursor = (INPUT, true);
+    // At the start of the box's input, after its side.
+    lab.col = 5;
+    lab.card_rows = 4;
+    lab.scene.early(When::Never);
+    lab.scene.ahead_cards(true);
+    lab.scene.reading_order(true);
+    lab
+}
+
+/// A chart turn that ends as `ends` says, its block never on the agent's
+/// screen, then a turn with no chart: by then the card is due no more and
+/// expected no more, so that turn's frames read nothing ahead and hold
+/// nothing for a card. The faults found.
+fn never_typed(ends: NoBlock) -> Vec<String> {
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    // The chart tool returned; the model thinks for two seconds.
+    lab.scene.expect(NEVER_TYPED);
+    for _ in 0..45 {
+        frame(&mut lab, &talk, true);
+    }
+    match ends {
+        NoBlock::Escape => talk.push("  ▣ Interrupted".into()),
+        NoBlock::Words => {
+            for line in ["  Sales rose in March,", "  and fell in April."] {
+                talk.push(line.into());
+                frame(&mut lab, &talk, true);
+            }
+        }
+        NoBlock::Misspelled => {
+            talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+            frame(&mut lab, &talk, true);
+            for k in 1..=4 {
+                talk.push(format!("  [tile:ffffff {k:02}/04]"));
+                frame(&mut lab, &talk, true);
+            }
+            talk.push("  ```".into());
+        }
+        NoBlock::Question => {
+            for line in [
+                "  Do you want to proceed?",
+                "  1. Yes, chart it by month",
+                "  2. No",
+            ] {
+                talk.push(line.into());
+                frame(&mut lab, &talk, true);
+            }
+        }
+    }
+    // The turn is over: no sign of work for two seconds.
+    for _ in 0..45 {
+        frame(&mut lab, &talk, false);
+    }
+    // The next prompt, and its turn, with no chart.
+    talk.extend([String::new(), "  ┃  and what of May?".into()]);
+    for _ in 0..10 {
+        frame(&mut lab, &talk, true);
+    }
+    let mut faults = Vec::new();
+    if lab.scene.dues.iter().any(|d| d.0 == NEVER_TYPED) {
+        faults.push("the card is still due".to_owned());
+    }
+    if lab.scene.expected.contains(&NEVER_TYPED) {
+        faults.push("the card is still expected".to_owned());
+    }
+    // No card due: the frame reads no conversation's end ahead.
+    if lab.scene.view_end.is_some() {
+        faults.push("the conversation's end is still read on each frame".to_owned());
+    }
+    // The model opens blank rows under the question: they show at once,
+    // the agent's rows as they are shown.
+    talk.extend([String::new(), String::new()]);
+    let s = frame(&mut lab, &talk, true);
+    let opened = s
+        .text
+        .iter()
+        .zip(s.live.iter().map(|r| agents(r)))
+        .any(|(a, b)| *a != b && !(turns(a) && turns(&b)));
+    if opened {
+        faults.push(format!(
+            "blank rows the agent opened are held: {:#?}",
+            s.text
+        ));
+    }
+    // A reply row that reads `[` is the agent's text, held for no card.
+    talk.truncate(talk.len() - 2);
+    talk.push("  [".into());
+    if frame(&mut lab, &talk, true).held {
+        faults.push("a reply row reading `[` is held".to_owned());
+    }
+    faults
+}
+
+/// The person's Escape stops a chart turn before its block: once the
+/// turn is over the card is due no more, and a later turn with no chart
+/// pays nothing for it.
+#[test]
+fn a_card_whose_turn_is_stopped_before_its_block_is_due_no_more() {
+    let faults = never_typed(NoBlock::Escape);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The model answers a chart turn in words and writes no block: once the
+/// turn is over the card is due no more.
+#[test]
+fn a_card_whose_turn_writes_no_block_is_due_no_more() {
+    let faults = never_typed(NoBlock::Words);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The model types the block under a misspelled id: once the turn is over
+/// the card, none of whose rows was on the screen, is due no more.
+#[test]
+fn a_card_whose_block_is_typed_under_a_misspelled_id_is_due_no_more() {
+    let faults = never_typed(NoBlock::Misspelled);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The model ends its turn with a question to the person and numbered
+/// answers, in the conversation: that is no ask of the agent's, and once
+/// the turn is over the card is due no more.
+#[test]
+fn a_card_whose_turn_ends_in_a_question_in_its_words_is_due_no_more() {
+    let faults = never_typed(NoBlock::Question);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// A model that thinks 3 to 13 s before its first token: the card stays
+/// due and expected all that while, the agent working, and shows at its
+/// block's first row when the block comes.
+#[test]
+fn a_card_stays_due_through_a_long_think_before_its_first_token() {
+    const CARD: u32 = 0x00a1_b2c3;
+    for think in [3, 13] {
+        let mut lab = reading_lab();
+        let mut tick = 0;
+        let mut frame = |lab: &mut Lab, talk: &[String]| {
+            tick += 1;
+            lab.step(&turn_screen(talk, true, tick))
+        };
+        let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+        frame(&mut lab, &talk);
+        lab.scene.expect(CARD);
+        let returned = lab.now;
+        while lab.now < returned + Duration::from_secs(think) {
+            frame(&mut lab, &talk);
+            let at = (lab.now - returned).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "{think} s: not due at {at} ms"
+            );
+            assert!(
+                lab.scene.expected.contains(&CARD),
+                "{think} s: not expected at {at} ms"
+            );
+        }
+        talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+        frame(&mut lab, &talk);
+        talk.push("  [tile:a1b2c3 01/04]".into());
+        let first = frame(&mut lab, &talk);
+        assert!(
+            first.bands.iter().any(|b| b.0 == CARD),
+            "{think} s: no card at its block's first row: {:#?}",
+            first.text
+        );
+    }
+}
+
+/// An agent's ask to allow a tool, drawn over its box at the screen's
+/// foot: its rows, and the row among them and the column the cursor is
+/// left at.
+struct Ask {
+    agent: &'static str,
+    rows: &'static [&'static str],
+    cursor: (usize, u16),
+}
+
+/// The agent asks the person to allow a tool after the chart tool
+/// returned: `ask` covers its box, with no sign of work, for three
+/// seconds. The turn goes on through it, so the card stays due and
+/// expected, and shows at its block's first row once the person allows it
+/// and the model writes the block.
+fn stays_due_through_an_ask(ask: &Ask) {
+    const CARD: u32 = 0x00a1_b2c3;
+    let agent = ask.agent;
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    lab.scene.expect(CARD);
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    // The ask takes the box's rows and the rows over them.
+    let mut asking = turn_screen(&talk, false, 0);
+    asking.truncate(asking.len() - ask.rows.len());
+    let first = u16::try_from(asking.len()).expect("a row");
+    asking.extend(ask.rows.iter().map(|r| (*r).to_owned()));
+    let (input, col) = (lab.cursor, lab.col);
+    lab.cursor = (first + u16::try_from(ask.cursor.0).expect("a row"), true);
+    lab.col = ask.cursor.1;
+    let asked = lab.now;
+    while lab.now < asked + Duration::from_secs(3) {
+        lab.step(&asking);
+        let at = (lab.now - asked).as_millis();
+        assert!(
+            lab.scene.dues.iter().any(|d| d.0 == CARD),
+            "{agent}: not due at {at} ms into the ask"
+        );
+        assert!(
+            lab.scene.expected.contains(&CARD),
+            "{agent}: not expected at {at} ms into the ask"
+        );
+    }
+    (lab.cursor, lab.col) = (input, col);
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+    frame(&mut lab, &talk, true);
+    talk.push("  [tile:a1b2c3 01/04]".into());
+    let first = frame(&mut lab, &talk, true);
+    assert!(
+        first.bands.iter().any(|b| b.0 == CARD),
+        "{agent}: no card at its block's first row: {:#?}",
+        first.text
+    );
+}
+
+/// `OpenCode`'s ask to allow a tool, as recorded (2.6.6), the cursor on
+/// the row under its answers: the card stays due.
+#[test]
+fn a_card_stays_due_while_opencode_asks_to_allow_a_tool() {
+    stays_due_through_an_ask(&Ask {
+        agent: "OpenCode",
+        rows: &[
+            "  ┃",
+            "  ┃  △ Permission required",
+            "  ┃",
+            "  ┃  $ echo hello",
+            "  ┃",
+            "  ┃   Allow once   Always allow   Reject",
+            "  ┃",
+            "",
+        ],
+        cursor: (6, 5),
+    });
+}
+
+/// Claude Code's dialog for a tool that needs the person's leave, its
+/// question and its numbered answers, the cursor on the first answer.
+fn claude_code_asks(agent: &'static str, rows: &'static [&'static str]) -> Ask {
+    let at = rows
+        .iter()
+        .position(|r| r.contains("❯ 1."))
+        .expect("an answer");
+    Ask {
+        agent,
+        rows,
+        cursor: (at, 4),
+    }
+}
+
+/// Claude Code's ask to run a command (Bash), as recorded: the card stays
+/// due.
+#[test]
+fn a_card_stays_due_while_claude_code_asks_to_run_a_command() {
+    stays_due_through_an_ask(&claude_code_asks(
+        "Claude Code, Bash",
+        &[
+            "╭──────────────────────────────────────────╮",
+            "│ Bash command",
+            "│",
+            "│   echo hello",
+            "│",
+            "│ Do you want to proceed?",
+            "│ ❯ 1. Yes",
+            "│   2. No",
+            "╰──────────────────────────────────────────╯",
+        ],
+    ));
+}
+
+/// Claude Code's ask to edit a file (Edit): the card stays due.
+#[test]
+fn a_card_stays_due_while_claude_code_asks_to_edit_a_file() {
+    stays_due_through_an_ask(&claude_code_asks(
+        "Claude Code, Edit",
+        &[
+            "╭──────────────────────────────────────────╮",
+            "│ Edit file",
+            "│   sales.md",
+            "│",
+            "│ Do you want to make this edit to sales.md?",
+            "│ ❯ 1. Yes",
+            "│   2. Yes, allow all edits this session",
+            "│   3. No, and tell Claude what to do",
+            "╰──────────────────────────────────────────╯",
+        ],
+    ));
+}
+
+/// Claude Code's ask to write a new file (Write): the card stays due.
+#[test]
+fn a_card_stays_due_while_claude_code_asks_to_create_a_file() {
+    stays_due_through_an_ask(&claude_code_asks(
+        "Claude Code, Write",
+        &[
+            "╭──────────────────────────────────────────╮",
+            "│ Create file",
+            "│   sales.md",
+            "│",
+            "│ Do you want to create sales.md?",
+            "│ ❯ 1. Yes",
+            "│   2. Yes, allow all edits this session",
+            "│   3. No, and tell Claude what to do",
+            "╰──────────────────────────────────────────╯",
+        ],
+    ));
+}
+
+/// Claude Code's ask to fetch a page (`WebFetch`): the card stays due.
+#[test]
+fn a_card_stays_due_while_claude_code_asks_to_fetch_a_page() {
+    stays_due_through_an_ask(&claude_code_asks(
+        "Claude Code, WebFetch",
+        &[
+            "╭──────────────────────────────────────────╮",
+            "│ Fetch",
+            "│   the sales page",
+            "│",
+            "│ Do you want to allow Claude to fetch this content?",
+            "│ ❯ 1. Yes",
+            "│   2. Yes, and don't ask again for this site",
+            "│   3. No, and tell Claude what to do",
+            "╰──────────────────────────────────────────╯",
+        ],
+    ));
+}
+
+/// Codex's ask to allow a tool, the cursor on its first answer, marked
+/// `›` at the first column as Codex's input is: an answer is no input.
+fn codex_asks(agent: &'static str, rows: &'static [&'static str]) -> Ask {
+    let at = rows
+        .iter()
+        .position(|r| r.starts_with("› 1."))
+        .expect("an answer");
+    Ask {
+        agent,
+        rows,
+        cursor: (at, 2),
+    }
+}
+
+/// Codex's ask to run a command, as recorded: the card stays due.
+#[test]
+fn a_card_stays_due_while_codex_asks_to_run_a_command() {
+    stays_due_through_an_ask(&codex_asks(
+        "Codex, command",
+        &[
+            "  Would you like to run the following command?",
+            "",
+            "  $ echo hello",
+            "",
+            "› 1. Yes, proceed (y)",
+            "  2. No (esc)",
+        ],
+    ));
+}
+
+/// Codex's ask to apply its edits: the card stays due.
+#[test]
+fn a_card_stays_due_while_codex_asks_to_make_its_edits() {
+    stays_due_through_an_ask(&codex_asks(
+        "Codex, edits",
+        &[
+            "  Would you like to make the following edits?",
+            "",
+            "  sales.md (+2 -0)",
+            "",
+            "› 1. Yes, proceed (y)",
+            "  2. No (esc)",
+        ],
+    ));
+}
+
+/// The person scrolls the view up while the model thinks, so the line that
+/// shows the agent working is off the view: the card stays due, as the
+/// turn may be going on, and shows at its block's first row once the view
+/// is back.
+#[test]
+fn a_card_stays_due_while_the_view_is_up_in_a_think() {
+    const CARD: u32 = 0x00a1_b2c3;
+    let mut lab = reading_lab();
+    let mut tick = 0;
+    let mut frame = |lab: &mut Lab, talk: &[String], works: bool| {
+        tick += 1;
+        lab.step(&turn_screen(talk, works, tick))
+    };
+    let mut talk: Vec<String> = vec!["  ┃  chart the sales".into()];
+    frame(&mut lab, &talk, true);
+    lab.scene.expect(CARD);
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    // Tiles' own scroll, then the person's wheel, each for three seconds:
+    // the view shows older lines and no sign of work.
+    let older: Vec<String> = (1..=12).map(|i| format!("  older line {i}")).collect();
+    for scrolled in [true, false] {
+        lab.up = u32::from(scrolled) * 3;
+        let up = lab.now;
+        while lab.now < up + Duration::from_secs(3) {
+            if !scrolled {
+                lab.scene.wheel(lab.now);
+            }
+            frame(&mut lab, &older, false);
+            let at = (lab.now - up).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "scrolled {scrolled}: not due at {at} ms"
+            );
+            assert!(
+                lab.scene.expected.contains(&CARD),
+                "scrolled {scrolled}: not expected at {at} ms"
+            );
+        }
+    }
+    lab.up = 0;
+    for _ in 0..20 {
+        frame(&mut lab, &talk, true);
+    }
+    talk.extend(["  Here is the chart.", "", "  ```tiles"].map(String::from));
+    frame(&mut lab, &talk, true);
+    talk.push("  [tile:a1b2c3 01/04]".into());
+    let first = frame(&mut lab, &talk, true);
+    assert!(
+        first.bands.iter().any(|b| b.0 == CARD),
+        "no card at its block's first row: {:#?}",
+        first.text
+    );
+}
+
+/// Each agent's screen at its foot, as recorded (`region_tests.rs`): its
+/// live line while it `works`, its box with `typed` in it, and the row in
+/// the foot and the column its cursor stands at. `OpenCode`, Claude Code,
+/// Codex, Pi.
+fn foot(agent: usize, works: bool, typed: &str) -> (Vec<String>, u16, u16) {
+    let rule = "─".repeat(60);
+    let len = u16::try_from(typed.chars().count()).expect("a column");
+    let rows: Vec<String> = match agent {
+        0 => vec![
+            "  ┃".into(),
+            format!("  ┃  {typed}"),
+            "  ┃".into(),
+            "  ┃  Build · scripted loop".into(),
+            "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀".into(),
+            if works {
+                "   ⬝⬝⬝⬝⬝■■■  esc interrupt".into()
+            } else {
+                String::new()
+            },
+            String::new(),
+        ],
+        1 => vec![
+            if works {
+                "✽ Orchestrating… (3s · ↓ 22 tokens)".into()
+            } else {
+                String::new()
+            },
+            String::new(),
+            rule.clone(),
+            format!("❯ {typed}"),
+            rule,
+            "  ⏵⏵ auto mode on (shift+tab to cycle)".into(),
+        ],
+        2 => vec![
+            if works {
+                "• Working (3s • esc to interrupt)".into()
+            } else {
+                String::new()
+            },
+            String::new(),
+            if typed.is_empty() {
+                "› Ask Codex to do anything".into()
+            } else {
+                format!("› {typed}")
+            },
+            String::new(),
+            "  scripted default · ~/work".into(),
+            "  ← for agents · ? for shortcuts".into(),
+        ],
+        _ => vec![
+            if works {
+                format!("── ⠼ Working {}", "─".repeat(47))
+            } else {
+                rule.clone()
+            },
+            typed.to_owned(),
+            rule,
+            "~/work".into(),
+            "↑20 ↓20 0.4%/100k (auto)".into(),
+        ],
+    };
+    let (at, col) = match agent {
+        0 => (1, 5 + len),
+        1 => (3, 2 + len),
+        2 => (2, 2 + len),
+        _ => (1, len),
+    };
+    (rows, at, col)
+}
+
+/// The agents of [`foot`], by name.
+const AGENTS: [&str; 4] = ["OpenCode", "Claude Code", "Codex", "Pi"];
+
+/// `agent`'s screen 40 rows by 60 with `talk` at its top, its foot as
+/// [`foot`] draws it, the lab's cursor where it stands.
+fn agent_screen(
+    lab: &mut Lab,
+    agent: usize,
+    talk: &[String],
+    works: bool,
+    typed: &str,
+) -> Vec<String> {
+    let (rows, at, col) = foot(agent, works, typed);
+    let mut out = talk.to_vec();
+    out.resize(40 - rows.len(), String::new());
+    let first = u16::try_from(out.len()).expect("a row");
+    out.extend(rows);
+    (lab.cursor, lab.col) = ((first + at, true), col);
+    out
+}
+
+/// On each agent's screen, a chart turn whose block never comes: the card
+/// stays due while the agent works, as through a think of 13 s, and while
+/// the person has words in the box; once the agent's box is back, empty,
+/// with no sign of work, the turn is over, and the card is due and
+/// expected no more. A later turn with no chart then reads nothing ahead.
+#[test]
+fn a_card_is_due_no_more_once_the_agent_s_box_is_back_empty_on_each_agent_s_screen() {
+    const CARD: u32 = 0x00a1_b2c3;
+    for (agent, name) in AGENTS.iter().enumerate() {
+        let mut lab = reading_lab();
+        let talk: Vec<String> = vec!["  chart the sales".into(), String::new()];
+        let s = agent_screen(&mut lab, agent, &talk, true, "");
+        lab.step(&s);
+        lab.scene.expect(CARD);
+        let returned = lab.now;
+        while lab.now < returned + Duration::from_secs(13) {
+            let s = agent_screen(&mut lab, agent, &talk, true, "");
+            lab.step(&s);
+            let at = (lab.now - returned).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "{name}: not due at {at} ms"
+            );
+            assert!(
+                lab.scene.expected.contains(&CARD),
+                "{name}: not expected at {at} ms"
+            );
+        }
+        // The model stops with no block; the person has begun the next
+        // prompt in the box and not sent it.
+        let talk: Vec<String> = [&talk[..], &["  Sales rose in March.".into()]].concat();
+        let typing = lab.now;
+        while lab.now < typing + Duration::from_millis(1500) {
+            let s = agent_screen(&mut lab, agent, &talk, false, "and wh");
+            lab.step(&s);
+            let at = (lab.now - typing).as_millis();
+            assert!(
+                lab.scene.dues.iter().any(|d| d.0 == CARD),
+                "{name}: not due {at} ms into words in the box"
+            );
+        }
+        // The box empty again, the agent idle: the turn is over.
+        for _ in 0..3 {
+            let s = agent_screen(&mut lab, agent, &talk, false, "");
+            lab.step(&s);
+        }
+        assert!(
+            !lab.scene.dues.iter().any(|d| d.0 == CARD),
+            "{name}: still due with the box back and empty"
+        );
+        assert!(
+            !lab.scene.expected.contains(&CARD),
+            "{name}: still expected with the box back and empty"
+        );
+        // The next turn, with no chart.
+        let talk: Vec<String> = [&talk[..], &[String::new(), "  and what of May?".into()]].concat();
+        for _ in 0..10 {
+            let s = agent_screen(&mut lab, agent, &talk, true, "");
+            lab.step(&s);
+        }
+        assert!(
+            lab.scene.view_end.is_none(),
+            "{name}: the conversation's end is still read on each frame"
+        );
+    }
 }

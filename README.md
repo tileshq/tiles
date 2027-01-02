@@ -78,6 +78,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.
 - **Dashboards.** Several cards in one reply, laid out to fit the width of your terminal.
+- **Values under the pointer.** In kitty and Ghostty, rest the pointer on a point or bar and its values show over the card. `tiles hover off` turns it off.
 - **Your terminal as you left it.** Tiles cleans every character it prints, so text in a chart cannot scramble your terminal or take it over.
 
 ## Terminals
@@ -85,9 +86,11 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | Terminal | How the card appears |
 |---|---|
 | kitty, Ghostty, iTerm2 | Inline, placed over the reply |
-| Warp, WezTerm, VS Code with images on, Rex | Inline, placed as the reply arrives |
+| Warp, WezTerm, VS Code with images on, Rex, and herdr in any of these or in kitty or Ghostty | Inline, placed as the reply arrives |
 | foot, Windows Terminal, VS Code answering sixel but not kitty graphics | Inline, as sixel graphics |
-| Terminal.app, Alacritty, GNOME Terminal, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), tmux, GNU screen, herdr | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
+| Terminal.app, Alacritty, GNOME Terminal, herdr in any of these, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), tmux, GNU screen | As text in the reply: one line with the card's title and where it is (the window beside the terminal, or `tiles open <id>`); on macOS also in a window beside the terminal |
+
+herdr hides which terminal it runs in, so in a terminal that nothing names behind it, such as VS Code with images off or xterm, Tiles sends cut pictures that terminal may not draw. If charts stay blank there, set `TILES_TERMINAL` to the terminal's name or `TILES_ROUTE=text`; `tiles doctor` says so.
 
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 

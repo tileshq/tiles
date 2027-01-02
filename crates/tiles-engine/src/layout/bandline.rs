@@ -308,8 +308,9 @@ fn past(xs: &[f32], wins: &[Window], target: f64) -> Vec<(Vec<(f32, f64, f64)>, 
 /// beside it, the first spot whose text keeps `clear` from every segment of
 /// `path` and stays between `left` and `right` (playbook M4). The text's
 /// box reaches 0.75 of its size above its baseline and 0.2 below. Returns
-/// the text's x, its baseline and its anchor.
-fn clear_of_line(
+/// the text's x, its baseline and its anchor. A labelled area's named
+/// value takes its spot the same way.
+pub(super) fn clear_of_line(
     path: &[(f32, f32)],
     (px, py): (f32, f32),
     width: f32,
@@ -392,9 +393,9 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
     } else {
         min
     };
-    let (lo, hi) = nice(from, max, 10.0);
     let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
+    let (lo, hi) = nice(from, max, f64::from(count));
     let tick_w = c.tick_label_width(lo, hi, count);
     let left = c.left + PAD + tick_w + c.t.marks.label_padding;
 
@@ -437,7 +438,7 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
         r0: top + h,
         r1: top,
     };
-    c.y_axis(&y, None, left, right);
+    c.y_axis(&y, Some(count), left, right);
     let xs = points(wins.len(), left, right, 0.0);
     let at = |i: usize, v: f64| (xs[i], y.map(v));
     let accent = (Emphasis::Accent, c.pal.accent);

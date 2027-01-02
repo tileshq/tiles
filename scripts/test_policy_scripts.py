@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -37,12 +39,14 @@ adr_index = load("adr_index")
 check_docs = load("check-docs")
 network = load("check-network-owners")
 release_binary = load("check-release-binary")
+nightly_gate = load("nightly-gate")
 check_pr = load("check_pr")
 check_words = load("check-words")
 ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
 ci_checks_passed = load("ci-checks-passed")
+ci_macos_rerun = load("ci-macos-rerun")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
@@ -189,6 +193,20 @@ class CheckDocs(unittest.TestCase):
         readme = "See [here](docs/missing.md) and [web](https://x.example).\n```\n[ignored](nowhere.md)\n```\n"
         root = repo("1. **Point.**\n   Checked by: maintainer review\n", GOOD_PLAYBOOK, readme)
         self.assertEqual(check_docs.run(root), ["README.md:1: link `docs/missing.md` does not resolve"])
+
+    def test_refuses_a_user_doc_that_pins_tiles_check_to_one_tag(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        page = "```sh\ntiles check\ntiles check --tag <tag>\ntiles check --tag v0.1.1\n```\n"
+        (root / "docs/install.md").write_text(page)
+        with (root / "docs/adr/ADR-001-first.md").open("a") as record:
+            record.write(page)
+        self.assertEqual(
+            check_docs.run(root),
+            [
+                "docs/install.md:4: `tiles check --tag` names one release's tag, "
+                "so it fails on every other install; leave the tag out"
+            ],
+        )
 
     def pin_problems(self, jobs: str, rows: str) -> list[str]:
         root = repo(DOD, GOOD_PLAYBOOK)
@@ -947,6 +965,50 @@ class ReleaseBinary(unittest.TestCase):
             self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
+    def test_a_nightly_build_may_carry_the_unreleased_commands_and_nothing_else(self):
+        binary = b"\x00\x7fELF       tiles pane <chart.json|card id> pane_open pane_state Zenbu Labs\x00"
+        self.assertEqual(release_binary.scan(binary, self.ROOT, [], nightly=True), [])
+        self.assertTrue(release_binary.scan(binary, self.ROOT, []))
+        leaky = binary + b"/home/runner/work/tiles/crates/tiles-cli/src/main.rs"
+        self.assertTrue(any(p.startswith("path ") for p in release_binary.scan(leaky, self.ROOT, [], nightly=True)))
+        manifest = tomllib.loads((HERE.parent / "crates/tiles-cli/Cargo.toml").read_text())
+        self.assertEqual(manifest["features"], {"nightly": []})
+
+    def test_only_a_nightly_build_turns_on_the_feature_and_lets_the_leak_check_pass_it(self):
+        """The build job's build and leak-check steps, run as each channel's gate output resolves
+        their env, against a stub cargo and python3 that record their arguments."""
+        workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+        steps = {ReleaseDryRun.label(s): s for s in workflow["jobs"]["build"]["steps"]}
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        leak = steps[ReleaseDryRun.LEAK_CHECK]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "work/scripts").mkdir(parents=True)
+        (root / "work/scripts/release-rustflags.sh").write_text("echo --remap\n")
+        for tool in ("cargo", "python3"):
+            (root / "bin" / tool).write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / tool}.args\n")
+            (root / "bin" / tool).chmod(0o755)
+        target = "aarch64-apple-darwin"
+        for channel, nightly in (("nightly", True), ("stable", False)):
+            with self.subTest(channel):
+                context = {"needs.gate.outputs.channel": channel, "needs.gate.outputs.tag": "v0.4.1", "matrix.target": target}
+                for step in (build, leak):
+                    env = {k: github_expression(v, {}, context) for k, v in step["env"].items()}
+                    env.update(PATH=f"{root / 'bin'}:/usr/bin:/bin", GITHUB_WORKSPACE="/ws", HOME="/home/runner")
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root / "work", env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                pack = leak["env"]["TILES_DESIGN_PACK"]
+                self.assertEqual(
+                    (root / "cargo.args").read_text().splitlines(),
+                    ["build", "--release", "--locked", "-p", "tiles-cli", *(["--features", "nightly"] if nightly else []), "--target", target],
+                )
+                self.assertEqual(
+                    (root / "python3.args").read_text().splitlines(),
+                    ["scripts/check-release-binary.py", f"target/{target}/release/tiles", "--forbid", "/ws", "--forbid", "/home/runner",
+                     *(["--nightly"] if nightly else []), "--pack", pack],
+                )
+
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
         tokens = assets / "plain/tokens.json"
@@ -1343,21 +1405,35 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     """A workflow value as GitHub Actions resolves it, for the part of its
     expression language the release workflows use: `vars.<name>` (an unset
     variable is ''), the other context names given in `context` (such as
-    `github.repository`), string literals, `==` and `!=` (strings compare
+    `github.repository`), string and whole-number literals, `!`, `==` and `!=` (strings compare
     without case), `&&` and `||` (each gives one of its operands, as GitHub's
-    do) and parentheses. A value that is not one whole `${{ }}` expression
-    comes back unchanged."""
+    do), parentheses and `contains()`. `needs.*.<field>` is the list of each
+    `needs.<job>.<field>` in `context`. The status functions read the run as
+    GitHub documents them: always() is true; cancelled() is true when context
+    `run` is 'cancelled'; success() when the run is not cancelled and every
+    needed job's result is success; failure() when one of them is failure.
+    A value that is not one whole `${{ }}` expression comes back unchanged."""
     context = context or {}
     if not isinstance(value, str):
         return value
     whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
     if not whole:
         return value
-    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S", whole[1])
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.*-]*|\d+|\S", whole[1])
+    cancelled = context.get("run") == "cancelled"
+    results = [v for k, v in context.items() if re.fullmatch(r"needs\.[\w-]+\.result", k)]
+    status = {
+        "always": True,
+        "cancelled": cancelled,
+        "success": not cancelled and all(r == "success" for r in results),
+        "failure": any(r == "failure" for r in results),
+    }
     at = 0
 
     def take() -> str:
         nonlocal at
+        if at == len(tokens):
+            raise ValueError(f"ends early: {value}")
         at += 1
         return tokens[at - 1]
 
@@ -1371,8 +1447,32 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
             if take() != ")":
                 raise ValueError(f"unclosed ( in {value}")
             return inner
+        if token == "!":
+            return not primary()
+        if peek() == "(" and re.fullmatch(r"[A-Za-z]+", token):
+            take()
+            args = []
+            while peek() not in (")", None):
+                if args and take() != ",":
+                    raise ValueError(f"not in the subset: {token}() in {value}")
+                args.append(either())
+            if take() != ")":
+                raise ValueError(f"unclosed ( in {value}")
+            if token in status and not args:
+                return status[token]
+            if token == "contains" and len(args) == 2:
+                search, item = args
+                if isinstance(search, list):
+                    return any(str(x).lower() == str(item).lower() for x in search)
+                return str(item).lower() in str(search).lower()
+            raise ValueError(f"not in the subset: {token}() in {value}")
         if token.startswith("'"):
             return token[1:-1].replace("''", "'")
+        if token.isdigit():
+            return int(token)
+        field = re.fullmatch(r"needs\.\*\.(\w+)", token)
+        if field:
+            return [v for k, v in context.items() if re.fullmatch(rf"needs\.[\w-]+\.{field[1]}", k)]
         if token.startswith("vars."):
             return variables.get(token[len("vars."):], "")
         if token in ("true", "false"):
@@ -1412,12 +1512,40 @@ def github_expression(value, variables: dict[str, str], context: dict[str, str] 
     return result
 
 
-def github_job_runs(condition: str, variables: dict[str, str], context: dict[str, str]) -> bool:
+def github_job_runs(condition: str | bool, variables: dict[str, str], context: dict[str, str]) -> bool:
     """Whether GitHub starts a job with this `if`, which may be bare or one
     whole `${{ }}`: an empty string or false skips it, any other value runs it."""
+    if isinstance(condition, bool):
+        return condition
     if not re.fullmatch(r"\s*\$\{\{.*\}\}\s*", condition):
         condition = "${{ " + condition + " }}"
     return bool(github_expression(condition, variables, context))
+
+
+def github_job_can_run(jobs: dict, key: str, event: str) -> bool:
+    """Whether some run on `event` can start the workflow job `key` of `jobs`:
+    whether its `if` is true for some value of each variable, context name and
+    function call in it, with github.event_name `event`. A comparison tells a
+    literal from anything else, so each name takes each literal in the `if`,
+    '' or another string. Unless the `if` calls a status function, GitHub
+    skips the job when a job it needs did not succeed, so every one of those
+    must be able to run too."""
+    job = jobs[key]
+    calls = iter(range(1000))
+    condition = re.sub(r"!?[A-Za-z]+\([^()]*\)", lambda m: f"call{next(calls)}", str(job.get("if", "true")))
+    status = re.search(r"\b(always|cancelled|success|failure)\(", str(job.get("if", "")))
+    needs = job.get("needs", [])
+    if not status and not all(github_job_can_run(jobs, need, event) for need in ([needs] if isinstance(needs, str) else needs)):
+        return False
+    literals = {m.replace("''", "'") for m in re.findall(r"'((?:[^']|'')*)'", condition)}
+    names = sorted({n for n in re.findall(r"(?<!')\b[A-Za-z_][\w.-]*", re.sub(r"'(?:[^']|'')*'", "''", condition)) if n not in ("true", "false", "github.event_name")})
+    domains = [[True, False] if re.fullmatch(r"call\d+", n) else sorted(literals | {"", "another"}) for n in names]
+    for values in itertools.product(*domains):
+        chosen = dict(zip(names, values))
+        variables = {n[len("vars."):]: v for n, v in chosen.items() if n.startswith("vars.")}
+        if github_job_runs(condition, variables, {**chosen, "github.event_name": event}):
+            return True
+    return False
 
 
 # GitHub's hosted runner labels and the architecture each runs, from GitHub's
@@ -1426,47 +1554,104 @@ RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": 
 TARGET_ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 
 
-class ReleaseArm64Switch(unittest.TestCase):
-    """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
+def release_job_legs(job: dict, variables: dict[str, str], context: dict[str, str]):
+    matrix = job.get("strategy", {}).get("matrix", {"include": [{}]})
+    for leg in matrix["include"]:
+        fields = {f"matrix.{k}": github_expression(v, variables, context) for k, v in leg.items()}
+        yield fields, github_expression(job["runs-on"], variables, context | fields)
 
-    SWITCH = "RELEASE_ARM64_CROSS"
+
+class ReleaseRunners(unittest.TestCase):
+    """release.yml builds each target natively and runs every other macOS job on Apple silicon, for a
+    release and a nightly alike, with no variable that moves a job to Intel (ADR-243). Only a
+    nightly dispatched with arm64_on_intel cross-builds its arm64 binary and signs on Intel; a
+    release, which only a tag push starts, never does (ADR-243, amended 2026-12-31)."""
+
+    # The repository variable ADR-183 once read to move the arm64 jobs to Intel.
+    OLD_SWITCH = "RELEASE_ARM64_CROSS"
+    # The workflow_dispatch input that moves a nightly's arm64 build and sign to Intel. A push or
+    # a schedule has no inputs, so GitHub reads it as null there; a dispatch as true or false.
+    INPUT = "inputs.arm64_on_intel"
+    INPUT_VALUES = (None, False, True)
     ARM64_JOBS = ("bottle-tag", "sign", "package")
+    # The jobs a nightly runs on macOS; bottle-tag and package are a release's alone.
+    NIGHTLY_JOBS = ("build aarch64-apple-darwin", "build x86_64-apple-darwin", "sign")
 
-    def runners(self, variables: dict[str, str]) -> dict[str, str]:
-        """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
+    def runners(self, variables: dict[str, str], channel: str = "stable", arm64_on_intel: bool | None = None) -> dict[str, str]:
+        """Each macOS job's runner label, and each build leg's by its target, under these repository
+        variables, for a run of this channel with this arm64_on_intel input."""
         jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        context = {"needs.gate.outputs.channel": channel, self.INPUT: arm64_on_intel}
         out = {}
-        for leg in jobs["build"]["strategy"]["matrix"]["include"]:
-            leg = {k: github_expression(v, variables) for k, v in leg.items()}
-            self.assertEqual(jobs["build"]["runs-on"], "${{ matrix.runner }}")
-            out[f"build {leg['target']}"] = leg["runner"]
+        for fields, runner in release_job_legs(jobs["build"], variables, context):
+            out[f"build {fields['matrix.target']}"] = runner
         for name in self.ARM64_JOBS:
-            out[name] = github_expression(jobs[name]["runs-on"], variables)
+            out[name] = github_expression(jobs[name]["runs-on"], variables, context)
         for name, label in out.items():
             self.assertIn(label, RUNNER_ARCH, name)
         return out
 
-    def test_builds_and_signs_natively_by_default(self):
-        # A release with the variable unset, or set to anything but "true",
-        # builds each target on a runner of its own architecture and signs on
-        # Apple silicon, as v0.3.3 did.
-        for variables in ({}, {self.SWITCH: "false"}, {self.SWITCH: ""}, {self.SWITCH: "yes"}):
-            runners = self.runners(variables)
-            for target, arch in TARGET_ARCH.items():
-                self.assertEqual(RUNNER_ARCH[runners[f"build {target}"]], arch, (variables, target))
-            for name in self.ARM64_JOBS:
-                self.assertEqual(RUNNER_ARCH[runners[name]], "arm64", (variables, name))
+    def test_each_target_builds_natively_and_the_rest_on_apple_silicon(self):
+        # A release and a nightly alike, whatever the old switch says, with arm64_on_intel absent
+        # (a push or a schedule) or false: each target on a runner of its own architecture, and
+        # bottle-tag, sign and package on Apple silicon.
+        for channel in ("stable", "nightly"):
+            for variables in ({}, {self.OLD_SWITCH: "true"}, {self.OLD_SWITCH: "false"}):
+                for arm64_on_intel in (None, False):
+                    runners = self.runners(variables, channel, arm64_on_intel)
+                    for target, arch in TARGET_ARCH.items():
+                        self.assertEqual(RUNNER_ARCH[runners[f"build {target}"]], arch, (channel, variables, arm64_on_intel, target))
+                    for name in self.ARM64_JOBS:
+                        self.assertEqual(runners[name], "macos-15", (channel, variables, arm64_on_intel, name))
+        nightly = self.runners({}, "nightly")
+        self.assertEqual({name: nightly[name] for name in self.NIGHTLY_JOBS}, {
+            "build aarch64-apple-darwin": "macos-15", "build x86_64-apple-darwin": "macos-15-intel", "sign": "macos-15",
+        })
 
-    def test_the_switch_moves_every_apple_silicon_job_to_intel(self):
-        # For when GitHub has no Apple silicon runner: nothing waits for one.
-        for value in ("true", "TRUE"):
-            runners = self.runners({self.SWITCH: value})
-            self.assertEqual(set(RUNNER_ARCH[label] for label in runners.values()), {"x86_64"}, runners)
-        # The Intel build is the same either way.
-        self.assertEqual(
-            self.runners({})["build x86_64-apple-darwin"],
-            self.runners({self.SWITCH: "true"})["build x86_64-apple-darwin"],
-        )
+    def test_arm64_on_intel_is_a_dispatch_input_off_by_default(self):
+        doc = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+        self.assertEqual(set(doc["on"]["workflow_dispatch"]["inputs"]), {"channel", "arm64_on_intel"})
+        spec = doc["on"]["workflow_dispatch"]["inputs"]["arm64_on_intel"]
+        self.assertEqual(spec["type"], "boolean")
+        self.assertIn(spec["default"], (False, "false"))
+
+    def test_a_release_never_builds_arm64_off_apple_silicon_whatever_the_input(self):
+        # A tag push is the only way to a release; whatever arm64_on_intel would be, every job's
+        # runner and each build leg's target stay where ADR-243 puts them: no macOS job but the
+        # x86_64 build runs on Intel.
+        jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        for arm64_on_intel in self.INPUT_VALUES:
+            for variables in ({}, {self.OLD_SWITCH: "true"}):
+                context = {"needs.gate.outputs.channel": "stable", "github.event_name": "push", self.INPUT: arm64_on_intel}
+                for name, job in jobs.items():
+                    for fields, runner in release_job_legs(job, variables, context):
+                        case = (name, fields, variables, arm64_on_intel)
+                        self.assertIn(runner, RUNNER_ARCH, case)
+                        if "matrix.target" in fields:
+                            self.assertEqual(RUNNER_ARCH[runner], TARGET_ARCH[fields["matrix.target"]], case)
+                        elif runner.startswith("macos-"):
+                            self.assertEqual(runner, "macos-15", case)
+
+    def test_a_nightly_dispatched_with_arm64_on_intel_cross_builds_and_signs_on_intel(self):
+        nightly = self.runners({}, "nightly", True)
+        self.assertEqual({name: nightly[name] for name in self.NIGHTLY_JOBS}, {
+            "build aarch64-apple-darwin": "macos-15-intel", "build x86_64-apple-darwin": "macos-15-intel", "sign": "macos-15-intel",
+        })
+        # The step that says the arm64 binary was cross-built and is not run runs on that leg alone.
+        build = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]["build"]
+        say = next(s for s in build["steps"] if s.get("name") == ReleaseDryRun.CROSS_ONLY_STEP)
+        for arm64_on_intel in self.INPUT_VALUES:
+            for channel in ("stable", "nightly"):
+                context = {"needs.gate.outputs.channel": channel, self.INPUT: arm64_on_intel}
+                for fields, runner in release_job_legs(build, {}, context):
+                    cross = fields["matrix.target"] == "aarch64-apple-darwin" and channel == "nightly" and arm64_on_intel is True
+                    self.assertEqual(github_job_runs(say["if"], {}, context | fields), cross, (channel, arm64_on_intel, fields))
+        said = subprocess.run(["bash", "-e", "-c", say["run"]], env={"PATH": "/usr/bin:/bin", "TARGET": "aarch64-apple-darwin"}, capture_output=True, text=True)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        notice = said.stdout.strip()
+        self.assertTrue(notice.startswith("::notice::aarch64-apple-darwin "), notice)
+        self.assertIn("cross-built", notice)
+        self.assertIn("not run", notice)
 
     def test_reads_expressions_as_github_does(self):
         expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
@@ -1482,6 +1667,26 @@ class ReleaseArm64Switch(unittest.TestCase):
         self.assertTrue(github_job_runs("vars.X == 'true' && github.repository == 'o/s' || true", {}, repository))
         with self.assertRaises(ValueError):
             github_job_runs("github.repository == github.actor", {}, repository)
+        # The status functions as GitHub documents them, for a job that needs a and b.
+        passed = {"needs.a.result": "success", "needs.b.result": "success"}
+        failed = {**passed, "needs.b.result": "failure"}
+        cancelled = {**passed, "needs.b.result": "cancelled", "run": "cancelled"}
+        for context, (always, was_cancelled, success, failure) in (
+            (passed, (True, False, True, False)),
+            (failed, (True, False, False, True)),
+            (cancelled, (True, True, False, False)),
+        ):
+            self.assertEqual(github_job_runs("always()", {}, context), always, context)
+            self.assertEqual(github_job_runs("${{ cancelled() }}", {}, context), was_cancelled, context)
+            self.assertEqual(github_job_runs("!cancelled()", {}, context), not was_cancelled, context)
+            self.assertEqual(github_job_runs("success()", {}, context), success, context)
+            self.assertEqual(github_job_runs("failure()", {}, context), failure, context)
+        self.assertTrue(github_job_runs("contains(needs.*.result, 'FAILURE')", {}, failed))
+        self.assertFalse(github_job_runs("!contains(needs.*.result, 'failure') && always()", {}, failed))
+        self.assertTrue(github_job_runs("contains('refs/heads/main', 'heads')", {}, {}))
+        for unknown in ("hashFiles('x')", "always('x')", "contains('a')", "contains('a', 'b'"):
+            with self.assertRaises(ValueError, msg=unknown):
+                github_job_runs(unknown, {}, passed)
 
 
 class ReleaseDryRun(unittest.TestCase):
@@ -1491,10 +1696,14 @@ class ReleaseDryRun(unittest.TestCase):
     # Steps that take the design pack, which needs the release environment's
     # deploy key, and the one the dry run adds.
     RELEASE_ONLY = {
-        "Take design pack 3 from the design-pack job",
-        "Check design pack 3 against its pinned hash (ADR-036)",
+        "Take design pack 4 from the design-pack job",
+        "Check design pack 4 against its pinned hash (ADR-036)",
     }
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
+    # The note on a nightly's cross-built arm64 leg, which the dry run, a release's, never builds.
+    CROSS_ONLY_STEP = "Say the arm64 binary was cross-built on Intel and is not run"
+    # The nightly build's cache, which a release, and so the dry run, never restores.
+    NIGHTLY_ONLY = {"Restore and save the nightly build's cache, main's own (a nightly only)"}
     LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
 
     def workflows(self):
@@ -1517,7 +1726,7 @@ class ReleaseDryRun(unittest.TestCase):
         else:
             yield key, node
 
-    def sandbox(self) -> tuple[Path, Path, Path]:
+    def sandbox(self, host: str = "x86_64-apple-darwin") -> tuple[Path, Path, Path]:
         """A checkout whose scripts are this repository's, a runner temp folder, and lipo, file and rustc stand-ins."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
@@ -1526,7 +1735,7 @@ class ReleaseDryRun(unittest.TestCase):
         (work / "scripts").symlink_to(HERE)
         temp = root / "temp"
         temp.mkdir()
-        return work, temp, tool_stubs(root)
+        return work, temp, tool_stubs(root, host)
 
     @staticmethod
     def run_step(step: dict, work: Path, path: str, env: dict[str, str]):
@@ -1588,22 +1797,22 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertIn(path, paths)
 
     def test_mirrors_each_release_step(self):
-        # The dry run takes the cross path: release.yml's runners with RELEASE_ARM64_CROSS "true".
+        # The dry run takes release.yml's runners, which are a release's and a nightly's alike,
+        # whatever the old switch says.
         release, dry = self.workflows()
-        cross = {ReleaseArm64Switch.SWITCH: "true"}
         for name in self.MACOS_JOBS:
             ours, theirs = dry["jobs"][name], release["jobs"][name]
-            matrix = (theirs.get("strategy") or {}).get("matrix")
-            if matrix:
-                matrix = {"include": [{k: github_expression(v, cross) for k, v in leg.items()} for leg in matrix["include"]]}
-            self.assertEqual((ours.get("strategy") or {}).get("matrix"), matrix, name)
-            runs_on = theirs.get("runs-on")
-            if runs_on != "${{ matrix.runner }}":  # the matrix, compared above, names that one
-                runs_on = github_expression(runs_on, cross)
-            self.assertEqual(ours.get("runs-on"), runs_on, f"{name}.runs-on")
+            for channel in ("stable", "nightly"):
+                context = {"needs.gate.outputs.channel": channel, ReleaseRunners.INPUT: None}
+                for variables in ({}, {ReleaseRunners.OLD_SWITCH: "true"}):
+                    self.assertEqual(
+                        list(release_job_legs(ours, variables, {})),
+                        list(release_job_legs(theirs, variables, context)),
+                        (name, channel, variables),
+                    )
             for key in ("timeout-minutes", "outputs"):
                 self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
-            kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY]
+            kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY | self.NIGHTLY_ONLY | {self.CROSS_ONLY_STEP}]
             mirrored = [s for s in ours["steps"] if self.label(s) not in self.DRY_ONLY]
             self.assertEqual([self.label(s) for s in mirrored], [self.label(s) for s in kept], name)
             for mine, step in zip(mirrored, kept):
@@ -1616,10 +1825,11 @@ class ReleaseDryRun(unittest.TestCase):
                 self.assertEqual(mine.get("uses"), step.get("uses"), label)
                 self.assertEqual(mine.get("with"), step.get("with"), label)
                 self.assertEqual(mine.get("id"), step.get("id"), label)
-                # The dry run's TAG is the workflow's; the pack and the secrets stay in the release.
+                # The dry run's TAG is the workflow's, and it builds a release, with
+                # no FEATURES; the pack and the secrets stay in the release.
                 theirs_env = {
                     k: v for k, v in (step.get("env") or {}).items()
-                    if k not in ("TAG", "TILES_DESIGN_PACK") and "secrets." not in str(v)
+                    if k not in ("TAG", "TILES_DESIGN_PACK", "FEATURES") and "secrets." not in str(v)
                 }
                 self.assertEqual(mine.get("env") or {}, theirs_env, label)
         self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
@@ -1652,6 +1862,8 @@ class ReleaseDryRun(unittest.TestCase):
                 known = {
                     "${{ matrix.target }}": leg["target"],
                     "${{ github.ref_name }}": dry["env"]["TAG"],
+                    "${{ needs.gate.outputs.tag }}": dry["env"]["TAG"],
+                    "${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}": "",
                     "${{ runner.temp }}": str(temp),
                 }
                 for step in (build, arch):
@@ -1671,6 +1883,52 @@ class ReleaseDryRun(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, f"{case}: {result.stderr}")
                     self.assertIn(f"as {leg['target']} needs", result.stdout, case)
+
+    def test_release_checks_reject_the_wrong_architecture_or_version_on_both_channels(self):
+        """ADR-183 requires the target's architecture and the full tag, on each channel's runners (ADR-243)."""
+        release, dry = self.workflows()
+        job = release["jobs"]["build"]
+        steps = {self.label(s): s for s in job["steps"]}
+        arch = steps["The binary is its target's architecture, by lipo -info and file"]
+        version = steps["tiles --version prints the tag"]
+        channels = (("stable", dry["env"]["TAG"]), ("nightly", "v0.4.1-nightly.20261230.1480"))
+        settings = ({}, {ReleaseRunners.OLD_SWITCH: "true"})
+        # A nightly dispatched with arm64_on_intel reads its cross-built arm64 binary's marker on Intel.
+        for (channel, tag), variables, arm64_on_intel in itertools.product(channels, settings, ReleaseRunners.INPUT_VALUES):
+            gate = {"needs.gate.outputs.channel": channel, "needs.gate.outputs.tag": tag, ReleaseRunners.INPUT: arm64_on_intel}
+            for fields, runner in release_job_legs(job, variables, gate):
+                with self.subTest(channel=channel, variables=variables, arm64_on_intel=arm64_on_intel, target=fields["matrix.target"]):
+                    self.check_binary_steps(arch, version, variables, gate | fields, runner)
+
+    def check_binary_steps(self, arch, version, variables, context, runner):
+        target = context["matrix.target"]
+        host = "aarch64-apple-darwin" if RUNNER_ARCH[runner] == "arm64" else "x86_64-apple-darwin"
+        work, temp, stubs = self.sandbox(host)
+        binary = work / "target" / target / "release" / "tiles"
+        binary.parent.mkdir(parents=True)
+        context["runner.temp"] = str(temp)
+        expected = TARGET_ARCH[target]
+        swapped = "x86_64" if expected == "arm64" else "arm64"
+        for step in (arch, version):
+            self.assertTrue(github_job_runs(step.get("if", "success()"), variables, context), self.label(step))
+            self.assertFalse(github_expression(step.get("continue-on-error", False), variables, context))
+            env = {k: github_expression(v, variables, context) for k, v in step["env"].items()}
+            for valid in (True, False):
+                ran = temp / f"ran-{valid}"
+                env["RAN"] = str(ran)
+                stamp = context["needs.gate.outputs.tag"][1:] if valid else "0.4.1-nightly.20261230.1479"
+                if step is arch:
+                    seen = expected if valid else swapped
+                    binary.write_text(f"{seen}:{seen}")
+                elif target == host:
+                    binary.write_bytes(CheckReleaseVersion.prints(f"tiles {stamp}"))
+                else:
+                    binary.write_bytes(CheckReleaseVersion.stamped(f"tiles-release-version={stamp};".encode()))
+                binary.chmod(0o755)
+                result = self.run_step(step, work, f"{stubs}:/usr/bin:/bin", env)
+                self.assertEqual(result.returncode, 0 if valid else 1, f"{self.label(step)}: {result.stdout}{result.stderr}")
+                if step is version:
+                    self.assertEqual(ran.exists(), target == host)
 
     def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
         import tarfile
@@ -1722,7 +1980,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     """
 
     # The jobs that deploy to `release` or name a secret, and no others.
-    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "bump-formula")
+    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "publish-nightly", "bump-formula")
 
     # Commands that run code a dependency or Homebrew supplies.
     DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustup|brew)(?![\w.-])")
@@ -1786,8 +2044,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "package in release": ("  package:\n    needs: [sign, bottle-tag]\n", "  package:\n    needs: [sign, bottle-tag]\n    environment: release\n"),
             # The build job names a secret.
             "build names a secret": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
             ),
             # The installer package is built back in sign, beside the Apple secrets.
             "sign packages": (
@@ -1805,13 +2063,13 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             ),
             # A build step's env names a secret by the bracket spelling.
             "build step names a secret by brackets": (
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
-                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-4.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
             ),
             # The build job's env names a secret, so every step of it gets it.
             "build env names a secret": (
-                "  build:\n    needs: design-pack\n",
-                "  build:\n    needs: design-pack\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
+                "  build:\n    needs: [gate, design-pack]\n",
+                "  build:\n    needs: [gate, design-pack]\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
             ),
             # A new job outside SECRET_HOLDERS names a secret in its env, though it runs no dependency code.
             "new job env names a secret": (
@@ -1848,34 +2106,34 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
         jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
         pack_job, build = jobs["design-pack"], jobs["build"]
-        self.assertEqual(pack_job["needs"], "preflight")
-        self.assertEqual(build["needs"], "design-pack")
+        self.assertEqual(pack_job["needs"], ["gate", "preflight"])
+        self.assertEqual(build["needs"], ["gate", "design-pack"])
         self.assertEqual(pack_job["permissions"], {"contents": "read"})
         checkout = pack_job["steps"][0]
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
-        self.assertEqual(upload["with"]["name"], "design-pack-3")
+        self.assertEqual(upload["with"]["name"], "design-pack-4")
         self.assertEqual(str(upload["with"]["retention-days"]), "1")
         steps = {ReleaseDryRun.label(s): s for s in build["steps"]}
         names = list(steps)
-        take = steps["Take design pack 3 from the design-pack job"]
-        self.assertEqual(take["with"], {"name": "design-pack-3", "path": "${{ runner.temp }}/pack"})
-        check = steps["Check design pack 3 against its pinned hash (ADR-036)"]
-        at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
-        self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
+        take = steps["Take design pack 4 from the design-pack job"]
+        self.assertEqual(take["with"], {"name": "design-pack-4", "path": "${{ runner.temp }}/pack"})
+        check = steps["Check design pack 4 against its pinned hash (ADR-036)"]
+        at = names.index("Check design pack 4 against its pinned hash (ADR-036)")
+        self.assertEqual(names[at - 1], "Take design pack 4 from the design-pack job")
         self.assertLess(at, names.index("Test before shipping"))
         # The check finds the pack where the download puts it; a swapped pack
         # fails the check.
-        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-4.pack")
         for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
             root = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, root)
             (root / "work/scripts").mkdir(parents=True)
             (root / "temp/pack").mkdir(parents=True)
-            (root / "temp/pack/tiles-design-3.pack").write_bytes(pack)
+            (root / "temp/pack/tiles-design-4.pack").write_bytes(pack)
             pin = hashlib.sha256(b"pinned pack").hexdigest()
-            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
             result = subprocess.run(
                 ["sh", "-e", "-c", check["run"]],
                 cwd=root / "work",
@@ -1892,7 +2150,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         the pinned pack at the upload step's path and fails on any other pack. The stub key is not a key."""
         pack_job = yaml_subset(self.WORKFLOW.read_text())["jobs"]["design-pack"]
         steps = {ReleaseDryRun.label(s): s for s in pack_job["steps"]}
-        fetch = steps["Fetch design pack 3 and check it against its pinned hash (ADR-036)"]
+        fetch = steps["Fetch design pack 4 and check it against its pinned hash (ADR-036)"]
         upload = pack_job["steps"][-1]
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
         for served, ok in ((b"pinned pack", True), (b"another pack", False)):
@@ -1904,7 +2162,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                 (root / "temp").mkdir()
                 (root / "served").write_bytes(served)
                 pin = hashlib.sha256(b"pinned pack").hexdigest()
-                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-4.pack\n")
                 git = root / "bin/git"
                 git.write_text(
                     "#!/bin/sh\n"
@@ -1912,7 +2170,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                     '[ "$1" = -C ] || exit 2\n'
                     "case $3 in\n"
                     "  fetch) exit 0 ;;\n"
-                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-3.pack ] && exec cat "{root / "served"}" ;;\n'
+                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-4.pack ] && exec cat "{root / "served"}" ;;\n'
                     "esac\n"
                     "exit 2\n"
                 )
@@ -1935,6 +2193,867 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                     self.assertEqual(uploaded.read_bytes(), b"pinned pack")
                 else:
                     self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
+
+
+class NightlyChannel(unittest.TestCase):
+    """release.yml's nightly channel: scripts/nightly-gate.py decides, the nightly key signs, stable never sees one."""
+
+    NOW = datetime.datetime(2026, 1, 2, 18, 0, tzinfo=datetime.timezone.utc)
+    HEAD = "a" * 40
+    # A push run on main whose Linux checks passed, the frame model among
+    # them, with the macOS job and the job after them still running, as the
+    # jobs API lists them.
+    GREEN = [
+        ("main gate", "success"),
+        ("plan", "success"),
+        ("licences and advisories", "success"),
+        ("title and description", "skipped"),
+        ("lint (Linux)", "success"),
+        ("test (Linux)", "success"),
+        ("release build", "success"),
+        ("add-ons", "success"),
+        ("secrets", "success"),
+        ("fuzz", "success"),
+        ("model tests", "success"),
+        ("proofs", "success"),
+        ("no network", "success"),
+        ("frame model", "success"),
+        ("lint and test (macOS)", "in_progress"),
+        ("dispatch a nightly", "in_progress"),
+    ]
+
+    def jobs_with(self, **states) -> list[tuple[str, str]]:
+        """GREEN with each named job's state changed; None takes it out."""
+        jobs = [(name, states.get(name, state)) for name, state in self.GREEN]
+        return [(name, state) for name, state in jobs if state is not None]
+
+    def facts(self, **change) -> "nightly_gate.Facts":
+        hours = lambda h: (self.NOW - datetime.timedelta(hours=h)).isoformat().replace("+00:00", "Z")  # noqa: E731
+        base = dict(
+            event="schedule",
+            run_sha=self.HEAD,
+            run_number=1480,
+            now=self.NOW,
+            head=self.HEAD,
+            head_jobs=self.GREEN,
+            releases=[
+                {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "published_at": hours(100)},
+                {"tag_name": "v0.4.1-nightly.20260101.1400", "draft": False, "prerelease": True, "published_at": hours(7)},
+                {"tag_name": "v0.4.1-nightly.20260101.1300", "draft": False, "prerelease": True, "published_at": hours(13)},
+                {"tag_name": "v0.4.0-rc.1", "draft": False, "prerelease": True, "published_at": hours(200)},
+            ],
+            ahead_of_newest="ahead",
+            last_failure=None,
+            dispatched=[],
+        )
+        base.update(change)
+        return nightly_gate.Facts(**base)
+
+    def test_a_nightly_of_a_green_head_ahead_of_the_last_one_six_hours_on(self):
+        out, why = nightly_gate.decide(self.facts())
+        self.assertEqual(out, {"channel": "nightly", "tag": "v0.4.1-nightly.20260102.1480", "sha": self.HEAD, "previous": "v0.4.1-nightly.20260101.1400"}, why)
+        # The tag reads as a nightly to Tiles' own parser rules: X.Y.Z, 8 digits of date, the run.
+        self.assertTrue(nightly_gate.is_nightly(out["tag"]))
+        # With no nightly yet, the first one has no notes start.
+        first, _ = nightly_gate.decide(self.facts(releases=self.facts().releases[:1], ahead_of_newest=None))
+        self.assertEqual(first["previous"], "")
+        self.assertEqual(first["tag"], "v0.4.1-nightly.20260102.1480")
+        # With no release at all, the base is 0.0.1.
+        bare, _ = nightly_gate.decide(self.facts(releases=[], ahead_of_newest=None))
+        self.assertEqual(bare["tag"], "v0.0.1-nightly.20260102.1480")
+
+    def test_each_reason_to_wait_makes_nothing(self):
+        hours = lambda h: self.NOW - datetime.timedelta(hours=h)  # noqa: E731
+        recent = self.facts().releases[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1470", "draft": False, "prerelease": True, "published_at": hours(5).isoformat()}]
+        cases = {
+            "a push": dict(event="push"),
+            "main moved": dict(head="b" * 40),
+            "no CI run on push": dict(head_jobs=None),
+            "the Linux tests still running": dict(head_jobs=self.jobs_with(**{"test (Linux)": "in_progress"})),
+            "the Linux tests red": dict(head_jobs=self.jobs_with(**{"test (Linux)": "failure"})),
+            "lint cancelled": dict(head_jobs=self.jobs_with(**{"lint (Linux)": "cancelled"})),
+            "fuzz red": dict(head_jobs=self.jobs_with(fuzz="failure")),
+            "fuzz queued": dict(head_jobs=self.jobs_with(fuzz="queued")),
+            # A job is listed only once the jobs it needs finished.
+            "no network not listed yet": dict(head_jobs=self.jobs_with(**{"no network": None})),
+            "no fuzz job listed": dict(head_jobs=self.jobs_with(fuzz=None)),
+            "the macOS tests already failed": dict(head_jobs=self.jobs_with(**{"lint and test (macOS)": "failure"})),
+            "the frame model still running": dict(head_jobs=self.jobs_with(**{"frame model": "in_progress"})),
+            "the frame model failed": dict(head_jobs=self.jobs_with(**{"frame model": "failure"})),
+            "nothing new": dict(ahead_of_newest="identical"),
+            "behind": dict(ahead_of_newest="behind"),
+            "a nightly under 6 h old": dict(releases=recent),
+            "a failure under 6 h ago": dict(last_failure=hours(5)),
+            # GitHub's run statuses short of completed, for a merge's dispatch still building.
+            **{f"a dispatched run {status}": dict(dispatched=[("https://github.com/tileshq/tiles/actions/runs/7", status)]) for status in ("queued", "waiting", "pending", "requested", "in_progress")},
+            "a run number that sorts lower": dict(run_number=1, releases=recent[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1470", "draft": False, "prerelease": True, "published_at": hours(7).isoformat()}]),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                out, why = nightly_gate.decide(self.facts(**change))
+                self.assertIsNone(out, why)
+                self.assertTrue(why)
+        # A dispatch skips only the gap, for a hotfix, and is never held by another dispatch.
+        for change in (dict(releases=recent), dict(last_failure=hours(1)), dict(dispatched=[("https://github.com/tileshq/tiles/actions/runs/7", "in_progress")])):
+            out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", **change))
+            self.assertIsNotNone(out, why)
+        for change in (dict(head_jobs=self.jobs_with(**{"test (Linux)": "failure"})), dict(ahead_of_newest="identical")):
+            self.assertIsNone(nightly_gate.decide(self.facts(event="workflow_dispatch", **change))[0])
+        # Exactly 6 h is old enough; a draft nightly does not count.
+        self.assertIsNotNone(nightly_gate.decide(self.facts(last_failure=hours(6)))[0])
+        drafted = self.facts().releases[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1479", "draft": True, "prerelease": True, "published_at": hours(1).isoformat()}]
+        self.assertEqual(nightly_gate.decide(self.facts(releases=drafted, ahead_of_newest=None))[0]["previous"], "")
+
+    def test_a_nightly_waits_for_the_linux_checks_not_the_macos_job(self):
+        # A job skipped whole, as the main gate skips them on a tree its pull request passed,
+        # is listed by its name unexpanded.
+        skipped = [
+            (name, "skipped")
+            for name in (
+                "lint (${{ matrix.system.name }})", "test (${{ matrix.system.name }})", "release build", "no network", "add-ons",
+                "secrets", "fuzz", "model tests", "proofs", "lint and test (macOS)", "frame model",
+            )
+        ]
+        builds = {
+            "the macOS job still running": self.GREEN,
+            "the macOS job passed": self.jobs_with(**{"lint and test (macOS)": "success"}),
+            "the macOS job cancelled for want of a runner": self.jobs_with(**{"lint and test (macOS)": "cancelled"}),
+            "the heavy jobs skipped by the main gate": [("main gate", "success"), ("plan", "success"), ("licences and advisories", "success"), *skipped],
+        }
+        for name, jobs in builds.items():
+            with self.subTest(name):
+                out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", head_jobs=jobs))
+                self.assertIsNotNone(out, why)
+        # Every check names a job, or the legs of one, of ci.yml.
+        for check in nightly_gate.NIGHTLY_CHECKS + nightly_gate.AFTER_CHECKS:
+            self.assertTrue([name for name, _ in self.GREEN if nightly_gate.named(name, check)], check)
+        self.assertFalse(nightly_gate.named("lint and test (macOS)", "lint ("))
+
+    def test_a_nightly_whose_macos_job_failed_is_named_bad(self):
+        self.assertEqual(nightly_gate.failed_after(self.GREEN), [])
+        jobs = self.jobs_with(**{"lint and test (macOS)": "failure", "test (Linux)": "failure", "frame model": "failure"})
+        failed = nightly_gate.failed_after(jobs)
+        self.assertEqual(failed, ["lint and test (macOS)"])
+        # A failed Linux check holds the nightly back instead, so it never makes one bad.
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"frame model": "failure"})), [])
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"lint and test (macOS)": "cancelled"})), [])
+        # A macOS job that ran past its time limit, which ci_jobs lists as timed out, is a failure too.
+        self.assertEqual(nightly_gate.failed_after(self.jobs_with(**{"lint and test (macOS)": nightly_gate.TIMED_OUT})), ["lint and test (macOS)"])
+        out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", head_jobs=self.jobs_with(**{"lint and test (macOS)": nightly_gate.TIMED_OUT})))
+        self.assertIsNone(out, why)
+        releases = [
+            {"tag_name": "v0.4.1-nightly.20260102.1480", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
+            {"tag_name": "v0.4.1-nightly.20260102.1481", "draft": False, "prerelease": True, "target_commitish": self.HEAD},
+            {"tag_name": "v0.4.1-nightly.20260102.1479", "draft": False, "prerelease": True, "target_commitish": "b" * 40},
+            {"tag_name": "v0.4.1-nightly.20260102.1478", "draft": True, "prerelease": True, "target_commitish": self.HEAD},
+            {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "target_commitish": self.HEAD},
+        ]
+        # Only a published nightly of that commit that no release promotes.
+        self.assertEqual(nightly_gate.bad(releases, self.HEAD, failed, {"v0.4.1-nightly.20260102.1481"}), ["v0.4.1-nightly.20260102.1480"])
+        self.assertEqual(nightly_gate.bad(releases, self.HEAD, [], set()), [])
+        notes = nightly_gate.bad_notes(failed, "https://github.com/tileshq/tiles/actions/runs/1")
+        self.assertTrue(notes.startswith("BAD: lint and test (macOS) failed"), notes)
+        self.assertIn("https://github.com/tileshq/tiles/actions/runs/1", notes)
+        self.assertIn("superseded by the next nightly", notes)
+        self.assertNotIn("\t", notes)
+        self.assertNotIn("\n", notes)
+
+    def test_the_order_puts_a_nightly_below_its_release(self):
+        order = ["v0.4.0", "v0.4.1-nightly.20260101.9", "v0.4.1-nightly.20260102.10", "v0.4.1-nightly.20260102.1234", "v0.4.1", "v0.4.2-nightly.20260101.1"]
+        self.assertEqual(sorted(order, key=nightly_gate.version), order)
+        for bad in ("v0.4.1-rc.1", "v0.4.1-nightly.2026010.1", "0.4.1", "v0.4.1-nightly.20260102.1.2"):
+            self.assertIsNone(nightly_gate.version(bad), bad)
+
+    def promotion(self, **change) -> "nightly_gate.Promotion":
+        base = dict(
+            event="push",
+            tag="v0.4.1",
+            run_sha=self.HEAD,
+            annotated=True,
+            message="Promotes v0.4.1-nightly.20260106.1480; run here as tiles 0.4.1-nightly.20260106.1480 on 2026-01-07\n",
+            tagged=self.HEAD,
+            nightly={"draft": False, "prerelease": True},
+            nightly_sha=self.HEAD,
+        )
+        base.update(change)
+        return nightly_gate.Promotion(**base)
+
+    def test_a_release_only_promotes_a_published_nightly_of_its_own_commit(self):
+        out, why = nightly_gate.promoted(self.promotion(), pinned=True)
+        self.assertEqual(out, {"channel": "stable", "tag": "v0.4.1", "sha": self.HEAD, "previous": ""}, why)
+        cases = {
+            "a dispatch": dict(event="workflow_dispatch"),
+            "a nightly's tag": dict(tag="v0.4.1-nightly.20260106.1480"),
+            "an rc tag": dict(tag="v0.4.1-rc.1"),
+            "a lightweight tag": dict(annotated=False, message=""),
+            "no nightly named": dict(message="Release 0.4.1"),
+            "a release named": dict(message="Promotes v0.4.0"),
+            "a pulled nightly": dict(nightly=None),
+            "a draft nightly": dict(nightly={"draft": True, "prerelease": True}),
+            "a release, not a prerelease": dict(nightly={"draft": False, "prerelease": False}),
+            "another commit": dict(nightly_sha="b" * 40),
+            "the run at another commit": dict(run_sha="b" * 40),
+            "not newer": dict(tag="v0.4.0"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                out, why = nightly_gate.promoted(self.promotion(**change), pinned=True)
+                self.assertIsNone(out, why)
+                self.assertTrue(why)
+
+    def test_until_a_nightly_key_is_pinned_any_plain_release_tag_releases(self):
+        """With install.sh's nightly_signing_key empty no nightly can ship, so v0.4.1 or a hotfix
+        releases as before ADR-229: plain or annotated, with no Promotes message."""
+        for name, change in {
+            "a lightweight tag": dict(annotated=False, message="", nightly=None, nightly_sha=None),
+            "an annotated tag with any message": dict(message="Release 0.4.1\n", nightly=None, nightly_sha=None),
+        }.items():
+            with self.subTest(name):
+                out, why = nightly_gate.promoted(self.promotion(**change), pinned=False)
+                self.assertEqual(out, {"channel": "stable", "tag": "v0.4.1", "sha": self.HEAD, "previous": ""}, why)
+                self.assertIsNone(nightly_gate.promoted(self.promotion(**change), pinned=True)[0])
+        # Still only a pushed vX.Y.Z tag.
+        for change in (dict(event="workflow_dispatch"), dict(tag="v0.4.1-rc.1"), dict(tag="v0.4.1-nightly.20260106.1480")):
+            self.assertIsNone(nightly_gate.promoted(self.promotion(**change), pinned=False)[0], change)
+
+    def test_prune_keeps_the_newest_twenty_and_any_a_release_promotes(self):
+        releases = [{"tag_name": f"v0.4.1-nightly.202601{d:02d}.{d}", "prerelease": True} for d in range(1, 26)]
+        releases += [{"tag_name": "v0.4.0", "prerelease": False}, {"tag_name": "v0.3.0-rc.1", "prerelease": True}]
+        gone = nightly_gate.prune(releases, {"v0.4.1-nightly.20260102.2"})
+        self.assertEqual(gone, ["v0.4.1-nightly.20260105.5", "v0.4.1-nightly.20260104.4", "v0.4.1-nightly.20260103.3", "v0.4.1-nightly.20260101.1"])
+        self.assertEqual(nightly_gate.prune(releases[:20], set()), [])
+
+    def test_the_gate_reads_github_and_writes_its_outputs(self):
+        """nightly-gate.py nightly and stable, end to end, against a stub gh answering as GitHub's API does."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+        stamp = lambda h: (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        answers = {
+            "repos/tileshq/tiles/commits/main": {"sha": self.HEAD},
+            f"repos/tileshq/tiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={self.HEAD}&per_page=20": {"workflow_runs": [
+                {"id": 9009, "run_number": 9, "status": "completed", "conclusion": "failure", "html_url": "https://github.com/tileshq/tiles/actions/runs/9009"},
+                {"id": 9010, "run_number": 10, "status": "in_progress", "conclusion": None, "html_url": "https://github.com/tileshq/tiles/actions/runs/9010"},
+            ]},
+            # The newest run's jobs, in two pages; its macOS job still runs.
+            "repos/tileshq/tiles/actions/runs/9010/jobs?filter=latest&per_page=100&page=1": {"total_count": len(self.GREEN), "jobs": [
+                {"name": name, "status": "completed" if state in ("success", "skipped", "failure") else state, "conclusion": state if state in ("success", "skipped", "failure") else None}
+                for name, state in self.GREEN[:10]
+            ]},
+            "repos/tileshq/tiles/actions/runs/9010/jobs?filter=latest&per_page=100&page=2": {"total_count": len(self.GREEN), "jobs": [
+                {"name": name, "status": "completed" if state in ("success", "skipped", "failure") else state, "conclusion": state if state in ("success", "skipped", "failure") else None}
+                for name, state in self.GREEN[10:]
+            ]},
+            "repos/tileshq/tiles/releases?per_page=100": [
+                {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "published_at": stamp(90), "target_commitish": "main"},
+                {"tag_name": "v0.4.1-nightly.20260101.7", "draft": False, "prerelease": True, "published_at": stamp(8), "target_commitish": self.HEAD},
+            ],
+            f"repos/tileshq/tiles/compare/v0.4.1-nightly.20260101.7...{self.HEAD}": {"status": "ahead"},
+            "repos/tileshq/tiles/actions/workflows/release.yml/runs?status=failure&per_page=30": {"workflow_runs": [
+                {"event": "push", "run_started_at": stamp(1), "created_at": stamp(1)},
+                {"event": "schedule", "run_started_at": stamp(7), "created_at": stamp(7)},
+            ]},
+            # A merge's dispatched nightly that already finished.
+            "repos/tileshq/tiles/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=30": {"workflow_runs": [
+                {"id": 7007, "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "html_url": "https://github.com/tileshq/tiles/actions/runs/7007"},
+            ]},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.1": {"object": {"type": "tag", "sha": "t" * 40}},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.0": {"object": {"type": "commit", "sha": "d" * 40}},
+            f"repos/tileshq/tiles/git/tags/{'t' * 40}": {"message": "Promotes v0.4.1-nightly.20260101.7; run here\n", "object": {"sha": self.HEAD}},
+            "repos/tileshq/tiles/releases/tags/v0.4.1-nightly.20260101.7": {"draft": False, "prerelease": True},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.1-nightly.20260101.7": {"object": {"type": "commit", "sha": self.HEAD}},
+        }
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "answers.json").write_text(json.dumps(answers))
+        gh = root / "bin/gh"
+        gh.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            f"answers = json.load(open({str(root / 'answers.json')!r}))\n"
+            "path = sys.argv[-1]\n"
+            f"open({str(root / 'gh.log')!r}, 'a').write(path + '\\n')\n"
+            "if sys.argv[1:3] != ['api', '-H'] or path not in answers:\n    sys.exit('gh: not found: ' + path)\n"
+            "print(json.dumps(answers[path]))\n"
+        )
+        gh.chmod(0o755)
+
+        runs = iter(range(100))
+        # The gate runs beside the tagged commit's install.sh, which pins no key, as install.sh
+        # ships today; the pin that counts is main's, which GitHub's contents API gives base64-encoded.
+        installer = (HERE / "install.sh").read_text()
+        (root / "scripts").mkdir()
+        shutil.copy(HERE / "nightly-gate.py", root / "scripts")
+        (root / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", "nightly_signing_key=''", installer))
+        main_install_sh = "repos/tileshq/tiles/contents/scripts/install.sh?ref=main"
+
+        def pin(key: str | None) -> None:
+            answers.pop(main_install_sh, None)
+            if key is not None:
+                text = re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{key}'", installer)
+                encoded = base64.encodebytes(text.encode()).decode()
+                answers[main_install_sh] = {"type": "file", "encoding": "base64", "path": "scripts/install.sh", "content": encoded}
+            (root / "answers.json").write_text(json.dumps(answers))
+            (root / "gh.log").unlink(missing_ok=True)
+
+        def gate(command: str, **env) -> tuple[subprocess.CompletedProcess, str]:
+            out = root / f"out-{next(runs)}"
+            result = subprocess.run(
+                [sys.executable, str(root / "scripts/nightly-gate.py"), *command.split()],
+                env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "GITHUB_REPOSITORY": "tileshq/tiles", "GITHUB_SHA": self.HEAD,
+                     "GITHUB_RUN_NUMBER": "1480", "GITHUB_OUTPUT": str(out), **env},
+                capture_output=True,
+                text=True,
+            )
+            return result, out.read_text() if out.exists() else ""
+
+        pin("ssh-ed25519 AAAAnot-a-real-key tiles-nightly")
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout)
+        # While that dispatched run is still building, a tick makes nothing; a dispatch still builds.
+        dispatched = answers["repos/tileshq/tiles/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=30"]["workflow_runs"][0]
+        dispatched.update(status="in_progress", conclusion=None)
+        (root / "answers.json").write_text(json.dumps(answers))
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual((result.returncode, out), (0, "channel=\ntag=\nsha=\nprevious=\n"), result.stderr)
+        self.assertIn("https://github.com/tileshq/tiles/actions/runs/7007 is in_progress", result.stdout)
+        result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout + result.stderr)
+        dispatched.update(status="completed", conclusion="success")
+        (root / "answers.json").write_text(json.dumps(answers))
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule", GITHUB_SHA="c" * 40)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")
+        self.assertIn("main moved", result.stdout)
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.1")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(out, f"channel=stable\ntag=v0.4.1\nsha={self.HEAD}\nprevious=\n")
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(out, "")
+        self.assertIn("gh: not found", result.stderr)
+        # A plain tag promotes nothing, so with main pinning a key it makes no release, though
+        # the tagged commit's own install.sh pins none.
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.0", GITHUB_SHA="d" * 40)
+        self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+        self.assertIn("::error::v0.4.0 is not an annotated tag", result.stdout)
+        result, _ = gate("prune", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        # While the head's macOS job runs, no nightly of it is bad; once it failed, the one
+        # nightly of it is, with notes that name the job and the CI run.
+        result, _ = gate(f"bad {self.HEAD}", GITHUB_EVENT_NAME="push")
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        jobs = answers["repos/tileshq/tiles/actions/runs/9010/jobs?filter=latest&per_page=100&page=2"]["jobs"]
+        macos = next(job for job in jobs if job["name"] == "lint and test (macOS)")
+        macos.update(status="completed", conclusion="failure")
+        (root / "answers.json").write_text(json.dumps(answers))
+        result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
+        self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n", result.stdout)
+        self.assertIn("lint and test (macOS) failed", result.stdout)
+        result, _ = gate(f"bad {self.HEAD}", GITHUB_EVENT_NAME="push")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tag, notes = result.stdout.rstrip("\n").split("\t")
+        self.assertEqual(tag, "v0.4.1-nightly.20260101.7")
+        self.assertEqual(notes, nightly_gate.bad_notes(["lint and test (macOS)"], "https://github.com/tileshq/tiles/actions/runs/9010"))
+        result, _ = gate("bad not-a-sha", GITHUB_EVENT_NAME="push")
+        self.assertEqual(result.returncode, 64)
+        # A macOS job that ran past its time limit, which GitHub concludes cancelled with a runner,
+        # and the whole run cancelled with it (run 51273277105, 23 Dec: 45m18s on a 45-minute
+        # limit), holds the gate and marks the nightly bad like a failure. A cancel for want of a
+        # runner (runner_id 0) and one by a newer push, which comes before the limit, do neither.
+        ci_run = answers[f"repos/tileshq/tiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={self.HEAD}&per_page=20"]["workflow_runs"][1]
+        limit = nightly_gate.AFTER_TIMEOUT_MINUTES
+        for name, runner, minutes, run_conclusion, marked in (
+            ("timed out, run unfinished", 1000026304, limit + 0.3, None, True),
+            ("timed out, run concluded cancelled as GitHub does", 1000026304, limit + 0.3, "cancelled", True),
+            ("cancelled for want of a runner", 0, 15, "failure", False),
+            ("cancelled with no runner listed", None, 15, None, False),
+            ("cancelled by a newer push", 1000026304, limit - 1, "cancelled", False),
+        ):
+            with self.subTest(name):
+                end = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
+                start = end - datetime.timedelta(minutes=minutes)
+                macos.update(status="completed", conclusion="cancelled", runner_id=runner,
+                             started_at=start.strftime("%Y-%m-%dT%H:%M:%SZ"), completed_at=end.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                ci_run.update(status="completed" if run_conclusion else "in_progress", conclusion=run_conclusion)
+                (root / "answers.json").write_text(json.dumps(answers))
+                result, out = gate("nightly", GITHUB_EVENT_NAME="workflow_dispatch")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if marked:
+                    self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n", result.stdout)
+                    self.assertIn("lint and test (macOS) failed", result.stdout)
+                else:
+                    self.assertTrue(out.startswith("channel=nightly\n"), result.stdout)
+                result, _ = gate(f"bad {self.HEAD}", GITHUB_EVENT_NAME="push")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if marked:
+                    self.assertEqual(result.stdout, f"v0.4.1-nightly.20260101.7\t{nightly_gate.bad_notes(['lint and test (macOS)'], 'https://github.com/tileshq/tiles/actions/runs/9010')}\n")
+                else:
+                    self.assertEqual(result.stdout, "")
+        for key in ("runner_id", "started_at", "completed_at"):
+            macos.pop(key)
+        ci_run.update(status="in_progress", conclusion=None)
+        macos.update(status="in_progress", conclusion=None)
+        (root / "answers.json").write_text(json.dumps(answers))
+        # With main pinning no key, as install.sh ships today: no nightly, with a notice, and a plain
+        # tag releases from the event alone, with main's install.sh the one read.
+        pin("")
+        for event in ("schedule", "workflow_dispatch"):
+            result, out = gate("nightly", GITHUB_EVENT_NAME=event)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")
+            self.assertEqual(result.stdout, "::notice::install.sh on main pins no nightly key, so no nightly is published\n")
+        (root / "gh.log").unlink()
+        for tag, sha in (("v0.4.0", "d" * 40), ("v0.4.3", "e" * 40)):
+            result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME=tag, GITHUB_SHA=sha)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(out, f"channel=stable\ntag={tag}\nsha={sha}\nprevious=\n")
+        self.assertEqual((root / "gh.log").read_text(), f"{main_install_sh}\n" * 2)
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.1-rc.1")
+        self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+        # When main's install.sh cannot be read, the gate says so in one line and makes nothing.
+        pin(None)
+        for command, event, ref in (("stable", "push", "v0.4.0"), ("nightly", "schedule", "")):
+            result, out = gate(command, GITHUB_EVENT_NAME=event, GITHUB_REF_NAME=ref)
+            self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+            self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+            self.assertTrue(result.stdout.startswith("::error::cannot read scripts/install.sh on main to see whether it pins a nightly key: "), result.stdout)
+
+    def test_promote_tags_only_a_published_signed_nightly_on_main_that_ran_here(self):
+        """scripts/promote-nightly.sh against a throwaway origin, a stub tiles and a stub gh."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        nightly = "v0.4.1-nightly.20260106.1480"
+        git = lambda *a, cwd=root / "clone": subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+        for key in ("nightly", "other"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key, "-f", str(root / key)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(root / "origin.git")], check=True)
+        subprocess.run(["git", "clone", "-q", str(root / "origin.git"), str(root / "clone")], check=True, capture_output=True)
+        # The clone's own settings, so no hook or identity of the machine running the test applies.
+        (root / "no-hooks").mkdir()
+        settings = (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false"), ("core.hooksPath", str(root / "no-hooks")))
+        for k, v in settings:
+            git("config", k, v)
+        (root / "clone/scripts").mkdir()
+        (root / "clone/scripts/install.sh").write_text(f"nightly_signing_key='{(root / 'nightly.pub').read_text().strip()}'\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "one")
+        git("tag", nightly)
+        git("push", "-q", "origin", "HEAD:refs/heads/main", nightly)
+        git("checkout", "-q", "-b", "side")
+        git("commit", "-q", "--allow-empty", "-m", "off main")
+        git("tag", "v0.4.1-nightly.20260106.1481")
+        git("push", "-q", "origin", "v0.4.1-nightly.20260106.1481")
+        sums = root / "assets"
+        sums.mkdir()
+        (sums / "SHA256SUMS").write_text("x  tiles\n")
+
+        def sign(key: str):
+            (sums / "SHA256SUMS.sig").unlink(missing_ok=True)
+            subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(root / key), "-n", "tiles-nightly", str(sums / "SHA256SUMS")], check=True, capture_output=True)
+
+        bin_ = root / "bin"
+        bin_.mkdir()
+        (bin_ / "tiles").write_text('#!/bin/sh\necho "$STUB_VERSION"\n')
+        (bin_ / "gh").write_text(
+            "#!/bin/sh\ncase \"$1 $2\" in\n"
+            "  'release view') [ -n \"$STUB_STATE\" ] || exit 1; echo \"$STUB_STATE\" ;;\n"
+            f"  'release download') while [ $# -gt 0 ]; do [ \"$1\" = --dir ] && dir=\"$2\"; shift; done; cp {sums}/SHA256SUMS {sums}/SHA256SUMS.sig \"$dir\" ;;\n"
+            "  *) exit 2 ;;\nesac\n"
+        )
+        for f in ("tiles", "gh"):
+            (bin_ / f).chmod(0o755)
+
+        def promote(tag: str, release: str, **env) -> subprocess.CompletedProcess:
+            full = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(root), "STUB_VERSION": f"tiles {tag[1:]}", "STUB_STATE": "false true", **env}
+            return subprocess.run(["sh", str(HERE / "promote-nightly.sh"), tag, release], cwd=root / "clone", env=full, capture_output=True, text=True)
+
+        sign("nightly")
+        refusals = {
+            "not a nightly tag": (("v0.4.0", "v0.4.1"), {}, "is not a nightly tag"),
+            "not vX.Y.Z": ((nightly, "v0.4.1-rc.1"), {}, "is not vX.Y.Z"),
+            "not newer": ((nightly, "v0.4.0"), {}, "is not newer than"),
+            "another build ran here": ((nightly, "v0.4.1"), {"STUB_VERSION": "tiles 0.4.0"}, "tiles --version prints"),
+            "pulled": ((nightly, "v0.4.1"), {"STUB_STATE": ""}, "a pulled nightly cannot be promoted"),
+            "a draft": ((nightly, "v0.4.1"), {"STUB_STATE": "true true"}, "is not a published prerelease"),
+            "not a prerelease": ((nightly, "v0.4.1"), {"STUB_STATE": "false false"}, "is not a published prerelease"),
+            "off main": (("v0.4.1-nightly.20260106.1481", "v0.4.1"), {}, "is not on main"),
+        }
+        for name, (args, env, words) in refusals.items():
+            with self.subTest(name):
+                result = promote(*args, **env)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(words, result.stderr)
+        sign("other")
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not signed by the Tiles nightly key", result.stderr)
+        # The pin that counts is main's on the remote, as the release gate reads it. With main
+        # pinning no key there is nothing to promote, though this checkout pins one.
+        sign("nightly")
+        pinned = (root / "clone/scripts/install.sh").read_text()
+        git("fetch", "-q", "origin", "main")
+        git("checkout", "-q", "-B", "mainline", "FETCH_HEAD")
+        (root / "clone/scripts/install.sh").write_text("nightly_signing_key=''\n")
+        git("commit", "-q", "-am", "unpin")
+        git("push", "-q", "origin", "HEAD:refs/heads/main")
+        git("checkout", "-q", "side")
+        self.assertEqual((root / "clone/scripts/install.sh").read_text(), pinned)
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("install.sh on main pins no nightly key", result.stderr)
+        # With main pinning it, a checkout that pins none, or another key, does not decide.
+        git("checkout", "-q", "mainline")
+        (root / "clone/scripts/install.sh").write_text(pinned)
+        git("commit", "-q", "-am", "pin")
+        git("push", "-q", "origin", "HEAD:refs/heads/main")
+        git("checkout", "-q", "side")
+        (root / "clone/scripts/install.sh").write_text(f"nightly_signing_key='{(root / 'other.pub').read_text().strip()}'\n")
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (root / "clone/scripts/install.sh").write_text("nightly_signing_key=''\n")
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        git("checkout", "-q", "--", "scripts/install.sh")
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would tag v0.4.1", result.stdout)
+        self.assertEqual(git("ls-remote", "--tags", "origin", "v0.4.1"), "")
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git("cat-file", "-t", "v0.4.1", cwd=root / "origin.git"), "tag")
+        self.assertEqual(git("rev-parse", "v0.4.1^{commit}", cwd=root / "origin.git"), git("rev-parse", f"{nightly}^{{commit}}", cwd=root / "origin.git"))
+        message = git("tag", "-l", "--format=%(contents)", "v0.4.1", cwd=root / "origin.git")
+        self.assertRegex(message, rf"^Promotes {re.escape(nightly)}; run here as tiles 0\.4\.1-nightly\.20260106\.1480 on \d{{4}}-\d{{2}}-\d{{2}}$")
+        # The release workflow's gate reads that message as a promotion of the nightly.
+        self.assertEqual(nightly_gate.PROMOTES.match(message)[1], nightly)
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is a tag already", result.stderr)
+
+    def jobs(self) -> dict:
+        return yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+
+    def test_the_workflow_runs_a_nightly_on_a_schedule_or_dispatch_and_a_release_on_a_plain_tag(self):
+        doc = self.jobs()
+        self.assertEqual(doc["on"]["push"], {"tags": ["v*", "!v*-*"]})
+        self.assertEqual(doc["on"]["schedule"], [{"cron": "8,38 * * * *"}])
+        self.assertEqual(doc["on"]["workflow_dispatch"]["inputs"]["channel"]["options"], ["nightly"])
+        self.assertEqual(doc["concurrency"]["cancel-in-progress"], False)
+        # A group keeps one pending run and a newer one replaces it, so a schedule tick must never
+        # share a group with a dispatch, and neither with a release.
+        prefix, expression = doc["concurrency"]["group"].split("${{ ", 1)
+        groups = {event: prefix + github_expression("${{ " + expression, {}, {"github.event_name": event}) for event in ("push", "schedule", "workflow_dispatch")}
+        self.assertEqual(len(set(groups.values())), 3, groups)
+        self.assertTrue(all(g.startswith("release-") for g in groups.values()), groups)
+        jobs = doc["jobs"]
+        gate = jobs["gate"]
+        context = lambda event: {"github.repository": "tileshq/tiles", "github.event_name": event}  # noqa: E731
+        cases = [
+            ({"PUBLIC": "true"}, "schedule", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "schedule", False),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "false"}, "schedule", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "workflow_dispatch", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "push", True),
+            ({}, "schedule", False),
+            ({}, "push", False),
+        ]
+        for variables, event, runs in cases:
+            self.assertEqual(github_job_runs(gate["if"], variables, context(event)), runs, (variables, event))
+        self.assertFalse(github_job_runs(gate["if"], {"PUBLIC": "true"}, {"github.repository": "someone/tiles", "github.event_name": "schedule"}))
+        self.assertEqual(gate["permissions"], {"contents": "read", "actions": "read"})
+        self.assertNotIn("environment", gate)
+        # Each secret-holding job deploys to the channel's environment, and only main may deploy to `nightly`.
+        for name in ("preflight", "design-pack", "sign"):
+            for channel, environment in (("nightly", "nightly"), ("stable", "release")):
+                self.assertEqual(github_expression(jobs[name]["environment"], {}, {"needs.gate.outputs.channel": channel}), environment, name)
+        self.assertEqual(jobs["publish-nightly"]["environment"], "nightly")
+        for name in ("publish", "bump-formula"):
+            self.assertEqual(jobs[name]["environment"], "release")
+        # A nightly makes no bottle, package or formula: bottle-tag runs only for a release,
+        # and package, publish and bump-formula wait on it.
+        self.assertEqual(jobs["bottle-tag"]["if"], "needs.gate.outputs.channel == 'stable'")
+        self.assertIn("bottle-tag", jobs["package"]["needs"])
+        self.assertEqual(jobs["publish"]["needs"], "package")
+        self.assertEqual(jobs["publish-nightly"]["if"], "needs.gate.outputs.channel == 'nightly'")
+        self.assertEqual(jobs["prune-nightly"]["needs"], ["gate", "publish-nightly"])
+        self.assertNotIn("environment", jobs["prune-nightly"])
+
+    def test_a_release_restores_no_cache_and_tests_before_shipping_and_a_nightly_skips_both(self):
+        """The fast nightly path (ADR-229, amended 2026-12-30) leaves a release's build as it was."""
+        jobs = self.jobs()["jobs"]
+        cache = re.compile(r"^(Swatinem/rust-cache|actions/cache)(/[\w-]+)?@")
+        steps = [(name, step) for name, job in jobs.items() for step in job.get("steps", [])]
+        cached = [(name, step) for name, step in steps if cache.match(step.get("uses", ""))]
+        self.assertEqual([(name, ReleaseDryRun.label(step)) for name, step in cached], [("build", next(iter(ReleaseDryRun.NIGHTLY_ONLY)))])
+        step = cached[0][1]
+        self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+        self.assertEqual(step["with"]["cache-bin"], "false")
+        self.assertIn("${{ matrix.target }}", step["with"]["key"])
+        build = [ReleaseDryRun.label(s) for s in jobs["build"]["steps"]]
+        test = jobs["build"]["steps"][build.index("Test before shipping")]
+        self.assertLess(build.index("Install the pinned toolchain and the target's standard library"), build.index(ReleaseDryRun.label(step)))
+        self.assertLess(build.index(ReleaseDryRun.label(step)), build.index("Test before shipping"))
+        for channel, ref, restores, tests in (
+            ("stable", "refs/tags/v0.4.1", False, True),
+            ("stable", "refs/heads/main", False, True),
+            ("nightly", "refs/heads/main", True, False),
+            # A nightly dispatched on another branch, which the nightly environment refuses
+            # anyway, restores no cache of that branch's.
+            ("nightly", "refs/heads/someone", False, False),
+        ):
+            context = {"needs.gate.outputs.channel": channel, "github.ref": ref}
+            self.assertEqual(github_job_runs(step["if"], {}, context), restores, (channel, ref))
+            self.assertEqual(github_job_runs(test["if"], {}, context), tests, (channel, ref))
+        # A release still runs the whole suite there, as before: on its own runner's target, and
+        # for a target the runner cannot run, it builds the tests without running them.
+        for target, invocation in (
+            ("x86_64-apple-darwin", ["test", "--workspace", "--locked"]),
+            ("aarch64-apple-darwin", ["test", "--workspace", "--locked", "--target", "aarch64-apple-darwin", "--no-run"]),
+        ):
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            stubs = tool_stubs(root, "x86_64-apple-darwin")
+            (stubs / "cargo").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / 'cargo.args'}\n")
+            (stubs / "cargo").chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-e", "-c", test["run"]],
+                cwd=root,
+                env={"PATH": f"{stubs}:/usr/bin:/bin", "TARGET": target},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((root / "cargo.args").read_text().splitlines(), invocation, target)
+        # Main's cache scope holds only what runs on main wrote: no workflow runs a pull
+        # request's code in main's context, and those an event on a pull request starts in
+        # that context write no cache.
+        for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
+            doc = yaml_subset(path.read_text())
+            events = set(doc["on"]) if isinstance(doc["on"], dict) else {doc["on"]}
+            self.assertFalse(events & {"pull_request_target", "workflow_run"}, path.name)
+            if events & {"issue_comment", "pull_request_review", "pull_request_review_comment"}:
+                for job in doc["jobs"].values():
+                    for each in job.get("steps", []):
+                        self.assertFalse(cache.match(each.get("uses", "")), path.name)
+
+    def test_a_merge_to_main_dispatches_a_nightly_once_the_linux_checks_pass(self):
+        ci = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        named = lambda checks: {key for key, job in ci.items() if any(nightly_gate.named(job.get("name", key), c) for c in checks)}  # noqa: E731
+        linux, after = named(nightly_gate.NIGHTLY_CHECKS), named(nightly_gate.AFTER_CHECKS)
+        self.assertEqual(len(linux), len(nightly_gate.NIGHTLY_CHECKS))
+        self.assertEqual(after, {"rust-macos"})
+        # Every job of ci.yml is one the nightly waits for, one it does not, one that runs only
+        # for a pull request, or the bookkeeping, so a new job takes a side here.
+        pull_request_only = {key for key in ci if not github_job_can_run(ci, key, "push")}
+        self.assertEqual(pull_request_only, {"pull-request-text", "bench", "differential"})
+        self.assertTrue(all(github_job_can_run(ci, key, "pull_request") for key in pull_request_only))
+        bookkeeping = {"main-gate", "plan", "checks-passed", "budget", "nightly", "nightly-bad"}
+        self.assertEqual(set(ci), linux | after | pull_request_only | bookkeeping)
+        self.assertFalse(linux & after)
+        dispatch = ci["nightly"]
+        self.assertEqual(set(dispatch["needs"]), linux | {"main-gate", "plan"})
+        self.assertEqual(dispatch["permissions"], {"contents": "read", "actions": "write"})
+        self.assertEqual(len(dispatch["steps"]), 1)
+        self.assertEqual(dispatch["steps"][0]["env"], {"GH_TOKEN": "${{ github.token }}"})
+        # Its step, run against a stand-in gh, dispatches release.yml's nightly of main.
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "bin/gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" >> {root / 'gh.args'}\n")
+        (root / "bin/gh").chmod(0o755)
+        result = subprocess.run(
+            ["bash", "-e", "-c", dispatch["steps"][0]["run"]],
+            cwd=root,
+            env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "GITHUB_REPOSITORY": "tileshq/tiles", "GH_TOKEN": "x"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((root / "gh.args").read_text().splitlines(), ["workflow", "run", "release.yml", "--repo", "tileshq/tiles", "--ref", "main", "-f", "channel=nightly"])
+        push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
+        push.update({f"needs.{need}.result": "success" for need in dispatch["needs"]})
+        heavy_skipped = {f"needs.{need}.result": "skipped" for need in dispatch["needs"] if need not in ("main-gate", "plan")}
+        public = {"PUBLIC": "true"}
+        cases = [
+            (public, push, True),
+            ({}, push, False),
+            ({**public, "PAUSE_NIGHTLY": "true"}, push, False),
+            (public, {**push, "github.event_name": "pull_request"}, False),
+            (public, {**push, "github.event_name": "schedule"}, False),
+            (public, {**push, "github.ref": "refs/heads/side"}, False),
+            (public, {**push, "github.repository": "someone/tiles"}, False),
+            (public, {**push, "needs.rust-test.result": "failure"}, False),
+            (public, {**push, "needs.rust-test.result": "cancelled"}, False),
+            # A macOS timeout cancels the whole run (run 51273277105), and a cancelled run dispatches nothing.
+            (public, {**push, "run": "cancelled"}, False),
+            # The main gate skipped the heavy jobs of a tree its pull request passed (ADR-055).
+            (public, {**push, **heavy_skipped}, True),
+        ]
+        for variables, context, runs in cases:
+            self.assertEqual(github_job_runs(dispatch["if"], variables, context), runs, (variables, context))
+        # The release workflow takes that dispatch as a nightly.
+        self.assertEqual(self.jobs()["on"]["workflow_dispatch"]["inputs"]["channel"]["default"], "nightly")
+
+    def test_a_failure_the_nightly_did_not_wait_for_makes_it_a_draft_marked_bad(self):
+        """ci.yml's nightly-bad job and release.yml's prune-nightly job run one step, here against
+        stand-ins for nightly-gate.py and gh."""
+        ci = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        release = self.jobs()["jobs"]
+        marker = ci["nightly-bad"]
+        self.assertEqual(set(marker["needs"]), {"rust-macos"})
+        self.assertEqual(marker["permissions"], {"contents": "write", "actions": "read"})
+        self.assertEqual(marker["steps"][0]["with"]["sparse-checkout"], "scripts/nightly-gate.py")
+        # nightly-gate.py bad tells a timeout by the macOS job having run its full time limit,
+        # the push leg's timeout-minutes.
+        push = {"github.event_name": "push", "github.ref": "refs/heads/main", "github.repository": "tileshq/tiles"}
+        self.assertEqual(int(github_expression(ci["rust-macos"]["timeout-minutes"], {}, push)), nightly_gate.AFTER_TIMEOUT_MINUTES)
+        # A macOS timeout cancels the whole run (run 51273277105), so the job runs in a cancelled run;
+        # nightly-gate.py bad tells a timeout from a cancel for want of a runner.
+        cases = (
+            ("failure", "running", True),
+            ("success", "running", False),
+            ("skipped", "running", False),
+            ("cancelled", "cancelled", True),
+            ("failure", "cancelled", True),
+            ("success", "cancelled", False),
+        )
+        for macos, run, runs in cases:
+            context = {**push, "needs.rust-macos.result": macos, "run": run}
+            self.assertEqual(github_job_runs(marker["if"], {}, context), runs, (macos, run))
+            self.assertFalse(github_job_runs(marker["if"], {}, {**context, "github.event_name": "pull_request"}))
+        title = "Mark each nightly of this commit bad when a job it did not wait for failed"
+        ours = next(step for step in marker["steps"] if step.get("name") == title)
+        prune = [ReleaseDryRun.label(step) for step in release["prune-nightly"]["steps"]]
+        theirs = release["prune-nightly"]["steps"][prune.index(title)]
+        self.assertLess(prune.index(title), prune.index("Delete nightlies past the newest 20 that no release promotes"))
+        self.assertEqual(ours["run"], theirs["run"])
+        self.assertEqual(ours["env"]["SHA"], "${{ github.sha }}")
+        self.assertEqual(theirs["env"]["SHA"], "${{ needs.gate.outputs.sha }}")
+        self.assertEqual(release["prune-nightly"]["permissions"], {"contents": "write", "actions": "read"})
+        self.assertIn("gate", release["prune-nightly"]["needs"])
+        notes = nightly_gate.bad_notes(["lint and test (macOS)"], "https://github.com/tileshq/tiles/actions/runs/1")
+        for printed, edits in (("", []), (f"v0.4.1-nightly.20260102.1480\t{notes}\nv0.4.1-nightly.20260102.1481\t{notes}\n", ["v0.4.1-nightly.20260102.1480", "v0.4.1-nightly.20260102.1481"])):
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            (root / "work/scripts").mkdir(parents=True)
+            (root / "bin").mkdir()
+            (root / "temp").mkdir()
+            (root / "printed").write_text(printed)
+            (root / "work/scripts/nightly-gate.py").write_text(
+                "import sys\n"
+                f"open({str(root / 'gate.args')!r}, 'w').write(' '.join(sys.argv[1:]))\n"
+                f"sys.stdout.write(open({str(root / 'printed')!r}).read())\n"
+            )
+            (root / "bin/gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" >> {root / 'gh.args'}\necho -- >> {root / 'gh.args'}\n")
+            (root / "bin/gh").chmod(0o755)
+            python = Path(sys.executable)
+            (root / "bin/python3").symlink_to(python)
+            result = subprocess.run(
+                ["bash", "-e", "-c", ours["run"]],
+                cwd=root / "work",
+                env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "RUNNER_TEMP": str(root / "temp"), "GITHUB_REPOSITORY": "tileshq/tiles", "SHA": self.HEAD, "GH_TOKEN": "x"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((root / "gate.args").read_text(), f"bad {self.HEAD}")
+            calls = [call.strip("\n").split("\n") for call in (root / "gh.args").read_text().split("--\n") if call] if (root / "gh.args").exists() else []
+            self.assertEqual(calls, [["release", "edit", tag, "--repo", "tileshq/tiles", "--draft=true", "--notes", notes] for tag in edits])
+
+    def test_a_nightly_is_signed_with_the_nightly_key_and_published_as_a_prerelease_never_latest(self):
+        """publish-nightly's steps, run with a throwaway key and a stub gh: SHA256SUMS of the two tarballs
+        and install.sh, signed under tiles-nightly, checked against install.sh's nightly key."""
+        jobs = self.jobs()["jobs"]
+        steps = {ReleaseDryRun.label(s): s for s in jobs["publish-nightly"]["steps"]}
+        check, sign, create = (steps[n] for n in ("Check both tarballs against their hashes", "Sign SHA256SUMS with the nightly key", "Create the nightly prerelease and upload"))
+        self.assertEqual(sign["env"], {"TILES_NIGHTLY_SIGNING_KEY": "${{ secrets.TILES_NIGHTLY_SIGNING_KEY }}"})
+        self.assertNotIn("TILES_SIGNING_KEY", str(jobs["publish-nightly"]).replace("TILES_NIGHTLY_SIGNING_KEY", ""))
+        # Only publish-nightly holds the nightly key; preflight only asks whether it is set.
+        for name, job in jobs.items():
+            reads = re.findall(r"\$\{\{[^}]*secrets\.TILES_NIGHTLY_SIGNING_KEY[^}]*\}\}", str(job))
+            expected = {"publish-nightly": ["${{ secrets.TILES_NIGHTLY_SIGNING_KEY }}"], "preflight": ["${{ secrets.TILES_NIGHTLY_SIGNING_KEY != '' }}"]}
+            self.assertEqual(reads, expected.get(name, []), name)
+        tag = "v0.4.1-nightly.20260102.1480"
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        work, dist, temp, bin_ = root / "work", root / "work/dist", root / "temp", root / "bin"
+        for d in (dist, work / "scripts", temp, bin_):
+            d.mkdir(parents=True)
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            name = f"tiles-{tag}-{target}.tar.gz"
+            (dist / name).write_bytes(target.encode())
+            (dist / f"{name}.sha256").write_text(f"{hashlib.sha256(target.encode()).hexdigest()}  {name}\n")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-nightly", "-f", str(root / "nightly")], check=True, capture_output=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-release", "-f", str(root / "release")], check=True, capture_output=True)
+        installer = (HERE / "install.sh").read_text()
+        self.assertRegex(installer, r"(?m)^nightly_signing_key='.*'$")
+        (work / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{(root / 'nightly.pub').read_text().strip()}'", installer))
+        (bin_ / "gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / 'gh.args'}\n")
+        (bin_ / "gh").chmod(0o755)
+        env = {"PATH": f"{bin_}:/usr/bin:/bin", "RUNNER_TEMP": str(temp), "HOME": str(root), "TAG": tag, "RELEASES_REPO": "tileshq/tiles"}
+
+        def run(step, **more):
+            return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=dist, env={**env, **more}, capture_output=True, text=True)
+
+        result = run(check)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sums = (dist / "SHA256SUMS").read_text().splitlines()
+        self.assertEqual([line.split("  ")[1] for line in sums], [f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"tiles-{tag}-x86_64-apple-darwin.tar.gz", "install.sh"])
+        # The release key, or a key install.sh does not pin, is refused.
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "release").read_text())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not match the nightly key install.sh pins", result.stdout)
+        (dist / "SHA256SUMS.sig").unlink()
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "nightly").read_text())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((temp / "tiles-nightly").exists())
+        allowed = root / "allowed"
+        allowed.write_text(f"tiles-nightly namespaces=\"tiles-nightly\" {(root / 'nightly.pub').read_text().strip()}\n")
+        for namespace, ok in (("tiles-nightly", True), ("tiles-release", False)):
+            verify = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", "tiles-nightly", "-n", namespace, "-s", str(dist / "SHA256SUMS.sig")],
+                                    stdin=open(dist / "SHA256SUMS"), capture_output=True)
+            self.assertEqual(verify.returncode == 0, ok, namespace)
+        # With install.sh pinning no nightly key, nothing is signed for installers to refuse.
+        (dist / "SHA256SUMS.sig").unlink()
+        (dist / "install.sh").write_text(installer.replace(re.search(r"(?m)^nightly_signing_key='.*'$", installer)[0], "nightly_signing_key=''"))
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "nightly").read_text())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("install.sh pins no nightly key", result.stdout)
+        for previous, start in (("v0.4.1-nightly.20260101.7", ["--notes-start-tag", "v0.4.1-nightly.20260101.7"]), ("", [])):
+            result = run(create, GH_TOKEN="x", SHA=self.HEAD, PREVIOUS=previous)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = (root / "gh.args").read_text().split("\n")[:-1]
+            self.assertEqual(args[:2], ["release", "create"])
+            self.assertEqual(args[2], tag)
+            for flag in ("--prerelease", "--latest=false", "--generate-notes"):
+                self.assertIn(flag, args)
+            self.assertEqual(args[args.index("--target") + 1], self.HEAD)
+            notes = args[args.index("--notes") + 1]
+            self.assertTrue(notes.startswith("Nightly build of main for testing; opt in with `tiles update --channel nightly`"))
+            # Unless dispatched with arm64_on_intel, a nightly's arm64 binary is built natively on
+            # Apple silicon (ReleaseRunners), so its notes claim no cross build.
+            self.assertNotIn("cross-built", notes)
+            if start:
+                self.assertEqual(args[args.index("--notes-start-tag"):args.index("--notes-start-tag") + 2], start)
+            else:
+                self.assertNotIn("--notes-start-tag", args)
+            self.assertEqual(sorted(args[-5:]), sorted([f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"tiles-{tag}-x86_64-apple-darwin.tar.gz", "SHA256SUMS", "SHA256SUMS.sig", "install.sh"]))
+        # Dispatched with arm64_on_intel, the notes say the arm64 tarball was cross-built on Intel
+        # and not run, and never that it was built on Apple silicon; CROSS is set only then.
+        for channel in ("stable", "nightly"):
+            for arm64_on_intel in (None, False, True):
+                cross = "true" if channel == "nightly" and arm64_on_intel is True else ""
+                context = {"needs.gate.outputs.channel": channel, ReleaseRunners.INPUT: arm64_on_intel}
+                self.assertEqual(github_expression(create["env"]["CROSS"], {}, context), cross, (channel, arm64_on_intel))
+        result = run(create, GH_TOKEN="x", SHA=self.HEAD, PREVIOUS="", CROSS="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = (root / "gh.args").read_text().split("\n")[:-1]
+        notes = args[args.index("--notes") + 1]
+        self.assertTrue(notes.endswith(
+            f"which no release install accepts. tiles-{tag}-aarch64-apple-darwin.tar.gz, for Apple silicon Macs, "
+            "was cross-built for arm64 on an Intel Mac runner and not run before it shipped."
+        ), notes)
+        self.assertNotIn("built on Apple silicon", notes)
 
 
 class ReleaseNotes(unittest.TestCase):
@@ -1975,6 +3094,8 @@ class ReleaseNotes(unittest.TestCase):
     def test_the_by_hand_command_is_one_code_span(self):
         notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
         self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        # A release builds arm64 natively (ReleaseRunners), so its notes never claim a cross build.
+        self.assertNotIn("cross-built", notes)
         self.assertIn(f"then run `{self.COMMAND}`. ", notes)
         self.assertEqual(notes.count("`"), 2, notes)
         self.assertEqual(self.hazards(notes), [], notes)
@@ -2885,10 +4006,9 @@ class BumpFormula(unittest.TestCase):
 
         # Homebrew runs only in a job with no secret and no token that can write.
         tag_job = jobs["bottle-tag"]
-        self.assertEqual(tag_job.get("needs"), "preflight")
-        for variables in ({}, {"RELEASE_ARM64_CROSS": "true"}):
-            runs_on = github_expression(tag_job.get("runs-on"), variables)
-            self.assertTrue(str(runs_on).startswith("macos-"), (variables, runs_on))
+        self.assertEqual(tag_job.get("needs"), ["gate", "preflight"])
+        self.assertEqual(tag_job.get("if"), "needs.gate.outputs.channel == 'stable'")
+        self.assertEqual(tag_job.get("runs-on"), "macos-15")
         self.assertNotIn("environment", tag_job)
         self.assertEqual(tag_job.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", str(tag_job))
@@ -2914,7 +4034,7 @@ class BumpFormula(unittest.TestCase):
         # leaves the bottles to package, which holds no secret (ADR-216).
         sign_job = jobs["sign"]
         self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
-        self.assertEqual(sign_job.get("needs"), "build")
+        self.assertEqual(sign_job.get("needs"), ["gate", "build"])
         package_job = jobs["package"]
         self.assertEqual(package_job.get("permissions"), {"contents": "read"})
         self.assertEqual(sorted(package_job.get("needs")), ["bottle-tag", "sign"])
@@ -3308,6 +4428,56 @@ class CiMainGate(unittest.TestCase):
         self.assertTrue(skip, line)
         self.assertIn("passed all 9 of its jobs", line)
 
+    def test_ignores_the_macos_leg_the_path_filter_skipped_on_the_pull_request_run(self):
+        # ADR-239: main runs the macOS leg whatever the gate says, so the pull request's skip does not count.
+        macos = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["rust-macos"]
+
+        def add_macos(r):
+            r["jobs"]["jobs"].append({"name": macos["name"], "status": "completed", "conclusion": "skipped"})
+            r["jobs"]["total_count"] += 1
+
+        skip, line = self.edited(add_macos)
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 9 of its jobs", line)
+
+        def add_macos_to_a_failed_run(r):
+            add_macos(r)
+            r["runs"]["workflow_runs"][0]["conclusion"] = "failure"
+
+        skip, line = self.edited(add_macos_to_a_failed_run)
+        self.assertFalse(skip)
+        self.assertIn("is completed with conclusion failure", line)
+
+    def test_takes_the_frame_model_the_plan_skipped_on_the_pull_request_run(self):
+        # ADR-026, amended 2026-12-31: a pull request's frame model may skip by
+        # the plan, and main runs it whatever the gate finds, so a skipped one
+        # still lets main skip the other heavy jobs; any other unfinished or
+        # failed frame model still runs everything.
+        frame = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+
+        def add_frame_model(status, conclusion):
+            def edit(r):
+                r["jobs"]["jobs"].append({"name": frame["name"], "status": status, "conclusion": conclusion})
+                r["jobs"]["total_count"] += 1
+
+            return edit
+
+        skip, line = self.edited(add_frame_model("completed", "skipped"))
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 10 of its jobs", line)
+        for status, conclusion in (("completed", "failure"), ("completed", "cancelled"), ("in_progress", None)):
+            with self.subTest(status=status, conclusion=conclusion):
+                skip, line = self.edited(add_frame_model(status, conclusion))
+                self.assertFalse(skip)
+                self.assertIn(f"job {frame['name']} of https://github.com/example/tiles/actions/runs/39727041782 is {status} with conclusion {conclusion}", line)
+
+    def test_leaves_out_exactly_the_jobs_no_pull_request_run_starts(self):
+        # A job no pull_request run can start is always listed skipped there, so the gate must
+        # leave it out, or no merge would ever skip; every job a pull request runs it reads.
+        jobs = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        never = {job.get("name", key) for key, job in jobs.items() if not github_job_can_run(jobs, key, "pull_request")}
+        self.assertEqual(never, ci_main_gate.PUSH_ONLY_JOBS | {ci_main_gate.GATE_JOB})
+
     def test_runs_everything_when_another_job_takes_the_gate_jobs_key(self):
         def add_job(r):
             r["jobs"]["jobs"].append({"name": "main-gate", "status": "completed", "conclusion": "skipped"})
@@ -3363,7 +4533,7 @@ class CiPlan(unittest.TestCase):
     def outputs(self, changed, outside: bool = False) -> dict[str, bool]:
         return ci_plan.plan(outside, changed)[0]
 
-    def test_docs_text_alone_skips_the_build_fuzz_and_formal(self):
+    def test_docs_text_alone_skips_the_build_and_formal(self):
         changed = ["docs/adr/ADR-001-x.md", "docs/readme/card.png", "README.md", "CONTRIBUTING.md"]
         self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": True, "skip-deep": True})
 
@@ -3371,7 +4541,7 @@ class CiPlan(unittest.TestCase):
         self.assertIn("install.md", (HERE / "test_install.sh").read_text())
         self.assertEqual(self.outputs(["docs/install.md"]), {"outside": False, "skip-build": False, "skip-deep": False})
 
-    def test_add_ons_skip_only_fuzz_and_formal(self):
+    def test_add_ons_skip_only_the_model_tests_and_formal(self):
         changed = ["adapters/pi/index.ts", "docs/surfaces.md"]
         self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": False, "skip-deep": True})
 
@@ -3410,8 +4580,9 @@ class CiPlan(unittest.TestCase):
         for event in ("push", "schedule", "workflow_dispatch"):
             self.assertFalse(ci_plan.is_outside(event, repo, "", "", []))
 
-    def run_plan(self, files: dict[str, str], event: str = "pull_request", **env: str) -> tuple[str, str]:
-        """Runs the script on a pull request's merge commit that adds `files` to main."""
+    def run_plan(self, files: dict[str, str | None], event: str = "pull_request", main: dict[str, str] | None = None, **env: str) -> tuple[str, str]:
+        """Runs the script on a pull request's merge commit that adds `files` to
+        main, which first holds `main`; a file given None is deleted."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
 
@@ -3422,10 +4593,16 @@ class CiPlan(unittest.TestCase):
         git("config", "user.email", "ci@example.test")
         git("config", "user.name", "CI")
         (root / "Cargo.toml").write_text("[workspace]\n")
+        for name, text in (main or {}).items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
         git("add", "-A")
         git("commit", "-q", "-m", "main")
         git("checkout", "-q", "-b", "change")
         for name, text in files.items():
+            if text is None:
+                (root / name).unlink()
+                continue
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text)
         git("add", "-A")
@@ -3436,30 +4613,351 @@ class CiPlan(unittest.TestCase):
         base = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "EVENT": event, "REPO": "o/r", "HEAD_REPO": "o/r", "GITHUB_OUTPUT": str(out)}
         result = subprocess.run([sys.executable, str(HERE / "ci-plan.py")], cwd=root, env={**base, **env}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout, out.read_text()
+        # The fuzz job's targets are kept apart, in fuzz_written, from the
+        # outputs that skip whole jobs.
+        written = out.read_text()
+        fuzz = re.findall(r"^fuzz-targets=(.*)\n", written, re.M)
+        self.fuzz_written = fuzz[0] if len(fuzz) == 1 else fuzz
+        return result.stdout, re.sub(r"^fuzz-targets=.*\n", "", written, flags=re.M)
 
     def test_reads_a_pull_requests_merge_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"})
         self.assertIn("All 1 changed files are docs text", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
         line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
         self.assertIn("crates/x/src/lib.rs is code", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertIn("The macOS leg skips: none of the 2 changed files", line)
+        self.assertIn("The frame model skips: none of the 2 changed files is one of its inputs.", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
 
     def test_writes_run_everything_for_the_daily_run(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
         self.assertIn("Running every job: this run has no diff to read.", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\nskip-frame-model=false\n")
 
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
-        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=true\nskip-frame-model=true\n")
+        # The fuzz job skips for it, so the log names no targets to fuzz.
+        self.assertIn("only policy and secrets run", line)
+        self.assertNotIn("Fuzz", line)
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\nskip-frame-model=true\n")
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request", line)
+
+    # The macOS leg's path filter (ADR-239).
+
+    def test_a_file_in_a_folder_the_macos_leg_reads_runs_it(self):
+        for path in (
+            "crates/tiles-cli/src/main.rs",
+            "crates/tiles-omni/src/config.rs",
+            "adapters/pi/index.ts",
+            "fixtures/compose/a.txt",
+            "scripts/install.sh",
+            "scripts/test_package.sh",
+            "scripts/macos-pkg/Distribution.xml",
+            ".github/workflows/ci.yml",
+            ".github/actions/x/action.yml",
+            ".cargo/config.toml",
+            "docs/install.md",
+            "rust-toolchain.toml",
+            "deny.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "fuzz/Cargo.lock",
+            "crates/tiles-engine/Cargo.toml",
+            "crates/tiles-net/build.rs",
+        ):
+            with self.subTest(path):
+                self.assertTrue(ci_plan.reaches_macos(path, b"nothing about any system\n"))
+                skip, line = ci_plan.macos_plan("pull_request", ["crates/tiles-intent/src/lib.rs", path], lambda _: b"\n")
+                self.assertFalse(skip)
+                self.assertEqual(line, f"The macOS leg runs: {path} can build or test differently on macOS.")
+
+    def test_a_file_that_names_a_platform_in_its_path_or_text_runs_it(self):
+        engine = "crates/tiles-engine/src/text.rs"
+        for text in (
+            b'#[cfg(target_os = "macos")]\nfn fonts() {}\n',
+            b"// The fallback on MacOS differs.\n",
+            b'#[cfg(target_vendor = "apple")]\n',
+            b'#[cfg(not(target_os = "linux"))]\n',
+            b"if std::env::consts::OS == \"x\" {}\n",
+            b"let triple = \"aarch64-apple-darwin\";\n",
+        ):
+            with self.subTest(text):
+                self.assertTrue(ci_plan.reaches_macos(engine, text))
+        self.assertTrue(ci_plan.reaches_macos("crates/tiles-engine/tests/golden-plain/worst-case-macos/bar-dark.png", b"\x89PNG"))
+        self.assertFalse(ci_plan.reaches_macos(engine, b"fn wrap(text: &str) {}\n"))
+        # A file git cannot show either way counts as reaching macOS.
+        self.assertTrue(ci_plan.reaches_macos(engine, None))
+
+    def test_docs_text_never_runs_it_whatever_it_says(self):
+        for path in ("docs/adr/ADR-050-macos-system-fonts-behind-inter.md", "README.md", "CONTRIBUTING.md"):
+            with self.subTest(path):
+                self.assertFalse(ci_plan.reaches_macos(path, b"macOS, Darwin and Apple silicon"))
+
+    def test_only_a_pull_requests_leg_skips(self):
+        neutral = ["crates/tiles-intent/src/lib.rs", "crates/tiles-term/src/scene.rs", "docs/a.md"]
+        skip, line = ci_plan.macos_plan("pull_request", neutral, lambda _: b"fn f() {}\n")
+        self.assertTrue(skip)
+        self.assertEqual(line, "The macOS leg skips: none of the 3 changed files can build or test differently on macOS.")
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            with self.subTest(event):
+                self.assertEqual(ci_plan.macos_plan(event, neutral, lambda _: b"\n")[0], False)
+        for changed in (None, []):
+            with self.subTest(changed):
+                self.assertEqual(ci_plan.macos_plan("pull_request", changed, lambda _: b"\n")[0], False)
+
+    def test_reads_a_files_text_before_and_after_the_pull_request(self):
+        line, outputs = self.run_plan({"crates/tiles-engine/src/text.rs": '#[cfg(target_os = "macos")]\nfn f() {}\n'})
+        self.assertIn("skip-macos=false\n", outputs)
+        self.assertIn("crates/tiles-engine/src/text.rs can build or test differently on macOS", line)
+        old = {"crates/tiles-engine/src/fonts.rs": '#[cfg(target_os = "macos")]\nfn f() {}\n'}
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": None}, main=old)
+        self.assertIn("skip-macos=false\n", outputs)
+        # Taking the macOS code out of a file changes macOS as much.
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": "fn f() {}\n"}, main=old)
+        self.assertIn("skip-macos=false\n", outputs)
+        line, outputs = self.run_plan({"crates/tiles-engine/src/fonts.rs": "fn g() {}\n"}, main={"crates/tiles-engine/src/fonts.rs": "fn f() {}\n"})
+        self.assertIn("skip-macos=true\n", outputs)
+        # A push never skips the leg, whatever it changes.
+        line, outputs = self.run_plan({"crates/tiles-intent/src/lib.rs": "\n"}, event="push", BEFORE="0" * 40)
+        self.assertIn("skip-macos=false\n", outputs)
+
+    # The fuzz job's targets (ADR-064, amended 2026-12-31).
+
+    ALL_TARGETS = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
+    SECURITY = ["file_rows", "terminal_replies", "update_release", "warehouse_rows"]
+
+    def fuzz(self, changed, event: str = "pull_request") -> list[str]:
+        return ci_plan.fuzz_plan(event, changed)[0]
+
+    def test_every_fuzz_target_has_its_inputs_and_the_security_readers_are_targets(self):
+        self.assertEqual(sorted(ci_plan.FUZZ_TARGETS), self.ALL_TARGETS)
+        self.assertEqual(len(self.ALL_TARGETS), 11)
+        self.assertEqual(sorted(ci_plan.FUZZ_ALWAYS), self.SECURITY)
+
+    def test_a_pull_request_that_reaches_no_fuzzed_reader_runs_only_the_security_readers(self):
+        for changed in (
+            ["docs/adr/ADR-001-x.md"],
+            ["adapters/pi/index.ts", "README.md"],
+            ["crates/tiles-engine/src/layout.rs", "crates/tiles-cli/src/main.rs", "crates/tiles-cli/src/pane/mod.rs"],
+            ["crates/tiles-cli/src/wrap/compose/mod.rs", "crates/tiles-cli/src/update/mod.rs", "Cargo.lock", "verify/formal/pipe/Pipe.tla"],
+            ["scripts/check_pr.py", ".github/workflows/release.yml", "LICENSE"],
+        ):
+            with self.subTest(changed):
+                targets, line = ci_plan.fuzz_plan("pull_request", changed)
+                self.assertEqual(targets, self.SECURITY)
+                self.assertIn("7 targets skip", line)
+
+    def test_a_pull_request_that_reaches_a_fuzzed_reader_runs_its_target(self):
+        cases = {
+            "fuzz/fuzz_targets/intent.rs": {"intent"},
+            "fuzz/corpus/pane_input/seed-paste": {"pane_input"},
+            "crates/tiles-cli/src/pane/wire.rs": {"pane_line"},
+            "crates/tiles-cli/src/wrap/compose/input.rs": {"wrap_input"},
+            "crates/tiles-cli/src/update/release.rs": set(),
+            "crates/tiles-term/src/block.rs": {"block", "compose_stream", "pane_input", "pane_line", "wrap_input"},
+            "crates/tiles-term/Cargo.toml": {"block", "compose_stream", "pane_input", "pane_line", "wrap_input"},
+            # tiles-term reads tiles-intent, so a change there reaches every target.
+            "crates/tiles-intent/src/source.rs": set(self.ALL_TARGETS),
+        }
+        for path, extra in cases.items():
+            with self.subTest(path):
+                targets, line = ci_plan.fuzz_plan("pull_request", ["docs/a.md", "crates/tiles-engine/src/x.rs", path])
+                self.assertEqual(targets, sorted(set(self.SECURITY) | extra))
+                if extra - set(self.SECURITY):
+                    self.assertIn(path, line)
+
+    def test_a_file_every_target_reads_or_an_unknown_target_runs_them_all(self):
+        for path in (
+            "fuzz/Cargo.toml",
+            "fuzz/Cargo.lock",
+            "fuzz/README.md",
+            "fuzz/fuzz_targets/new_reader.rs",
+            "fuzz/corpus/new_reader/seed",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            ".github/workflows/ci.yml",
+            "scripts/ci-plan.py",
+        ):
+            with self.subTest(path):
+                targets, line = ci_plan.fuzz_plan("pull_request", ["docs/a.md", path])
+                self.assertEqual(targets, self.ALL_TARGETS)
+                self.assertIn(path, line)
+
+    def test_a_push_the_daily_run_and_a_run_by_hand_fuzz_every_target(self):
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            for changed in (None, [], ["docs/a.md"], ["crates/tiles-engine/src/x.rs"]):
+                with self.subTest(event=event, changed=changed):
+                    self.assertEqual(self.fuzz(changed, event), self.ALL_TARGETS)
+        for changed in (None, []):
+            with self.subTest(changed):
+                self.assertEqual(self.fuzz(changed), self.ALL_TARGETS)
+
+    def test_each_targets_inputs_hold_what_its_source_compiles(self):
+        """Derived from the sources: every tiles crate a target names, the
+        tiles crates those read in turn, and every file it compiles through
+        #[path] are among its inputs, so a target cannot reach code its plan
+        never looks at."""
+        root = HERE.parent
+
+        def path_deps(manifest: Path) -> set[str]:
+            text = manifest.read_text()
+            named = set(re.findall(r'^(tiles-[\w-]+)\s*=\s*\{[^}]*\bpath\s*=', text, re.M))
+            named |= set(re.findall(r"^(tiles-[\w-]+)\.workspace\s*=\s*true", text, re.M))
+            return named
+
+        def reached(crates: set[str]) -> set[str]:
+            seen, todo = set(), list(crates)
+            while todo:
+                crate = todo.pop()
+                if crate not in seen:
+                    seen.add(crate)
+                    todo.extend(path_deps(root / "crates" / crate / "Cargo.toml"))
+            return seen
+
+        def reaches(path: str, target: str) -> bool:
+            # Read apart from the security readers, which run anyway, so their
+            # inputs are checked too.
+            reach = ci_plan.fuzz_reach(path)
+            return reach is None or target in reach
+
+        fuzz_deps = path_deps(root / "fuzz/Cargo.toml")
+        self.assertEqual(fuzz_deps, {"tiles-intent", "tiles-term"})
+        for target in self.ALL_TARGETS:
+            source = (root / "fuzz/fuzz_targets" / f"{target}.rs").read_text()
+            crates = {f"tiles-{name}" for name in re.findall(r"\btiles_(\w+)::", source)}
+            self.assertTrue(crates, target)
+            self.assertLessEqual(crates, fuzz_deps, target)
+            for crate in reached(crates):
+                with self.subTest(target=target, crate=crate):
+                    self.assertTrue(reaches(f"crates/{crate}/src/lib.rs", target))
+            for included in re.findall(r'#\[path = "\.\./\.\./([^"]+)"\]', source):
+                # A folder: the files of the modules the target declares in it.
+                files = [included] if included.endswith(".rs") else [
+                    str(p.relative_to(root)) for p in (root / included).rglob("*.rs")
+                    if all(re.search(rf"^\s*(pub )?mod {part}\b", source, re.M) for part in p.relative_to(root / included).with_suffix("").parts)
+                ]
+                self.assertTrue(files, (target, included))
+                for path in files:
+                    with self.subTest(target=target, path=path):
+                        self.assertTrue(reaches(path, target))
+            self.assertEqual(ci_plan.fuzz_reach(f"fuzz/fuzz_targets/{target}.rs"), {target})
+            self.assertEqual(ci_plan.fuzz_reach(f"fuzz/corpus/{target}/x"), {target})
+
+    def test_writes_the_fuzz_targets_for_the_job(self):
+        line, _ = self.run_plan({"docs/a.md": "a\n"})
+        self.assertEqual(self.fuzz_written, " ".join(self.SECURITY))
+        self.assertIn("Fuzz runs file_rows, terminal_replies, update_release and warehouse_rows on every pull request; 7 targets skip.", line)
+        line, _ = self.run_plan({"crates/tiles-cli/src/pane/wire.rs": "\n"})
+        self.assertEqual(self.fuzz_written, " ".join(sorted(self.SECURITY + ["pane_line"])))
+        self.assertIn("pane_line for crates/tiles-cli/src/pane/wire.rs; 6 targets skip.", line)
+        for event in ("push", "schedule"):
+            with self.subTest(event):
+                self.run_plan({"docs/a.md": "a\n"}, event=event, BEFORE="0" * 40)
+                self.assertEqual(self.fuzz_written, " ".join(self.ALL_TARGETS))
+
+
+    # The frame model's input filter (ADR-026, amended 2026-12-31).
+
+    # Every input of the frame model, one path in each place: the model, its
+    # configs, its runner script and its notes, the pinned TLC fetcher, the
+    # workflow that defines the job and the plan that skips it.
+    FRAME_MODEL_INPUTS = (
+        "verify/formal/pipe/Pipe.tla",
+        "verify/formal/pipe/CI_two.cfg",
+        "verify/formal/pipe/LiveKeys.cfg",
+        "verify/formal/pipe/check.sh",
+        "verify/formal/pipe/README.md",
+        "verify/formal/pipe/New.tla",
+        "scripts/fetch-tla2tools.sh",
+        ".github/workflows/ci.yml",
+        "scripts/ci-plan.py",
+    )
+    # Files TLC never reads: the Rust the model describes among them, the
+    # compose code beside it and its unit tests, and everything else.
+    NOT_FRAME_MODEL_INPUTS = (
+        "crates/tiles-cli/src/wrap/compose/mod.rs",
+        "crates/tiles-cli/src/wrap/compose/input.rs",
+        "crates/tiles-term/src/compose/pipe.rs",
+        "crates/tiles-term/src/compose/scene.rs",
+        "crates/tiles-term/tests/compose_card_stays.rs",
+        "crates/tiles-term/src/compose/ahead.rs",
+        "crates/tiles-term/src/compose/scene_tests.rs",
+        "crates/tiles-term/src/compose/pipe_tests.rs",
+        "crates/tiles-term/src/compose/sink/text.rs",
+        "crates/tiles-cli/src/wrap/compose/refit.rs",
+        "crates/tiles-term/tests/compose_life.rs",
+        "crates/tiles-engine/src/lib.rs",
+        "verify/formal/kitty/check.sh",
+        "verify/formal/pipeline.tla",
+        "scripts/fetch-kani-bundle.sh",
+        "scripts/ci-checks-passed.py",
+        ".github/workflows/release.yml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "adapters/pi/index.ts",
+        "docs/adr/ADR-100-x.md",
+    )
+
+    def test_a_pull_request_that_touches_no_input_of_the_frame_model_skips_it(self):
+        skip, line = ci_plan.frame_model_plan("pull_request", list(self.NOT_FRAME_MODEL_INPUTS))
+        self.assertTrue(skip, line)
+        self.assertEqual(line, f"The frame model skips: none of the {len(self.NOT_FRAME_MODEL_INPUTS)} changed files is one of its inputs.")
+        for path in self.NOT_FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertFalse(ci_plan.reaches_frame_model(path))
+
+    def test_each_input_of_the_frame_model_runs_it(self):
+        for path in self.FRAME_MODEL_INPUTS:
+            with self.subTest(path):
+                self.assertTrue(ci_plan.reaches_frame_model(path))
+                skip, line = ci_plan.frame_model_plan("pull_request", ["crates/tiles-term/src/compose/ahead.rs", path])
+                self.assertFalse(skip)
+                self.assertEqual(line, f"The frame model runs: {path} is one of its inputs.")
+
+    def test_only_a_pull_requests_frame_model_skips(self):
+        unrelated = ["crates/tiles-term/src/compose/ahead.rs"]
+        for event in ("push", "schedule", "workflow_dispatch", ""):
+            with self.subTest(event):
+                skip, line = ci_plan.frame_model_plan(event, unrelated)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: only a pull request's may skip.")
+        for changed in (None, []):
+            with self.subTest(changed):
+                skip, line = ci_plan.frame_model_plan("pull_request", changed)
+                self.assertFalse(skip)
+                self.assertEqual(line, "The frame model runs: this run has no diff to read.")
+
+    def test_the_frame_models_job_runs_only_its_check_script(self):
+        job = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["frame-model"]
+        runs = [step["run"] for step in job["steps"] if "run" in step]
+        self.assertEqual(runs, ["sh verify/formal/pipe/check.sh"])
+
+    def test_writes_the_frame_models_skip(self):
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n"})
+        self.assertIn("skip-deep=false\n", outputs)
+        self.assertIn("skip-frame-model=true\n", outputs)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "fn f() {}\n", "verify/formal/pipe/Pipe.tla": "---- MODULE Pipe ----\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        self.assertIn("The frame model runs: verify/formal/pipe/Pipe.tla is one of its inputs.", line)
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/scene.rs": "fn f() {}\n"})
+        self.assertIn("skip-frame-model=true\n", outputs)
+        # Deleting a config is a change to the model's inputs too.
+        line, outputs = self.run_plan({"verify/formal/pipe/CI_two.cfg": None}, main={"verify/formal/pipe/CI_two.cfg": "CONSTANTS\n"})
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # A push runs the frame model on any change that is not docs text alone.
+        line, outputs = self.run_plan({"crates/tiles-term/src/compose/ahead.rs": "\n"}, event="push", BEFORE="0" * 40)
+        self.assertIn("skip-frame-model=false\n", outputs)
+        # Whenever skip-deep is true, the frame model skips as it does today.
+        line, outputs = self.run_plan({"adapters/pi/index.ts": "\n"})
+        self.assertIn("skip-deep=true\nskip-macos=false\nskip-frame-model=true\n", outputs)
 
 
 class CiBudget(unittest.TestCase):
@@ -3483,14 +4981,53 @@ class CiBudget(unittest.TestCase):
             self.job("rust (macos-15)", "00:00", "03:00"),
             self.job("time budget", "05:00", None),
         ]
-        lines, over = ci_budget.report(jobs, 180)
+        lines, over = ci_budget.report(jobs, 180, 4)
         self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
-        self.assertEqual(lines[0], "CI job times, budget 180 s each; 2 over.")
+        self.assertEqual(lines[0], "CI job times, budget 180 s each, fuzz 362 s for 4 targets; 2 over.")
         self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
 
     def test_a_skipped_job_has_no_time(self):
         skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
-        self.assertEqual(ci_budget.report([skipped], 180), (["CI job times, budget 180 s each; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+        self.assertEqual(ci_budget.report([skipped], 180, 11), (["CI job times, budget 180 s each, fuzz 838 s for 11 targets; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+
+    def test_the_fuzz_job_is_held_to_a_budget_for_the_targets_it_ran(self):
+        """ADR-064, amended 2026-12-31: fuzz may take 90 s, for setup, the
+        build and linking every target, and 68 s for each target it ran, so
+        362 s for the four security readers, 702 s for the nine a tiles-term
+        change reaches and 838 s for all eleven, each about a tenth over
+        their measured 324, 629 and 751 s; every other job keeps 180 s."""
+        cases = (
+            (4, "06:00", None),
+            (4, "06:10", "fuzz took 370 s, over the 362 s budget"),
+            (9, "11:40", None),
+            (9, "12:00", "fuzz took 720 s, over the 702 s budget"),
+            (11, "13:55", None),
+            (11, "14:10", "fuzz took 850 s, over the 838 s budget"),
+        )
+        for targets, end, warning in cases:
+            with self.subTest(targets=targets, end=end):
+                jobs = [self.job("fuzz", "00:00", end), self.job("formal", "00:00", "03:01")]
+                lines, over = ci_budget.report(jobs, 180, targets)
+                self.assertEqual(over, [w for w in (warning, "formal took 181 s, over the 180 s budget") if w])
+                self.assertEqual(lines[4].startswith("| fuzz (over) |"), warning is not None)
+
+    def test_reads_the_plans_targets_and_counts_every_target_when_it_names_none(self):
+        jobs = [self.job("fuzz", "00:00", "13:30"), self.job("policy", "00:00", "00:22")]
+        every = len(list((HERE.parent / "fuzz/fuzz_targets").glob("*.rs")))
+        self.assertEqual(every, 11)
+        for planned, warned in (
+            ("file_rows terminal_replies update_release warehouse_rows", "fuzz took 810 s, over the 362 s budget"),
+            ("", None),
+            ("  ", None),
+        ):
+            with self.subTest(planned=planned):
+                env = {"FUZZ_TARGETS": planned, "BUDGET_SECONDS": "180", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+                with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                        unittest.mock.patch.object(ci_budget, "jobs_of", return_value=jobs), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ci_budget.main(), 0)
+                warnings = [line for line in out.getvalue().splitlines() if line.startswith("::warning")]
+                self.assertEqual(warnings, [f"::warning title=CI budget::{warned}"] if warned else [])
 
     def test_reads_every_page_of_jobs(self):
         pages = {
@@ -3535,7 +5072,7 @@ class CiChecksPassed(unittest.TestCase):
 
     def test_each_recorded_case(self):
         names = sorted(p.name for p in self.FIXTURES.glob("*.json"))
-        self.assertEqual(names, ["all-passed-pr-114.json", "cancelled-macos-lint-pr-125.json"])
+        self.assertEqual(names, ["all-passed-pr-114.json", "cancelled-macos-lint-pr-125.json", "refused-macos-carried-pr-434.json"])
         for name in names:
             with self.subTest(name):
                 case = self.fixture(name)
@@ -3590,8 +5127,8 @@ class CiChecksPassed(unittest.TestCase):
         jobs = ci_checks_passed.jobs_of(pages.__getitem__, "o/r", "7", "2")
         self.assertEqual(ci_checks_passed.problems(jobs, self.OWN, set()), ["b (macOS) concluded cancelled"])
 
-    def run_step(self, case: dict | None) -> subprocess.CompletedProcess:
-        """Run the step's command as CI does, against a loopback replay of the case."""
+    def run_step(self, case: dict | None, **extra: str) -> subprocess.CompletedProcess:
+        """Run the step's command as CI does, against a loopback replay of the case, with `extra` added to its environment."""
         import http.server
         import threading
 
@@ -3621,6 +5158,7 @@ class CiChecksPassed(unittest.TestCase):
                 "GITHUB_TOKEN": "t",
                 "SELF": self.OWN,
                 "ADVISORY": "time budget\n",
+                **extra,
             }
             return subprocess.run([sys.executable, str(HERE / "ci-checks-passed.py")], env=env, capture_output=True, text=True, timeout=60)
         finally:
@@ -3639,6 +5177,614 @@ class CiChecksPassed(unittest.TestCase):
         result = self.run_step(None)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
+
+
+class CiChecksPassedMacos(unittest.TestCase):
+    """`checks passed` lets lint and test (macOS) skip on a pull request only on a draft or by the plan (ADR-191)."""
+
+    OWN = "checks passed"
+    MACOS = "lint and test (macOS)"
+
+    def jobs(self, macos: str | None, status: str = "completed") -> list[dict]:
+        jobs = [
+            {"name": self.OWN, "status": "in_progress", "conclusion": None},
+            {"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "test (Linux)", "status": "completed", "conclusion": "success"},
+        ]
+        if macos is not None:
+            jobs.append({"name": self.MACOS, "status": status, "conclusion": macos})
+        return jobs
+
+    def judge(self, jobs: list[dict], event: str = "pull_request", draft: object = False, skip_macos: str = "false") -> list[str]:
+        return ci_checks_passed.problems(jobs, self.OWN, set()) + ci_checks_passed.unrun_macos(jobs, event, draft, skip_macos, self.MACOS)
+
+    def test_a_draft_with_macos_skipped_passes(self):
+        self.assertEqual(self.judge(self.jobs("skipped"), draft=True), [])
+
+    def test_a_pull_request_that_is_not_a_draft_with_macos_skipped_fails(self):
+        self.assertEqual(
+            self.judge(self.jobs("skipped"), draft=False),
+            ["lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft unless the plan skips it"],
+        )
+
+    def test_a_pull_request_that_is_not_a_draft_with_macos_cancelled_fails(self):
+        for draft in (False, None):
+            with self.subTest(draft=draft):
+                self.assertEqual(self.judge(self.jobs("cancelled"), draft=draft), ["lint and test (macOS) concluded cancelled"])
+
+    def test_a_draft_field_that_is_not_the_boolean_true_needs_macos(self):
+        # The API gives draft as a JSON boolean; any other value is not a draft.
+        for draft in (None, "true", "True", 1, [True]):
+            with self.subTest(draft=draft):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), draft=draft),
+                    ["lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft unless the plan skips it"],
+                )
+
+    def test_a_job_list_without_macos_fails(self):
+        self.assertEqual(
+            self.judge(self.jobs(None)),
+            ["lint and test (macOS) is not in this run attempt's job list, and it must run on a pull request that is not a draft unless the plan skips it"],
+        )
+
+    def test_a_pull_request_that_is_not_a_draft_passes_when_macos_passed(self):
+        self.assertEqual(self.judge(self.jobs("success")), [])
+
+    def test_the_plans_skip_still_skips_macos_on_a_ready_pull_request(self):
+        # The plan skips macOS for docs text alone (ADR-064) and for files
+        # macOS cannot see differently (ADR-239); only its literal true opens
+        # that skip, so a plan that crashed needs macOS.
+        self.assertEqual(self.judge(self.jobs("skipped"), skip_macos="true"), [])
+        for skip_macos in ("false", "", "True"):
+            with self.subTest(skip_macos=skip_macos):
+                self.assertTrue(self.judge(self.jobs("skipped"), skip_macos=skip_macos))
+
+    def test_other_events_keep_their_rules(self):
+        # Events other than a pull request's are outside this rule: a push to
+        # main runs macOS whatever the main gate finds (ADR-239) and skips it
+        # only on the plan's skip.
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
+
+    def run_step(self, jobs: list[dict], pull: tuple[int, bytes] | None = None, **env: str) -> subprocess.CompletedProcess:
+        """Run the step against a loopback API that answers the jobs and, when given, pull request 9 with (status, body)."""
+        import http.server
+        import threading
+
+        answers = {"/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100&page=1": (200, json.dumps({"total_count": len(jobs), "jobs": jobs}).encode())}
+        if pull is not None:
+            answers["/repos/o/r/pulls/9"] = pull
+        asked = []
+
+        class Replay(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                status, body = answers.get(self.path, (404, b'{"message": "Not Found"}'))
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Replay)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            base = {
+                "PATH": "/usr/bin:/bin",
+                "GITHUB_API_URL": f"http://127.0.0.1:{server.server_address[1]}",
+                "GITHUB_REPOSITORY": "o/r",
+                "GITHUB_RUN_ID": "7",
+                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_TOKEN": "t",
+                "SELF": self.OWN,
+                "MACOS": self.MACOS,
+            }
+            result = subprocess.run([sys.executable, str(HERE / "ci-checks-passed.py")], env={**base, **env}, capture_output=True, text=True, timeout=60)
+            result.asked = asked
+            return result
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    @staticmethod
+    def pull(draft: object) -> tuple[int, bytes]:
+        return 200, json.dumps({"number": 9, "state": "open", "draft": draft}).encode()
+
+    UNRUN = "::error::lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft unless the plan skips it.\n"
+
+    def test_a_re_run_of_a_draft_run_after_the_pull_request_is_ready_fails(self):
+        # The re-run replays the draft event, so macOS skipped again; the pull
+        # request the API holds now is ready.
+        result = self.run_step(self.jobs("skipped"), self.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, self.UNRUN)
+        self.assertIn("/repos/o/r/pulls/9", result.asked)
+
+    def test_a_draft_with_macos_skipped_passes_the_step(self):
+        result = self.run_step(self.jobs("skipped"), self.pull(True), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("A draft pull request: lint and test (macOS) may skip until it is marked ready.", result.stdout)
+
+    def test_a_ready_pull_request_with_macos_passed_passes_the_step(self):
+        result = self.run_step(self.jobs("success"), self.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("A draft pull request", result.stdout)
+
+    def test_the_plans_skip_passes_the_step_on_a_ready_pull_request(self):
+        result = self.run_step(self.jobs("skipped"), self.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_pull_request_it_cannot_read_fails_the_step(self):
+        for name, pull in (("not found", None), ("invalid JSON", (200, b"{not json")), ("no draft field", (200, b'{"number": 9}'))):
+            for macos in ("skipped", "success"):
+                with self.subTest(name=name, macos=macos):
+                    result = self.run_step(self.jobs(macos), pull, EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertTrue(result.stdout.startswith("::error::The pull request's draft state could not be read ("), result.stdout)
+
+    def test_other_events_do_not_read_a_pull_request(self):
+        result = self.run_step(self.jobs("skipped"), None, EVENT="push", SKIP_MACOS="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.asked, ["/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100&page=1"])
+
+
+class CiChecksPassedFrameModel(unittest.TestCase):
+    """`checks passed` lets the frame model skip on a pull request only by the plan (ADR-026, amended 2026-12-31)."""
+
+    OWN = "checks passed"
+    FRAME_MODEL = "frame model"
+
+    def jobs(self, frame_model: str | None) -> list[dict]:
+        jobs = [
+            {"name": self.OWN, "status": "in_progress", "conclusion": None},
+            {"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "test (Linux)", "status": "completed", "conclusion": "success"},
+        ]
+        if frame_model is not None:
+            jobs.append({"name": self.FRAME_MODEL, "status": "completed", "conclusion": frame_model})
+        return jobs
+
+    def judge(self, jobs: list[dict], event: str = "pull_request", skip: str = "false") -> list[str]:
+        return ci_checks_passed.problems(jobs, self.OWN, set()) + ci_checks_passed.unrun_frame_model(jobs, event, skip, self.FRAME_MODEL)
+
+    def test_the_plans_skip_passes(self):
+        self.assertEqual(self.judge(self.jobs("skipped"), skip="true"), [])
+
+    def test_a_skip_the_plan_did_not_make_fails_on_a_pull_request(self):
+        for skip in ("false", "", "True", "1"):
+            with self.subTest(skip=skip):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), skip=skip),
+                    ["frame model concluded skipped, and it must run on a pull request unless the plan skips it"],
+                )
+
+    def test_a_frame_model_that_ran_is_judged_as_any_job(self):
+        self.assertEqual(self.judge(self.jobs("success")), [])
+        self.assertEqual(self.judge(self.jobs("success"), skip="true"), [])
+        self.assertEqual(self.judge(self.jobs("failure"), skip="true"), ["frame model concluded failure"])
+        self.assertEqual(self.judge(self.jobs("cancelled")), ["frame model concluded cancelled"])
+
+    def test_other_events_keep_their_rules(self):
+        # A push to main skips it only on the plan's skip-deep, for docs text
+        # or add-ons alone; the main gate's skip does not skip it.
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
+
+    def test_the_step_fails_a_skip_the_plan_did_not_make(self):
+        macos = CiChecksPassedMacos()
+        jobs = self.jobs("skipped") + [{"name": macos.MACOS, "status": "completed", "conclusion": "success"}]
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="false")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, "::error::frame model concluded skipped, and it must run on a pull request unless the plan skips it.\n")
+        result = macos.run_step(jobs, macos.pull(False), EVENT="pull_request", PR_NUMBER="9", SKIP_MACOS="false", SKIP_FRAME_MODEL="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_step_reads_the_plans_skip(self):
+        jobs = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]
+        env = jobs["checks-passed"]["steps"][-1]["env"]
+        self.assertEqual(env["SKIP_FRAME_MODEL"], "${{ needs.plan.outputs.skip-frame-model }}")
+        self.assertEqual(env["FRAME_MODEL"], jobs["frame-model"]["name"])
+        self.assertEqual(ci_checks_passed.FRAME_MODEL, jobs["frame-model"]["name"])
+        self.assertIn("frame-model", jobs["checks-passed"]["needs"])
+
+
+class CiChecksPassedMacVerdict(unittest.TestCase):
+    """A `mac-verdict` status stands in for a pull request's macOS job GitHub refused a runner, and for nothing else (ADR-239, amended 2026-12-30).
+
+    The case is #434's run 52446258119, attempt 2, as recorded: `lint and
+    test (macOS)` was refused a runner in attempt 1, and attempt 2 re-ran only
+    `lint (Linux)` and `checks passed`, so it lists the refused job again
+    with the new attempt's created_at and the old completed_at. No status was
+    set on its head; the tests add one. The open pull request and the
+    branch's newest run, which the gate reads to know the run is still at its
+    pull request's head, were not recorded; the tests add stand-in answers
+    shaped as GitHub's API gives them.
+    """
+
+    FIXTURE = HERE.parent / "fixtures/github/ci-checks-passed/refused-macos-carried-pr-434.json"
+    OWN = "checks passed"
+    ADVISORY = {"time budget", "bench"}
+    HEAD = "3bb08b518beb7e05b7c7112b6561a4b16c73d3ef"
+    OTHER = "4" * 40
+    MACOS = "lint and test (macOS)"
+    RUN = "/repos/example/tiles/actions/runs/52446258119"
+    RUN_ID = 52446258119
+    BRANCH = "tiles-fnd-pane-app-base-look-term-ab4f"
+    PULLS = "/repos/example/tiles/pulls?head=example%3Atiles-fnd-pane-app-base-look-term-ab4f&state=open&per_page=10"
+    NEWEST = "/repos/example/tiles/actions/workflows/437553341/runs?branch=tiles-fnd-pane-app-base-look-term-ab4f&event=pull_request&per_page=1"
+
+    def case(self, pull_head: str | None = HEAD, newest: int = RUN_ID) -> dict:
+        """The recorded case, with stand-in answers for the open pull request (none when pull_head is None) and the branch's newest run."""
+        case = json.loads(self.FIXTURE.read_text())
+        pulls = [] if pull_head is None else [{"number": 434, "state": "open", "head": {"ref": self.BRANCH, "sha": pull_head, "repo": {"full_name": "example/tiles"}}}]
+        case["responses"][self.PULLS] = pulls
+        case["responses"][self.NEWEST] = {"total_count": 1, "workflow_runs": [{"id": newest, "event": "pull_request", "head_branch": self.BRANCH}]}
+        return case
+
+    @classmethod
+    def statuses_path(cls, sha: str) -> str:
+        return f"/repos/example/tiles/commits/{sha}/statuses?per_page=100"
+
+    @staticmethod
+    def status(state="success", description="mac-a arm64 batch 20261230T2301Z", login="a-maintainer", context="mac-verdict", created="2026-12-30T23:30:00Z") -> dict:
+        return {"context": context, "state": state, "description": description, "creator": {"login": login, "type": "User"}, "created_at": created}
+
+    def with_status(self, *statuses: dict, sha: str | None = None, **stand_ins) -> dict:
+        case = self.case(**stand_ins)
+        case["responses"][self.statuses_path(sha or self.HEAD)] = list(statuses)
+        return case
+
+    def macos(self, case: dict, attempt: int) -> dict:
+        jobs = case["responses"][f"{self.RUN}/attempts/{attempt}/jobs?per_page=100&page=1"]["jobs"]
+        return next(job for job in jobs if job["name"] == self.MACOS)
+
+    def judge(self, case: dict) -> tuple[list[str], list[str]]:
+        calls = []
+
+        def api(path: str) -> object:
+            calls.append(path)
+            if path not in case["responses"]:
+                raise LookupError(f"unrecorded call {path}")
+            return json.loads(json.dumps(case["responses"][path]))
+
+        run = case["run"]
+        judge = ci_checks_passed.MacVerdict(api, run["repo"], run["run_id"], run["attempt"])
+        found = ci_checks_passed.problems(ci_checks_passed.jobs_of(api, run["repo"], run["run_id"], run["attempt"]), self.OWN, self.ADVISORY, judge)
+        self.calls = calls
+        return found, judge.notes
+
+    def refused_because(self, why: str) -> list[str]:
+        return [f"{self.MACOS} was refused a runner, and {why}"]
+
+    def test_the_recorded_run_names_a_refusal_carried_from_its_first_attempt(self):
+        carried, first = self.macos(self.case(), 2), self.macos(self.case(), 1)
+        self.assertFalse(ci_macos_rerun.is_refused(carried), "the carried record's times no longer show the wait")
+        self.assertTrue(ci_macos_rerun.is_refused(first))
+        self.assertEqual(carried["completed_at"], first["completed_at"])
+
+    def test_refused_and_a_success_status_passes(self):
+        found, notes = self.judge(self.with_status(self.status()))
+        self.assertEqual(found, [])
+        self.assertEqual(notes, [f"{self.MACOS} was refused a runner; the mac-verdict status on {self.HEAD} stands in for it: mac-a arm64 batch 20261230T2301Z"])
+        # It read the run's own head, and the first attempt for the job's wait.
+        self.assertIn(self.statuses_path(self.HEAD), self.calls)
+        # It found the run at its open pull request's head, and the branch's newest run.
+        self.assertLess(self.calls.index(self.PULLS), self.calls.index(self.statuses_path(self.HEAD)))
+        self.assertLess(self.calls.index(self.NEWEST), self.calls.index(self.statuses_path(self.HEAD)))
+        self.assertIn(f"{self.RUN}/attempts/1/jobs?per_page=100&page=1", self.calls)
+
+    def test_refused_and_no_status_fails(self):
+        found, notes = self.judge(self.case())
+        self.assertEqual(found, self.refused_because(f"no mac-verdict status is set on this run's head, {self.HEAD}"))
+        self.assertEqual(notes, [])
+
+    def test_refused_and_a_status_that_is_not_success_fails(self):
+        for state in ("failure", "error", "pending"):
+            with self.subTest(state):
+                found, notes = self.judge(self.with_status(self.status(state=state, description="mac-a arm64 batch b7")))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} is {state} (mac-a arm64 batch b7)"))
+                self.assertEqual(notes, [])
+
+    def test_the_newest_status_decides(self):
+        newer_failure = self.status(state="failure", created="2026-12-31T01:00:00Z")
+        found, _ = self.judge(self.with_status(newer_failure, self.status()))
+        self.assertEqual(len(found), 1)
+        self.assertIn("is failure", found[0])
+        found, _ = self.judge(self.with_status(self.status(), self.status(state="failure", created="2026-12-30T22:00:00Z")))
+        self.assertEqual(found, [])
+
+    def test_another_context_does_not_stand_in(self):
+        found, _ = self.judge(self.with_status(self.status(context="mac-verdict-x"), self.status(context="ci/mac")))
+        self.assertEqual(found, self.refused_because(f"no mac-verdict status is set on this run's head, {self.HEAD}"))
+
+    def test_a_status_on_another_commit_does_not_stand_in(self):
+        # As after a push: the status was set on the old head, and this run's head has none.
+        case = self.with_status(self.status(), sha=self.OTHER)
+        case["responses"][self.statuses_path(self.HEAD)] = []
+        found, _ = self.judge(case)
+        self.assertEqual(found, self.refused_because(f"no mac-verdict status is set on this run's head, {self.HEAD}"))
+        self.assertNotIn(self.statuses_path(self.OTHER), self.calls)
+        # And a run whose head is the newer commit never reads the old one's statuses.
+        case = self.with_status(self.status(), pull_head=self.OTHER)
+        case["responses"][self.RUN]["head_sha"] = self.OTHER
+        case["responses"][self.statuses_path(self.OTHER)] = []
+        found, _ = self.judge(case)
+        self.assertEqual(found, self.refused_because(f"no mac-verdict status is set on this run's head, {self.OTHER}"))
+        self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_macos_job_that_ran_and_failed_stays_red(self):
+        for conclusion in ("failure", "timed_out"):
+            with self.subTest(conclusion):
+                case = self.with_status(self.status())
+                for attempt in (1, 2):
+                    self.macos(case, attempt).update(conclusion=conclusion, runner_id=1000047550, steps=[{"name": "tests"}])
+                found, notes = self.judge(case)
+                self.assertEqual(found, [f"{self.MACOS} concluded {conclusion}"])
+                self.assertEqual(notes, [])
+                self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_macos_job_cancelled_with_a_runner_stays_red(self):
+        # A timeout, or a cancel after a runner took it: it ran.
+        case = self.with_status(self.status())
+        self.macos(case, 1).update(runner_id=1000047550, steps=[{"name": "tests"}])
+        found, _ = self.judge(case)
+        self.assertEqual(found, [f"{self.MACOS} concluded cancelled"])
+        # A cancel sooner than a refusal comes is a person's or a newer push's.
+        case = self.with_status(self.status())
+        self.macos(case, 1).update(completed_at="2026-12-29T04:10:00Z")
+        self.macos(case, 2).update(completed_at="2026-12-29T04:10:00Z")
+        found, _ = self.judge(case)
+        self.assertEqual(found, [f"{self.MACOS} concluded cancelled"])
+
+    def test_a_refusal_in_this_attempt_reads_no_earlier_one(self):
+        # Attempt 1 itself: the refused job's own record shows its wait, and
+        # lint (Linux) failed, which no status changes.
+        case = self.with_status(self.status())
+        case["run"]["attempt"] = "1"
+        found, notes = self.judge(case)
+        self.assertEqual(found, ["lint (Linux) concluded failure"])
+        self.assertEqual(len(notes), 1)
+        self.assertNotIn(f"{self.RUN}/attempts/2/jobs?per_page=100&page=1", self.calls[1:])
+
+    def test_only_a_non_macos_job_cancelled_stays_red(self):
+        case = self.with_status(self.status())
+        jobs = case["responses"][f"{self.RUN}/attempts/2/jobs?per_page=100&page=1"]["jobs"]
+        linux = next(job for job in jobs if job["name"] == "lint (Linux)")
+        linux.update(conclusion="cancelled", runner_id=0, steps=[], created_at="2026-12-29T04:07:36Z", completed_at="2026-12-29T04:30:00Z")
+        found, _ = self.judge(case)
+        self.assertEqual(found, ["lint (Linux) concluded cancelled"])
+
+    def test_a_status_a_workflow_set_does_not_stand_in(self):
+        status = self.status()
+        status["creator"] = {"login": "github-actions[bot]", "type": "Bot"}
+        found, _ = self.judge(self.with_status(status))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set by a workflow, which may not pass a run"))
+
+    def test_a_status_another_app_set_does_not_stand_in(self):
+        # An installed app with statuses: write sets a status whose creator is a Bot.
+        status = self.status()
+        status["creator"] = {"login": "some-ci-app[bot]", "type": "Bot"}
+        found, notes = self.judge(self.with_status(status))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was not set by a person ('some-ci-app[bot]', 'Bot')"))
+        self.assertEqual(notes, [])
+
+    def test_a_status_with_no_creator_does_not_stand_in(self):
+        status = self.status()
+        status["creator"] = None
+        found, notes = self.judge(self.with_status(status))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was not set by a person (None, None)"))
+        self.assertEqual(notes, [])
+
+    def test_the_description_must_name_an_arm64_machine_and_a_batch(self):
+        rejected = (
+            "",
+            "mac-a batch 7",
+            "mac-a arm64",
+            "arm64 batch 7",
+            "batch 7 arm64",
+            "mac-a x86_64 batch 7",
+            "intel-mac arm64 batch 7",
+            "mac-a arm64 under Rosetta batch 7",
+            "mac-a arm64e batch 7",
+            "mac-a arm64 batch",
+        )
+        for description in rejected:
+            with self.subTest(description):
+                found, _ = self.judge(self.with_status(self.status(description=description)))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} does not read <machine> arm64 batch <id> ({description!r})"))
+
+    def test_a_status_set_before_the_run_was_created_does_not_stand_in(self):
+        # The run record's created_at, 2026-12-29T04:07:27Z, as recorded.
+        for created in ("2026-12-29T04:07:26Z", "2026-12-28T18:00:00Z"):
+            with self.subTest(created):
+                found, notes = self.judge(self.with_status(self.status(created=created)))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set at {created}, before this run was created at 2026-12-29T04:07:27Z"))
+                self.assertEqual(notes, [])
+        found, _ = self.judge(self.with_status(self.status(created="2026-12-29T04:07:27Z")))
+        self.assertEqual(found, [])
+
+    def test_a_push_back_to_an_older_commit_does_not_revive_its_status(self):
+        # The status was set on HEAD while it was the head; the pull request
+        # moved to OTHER, then a force-push made HEAD its head again, and this
+        # run, created after that push, was refused its macOS job.
+        old_verdict = self.status(created="2026-12-28T12:00:00Z")
+        found, notes = self.judge(self.with_status(old_verdict))
+        self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} was set at 2026-12-28T12:00:00Z, before this run was created at 2026-12-29T04:07:27Z"))
+        self.assertEqual(notes, [])
+        # A verdict set again on HEAD after this run's refusal stands in.
+        found, _ = self.judge(self.with_status(self.status(created="2026-12-29T05:30:00Z"), old_verdict))
+        self.assertEqual(found, [])
+
+    def test_an_older_runs_rerun_after_a_newer_run_reads_no_status(self):
+        # The pull request moved on from HEAD and was force-pushed back, so a
+        # newer run of the branch exists at HEAD. A status set after this older
+        # run was created, re-run by its own checks passed, does not stand in.
+        found, notes = self.judge(self.with_status(self.status(), newest=52450000000))
+        self.assertEqual(found, self.refused_because("this run is not its open pull request's newest run at its head (a newer run of this branch exists), so no mac-verdict status is read"))
+        self.assertEqual(notes, [])
+        self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_run_no_longer_at_its_pull_requests_head_reads_no_status(self):
+        for pull_head, why in ((self.OTHER, "no open pull request has 3bb08b518 at its head"), (None, "no open pull request has 3bb08b518 at its head")):
+            with self.subTest(pull_head=pull_head):
+                found, notes = self.judge(self.with_status(self.status(), pull_head=pull_head))
+                self.assertEqual(found, self.refused_because(f"this run is not its open pull request's newest run at its head ({why}), so no mac-verdict status is read"))
+                self.assertEqual(notes, [])
+                self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_pull_request_that_cannot_be_read_fails(self):
+        for path in (self.PULLS, self.NEWEST):
+            with self.subTest(path):
+                case = self.with_status(self.status())
+                del case["responses"][path]
+                with self.assertRaises(LookupError):
+                    self.judge(case)
+
+    def test_a_status_set_before_a_later_attempt_started_still_stands_in(self):
+        # Set after the run was created (04:07:27Z) but before attempt 2
+        # started (run_started_at 04:47:27Z): the run's created_at is the bound.
+        case = self.with_status(self.status(created="2026-12-29T04:30:00Z"))
+        self.assertEqual(case["responses"][self.RUN]["run_started_at"], "2026-12-29T04:47:27Z")
+        found, notes = self.judge(case)
+        self.assertEqual(found, [])
+        self.assertEqual(len(notes), 1)
+
+    def test_a_status_or_run_with_no_time_fails(self):
+        for created in (None, ""):
+            with self.subTest(status_created=created):
+                found, _ = self.judge(self.with_status(self.status(created=created)))
+                self.assertEqual(found, self.refused_because(f"the mac-verdict status on {self.HEAD} names no time it was set ({created!r})"))
+        case = self.with_status(self.status())
+        del case["responses"][self.RUN]["created_at"]
+        found, _ = self.judge(case)
+        self.assertEqual(found, self.refused_because("this run names no time it was created (None)"))
+        self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_only_a_pull_requests_run_reads_the_status(self):
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event):
+                case = self.with_status(self.status())
+                case["responses"][self.RUN]["event"] = event
+                found, _ = self.judge(case)
+                self.assertEqual(found, self.refused_because(f"a mac-verdict status stands in only on a pull request's run, and this is a run of {event}"))
+                self.assertNotIn(self.statuses_path(self.HEAD), self.calls)
+
+    def test_a_status_that_cannot_be_read_fails(self):
+        case = self.case()
+        del case["responses"][self.statuses_path(self.HEAD)]
+        with self.assertRaises(LookupError):
+            self.judge(case)
+
+    def run_step(self, case: dict, **extra: str) -> subprocess.CompletedProcess:
+        return CiChecksPassed.run_step(self, case, **extra)
+
+    # With the draft rule (ADR-191): the step as CI runs it on a pull request
+    # event, reading pull request 434's draft field live. A draft lets the
+    # macOS job skip; a mac-verdict lets a refused one pass; neither stands in
+    # for the other.
+    PULL = "/repos/example/tiles/pulls/434"
+    VERDICT_NOTE = f"::notice::{MACOS} was refused a runner; the mac-verdict status on {HEAD} stands in for it: mac-a arm64 batch 20261230T2301Z."
+
+    def on_pull_request(self, case: dict, draft: object, skip_macos: str = "false") -> subprocess.CompletedProcess:
+        case["responses"][self.PULL] = {"number": 434, "state": "open", "draft": draft}
+        return self.run_step(case, EVENT="pull_request", PR_NUMBER="434", SKIP_MACOS=skip_macos, MACOS=self.MACOS)
+
+    def test_a_ready_pull_request_with_macos_refused_passes_on_a_mac_verdict(self):
+        result = self.on_pull_request(self.with_status(self.status()), draft=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [self.VERDICT_NOTE, "All 27 jobs of this run attempt but this one and the advisory ones passed or were skipped, or a mac-verdict status stood in."],
+        )
+
+    def test_a_ready_pull_request_with_macos_refused_fails_without_a_valid_mac_verdict(self):
+        bot = self.status()
+        bot["creator"] = {"login": "capy-ai[bot]", "type": "Bot"}
+        for name, case, why in (
+            ("no status", self.case(), f"no mac-verdict status is set on this run's head, {self.HEAD}"),
+            ("failure", self.with_status(self.status(state="failure", description="mac-a arm64 batch b7")), f"the mac-verdict status on {self.HEAD} is failure (mac-a arm64 batch b7)"),
+            ("set by an app", self.with_status(bot), f"the mac-verdict status on {self.HEAD} was not set by a person ('capy-ai[bot]', 'Bot')"),
+            ("set before the run", self.with_status(self.status(created="2026-12-28T00:00:00Z")), f"the mac-verdict status on {self.HEAD} was set at 2026-12-28T00:00:00Z, before this run was created at "),
+        ):
+            with self.subTest(name):
+                result = self.on_pull_request(case, draft=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                # The refusal's line alone: the draft rule adds none for a job that ran into a refusal.
+                self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+                self.assertTrue(result.stdout.startswith(f"::error::{self.MACOS} was refused a runner, and {why}"), result.stdout)
+
+    def test_a_draft_does_not_excuse_a_refused_macos_job(self):
+        # A draft lets the job skip, not end cancelled: a refused job on a
+        # pull request turned back into a draft still needs a mac-verdict.
+        failed = self.on_pull_request(self.case(), draft=True)
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(failed.stdout, f"::error::{self.MACOS} was refused a runner, and no mac-verdict status is set on this run's head, {self.HEAD}.\n")
+        passed = self.on_pull_request(self.with_status(self.status()), draft=True)
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertIn(self.VERDICT_NOTE, passed.stdout.splitlines())
+
+    def test_a_mac_verdict_does_not_stand_in_for_a_skipped_macos_job_on_a_ready_pull_request(self):
+        # As a re-run of a draft's run after the pull request is ready: the
+        # job skipped, and a status on the head changes nothing.
+        case = self.with_status(self.status())
+        for attempt in (1, 2):
+            self.macos(case, attempt).update(conclusion="skipped")
+        failed = self.on_pull_request(case, draft=False)
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(failed.stdout, f"::error::{self.MACOS} concluded skipped, and it must run on a pull request that is not a draft unless the plan skips it.\n")
+        # The same run on a draft, or with the plan's skip, passes with no status read.
+        for draft, skip_macos in ((True, "false"), (False, "true")):
+            with self.subTest(draft=draft, skip_macos=skip_macos):
+                case = self.case()
+                for attempt in (1, 2):
+                    self.macos(case, attempt).update(conclusion="skipped")
+                passed = self.on_pull_request(case, draft=draft, skip_macos=skip_macos)
+                self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+                self.assertNotIn("mac-verdict", passed.stdout)
+
+    def test_the_step_passes_on_a_success_status_and_fails_without_one(self):
+        passed = self.run_step(self.with_status(self.status()))
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertEqual(
+            passed.stdout.splitlines(),
+            [
+                f"::notice::{self.MACOS} was refused a runner; the mac-verdict status on {self.HEAD} stands in for it: mac-a arm64 batch 20261230T2301Z.",
+                "All 27 jobs of this run attempt but this one and the advisory ones passed or were skipped, or a mac-verdict status stood in.",
+            ],
+        )
+        failed = self.run_step(self.case())
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(failed.stdout, f"::error::{self.MACOS} was refused a runner, and no mac-verdict status is set on this run's head, {self.HEAD}.\n")
+
+    def needs_step(self, needs: dict | str) -> subprocess.CompletedProcess:
+        """Run the gate's first step as CI does (bash -e), with `needs` as toJSON(needs) gives it."""
+        step = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["checks-passed"]["steps"][0]
+        self.assertEqual(step["env"]["NEEDS"], "${{ toJSON(needs) }}")
+        text = needs if isinstance(needs, str) else json.dumps(needs)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "FULL": "true", "NEEDS": text}
+        return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_the_needs_step_leaves_only_the_macos_jobs_cancel_to_the_next(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq is not installed")
+        needs = {name: {"result": "success", "outputs": {}} for name in ("plan", "rust-lint", "rust-macos", "fuzz")}
+        needs["nightly"] = {"result": "skipped", "outputs": {}}
+        self.assertEqual(self.needs_step(needs).returncode, 0)
+        needs["rust-macos"]["result"] = "cancelled"
+        passed = self.needs_step(needs)
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        for name, result in (("rust-macos", "failure"), ("rust-lint", "cancelled"), ("fuzz", "failure")):
+            with self.subTest(name=name, result=result):
+                failed = self.needs_step({**needs, name: {"result": result, "outputs": {}}})
+                self.assertEqual(failed.returncode, 1)
+                self.assertIn(f"::error::A job failed or was cancelled ({name})", failed.stdout)
+        # Needs it cannot read fail the step.
+        self.assertNotEqual(self.needs_step("{not json").returncode, 0)
 
 
 class MutantsSummary(unittest.TestCase):
@@ -3800,6 +5946,206 @@ def yaml_subset(text: str):
     return doc
 
 
+class CiMacosRerun(unittest.TestCase):
+    """scripts/ci-macos-rerun.py re-runs a macOS job refused a runner, and nothing else (ADR-239)."""
+
+    REPO = "tileshq/tiles"
+    SHA = "b" * 40
+    NOW = datetime.datetime(2026, 12, 29, 9, 0, tzinfo=datetime.timezone.utc)
+
+    @staticmethod
+    def ignored() -> set[str]:
+        # What ci.yml's checks passed reads as a judge (itself) or advisory.
+        gate = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["checks-passed"]
+        return {gate["name"], *(line for line in gate["steps"][-1]["env"]["ADVISORY"].splitlines() if line)}
+
+    @staticmethod
+    def stamp(moment: datetime.datetime) -> str:
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def refused(self, **change) -> dict:
+        # As the jobs API listed run 52465099438's refused job: queued, then
+        # cancelled 15.5 minutes later with no runner and no step.
+        job = {
+            "id": 162303144352, "name": "lint and test (macOS)", "labels": ["macos-15"], "run_attempt": 1,
+            "status": "completed", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": [],
+            "created_at": "2026-12-29T06:32:05Z", "started_at": "2026-12-29T06:32:05Z", "completed_at": "2026-12-29T06:47:32Z",
+        }
+        job.update(change)
+        return job
+
+    @staticmethod
+    def passed(name: str, conclusion: str = "success") -> dict:
+        return {"id": hash(name) % 10**6, "name": name, "labels": ["ubuntu-24.04"], "status": "completed", "conclusion": conclusion,
+                "runner_id": 12, "steps": [{"name": "Set up job"}], "created_at": "2026-12-29T06:32:05Z", "completed_at": "2026-12-29T06:40:00Z"}
+
+    def run_record(self, **change) -> dict:
+        run = {
+            "id": 52465099438, "event": "pull_request", "head_branch": "fm/x", "head_sha": self.SHA, "run_attempt": 1,
+            "run_started_at": "2026-12-29T06:31:50Z", "status": "completed", "conclusion": "failure",
+            "head_repository": {"full_name": self.REPO}, "workflow_id": 437553341,
+        }
+        run.update(change)
+        return run
+
+    def jobs(self, *extra: dict) -> list[dict]:
+        return [self.passed("plan"), self.passed("test (Linux)"), self.refused(), self.passed("checks passed", "failure"), *extra]
+
+    def sweep(self, runs: list[dict], jobs: list[dict], pulls: list[dict] | None = None, tip: str | None = None,
+              newest: int | None = None, broken: set[int] = frozenset()) -> tuple[list[str], list[str]]:
+        """Runs the sweep against a stand-in API; returns its lines and every call made."""
+        calls: list[str] = []
+        repo = f"/repos/{self.REPO}"
+
+        def api(method: str, path: str):
+            calls.append(f"{method} {path}")
+            if method == "POST":
+                return {}
+            if path.startswith(f"{repo}/actions/workflows/ci.yml/runs?"):
+                return {"workflow_runs": runs}
+            for run in runs:
+                if path.startswith(f"{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?"):
+                    if run["id"] in broken:
+                        raise OSError("connection reset")
+                    return {"jobs": jobs, "total_count": len(jobs)}
+            if path.startswith(f"{repo}/pulls?"):
+                return [{"head": {"sha": self.SHA}}] if pulls is None else pulls
+            if path.startswith(f"{repo}/git/ref/heads/"):
+                return {"object": {"sha": tip or self.SHA}}
+            if path.startswith(f"{repo}/actions/workflows/437553341/runs?"):
+                return {"workflow_runs": [{"id": newest or runs[0]["id"]}]}
+            raise AssertionError(f"unexpected call {method} {path}")
+
+        lines = ci_macos_rerun.sweep(api, self.REPO, "ci.yml", self.ignored(), self.NOW)
+        return lines, calls
+
+    def reruns(self, calls: list[str]) -> list[str]:
+        return [call for call in calls if call.startswith("POST ")]
+
+    @staticmethod
+    def job_reads(calls: list[str]) -> list[str]:
+        return [call for call in calls if "/jobs?" in call]
+
+    def test_re_runs_the_failed_jobs_of_a_refused_run_at_its_branchs_head(self):
+        lines, calls = self.sweep([self.run_record()], self.jobs())
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"])
+        self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): re-ran lint and test (macOS), refused a runner."])
+        # It asked for an open pull request with this head, and for this branch's newest run of the event.
+        self.assertIn(f"GET /repos/{self.REPO}/pulls?head=tileshq%3Afm%2Fx&state=open&per_page=10", calls)
+        self.assertIn(f"GET /repos/{self.REPO}/actions/workflows/437553341/runs?branch=fm%2Fx&event=pull_request&per_page=1", calls)
+        listing = next(call for call in calls if "/workflows/ci.yml/runs?" in call)
+        self.assertIn("status=completed", listing)
+        self.assertIn("created=%3E%3D2026-12-28T09%3A00%3A00Z", listing)
+
+    def test_a_push_to_main_is_re_run_while_main_is_still_at_its_commit(self):
+        run = self.run_record(event="push", head_branch="main")
+        lines, calls = self.sweep([run], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+        self.assertIn(f"GET /repos/{self.REPO}/git/ref/heads/main", calls)
+        lines, calls = self.sweep([run], self.jobs(), tip="c" * 40)
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("main has moved past bbbbbbbbb", lines[0])
+
+    def test_never_re_runs_a_failure_a_timeout_or_a_cancel_by_a_newer_push(self):
+        for job, why in (
+            (self.refused(conclusion="failure", runner_id=31, steps=[{"name": "tests"}]), "no macOS job was refused"),
+            # A timeout: GitHub concludes it cancelled, with a runner and steps.
+            (self.refused(runner_id=31, runner_name="GitHub Actions 31", steps=[{"name": "tests"}]), "no macOS job was refused"),
+            (self.refused(steps=[{"name": "Set up job"}]), "no macOS job was refused"),
+            # A newer push cancels a queued job within minutes, not after 15.
+            (self.refused(completed_at="2026-12-29T06:35:05Z"), "no macOS job was refused"),
+            (self.refused(conclusion="success", runner_id=31, steps=[{"name": "tests"}]), "no macOS job was refused"),
+            # A Linux job refused a runner is not a macOS job.
+            (self.refused(name="test (Linux)", labels=["ubuntu-24.04"]), "no macOS job was refused"),
+        ):
+            with self.subTest(job):
+                jobs = [self.passed("plan"), job, self.passed("checks passed", "failure")]
+                lines, calls = self.sweep([self.run_record()], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertIn(why, lines[0])
+        self.assertTrue(ci_macos_rerun.is_refused(self.refused(runner_id=None)))
+
+    def test_leaves_a_run_with_another_job_failed_or_cancelled_to_a_person(self):
+        for other in (self.passed("test (Linux)", "failure"), self.passed("fuzz (block)", "cancelled"), self.passed("secrets", "timed_out")):
+            with self.subTest(other["name"]):
+                jobs = [job for job in self.jobs() if job["name"] != other["name"]] + [other]
+                lines, calls = self.sweep([self.run_record()], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertIn(f"{other['name']} concluded {other['conclusion']}", lines[0])
+
+    def test_re_runs_a_refusal_beside_a_failed_advisory_job(self):
+        # bench never blocks a merge, so its failure is not a person's to look at first.
+        lines, calls = self.sweep([self.run_record()], self.jobs(self.passed("bench", "failure")))
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"], lines)
+        self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): re-ran lint and test (macOS), refused a runner."])
+
+    def test_never_re_runs_a_run_a_person_cancelled(self):
+        # Linux done, the macOS job queued 15.5 minutes, then a person cancels
+        # the run from the UI: the job looks refused, but the run concluded cancelled.
+        for judge in ("failure", "cancelled"):
+            with self.subTest(judge):
+                jobs = [self.passed("plan"), self.passed("test (Linux)"), self.refused(), self.passed("checks passed", judge)]
+                lines, calls = self.sweep([self.run_record(conclusion="cancelled")], jobs)
+                self.assertEqual(self.reruns(calls), [])
+                self.assertEqual(self.job_reads(calls), [])
+                self.assertEqual(lines, ["run 52465099438 (pull_request, fm/x, attempt 1): left alone, it concluded cancelled, as a person's or a newer push's cancel leaves it."])
+
+    def test_leaves_a_fork_an_unfinished_run_and_a_run_re_run_three_times(self):
+        for run, why in (
+            (self.run_record(head_repository={"full_name": "someone/tiles"}), "not from a branch of this repository"),
+            (self.run_record(head_repository=None), "not from a branch of this repository"),
+            (self.run_record(status="in_progress"), "has not finished"),
+            (self.run_record(run_attempt=4, run_started_at="2026-12-29T07:00:00Z"), "re-run 3 times already"),
+        ):
+            with self.subTest(why):
+                lines, calls = self.sweep([run], self.jobs())
+                self.assertEqual(self.reruns(calls), [])
+                # The run record settles it: no call reads its jobs.
+                self.assertEqual(self.job_reads(calls), [])
+                self.assertIn(why, lines[0])
+        lines, calls = self.sweep([self.run_record(run_attempt=3, run_started_at="2026-12-29T08:00:00Z")], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+
+    def test_re_runs_are_twenty_minutes_apart(self):
+        young = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=19)))
+        lines, calls = self.sweep([young], self.jobs())
+        self.assertEqual(self.reruns(calls), [])
+        self.assertEqual(self.job_reads(calls), [])
+        self.assertIn("started 19 min ago, under 20", lines[0])
+        old = self.run_record(run_attempt=2, run_started_at=self.stamp(self.NOW - datetime.timedelta(minutes=20)))
+        lines, calls = self.sweep([old], self.jobs())
+        self.assertEqual(len(self.reruns(calls)), 1, lines)
+
+    def test_leaves_a_run_a_newer_push_or_run_replaced(self):
+        lines, calls = self.sweep([self.run_record()], self.jobs(), pulls=[{"head": {"sha": "c" * 40}}])
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("no open pull request has bbbbbbbbb at its head", lines[0])
+        lines, calls = self.sweep([self.run_record()], self.jobs(), pulls=[])
+        self.assertEqual(self.reruns(calls), [])
+        # A labeled event's run of the same head replaces this one.
+        lines, calls = self.sweep([self.run_record()], self.jobs(), newest=52465099999)
+        self.assertEqual(self.reruns(calls), [])
+        self.assertIn("a newer run of this branch exists", lines[0])
+
+    def test_an_api_error_on_one_run_leaves_it_and_reads_the_rest(self):
+        broken, good = self.run_record(id=1), self.run_record()
+        lines, calls = self.sweep([broken, good], self.jobs(), newest=good["id"], broken={1})
+        self.assertIn("run 1 (pull_request, fm/x, attempt 1): left alone, the API answer could not be read (OSError: connection reset).", lines)
+        self.assertEqual(self.reruns(calls), [f"POST /repos/{self.REPO}/actions/runs/52465099438/rerun-failed-jobs"])
+
+    def test_reads_only_runs_that_did_not_pass(self):
+        runs = [self.run_record(id=5, conclusion="success"), self.run_record(id=6, conclusion="skipped")]
+        lines, calls = self.sweep(runs, self.jobs())
+        self.assertEqual((lines, self.reruns(calls)), ([], []))
+
+    def test_the_script_exits_0_when_the_api_cannot_be_reached(self):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GITHUB_API_URL": "http://127.0.0.1:9", "GITHUB_REPOSITORY": self.REPO, "GITHUB_TOKEN": "x"}
+        result = subprocess.run([sys.executable, str(HERE / "ci-macos-rerun.py")], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::CI's finished runs could not be read", result.stdout)
+        self.assertIn("nothing was re-run", result.stdout)
+
+
 class CiWorkflow(unittest.TestCase):
     """.github/workflows/ci.yml keeps the ruleset's one required check (ADR-101)."""
 
@@ -3845,12 +6191,102 @@ class CiWorkflow(unittest.TestCase):
         release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
-        self.assertEqual(self.field(blocks["preflight"], "if"), guard)
+        # gate holds the guard first; every other job needs it, directly or
+        # through a job that does, and any `if` of theirs only narrows the
+        # channel, with no status function that would run it past a skip.
+        self.assertTrue(self.field(blocks["gate"], "if").startswith(f"{guard} && "))
+        self.assertIsNone(self.field(blocks["gate"], "needs"))
+        reaches = {"gate"}
         for job, block in blocks.items():
-            if job != "preflight":
-                for need in self.field(block, "needs").strip("[]").split(", "):
+            if job != "gate":
+                needs = self.field(block, "needs").strip("[]").split(", ")
+                for need in needs:
                     self.assertIn(need, blocks, job)
-                self.assertIsNone(self.field(block, "if"), job)
+                self.assertTrue(reaches & set(needs), job)
+                reaches.add(job)
+                condition = self.field(block, "if")
+                if condition is not None:
+                    self.assertRegex(condition, r"^needs\.gate\.outputs\.channel (==|!=) '(stable|nightly|)'$", job)
+
+    def test_the_macos_leg_runs_on_apple_silicon_for_every_event(self):
+        # ADR-243: a pull request, a push to main, the daily run and a dispatch alike.
+        ci = yaml_subset(self.workflow("ci.yml"))
+        job = ci["jobs"]["rust-macos"]
+        self.assertEqual(job["runs-on"], "macos-15")
+        self.assertEqual(str(job["timeout-minutes"]), "75")
+        # Evaluated as GitHub reads it, for a ready pull request and for main:
+        # it runs when PUBLIC is true and the plan ran and skips nothing, even
+        # with success() false as on a pull request, whose main gate is
+        # skipped, and each of those turned off skips it. The evaluator knows no main gate
+        # context, so main's push runs it whatever the main gate finds (the
+        # pull request's leg may have skipped, ADR-239). CiDraftWorkflow covers a
+        # draft.
+        offs = {
+            "vars.PUBLIC": "false",
+            "needs.plan.result": "skipped",
+            "needs.plan.outputs.skip-build": "true",
+            "needs.plan.outputs.skip-macos": "true",
+        }
+        for event, draft in (("pull_request", False), ("push", None)):
+            context = {**CiDraftWorkflow.RUN_ALL, "github.event_name": event, "github.event.pull_request.draft": draft}
+            with self.subTest(event=event):
+                self.assertTrue(github_if(job["if"], context))
+                for name, off in offs.items():
+                    with self.subTest(off=name):
+                        self.assertFalse(github_if(job["if"], {**context, name: off}))
+        self.assertEqual(ci["jobs"]["plan"]["outputs"]["skip-macos"], "${{ steps.decide.outputs.skip-macos }}")
+        # No other job, and no other workflow, changed its runner.
+        for name, other in ci["jobs"].items():
+            if name != "rust-macos":
+                self.assertNotIn("macos", json.dumps(other.get("runs-on", "")), name)
+        self.assertIn("rust-macos", ci["jobs"]["checks-passed"]["needs"])
+
+    def test_the_macos_re_run_workflow_runs_mains_script_with_the_least_it_needs(self):
+        doc = yaml_subset(self.workflow("macos-rerun.yml"))
+        self.assertEqual(set(doc), {"name", "on", "permissions", "concurrency", "jobs"})
+        # A schedule and a dispatch start it: no event of a pull request, and
+        # no workflow_run, which would run in main's context on a run's completion.
+        self.assertEqual(set(doc["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(doc["on"]["schedule"], [{"cron": "3,13,23,33,43,53 * * * *"}])
+        ci = yaml_subset(self.workflow("ci.yml"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(doc["concurrency"], {"group": "macos-rerun", "cancel-in-progress": False})
+        self.assertEqual(list(doc["jobs"]), ["rerun"])
+        job = doc["jobs"]["rerun"]
+        self.assertEqual(job["if"], "vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles'")
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "write"})
+        checkout, step = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"], {
+            "ref": "${{ github.event.repository.default_branch }}", "persist-credentials": False,
+            "sparse-checkout": "scripts/ci-macos-rerun.py", "sparse-checkout-cone-mode": False,
+        })
+        self.assertEqual(step["run"], "python3 scripts/ci-macos-rerun.py")
+        self.assertEqual(set(step["env"]), {"GITHUB_TOKEN", "WORKFLOW", "JUDGES", "ADVISORY"})
+        self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(step["env"]["WORKFLOW"], "ci.yml")
+
+        def scalars(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield key
+                    yield from scalars(value)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from scalars(item)
+            else:
+                yield node
+
+        expressions = [expr for value in scalars(doc) if isinstance(value, str) for expr in re.findall(r"\$\{\{(.*?)\}\}", value, re.S)]
+        self.assertIn(" github.token ", expressions)
+        self.assertEqual([expr for expr in expressions if re.search(r"\bsecrets\b", expr)], [])
+        # The judges it may find failed are the required check alone, and the
+        # advisory jobs it ignores are those checks passed ignores.
+        judges = {line for line in step["env"]["JUDGES"].splitlines() if line}
+        self.assertEqual(judges, {ci["jobs"]["checks-passed"]["name"]})
+        advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
+        self.assertEqual(advisory, {line for line in ci["jobs"]["checks-passed"]["steps"][-1]["env"]["ADVISORY"].splitlines() if line})
+        self.assertEqual(ci["jobs"]["rust-macos"]["name"], "lint and test (macOS)")
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):
         doc = yaml_subset(self.workflow("harness-watch.yml"))
@@ -4009,7 +6445,8 @@ class CiWorkflow(unittest.TestCase):
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
-            for used in re.findall(r"uses: (\S+)", path.read_text()):
+            # Not the `statuses:` permission, whose name ends in "uses".
+            for used in re.findall(r"(?<![\w-])uses: (\S+)", path.read_text()):
                 self.assertRegex(used, r"^[\w./-]+@[0-9a-f]{40}$", path.name)
 
     def test_every_issue_form_label_is_on_the_list(self):
@@ -4020,11 +6457,81 @@ class CiWorkflow(unittest.TestCase):
             for label in match[1].split(", ") if match else []:
                 self.assertIn(label.strip('"'), listed, form.name)
 
-    def test_every_fuzz_target_has_a_job(self):
-        block = self.jobs()["fuzz"]
-        listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
-        targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
-        self.assertEqual(sorted(listed), targets)
+    def test_fuzz_is_one_job_that_runs_the_plans_targets(self):
+        """ADR-064, amended 2026-12-31: one runner, every target built, the
+        plan's targets run one after another, and only an outside pull
+        request or a skipped plan skips the job."""
+        ci = yaml_subset(self.workflow("ci.yml"))["jobs"]
+        job = ci["fuzz"]
+        self.assertEqual(job["name"], "fuzz")
+        self.assertNotIn("strategy", job)
+        self.assertEqual(job["needs"], ["plan"])
+        for case, context, runs in (
+            ("an outside pull request", {"needs.plan.result": "success", "needs.plan.outputs.outside": "true"}, False),
+            ("a skipped plan", {"needs.plan.result": "skipped", "needs.plan.outputs.outside": ""}, False),
+            ("a cancelled run", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false", "run": "cancelled"}, False),
+            ("a failed plan, which writes no output", {"needs.plan.result": "failure", "needs.plan.outputs.outside": ""}, True),
+            ("a pull request or a push", {"needs.plan.result": "success", "needs.plan.outputs.outside": "false"}, True),
+        ):
+            with self.subTest(case):
+                self.assertEqual(github_job_runs(job["if"], {}, context), runs)
+        self.assertEqual(ci["plan"]["outputs"]["fuzz-targets"], "${{ steps.decide.outputs.fuzz-targets }}")
+        self.assertEqual(job["env"]["TARGETS"], "${{ needs.plan.outputs.fuzz-targets }}")
+        nightly = job["env"]["NIGHTLY"]
+
+        def fuzz(targets: str, crashes: str = "") -> tuple[int, str, list[list[str]]]:
+            """Runs the job's steps in order, as the runner does, until one
+            fails, against a stand-in cargo that records each call, lists the
+            targets alpha and beta, and fails to fuzz the target `crashes`."""
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            stubs = root / "stub-bin"
+            stubs.mkdir()
+            (stubs / "cargo").write_text(
+                '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$LOG"\n'
+                'if [ "$2 $3" = "fuzz list" ]; then printf \'alpha\\nbeta\\n\'; fi\n'
+                'if [ "$2 $3" = "fuzz run" ] && [ "$4" = "$CRASHES" ]; then exit 1; fi\n'
+            )
+            (stubs / "rustup").write_text("#!/bin/sh\n")
+            for tool in ("cargo", "rustup"):
+                (stubs / tool).chmod(0o755)
+            log = root / "cargo.log"
+            log.touch()
+            env = {"PATH": f"{stubs}:/usr/bin:/bin", "NIGHTLY": nightly, "TARGETS": targets, "CRASHES": crashes, "LOG": str(log)}
+            code, out = 0, ""
+            for step in job["steps"]:
+                if "run" in step:
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True)
+                    code, out = result.returncode, out + result.stdout
+                    if code:
+                        break
+            calls = [line.split() for line in log.read_text().splitlines()]
+            return code, out, [call[1:] for call in calls if call[:1] == [f"+{nightly}"]]
+
+        def fuzzed(*targets: str) -> list[list[str]]:
+            # cargo-fuzz's command line: the target, its seed corpus, then libFuzzer's 60 s limit.
+            return [["fuzz", "run", t, f"fuzz/corpus/{t}", "--", "-max_total_time=60"] for t in targets]
+
+        # Every target is built before any is fuzzed, and only the plan's targets run, in its order.
+        code, _, calls = fuzz("warehouse_rows block terminal_replies")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        # A crash fails the job only after the targets after it ran, and names the target.
+        code, out, calls = fuzz("warehouse_rows block terminal_replies", crashes="block")
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, [["fuzz", "build"], *fuzzed("warehouse_rows", "block", "terminal_replies")])
+        self.assertRegex(out, r"::error::.*\bblock\b")
+        # An empty output, as a crashed plan leaves, fuzzes every target cargo-fuzz lists.
+        code, _, calls = fuzz("")
+        self.assertEqual(code, 0)
+        self.assertEqual([c for c in calls if c[:2] == ["fuzz", "run"]], fuzzed("alpha", "beta"))
+        self.assertEqual(calls[0], ["fuzz", "build"])
+        # Eleven targets one after another, 61 s each, fit with room to spare.
+        self.assertGreaterEqual(int(job["timeout-minutes"]), 11 + 15)
+        # Each run of the job tests its own targets, so every check the job
+        # gates waits for it.
+        for key in ("checks-passed", "budget", "nightly"):
+            self.assertIn("fuzz", ci[key]["needs"], key)
 
     def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
         nightly = yaml_subset(self.workflow("properties.yml"))
@@ -4184,7 +6691,10 @@ class CiWorkflow(unittest.TestCase):
     def test_the_gate_reads_every_job_but_the_advisory_ones(self):
         doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
         job = doc["checks-passed"]
-        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
+        # pull-requests: read for the live draft state (ADR-191) and the
+        # mac-verdict's open pull request, statuses: read for the mac-verdict
+        # status (ADR-239, amended 2026-12-30), and no write.
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read", "pull-requests": "read", "statuses": "read"})
         step = job["steps"][-1]
         self.assertEqual(step["run"], "python3 scripts/ci-checks-passed.py")
         self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
@@ -4192,7 +6702,8 @@ class CiWorkflow(unittest.TestCase):
         self.assertNotIn("continue-on-error", step)
         checkout = job["steps"][-2]
         self.assertRegex(checkout["uses"], r"^actions/checkout@")
-        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/ci-checks-passed.py")
+        # The gate shares ci-macos-rerun.py's test of a refusal.
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/ci-checks-passed.py\nscripts/ci-macos-rerun.py\n")
         # The advisory jobs are those the gate does not wait for, which may
         # still run beside it; the main gate it does not wait for finished first.
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
@@ -4412,6 +6923,227 @@ class SteeringFiles(unittest.TestCase):
         self.assertEqual(branch.returncode, 0, branch.stdout)
 
 
+STATUS_FUNCTIONS = ("always", "cancelled", "success", "failure")
+GITHUB_TOKEN_RE = re.compile(r"\s*(?:(&&|\|\||==|!=|!|\(|\))|'((?:[^']|'')*)'|([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)(\(\))?)")
+
+
+def github_if(expression: str, context: dict[str, str]) -> bool:
+    """Evaluate a job's `if` as GitHub Actions does, for the subset ci.yml uses.
+
+    The subset is `||`, `&&`, `!`, `==`, `!=`, parentheses, string literals,
+    context names given in `context`, and the status functions for a run that
+    was not cancelled: `always()` is true, `cancelled()` false, and
+    `success()` and `failure()` read the booleans `context["success()"]` and
+    `context["failure()"]`. An expression that calls no status function gets
+    GitHub's implicit `success() &&` in front. Strings compare ignoring case,
+    as GitHub's expression docs say. Anything else, an unknown name or
+    function, a status function without its context entry, or a value of the
+    wrong type for its operator, raises ValueError.
+    """
+    whole = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", expression, re.S)
+    text = whole[1] if whole else expression
+    tokens: list[tuple[str, str]] = []
+    at = 0
+    while text[at:].strip():
+        match = GITHUB_TOKEN_RE.match(text, at)
+        if not match:
+            raise ValueError(f"cannot read {text[at:]!r}")
+        operator, literal, name, call = match.groups()
+        if operator:
+            tokens.append(("op", operator))
+        elif literal is not None:
+            tokens.append(("str", literal.replace("''", "'")))
+        elif call:
+            tokens.append(("call", name))
+        else:
+            tokens.append(("name", name))
+        at = match.end()
+    position = 0
+
+    def peek() -> tuple[str, str] | None:
+        return tokens[position] if position < len(tokens) else None
+
+    def take(kind: str, value: str | None = None) -> str:
+        nonlocal position
+        token = peek()
+        if token is None or token[0] != kind or (value is not None and token[1] != value):
+            raise ValueError(f"expected {value or kind} at {token!r} in {text!r}")
+        position += 1
+        return token[1]
+
+    def boolean(value: object) -> bool:
+        if not isinstance(value, bool):
+            raise ValueError(f"{value!r} is not a boolean in {text!r}")
+        return value
+
+    def disjunction() -> object:
+        value = conjunction()
+        while peek() == ("op", "||"):
+            take("op", "||")
+            right = conjunction()
+            value = boolean(value) or boolean(right)
+        return value
+
+    def conjunction() -> object:
+        value = comparison()
+        while peek() == ("op", "&&"):
+            take("op", "&&")
+            right = comparison()
+            value = boolean(value) and boolean(right)
+        return value
+
+    def comparison() -> object:
+        left = unary()
+        token = peek()
+        if token in (("op", "=="), ("op", "!=")):
+            take("op", token[1])
+            right = unary()
+            if not isinstance(left, str) or not isinstance(right, str):
+                raise ValueError(f"compares {left!r} with {right!r} in {text!r}")
+            return (left.lower() == right.lower()) == (token[1] == "==")
+        return left
+
+    def unary() -> object:
+        if peek() == ("op", "!"):
+            take("op", "!")
+            return not boolean(unary())
+        return primary()
+
+    def primary() -> object:
+        token = peek()
+        if token == ("op", "("):
+            take("op", "(")
+            value = disjunction()
+            take("op", ")")
+            return value
+        if token is not None and token[0] == "str":
+            return take("str")
+        if token is not None and token[0] == "call":
+            return status(take("call"))
+        if token is not None and token[0] == "name":
+            name = take("name")
+            if name not in context:
+                raise ValueError(f"unknown context {name} in {text!r}")
+            return context[name]
+        raise ValueError(f"unexpected {token!r} in {text!r}")
+
+    def status(name: str) -> bool:
+        if name not in STATUS_FUNCTIONS:
+            raise ValueError(f"unknown function {name}() in {text!r}")
+        if name in ("always", "cancelled"):
+            return name == "always"
+        if f"{name}()" not in context:
+            raise ValueError(f"no value for {name}() in {text!r}")
+        return boolean(context[f"{name}()"])
+
+    value = boolean(disjunction())
+    if position != len(tokens):
+        raise ValueError(f"unread {tokens[position:]!r} in {text!r}")
+    if not any(kind == "call" and name in STATUS_FUNCTIONS for kind, name in tokens):
+        value = status("success") and value
+    return value
+
+
+class CiDraftWorkflow(unittest.TestCase):
+    """.github/workflows/ci.yml runs macOS on a pull request once it is ready, and never lets a ready one pass without it (ADR-191)."""
+
+    def doc(self) -> dict:
+        return yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())
+
+    def test_marking_a_pull_request_ready_starts_a_run(self):
+        types = self.doc()["on"]["pull_request"]["types"]
+        self.assertEqual(set(types), {"opened", "synchronize", "reopened", "labeled", "ready_for_review"})
+
+    # A run in which the macOS job would run: the plan succeeded and skips
+    # nothing, PUBLIC is true. success() is false, as on every pull request,
+    # where the main gate the job needs is skipped.
+    RUN_ALL = {
+        "success()": False,
+        "vars.PUBLIC": "true",
+        "needs.plan.result": "success",
+        "needs.plan.outputs.skip-build": "false",
+        "needs.plan.outputs.skip-macos": "false",
+    }
+    # The event's name and its pull request's draft field, which GitHub gives
+    # as a boolean and leaves null on any event but a pull request's.
+    EVENTS = (
+        ("pull_request", True),
+        ("pull_request", False),
+        ("push", None),
+        ("schedule", None),
+        ("workflow_dispatch", None),
+    )
+
+    def test_the_evaluator_reads_github_expressions(self):
+        context = {"a": "x", "b": "Y", "t": True, "n": None, "success()": True, "failure()": False}
+        self.assertTrue(github_if("${{ a == 'X' && b != 'z' }}", context))
+        self.assertFalse(github_if("!(a == 'x' && b == 'y')", context))
+        self.assertTrue(github_if("a == 'q' || !cancelled() && always()", context))
+        self.assertTrue(github_if("a == 'it''s' || b == 'y'", context))
+        self.assertFalse(github_if("!(a == 'x' && t)", context))
+        self.assertTrue(github_if("!(a == 'q' && n)", context))
+        self.assertTrue(github_if("success() || failure()", context))
+        self.assertFalse(github_if("failure() && a == 'x'", context))
+        for wrong in ("a", "!a == 'x'", "c == 'x'", "a == 'x' &&", "a == 'x' & b == 'y'", "contains(a, 'x')", "a == 'x')", "!(a == 'x' && n)"):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                github_if(wrong, context)
+        for wrong in ("success()", "failure() || a == 'x'", "a == 'x'"):
+            with self.subTest(wrong=wrong, status="missing"), self.assertRaises(ValueError):
+                github_if(wrong, {"a": "x"})
+
+    def test_the_evaluator_adds_githubs_implicit_success(self):
+        # GitHub: an `if` with no status function runs as `success() && ...`.
+        failed = {"a": "x", "success()": False, "failure()": True}
+        self.assertFalse(github_if("a == 'x'", failed))
+        self.assertTrue(github_if("a == 'x'", {**failed, "success()": True}))
+        self.assertTrue(github_if("!cancelled() && a == 'x'", failed))
+        self.assertTrue(github_if("always() && a == 'x'", failed))
+        self.assertTrue(github_if("failure() && a == 'x'", failed))
+
+    def test_the_macos_job_skips_on_a_draft_pull_request_alone(self):
+        macos = self.doc()["jobs"]["rust-macos"]["if"]
+        for event, draft in self.EVENTS:
+            context = {**self.RUN_ALL, "github.event_name": event, "github.event.pull_request.draft": draft}
+            with self.subTest(event=event, draft=draft):
+                self.assertEqual(github_if(macos, context), draft is not True)
+                # The plan's own skip (ADR-064, ADR-239) still skips it.
+                self.assertFalse(github_if(macos, {**context, "needs.plan.outputs.skip-macos": "true"}))
+
+    def test_the_frame_model_skips_on_a_pull_request_only_by_the_plan(self):
+        # ADR-026, amended 2026-12-31: the plan's skip-frame-model skips it on
+        # a pull request that changes none of its inputs; a push and the daily
+        # run keep their rules, since the plan writes false for them, and a
+        # push to main runs it whatever the main gate finds.
+        jobs = self.doc()["jobs"]
+        job = jobs["frame-model"]
+        self.assertEqual(jobs["plan"]["outputs"]["skip-frame-model"], "${{ steps.decide.outputs.skip-frame-model }}")
+        run_all = {
+            "success()": False,
+            "needs.plan.result": "success",
+            "needs.main-gate.outputs.skip": "",
+            "needs.plan.outputs.skip-deep": "false",
+            "needs.plan.outputs.skip-frame-model": "false",
+        }
+        for event, _ in self.EVENTS:
+            context = {**run_all, "github.event_name": event}
+            with self.subTest(event=event):
+                self.assertTrue(github_if(job["if"], context))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": "true"}))
+                # A plan that crashed writes nothing, and the frame model runs.
+                self.assertTrue(github_if(job["if"], {**context, "needs.plan.outputs.skip-frame-model": ""}))
+                self.assertFalse(github_if(job["if"], {**context, "needs.plan.outputs.skip-deep": "true"}))
+                self.assertTrue(github_if(job["if"], {**context, "needs.main-gate.outputs.skip": "true"}))
+
+    def test_the_gate_reads_the_pull_request_it_runs_for(self):
+        jobs = self.doc()["jobs"]
+        env = jobs["checks-passed"]["steps"][-1]["env"]
+        self.assertEqual(env["EVENT"], "${{ github.event_name }}")
+        self.assertEqual(env["PR_NUMBER"], "${{ github.event.pull_request.number }}")
+        self.assertNotIn("DRAFT", env)
+        self.assertEqual(env["SKIP_MACOS"], "${{ needs.plan.outputs.skip-macos }}")
+        self.assertEqual(env["MACOS"], jobs["rust-macos"]["name"])
+
+
 class BenchGate(unittest.TestCase):
     """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-181)."""
 
@@ -4515,6 +7247,63 @@ class BenchGate(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(bench_gate.report(rows), 0)
         self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+
+    def test_a_head_that_makes_pictures_its_base_made_none_of_fails(self):
+        # A maker's line where the base made no picture has no time to
+        # compare: a head that moves new pictures onto the maker fails.
+        def rounds(outs: list[int], ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3 if out else [0] * 3, "out": out} for out in outs]
+
+        runs = {
+            "base": {"stream/make/a/precut": rounds([0] * 5, 0), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 100), "stream/make/d/precut": rounds([0] * 5, 0),
+                     "stream/make/e/kitty": rounds([0] * 5, 0)},
+            "head": {"stream/make/a/precut": rounds([4] * 5, 100), "stream/make/b/kitty": rounds([0] * 5, 0),
+                     "stream/make/c/sixel": rounds([9] * 5, 105), "stream/make/d/precut": rounds([2, 0, 0, 0, 0], 100),
+                     "stream/make/e/kitty": rounds([3] * 5, 100)},
+        }
+        rows = {r["bench"]: r for r in bench_gate.judge(runs)}
+        self.assertEqual({name: r["verdict"] for name, r in rows.items()}, {
+            "stream/make/a/precut": "slower", "stream/make/b/kitty": "no samples",
+            "stream/make/c/sixel": "ok", "stream/make/d/precut": "no samples",
+            "stream/make/e/kitty": "slower",
+        })
+        self.assertAlmostEqual(rows["stream/make/c/sixel"]["ratio"], 1.05)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(list(rows.values())), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertEqual(lines[0], "2 of 3 benches slower than the base by more than 10%; the slowest at 1.050 times the base.")
+        self.assertIn("| stream/make/a/precut | | | | 5/5 made | 0 | 4 | slower; the head makes pictures the base made none of |", lines)
+        self.assertIn("::error::stream/make/a/precut fails: the head makes pictures the base made none of in 5 of 5 rounds (ADR-181)", lines)
+        # The same 0 -> N on a bench that counts bytes, not pictures, is not judged.
+        bytes_runs = {side: {"stream/pipe/a/precut": v["stream/make/a/precut"]} for side, v in runs.items()}
+        self.assertEqual(bench_gate.judge(bytes_runs)[0]["verdict"], "no samples")
+
+    def test_a_precut_maker_line_is_judged_by_its_pictures_not_its_time(self):
+        # A pre-cut maker's line times only the bench's stand-in copy, a few
+        # microseconds: more pictures fail it, a slower time alone does not.
+        def rounds(out: int, ns: int) -> list[dict]:
+            return [{"ns": [ns] * 3, "out": out} for _ in range(3)]
+
+        more = {"base": {"stream/make/o/precut": rounds(7, 4000)}, "head": {"stream/make/o/precut": rounds(15, 4400)}}
+        [row] = bench_gate.judge(more)
+        self.assertEqual((row["verdict"], row["over"], row["rounds"]), ("slower", 3, 3))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 1)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| stream/make/o/precut | 0.004 ms | 0.004 ms | 1.100 | 3/3 more pictures | 7 | 15 "
+                      "| slower; the head makes more pictures than the base |", lines)
+        self.assertIn("::error::stream/make/o/precut fails: the head makes more pictures than the base in 3 of 3 rounds (ADR-181)", lines)
+
+        slower = {"base": {"stream/make/o/precut": rounds(6, 4000)}, "head": {"stream/make/o/precut": rounds(6, 4800)}}
+        [row] = bench_gate.judge(slower)
+        self.assertAlmostEqual(row["ratio"], 1.2)
+        self.assertEqual((row["verdict"], row["over"]), ("ok", 0))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report([row]), 0)
+        # The same 1.2x on a sixel maker's line is judged by its time and fails.
+        sixel = {side: {"stream/make/o/sixel": v["stream/make/o/precut"]} for side, v in slower.items()}
+        self.assertEqual(bench_gate.judge(sixel)[0]["verdict"], "slower")
 
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {

@@ -30,7 +30,10 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
+    (
+        "Cards",
+        &["theme", "open", "copy", "save", "hover off", "cache clear"],
+    ),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
@@ -166,6 +169,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "install <tag> even when it is older than the Tiles you have",
                 ),
                 opt(
+                    "--channel stable|nightly",
+                    "follow nightly builds of main from now on, or go back to releases",
+                ),
+                opt(
                     "<tag>",
                     "the release to install, such as v0.3.0; the latest by default",
                 ),
@@ -241,6 +248,17 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 .into(),
             usage: one(&format!("tiles install [--dry-run] <{TOOLS}>")),
             options: vec![dry_run()],
+        },
+        "hover" => Help {
+            summary: "turn off the value shown under the pointer",
+            about: "tiles hover off stops cards in the chat showing the value under a \
+                    resting pointer, in every session from then on; tiles hover on shows \
+                    it again. It is on unless turned off. TILES_HOVER=off turns it off for \
+                    one session, and TILES_HOVER=on on. tiles doctor says whether it is on \
+                    here, and why not."
+                .into(),
+            usage: one(crate::hover::USAGE),
+            options: Vec::new(),
         },
         "shell" => Help {
             summary: "undo setup's change to your shell",

@@ -125,6 +125,14 @@ impl Text {
         std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
     }
 
+    /// Whether the text is `text`, which is not empty: as `as_str() == text`,
+    /// with no check that the bytes are UTF-8.
+    #[must_use]
+    pub fn is(&self, text: &str) -> bool {
+        debug_assert_ne!(text, "");
+        &self.bytes[..usize::from(self.len)] == text.as_bytes()
+    }
+
     /// Whether the cell is blank: no text, or one space.
     #[must_use]
     pub fn is_blank(&self) -> bool {
@@ -382,7 +390,7 @@ pub trait Art {
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
     /// Card `card` as lines of text, for a terminal that shows no picture:
-    /// its title, its values and where its picture was saved. Empty where
+    /// its title and where it is, one line wrapped (ADR-244). Empty where
     /// none can be had.
     fn text(&mut self, _card: CardId) -> Vec<String> {
         Vec::new()
@@ -464,6 +472,12 @@ pub trait BandSink {
     /// The screen's rows and columns, and one cell in pixels where known,
     /// told before each frame.
     fn screen(&mut self, _rows: u16, _cols: u16, _cell: Option<(u16, u16)>) {}
+    /// Whether a hover bubble can be placed over this sink's cards: a
+    /// kitty picture at a cell with pixel offsets, above the card
+    /// ([`super::bubble`], ADR-173).
+    fn bubbles(&self) -> bool {
+        false
+    }
     /// Whether this sink's pictures go only where text is written over
     /// them: then the encoder writes again every cell a band left.
     fn erased_by_text(&self) -> bool {

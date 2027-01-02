@@ -120,6 +120,8 @@ pub(crate) fn card() -> Card {
         cells: (40, 3),
         block: (40, 3),
         text_route: false,
+        drawn_as_text: false,
+        window: cfg!(target_os = "macos"),
         size_px: (640, 90),
         faces: vec![face()],
         heading: None,
@@ -894,8 +896,8 @@ fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
 /// Seen in tmux at 100 columns: a six-value card drawn as text took its
 /// picture's 23 rows, eight of text and fifteen blank. In a session that
 /// draws each card as text the block is the text's: as many rows as its
-/// lines, as wide as its widest, each wrapped to the room the terminal
-/// leaves, with the picture's own size kept for whoever shows the picture.
+/// wrapped line, as wide as its widest, with the picture's own size kept
+/// for whoever shows the picture.
 #[test]
 fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
     let painter = EnginePainter::new().unwrap();
@@ -918,9 +920,23 @@ fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
         .map(|l| l.as_str().unwrap())
         .collect();
     let wide = |l: &&str| l.chars().count();
-    // Its title, its six values and where its picture is.
-    assert!(text.len() >= 8, "{text:?}");
-    assert_eq!(text[0], "▍ Signups dipped in W3");
+    let place = if cfg!(target_os = "macos") {
+        format!("tiles open {} shows it in a window of its own", card.id)
+    } else {
+        format!("tiles open {} prints its file's path", card.id)
+    };
+    let joined: String = text
+        .iter()
+        .enumerate()
+        .map(|(n, l)| if n == 0 { *l } else { &l[4..] })
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(joined, format!("▍ Signups dipped in W3 · {place}"));
+    for row in &text {
+        for drawn in ["signups:", "more", "PNG", "/"] {
+            assert!(!row.contains(drawn), "{drawn:?} in {text:?}");
+        }
+    }
     assert!(
         card.block.1 < card.cells.1,
         "{:?} {:?}",
@@ -941,14 +957,6 @@ fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
         (meta["cols"].as_u64(), meta["rows"].as_u64()),
         (Some(u64::from(card.cells.0)), Some(u64::from(card.cells.1)))
     );
-    // The path reads whole when its rows are joined.
-    let joined: String = text
-        .iter()
-        .skip_while(|l| !l.starts_with("  PNG: "))
-        .enumerate()
-        .map(|(n, l)| if n == 0 { *l } else { &l[4..] })
-        .collect();
-    assert_eq!(joined, format!("  PNG: {}", card.path.display()));
     // The model copies that many lines.
     assert_eq!(
         super::result::block_lines(&card, &|_| None).len(),
@@ -958,6 +966,61 @@ fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
     assert!(
         told.contains(&format!("Put all {} lines of this block", text.len())),
         "{told}"
+    );
+}
+
+/// With the window beside the terminal open, a card drawn as text names the
+/// window and is still one line.
+#[test]
+fn a_text_card_beside_the_window_names_the_window() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    let look = Look {
+        text: true,
+        companion: true,
+        term_cols: 100,
+        ..Look::default()
+    };
+    let card = make(
+        &column_card().to_string(),
+        &painter,
+        &no_omni,
+        &cache,
+        &look,
+    )
+    .unwrap();
+    let meta = cache.read_meta(&card.id).unwrap();
+    let line = "▍ Signups dipped in W3 · in the Tiles window beside this terminal";
+    assert_eq!(meta["text"], serde_json::json!([line]));
+    assert_eq!(
+        card.block,
+        (u16::try_from(line.chars().count()).unwrap(), 1)
+    );
+}
+
+/// Outside a text session a card's text is the same one line, with no
+/// values and no path.
+#[test]
+fn a_card_out_of_a_text_session_holds_the_same_one_line() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    let card = make(
+        &column_card().to_string(),
+        &painter,
+        &no_omni,
+        &cache,
+        &Look::default(),
+    )
+    .unwrap();
+    let meta = cache.read_meta(&card.id).unwrap();
+    let place = if cfg!(target_os = "macos") {
+        format!("tiles open {} shows it in a window of its own", card.id)
+    } else {
+        format!("tiles open {} prints its file's path", card.id)
+    };
+    assert_eq!(
+        meta["text"],
+        serde_json::json!([format!("▍ Signups dipped in W3 · {place}")])
     );
 }
 
@@ -972,11 +1035,10 @@ fn column_named(title: &str, week: &str) -> String {
 
 /// The text card writes a character outside the Latin, Greek and Cyrillic
 /// letters and the signs it keeps as `?`, so in a session that draws each
-/// card as text the card titled `title`, its first week named `week`, would
-/// show `?` for `own`. It takes the text route instead: no block and no
-/// `[tile:]` line, so the screen waits for none, and the result a session on
-/// the text route gets, with the PNG's path, so the model writes its title
-/// and values in the person's own script.
+/// card as text a card whose title `title` holds one takes the text route
+/// instead: no block and no `[tile:]` line, so the screen waits for none,
+/// and the result a session on the text route gets, with the PNG's path, so
+/// the model writes its title in the person's own script.
 fn takes_the_text_route(title: &str, week: &str, own: &str) {
     let (card, meta) = in_a_text_session(&column_named(title, week));
     assert!(card.text_route, "{title} {week}");
@@ -1130,19 +1192,172 @@ fn a_korean_title_takes_the_text_route() {
     takes_the_text_route(KOREAN, "W1", KOREAN);
 }
 
+/// A label the text card cannot write is no longer drawn, so a card whose
+/// title it can show keeps its block.
 #[test]
-fn an_arabic_label_takes_the_text_route() {
-    takes_the_text_route("Signups by city", ARABIC, ARABIC);
+fn a_label_the_text_card_cannot_write_is_not_drawn_so_the_card_keeps_its_block() {
+    for (title, label) in [
+        ("Signups by city", ARABIC),
+        ("Signups by week", EMOJI),
+        ("Signups by city", VIETNAMESE),
+    ] {
+        let (card, meta) = in_a_text_session(&column_named(title, label));
+        assert!(!card.text_route, "{title} {label}");
+        assert!(meta.get("text_route").is_none(), "{meta}");
+        assert_eq!(
+            meta["block"],
+            serde_json::json!([card.block.0, card.block.1])
+        );
+        for row in meta["text"].as_array().unwrap() {
+            let row = row.as_str().unwrap();
+            assert!(!row.contains(label), "{label:?} in {row:?}");
+            assert!(!row.contains('?'), "? in {row:?}");
+        }
+        let told = text_result(&card, Draw::Block, &[]);
+        assert!(told.contains("```tiles"), "{told}");
+    }
 }
 
-#[test]
-fn an_emoji_in_a_value_line_takes_the_text_route() {
-    takes_the_text_route("Signups by week", EMOJI, "\u{1f4c8}");
+/// The line the result's reply note is on.
+fn reply_line(told: &str) -> &str {
+    told.lines()
+        .find(|l| l.starts_with("Reply"))
+        .unwrap_or_else(|| panic!("no reply note in {told}"))
 }
 
+/// Where no window can show the card, a card drawn as text in its block's
+/// place is its title and where it is, so the person sees none of its
+/// numbers: the reply carries them, as on the plain text route (ADR-155).
+/// That holds for a card whose labels the text card cannot write, which
+/// keeps its block, and for a dashboard. With the window beside the
+/// terminal, or `tiles open`'s own window, the reply still names none.
 #[test]
-fn a_vietnamese_label_takes_the_text_route() {
-    takes_the_text_route("Signups by city", VIETNAMESE, VIETNAMESE);
+fn where_no_window_shows_a_card_drawn_as_text_the_reply_gives_its_key_numbers() {
+    let mut dashboard = dashboard();
+    dashboard.as_object_mut().unwrap().remove("rows");
+    let cards = [
+        column_named("Signups by week", "W1"),
+        column_named("Signups by city", ARABIC),
+        column_named("Signups by week", EMOJI),
+        column_named("Signups by city", VIETNAMESE),
+        dashboard.to_string(),
+    ];
+    for json in &cards {
+        let (card, _) = in_a_text_session(json);
+        assert!(!card.text_route, "{json}");
+        let plain = super::result::result(&card, Draw::Text, false, &[], Reader::ById, None, false);
+        let block =
+            super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+        assert!(block.contains("```tiles\n[tile:"), "{block}");
+        assert!(reply_line(&plain).contains("key number"), "{plain}");
+        assert_eq!(reply_line(&block), reply_line(&plain), "{json}");
+        for (companion, window) in [(true, false), (false, true), (true, true)] {
+            let told = super::result::result(
+                &card,
+                Draw::Block,
+                companion,
+                &[],
+                Reader::ById,
+                None,
+                window,
+            );
+            assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+        }
+    }
+    // Drawn as a picture, the person sees the numbers on the card.
+    let painter = EnginePainter::new().unwrap();
+    let picture = make(&cards[0], &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    let told = super::result::result(&picture, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+}
+
+/// A card drawn as text whose values stay on this machine has no numbers
+/// to give where no window shows it: its reply names none and guesses
+/// none, as on the plain text route (ADR-195), and is not told to reply
+/// after a chart the person cannot see.
+#[test]
+fn where_no_window_shows_a_card_drawn_as_text_kept_values_are_not_guessed() {
+    let (mut card, _) = in_a_text_session(&column_named("Signups by week", "W1"));
+    card.faces[0].fetched = Some("Omni".into());
+    let plain = super::result::result(&card, Draw::Text, false, &[], Reader::ById, None, false);
+    let block = super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+    assert_eq!(reply_line(&block), reply_line(&plain), "{block}");
+    assert!(!reply_line(&block).contains("after the chart"), "{block}");
+}
+
+/// Where no window shows a card drawn as text, the note on its block does
+/// not say the terminal draws the chart, which would clash with the reply
+/// note's "the user sees no chart": the terminal draws the card's one line.
+/// Where a window shows it, or the session draws pictures, the note is as
+/// before.
+#[test]
+fn where_no_window_shows_a_card_drawn_as_text_its_block_draws_no_chart() {
+    let chart = "the terminal draws the chart in their place";
+    let (card, _) = in_a_text_session(&column_named("Signups by week", "W1"));
+    let block = super::result::result(&card, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(block.contains("```tiles\n[tile:"), "{block}");
+    assert!(!block.contains(chart), "{block}");
+    assert!(
+        block.contains("the terminal draws the card's one line"),
+        "{block}"
+    );
+    for (companion, window) in [(true, false), (false, true)] {
+        let told = super::result::result(
+            &card,
+            Draw::Block,
+            companion,
+            &[],
+            Reader::ById,
+            None,
+            window,
+        );
+        assert!(told.contains(chart), "{told}");
+    }
+    let painter = EnginePainter::new().unwrap();
+    let json = column_named("Signups by week", "W1");
+    let picture = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    let told = super::result::result(&picture, Draw::Block, false, &[], Reader::ById, None, false);
+    assert!(told.contains(chart), "{told}");
+}
+
+/// On macOS with `TILES_WINDOW` off, `tiles open` opens no window, so in a
+/// session that draws each card as text, with no window beside the
+/// terminal, nothing shows the card: its line sends the person to the
+/// file's path, not to a window, and the reply gives its key numbers. With
+/// windows on, the line names `tiles open`'s window and the reply none.
+#[test]
+fn with_windows_off_a_card_drawn_as_text_gives_its_key_numbers() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    for json in [
+        column_named("Signups by week", "W1"),
+        column_named("Signups by city", ARABIC),
+    ] {
+        for window in [false, true] {
+            let look = Look {
+                text: true,
+                companion: false,
+                window,
+                term_cols: 100,
+                ..Look::default()
+            };
+            let card = make(&json, &painter, &no_omni, &cache, &look).unwrap();
+            let meta = cache.read_meta(&card.id).unwrap();
+            let line = meta["text"][0].as_str().unwrap().to_string();
+            let told = super::text_result(&card, Draw::Block, false, &[], Reader::ById);
+            let opens = format!("tiles open {} shows it in a window of its own", card.id);
+            if window {
+                assert!(line.ends_with(&opens), "{line}");
+                assert!(reply_line(&told).contains("none of its numbers"), "{told}");
+                assert!(told.contains("by running `tiles open"), "{told}");
+            } else {
+                let path = format!("tiles open {} prints its file's path", card.id);
+                assert!(line.ends_with(&path), "{line}");
+                assert!(reply_line(&told).contains("key number"), "{told}");
+                assert!(!told.contains("window of its own"), "{told}");
+            }
+        }
+    }
 }
 
 /// A card whose text is Latin, Greek and Cyrillic is shown whole by the
@@ -5011,13 +5226,13 @@ fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
     assert_eq!(same[0][0].reach, same[0][1].reach);
 }
 
-/// Cloud spend by five services in a stacked bar, one named: the model's
+/// Cloud spend by seven services in a stacked bar, one named: the model's
 /// route draws it with the tail summed as Other and says so in the result,
-/// naming no service it grouped (ADR-171).
+/// naming no service it grouped (ADR-171, ADR-240).
 #[test]
-fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
-    let note = "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
-                and the 2 largest besides and summed the other 2 as one series, \"Other\".";
+fn seven_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
+    let note = "Form stacked-bar tells at most 6 series apart, so Tiles kept the named series \
+                and the 4 largest besides and summed the other 2 as one series, \"Other\".";
     let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
         .iter()
         .flat_map(|m| {
@@ -5027,6 +5242,8 @@ fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
                 ("Storage", 18),
                 ("Network", 6),
                 ("Support", 2),
+                ("Backup", 4),
+                ("Logging", 9),
             ]
             .map(|(s, k)| serde_json::json!({ "month": m, "service": s, "k": k }))
         })
@@ -5044,7 +5261,48 @@ fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
     let text = text_result(&card, Draw::Block, &[]);
     assert!(text.contains(note), "{text}");
     assert!(
-        !text.contains("Network") && !text.contains("Support"),
+        !text.contains("Backup") && !text.contains("Support"),
+        "{text}"
+    );
+}
+
+/// Cloud spend by seven services in a stacked bar, the last named: the
+/// named series sits past the sixth unnamed one, yet the card still draws
+/// with the tail summed as Other and says so without naming the grouped two
+/// (ADR-171, ADR-240).
+#[test]
+fn seven_services_in_a_stacked_bar_with_the_last_named_draw_the_tail_as_other_and_said() {
+    let note = "Form stacked-bar tells at most 6 series apart, so Tiles kept the named series \
+                and the 4 largest besides and summed the other 2 as one series, \"Other\".";
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| {
+            [
+                ("Compute", 40),
+                ("Database", 25),
+                ("Storage", 18),
+                ("Network", 6),
+                ("Support", 2),
+                ("Backup", 4),
+                ("Logging", 9),
+            ]
+            .map(|(s, k)| serde_json::json!({ "month": m, "service": s, "k": k }))
+        })
+        .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Logging drove cloud spend up in December",
+        "claim": { "kind": "change", "tone": "bad" }, "highlight": ["Logging"],
+        "fields": { "x": "month", "y": "k", "series": "service" },
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, &[]);
+    assert!(text.contains(note), "{text}");
+    assert!(
+        !text.contains("Backup") && !text.contains("Support"),
         "{text}"
     );
 }

@@ -108,10 +108,11 @@ fn list_values(
 /// card ([`crate::companion_from_env`], ADR-046), it sends the person to no
 /// `tiles open` window (ADR-201). It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
 /// (ADR-084). Its reply note asks for no number of the card, but on the
-/// plain text route, where the person sees no chart, it asks for the
-/// title's claim and its key numbers, or for a dashboard or row of cards
-/// each card's label with its key number (ADR-155), and for a card whose
-/// values stay here names no chart to reply after (ADR-195). Its notes to
+/// plain text route, and where a card drawn as text in its block's place has
+/// no window to show it (ADR-244), where the person sees no chart, it asks
+/// for the title's claim and its key numbers, or for a dashboard or row of
+/// cards each card's label with its key number (ADR-155), and for a card
+/// whose values stay here names no chart to reply after (ADR-195). Its notes to
 /// the model come before its last two lines, which are for the person
 /// ([`closing`]). A card that takes the text route ([`Card::text_route`])
 /// gets the [`Draw::Text`] result: with `companion`, it says the card is in
@@ -124,7 +125,31 @@ pub fn text_result(
     shared: &[String],
     reader: Reader,
 ) -> String {
-    result(card, draw, companion, shared, reader, None, WINDOW)
+    result(card, draw, companion, shared, reader, None, card.window)
+}
+
+/// The note that opens a card's notes once the composed screen gave its
+/// session up ([`after_give_up`]).
+pub const GAVE_UP: &str = "Tiles stopped drawing cards in this terminal for the rest of this \
+    session, so write no ```tiles block for this chart or any later one.";
+
+/// How `card`, made for `tiles run` session `session`, reaches the user:
+/// `draw`, unless that is [`Draw::Block`] and the composed screen gave the
+/// session up ([`crate::cache::Cache::gave_up`], ADR-230). The harness's
+/// bytes then reach the terminal untouched and a block's rows would show
+/// as raw `[tile:]` rows, so the card takes [`Draw::Text`] and its notes
+/// open with [`GAVE_UP`].
+pub fn after_give_up(
+    card: &mut Card,
+    draw: Draw,
+    cache: &crate::cache::Cache,
+    session: Option<u64>,
+) -> Draw {
+    if draw != Draw::Block || !session.is_some_and(|s| cache.gave_up(s)) {
+        return draw;
+    }
+    card.notes.insert(0, GAVE_UP.to_string());
+    Draw::Text
 }
 
 /// [`text_result`] for a card that was asked for the pane and drawn inline
@@ -147,12 +172,16 @@ pub fn inline_instead(
     reader: Reader,
     why: &str,
 ) -> String {
-    result(card, draw, companion, shared, reader, Some(why), WINDOW)
+    result(
+        card,
+        draw,
+        companion,
+        shared,
+        reader,
+        Some(why),
+        card.window,
+    )
 }
-
-/// Whether `tiles open` shows a card in a window of its own on this system
-/// (ADR-023).
-const WINDOW: bool = cfg!(target_os = "macos");
 
 /// Whether `why`, the pane's words on why it is not up, hold a command for
 /// the user to run: a line of its own after words that end in a colon, as
@@ -256,7 +285,7 @@ pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
 
 /// [`text_result`], with `aside` as a paragraph of its own before the reply
 /// note, which then asks for it ([`inline_instead`]). With `window`, `tiles
-/// open` shows a card in a window of its own ([`WINDOW`]).
+/// open` shows a card in a window of its own ([`Card::window`]).
 pub(super) fn result(
     card: &Card,
     draw: Draw,
@@ -267,6 +296,7 @@ pub(super) fn result(
     window: bool,
 ) -> String {
     let draw = if card.text_route { Draw::Text } else { draw };
+    let no_window = draw == Draw::Block && card.drawn_as_text && !companion && !window;
     let names_file = if draw == Draw::Text && companion {
         reader == Reader::ByPath
     } else {
@@ -301,7 +331,7 @@ pub(super) fn result(
         said.push(' ');
         said.push_str(&clean(note));
     }
-    said.push_str(&drawn_note(card, draw, companion, names_file));
+    said.push_str(&drawn_note(card, draw, companion, names_file, no_window));
     out.push('\n');
     out.push_str(said.trim_start());
     if window && aside.is_none() && !companion {
@@ -331,7 +361,7 @@ pub(super) fn result(
     }
     let all = card.faces.iter().all(shared);
     out.push('\n');
-    out.push_str(&reply_note(card, draw, companion, all, aside));
+    out.push_str(&reply_note(card, draw, companion, all, no_window, aside));
     out.push_str("\n\n");
     out.push_str(&closing(card, draw, companion, window));
     out
@@ -358,10 +388,11 @@ fn copy_note(card: &Card) -> String {
     )
 }
 
-/// The note on what the reply holds, in one line. On the plain text route
-/// the person sees no chart, so the reply carries what it would have shown
-/// them (ADR-155); `shared` says whether every card's values are in the
-/// result. With `aside`, the pane's words on why a card asked for the pane
+/// The note on what the reply holds, in one line. On the plain text route,
+/// and where a card drawn as text in its block's place has no window to show
+/// it (ADR-244), the person sees no chart, so the reply carries what it
+/// would have shown them (ADR-155); `shared` says whether every card's
+/// values are in the result. With `aside`, the pane's words on why a card asked for the pane
 /// is drawn here, the note then asks for them: the person reads the reason,
 /// and the command that opens the pane, only where the reply says them
 /// (ADR-203).
@@ -370,9 +401,10 @@ fn reply_note(
     draw: Draw,
     companion: bool,
     shared: bool,
+    no_window: bool,
     aside: Option<&str>,
 ) -> String {
-    let no_chart = draw == Draw::Text && !companion;
+    let no_chart = (draw == Draw::Text && !companion) || no_window;
     let note = if shared && no_chart {
         if card.faces.len() == 1 {
             "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \
@@ -404,15 +436,28 @@ fn reply_note(
 
 /// The note to the model on how the card reaches the person: the block to
 /// copy, the window beside the terminal that shows a card on the text
-/// route, the PNG's path to give, or the chart below the result.
-fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> String {
+/// route, the PNG's path to give, or the chart below the result. Where no
+/// window shows a card drawn as text, the block's note says the terminal
+/// draws its one line, not the chart (ADR-244).
+fn drawn_note(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    names_file: bool,
+    no_window: bool,
+) -> String {
     if draw == Draw::Block {
         let rows = card.block.1;
         let lines = block_lines(card, &|k| std::env::var(k).ok());
+        let draws = if no_window {
+            "the terminal draws the card's one line in their place"
+        } else {
+            "the terminal draws the chart in their place"
+        };
         format!(
             " Put all {rows} lines of this block in your reply exactly as written and in order, \
-             inside the ```tiles code fence shown, fence lines included; the terminal draws the \
-             chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
+             inside the ```tiles code fence shown, fence lines included; {draws}, so no link, \
+             file or artifact is needed.\n\n```tiles\n{}\n```\n",
             lines.join("\n")
         )
     } else if draw == Draw::Text && companion {
@@ -425,6 +470,8 @@ fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> Str
         }
         note.push('\n');
         note
+    } else if draw == Draw::Text && card.notes.iter().any(|n| n == GAVE_UP) {
+        " The card was saved as a PNG; give the user its path.\n".to_string()
     } else if draw == Draw::Text {
         " This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n"
             .to_string()
@@ -455,7 +502,7 @@ fn closing(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
 }
 
 /// Where the person sees the card besides the terminal, in one line: with
-/// `window`, in a window of its own ([`WINDOW`]).
+/// `window`, in a window of its own ([`Card::window`]).
 fn seen_at(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
     if draw == Draw::Text && companion {
         "It is in the Tiles window beside this terminal.".to_string()

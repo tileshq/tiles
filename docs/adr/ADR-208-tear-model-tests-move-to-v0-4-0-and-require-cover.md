@@ -19,7 +19,7 @@ A pinned token guards the fault it found, replayed step for step. The pull reque
 | Test | Label required by `cover`: share reached by seed 1's 300 trials, share required |
 |---|---|
 | `terminal-stream` | `wide-character-cut` 2.3%, once; `agreed-after-a-wide-character-cut` 1.7%, once; `theme-told` 15%, 5% |
-| `composed-screen` | `shown-ahead` 71%, 35%; `resized-while-ahead` 51%, 25%; `kept-at-a-resize` 38%, 15%; `given-up-at-the-stall-after-a-resize` 36%, 15%; `redrawn-for-a-new-size` 99.7%, 50%; `wheeled-over-a-block` 99.7%, 50% |
+| `composed-screen` | `shown-ahead` 71%, 35%; `resized-while-ahead` 51%, 25%; `kept-at-a-resize` 38%, 15%; `given-up-at-the-stall-after-a-resize` 36%, 15%; `redrawn-for-a-new-size` 99.7%, 50%; `wheeled-over-a-block` 99.7%, 50%; `placed-at-its-tools-return` 17% (13% on seed 2), 8%, added by [ADR-238](ADR-238-a-card-stands-whole-at-the-conversations-end-when-its-chart-tool-returns.md); `bubble-taken-away-with-its-card` 95%, 45%, added by [ADR-173](ADR-173-a-card-in-the-chat-shows-the-value-under-a-resting-pointer-as-one-bubble-inside-its-own-cells.md) |
 | `mcp-wire` | `died-with-replies-owed` 12%, 5% |
 | `card-relay` | `stamped-set-back` 44%, 20%; `told-new-after-a-set-back` 10%, 5%; `settled-with-a-card` 30%, 15% |
 

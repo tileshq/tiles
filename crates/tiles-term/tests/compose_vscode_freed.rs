@@ -12,7 +12,9 @@
 //! dashboard of 42 by 43 whose block moves every row up 24, the line card's
 //! tail at row 1 as a cut of 5 rows, then 4, then filler lines. The line
 //! card's old picture is deleted where no text was written, as are the
-//! dashboard's entrance copies and the cuts that went.
+//! dashboard's entrance copies and the cuts that went. It was recorded
+//! before the route placed a cut card as its whole picture with a source
+//! rectangle in VS Code (ADR-245), so each case runs both ways.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -38,8 +40,14 @@ struct Cards {
 }
 
 impl Art for Cards {
-    fn png(&mut self, card: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
-        self.known.contains_key(&card).then(|| vec![1; 16])
+    /// A PNG's signature and size, 10 by 20 pixels a cell: enough for a
+    /// source rectangle to be cut from it.
+    fn png(&mut self, card: CardId, _: u8, _: u16, rows: u16) -> Option<Vec<u8>> {
+        let (cols, _) = *self.known.get(&card)?;
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend_from_slice(&(u32::from(cols) * 10).to_be_bytes());
+        png.extend_from_slice(&(u32::from(rows) * 20).to_be_bytes());
+        Some(png)
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         self.known.get(&card).copied()
@@ -216,7 +224,8 @@ impl Xterm {
 
 /// The session through the pipe on the cut-picture route, as the session's
 /// loop runs it, every frame fed to `screen`, with the terminal named
-/// `version`.
+/// `version`, placing a cut card as its whole picture with a source
+/// rectangle where `crops`.
 struct Run {
     screen: Xterm,
     /// The most cells hatched after a frame.
@@ -226,7 +235,7 @@ struct Run {
     bytes: usize,
 }
 
-fn run(version: &str) -> Run {
+fn run(version: &str, crops: bool) -> Run {
     let log = log_text(SESSION);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&log)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -239,6 +248,7 @@ fn run(version: &str) -> Run {
         })
         .expect("facts");
     facts.version = Some(version.to_string());
+    facts.source_rect = crops;
     let size = recs
         .iter()
         .find_map(|(_, r)| match r {
@@ -323,19 +333,21 @@ const XTERM_JS: &str = "xterm.js(6.1.0-beta.337)";
 /// pictures: no cell ever shows the placeholder.
 #[test]
 fn no_cell_of_a_deleted_picture_shows_its_placeholder_in_vs_code() {
-    let vs = run(XTERM_JS);
-    assert!(
-        vs.screen.deleted_placed >= 3,
-        "the session deletes pictures placed: {}",
-        vs.screen.deleted_placed
-    );
-    let rows: BTreeSet<u16> = vs.worst.iter().map(|c| c.0 + 1).collect();
-    assert_eq!(
-        vs.worst.len(),
-        0,
-        "{} cells hatched, rows {rows:?}",
-        vs.worst.len()
-    );
+    for crops in [true, false] {
+        let vs = run(XTERM_JS, crops);
+        assert!(
+            vs.screen.deleted_placed >= 3,
+            "crops {crops}: the session deletes pictures placed: {}",
+            vs.screen.deleted_placed
+        );
+        let rows: BTreeSet<u16> = vs.worst.iter().map(|c| c.0 + 1).collect();
+        assert_eq!(
+            vs.worst.len(),
+            0,
+            "crops {crops}: {} cells hatched, rows {rows:?}",
+            vs.worst.len()
+        );
+    }
 }
 
 /// Every other terminal on the route drops a deleted picture whole, so no
@@ -345,13 +357,18 @@ fn no_cell_of_a_deleted_picture_shows_its_placeholder_in_vs_code() {
 /// no picture as where none is written again.
 #[test]
 fn elsewhere_no_cell_is_written_again() {
-    let wezterm = run("WezTerm 20240203-110809-5046fc22");
-    let vs = run(XTERM_JS);
-    assert!(
-        wezterm.worst.len() > 600,
-        "the line card's old cells, as VS Code showed them: {}",
-        wezterm.worst.len()
-    );
-    assert_eq!(vs.holes, wezterm.holes, "each frame");
-    assert!(vs.bytes > wezterm.bytes, "only VS Code writes them");
+    for crops in [true, false] {
+        let wezterm = run("WezTerm 20240203-110809-5046fc22", crops);
+        let vs = run(XTERM_JS, crops);
+        assert!(
+            wezterm.worst.len() > 600,
+            "crops {crops}: the line card's old cells, as VS Code showed them: {}",
+            wezterm.worst.len()
+        );
+        assert_eq!(vs.holes, wezterm.holes, "crops {crops}: each frame");
+        assert!(
+            vs.bytes > wezterm.bytes,
+            "crops {crops}: only VS Code writes them"
+        );
+    }
 }

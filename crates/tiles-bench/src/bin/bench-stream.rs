@@ -5,6 +5,13 @@
 //! each resize, and two seconds after the last read so the entrances end,
 //! as `tests/replay` replays a session.
 //!
+//! The pipe is driven as `tiles run` drives it: each frame lands in the
+//! terminal as it is written (`Pipe::drawn`, `Pipe::landed`), and the
+//! pictures the pipe asks for are made as its maker thread makes them
+//! (ADR-144), between frames. That maker is instant, and its time is kept
+//! apart from the pipe's: `stream/make/*` times it, so a slower picture
+//! still shows.
+//!
 //! The cards are flat stand-ins of each card's real size, so the pipe's own
 //! work (the memory terminal, the router, the frame, the encoder and the
 //! sink) is what is timed, not drawing a chart.
@@ -14,10 +21,11 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use tiles_bench::session::Session;
-use tiles_bench::{Settings, bench};
+use tiles_bench::{Settings, apart, bench, bench_apart};
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::sniff::{Item, Splitter};
 use tiles_term::compose::types::{Art, CardId, Rec};
@@ -101,12 +109,35 @@ fn split(session: &Session) -> usize {
     out
 }
 
-/// Every frame of the pipe due before `until`: the bytes they wrote.
+/// Most pictures made between two frames: past it the pipe asks without
+/// end.
+const MOST_MADE: usize = 10_000;
+
+/// Makes every picture the pipe asks for, as `tiles run` gives its maker
+/// each (`give`), the maker's time kept apart from the pipe's.
+fn make(pipe: &mut Pipe, cards: &mut Cards) {
+    let mut asked = 0;
+    while pipe.making().is_some() {
+        asked += 1;
+        assert!(asked <= MOST_MADE, "the pipe asks for pictures without end");
+        if let Some(job) = pipe.ahead(cards) {
+            let made = apart(|| job.run());
+            pipe.made(made);
+        }
+    }
+}
+
+/// Every frame of the pipe due before `until`: the bytes they wrote. Each
+/// lands as it is written, as a frame of `tiles run`'s (`turn_end`).
 fn frames(pipe: &mut Pipe, cards: &mut Cards, now: &mut Duration, until: Duration) -> usize {
+    make(pipe, cards);
     let mut out = 0;
     while let Some(due) = pipe.due().filter(|d| *d < until) {
         *now = (*now).max(due);
         out += pipe.frame(cards, *now).len();
+        pipe.drawn(*now);
+        pipe.landed(*now);
+        make(pipe, cards);
     }
     out
 }
@@ -118,6 +149,12 @@ fn pipe(session: &Session, which: Sink) -> usize {
     let panel = session.name.starts_with("opencode").then_some((120, 42));
     let mut pipe = Pipe::new(session.size, session.facts.clone(), made, panel);
     pipe.scene.entrance(entrance, steps);
+    // A maker makes the pictures (ADR-144).
+    pipe.owing(true);
+    // As `tiles run` sets the scene: each card's place made when its tool
+    // returns, a block held to its last row where it cannot be (ADR-238).
+    pipe.scene.early(When::Never);
+    pipe.scene.ahead_cards(true);
     let mut cards = Cards {
         known: BTreeMap::new(),
         fresh: Vec::new(),
@@ -163,7 +200,8 @@ fn main() {
     for session in &sessions {
         for (sink_name, which) in SINKS {
             let name = format!("stream/pipe/{}/{sink_name}", session.name);
-            let _ = bench(&settings, &name, || pipe(session, which));
+            let maker = format!("stream/make/{}/{sink_name}", session.name);
+            let _ = bench_apart(&settings, &name, &maker, || pipe(session, which));
         }
     }
 }
