@@ -6181,6 +6181,44 @@ mod recurring_categories {
         }
     }
 
+    /// ADR-257: a bar card shares colours only with one partner bar card
+    /// that holds at least two of its categories, and the partner shares
+    /// them too; categories spread over several cards keep every ramp.
+    #[test]
+    fn bar_cards_share_colours_only_with_a_partner_holding_two_categories() {
+        let spread = [
+            bar("Deals in the north and south", &["North", "South"]),
+            bar("Deals up north", &["North", "X", "Y"]),
+            bar("Deals down south", &["South", "P", "Q"]),
+        ];
+        let lone = [
+            bar("Deals up north alone", &["North"]),
+            bar("Deals up north and beyond", &["North", "X", "Y"]),
+        ];
+        let pair = [
+            bar("Deals east", &["North", "South", "East"]),
+            bar("Deals west", &["South", "West", "North"]),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&spread, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: spread {r:?}");
+                let r = roles(&lone, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: lone {r:?}");
+                let r = roles(&pair, &look, pane);
+                assert!(r.iter().all(|r| hues(r)), "{what}: pair {r:?}");
+                for name in ["North", "South"] {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
     fn looks() -> [Look; 2] {
         [
             Look::default(),
