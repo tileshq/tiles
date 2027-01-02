@@ -226,6 +226,31 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// The bar-line combo fixture with a bad finding that names its line, at
+/// the same 960 px, in every theme, at scale 1: the line keeps its slot
+/// on a card halo where it crosses a column, and the change chip stands
+/// beside the subtitle (ADR-255).
+#[test]
+fn a_bad_bar_line_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let mut v: serde_json::Value =
+        serde_json::from_str(&intent_json("bar-line-combo")).expect("the fixture is JSON");
+    v["claim"]["tone"] = "bad".into();
+    let intent = tiles_intent::parse(&v.to_string()).expect("the bad combo should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 960.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the bad combo should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("bar-line-bad-{}", theme.name()), &png);
+    }
+}
+
 /// A column card of five regions at 329 px, the width a half-width card
 /// takes on a 100-column pane with a 7 px cell, where `Netherlands` is
 /// wider than its column (ADR-139), in every theme, at scale 1.

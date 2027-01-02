@@ -7,8 +7,9 @@ use super::{Cells, Ctx, MIDDLE, PAD, Swatch, Under, f, series_colors};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice, tick_step, ticks};
-use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
-use tiles_intent::Tone;
+use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
+use crate::text::Style;
+use tiles_intent::{Tone, Unit};
 
 /// Least space between two values set side by side.
 const LINE_LABEL_GAP: f32 = 4.0;
@@ -35,6 +36,12 @@ const MAX_COL_LIFT_LINES: f32 = 2.0;
 /// The least contrast a line's values and right-hand ticks keep on the card:
 /// the text floor `ink` and `muted` meet (ADR-163).
 const LINE_TEXT_CONTRAST: f32 = 4.5;
+/// How far a line's or a dot's halo reaches past its edge, in CSS px (ADR-255).
+const HALO: f32 = 1.5;
+/// Across and down padding around a change chip's text, in CSS px (ADR-255).
+const CHIP_PAD: (f32, f32) = (6.0, 3.0);
+/// Least space between a subtitle and a change chip beside it (ADR-255).
+const CHIP_GAP: f32 = 8.0;
 
 /// The categories in data order, the series that hold a column value in
 /// it, and each category's line value with the rows that give it.
@@ -131,16 +138,82 @@ struct Scales {
     ly: Linear,
 }
 
+/// The period a change chip's change is against: category `f` written as
+/// the axis writes it, short, for dates and `YYYY-MM` months, or as given
+/// where every category is a month's name, a four-digit year (in order) or
+/// a quarter ([`quarter`]). `None` for any other categories, names or
+/// numbers alike: a change from the first to the last is no change over
+/// time there (ADR-255).
+fn chip_period(xs: &[String], f: usize) -> Option<String> {
+    #[allow(clippy::cast_precision_loss)] // Category index, exact in f32.
+    let all: Vec<(String, f32)> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (x.clone(), i as f32))
+        .collect();
+    let first_year = all
+        .first()
+        .and_then(|(x, _)| super::year_month(x))
+        .map(|(y, _)| y);
+    let one_year = first_year.is_some()
+        && all
+            .iter()
+            .all(|(x, _)| super::year_month(x).is_some_and(|(y, _)| Some(y) == first_year));
+    super::periods::readable(&all, false, |_| usize::MAX, xs.len())
+        .filter(|ticks| ticks.len() == xs.len())
+        .and_then(|ticks| ticks.get(f).map(|t| t.0.clone()))
+        .or_else(|| {
+            let ticks = super::month_ticks(&all, false, true, &[])?;
+            (ticks.len() == xs.len()).then(|| {
+                let text = ticks[f].0.clone();
+                if one_year {
+                    text.split_once(' ')
+                        .map_or(text.clone(), |(m, _)| m.to_string())
+                } else {
+                    text
+                }
+            })
+        })
+        .or_else(|| {
+            let years: Option<Vec<u32>> = xs.iter().map(|x| year(x)).collect();
+            let periods = years.is_some_and(|y| y.windows(2).all(|w| w[0] < w[1]))
+                || xs.iter().all(|x| quarter(x))
+                || xs.iter().all(|x| super::month_name(x).is_some());
+            periods.then(|| xs[f].clone())
+        })
+}
+
+/// A four-digit year from 1900 to 2100.
+fn year(label: &str) -> Option<u32> {
+    if label.len() != 4 || !label.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    label.parse().ok().filter(|y| (1900..=2100).contains(y))
+}
+
+/// Whether `label` is a quarter, `Q1` to `Q4`, alone or with a four-digit
+/// year before or after it: `Q1`, `Q1 2025`, `2025 Q1`.
+fn quarter(label: &str) -> bool {
+    let q = |w: &str| matches!(w, "Q1" | "Q2" | "Q3" | "Q4");
+    match label.split_whitespace().collect::<Vec<_>>()[..] {
+        [a] => q(a),
+        [a, b] => (q(a) && year(b).is_some()) || (year(a).is_some() && q(b)),
+        _ => false,
+    }
+}
+
 /// Grouped columns from zero with their values over them (compact when full
 /// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
 /// line of the `line` measure in a series colour of its own on a
 /// zero-anchored right-hand axis sharing the columns' gridlines. A line takes
 /// the third category slot when its columns use fewer than three slots, and
-/// the slot after its columns otherwise; a named line is drawn firm (red on a
-/// bad finding), and the columns keep their series colours (ADR-240). The
-/// line's values and right-hand ticks are written in its colour, or in muted
-/// text where that colour stands under the 4.5:1 text floor on the card.
+/// the slot after its columns otherwise; a named line is drawn firm and keeps
+/// its slot on every finding, a bad one too, where a change chip carries the
+/// bad reading (ADR-240, ADR-255), and the columns keep their series colours.
+/// The line's values and right-hand ticks are written in its colour, or in
+/// muted text where that colour stands under the 4.5:1 text floor on the
+/// card.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -153,6 +226,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         columns,
         line,
     } = read(c);
+    let top0 = c.top;
     let grouped = c.col("series").is_some();
     let values: Vec<f64> = columns
         .iter()
@@ -175,13 +249,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
 
-    // Colours (ADR-240): columns keep their series colours, or beside a
-    // single-series bar-line's named category the named one takes the
-    // highlight and the rest slot 2; the line takes the third categorical
+    // Colours (ADR-240, ADR-255): columns keep their series colours, or
+    // beside a single-series bar-line's named category the named one takes
+    // the highlight and the rest slot 2; the line takes the third categorical
     // slot below three column series and the slot right after them otherwise,
-    // firm when the highlight names it, red on a bad finding. The line's
-    // values and right-hand ticks are written in its colour, or in muted
-    // text where that colour stands under the 4.5:1 text floor on the card.
+    // and keeps that slot on every finding, a bad one too, firm when the
+    // highlight names it. The line's values and right-hand ticks are written
+    // in its colour, or in muted text where that colour stands under the
+    // 4.5:1 text floor on the card.
     let (mut colors, series_hl) = series_colors(c, &series, true);
     let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
     if !grouped
@@ -213,15 +288,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let line_slot = column_series.max(2);
     let line_i = line_slot % c.pal.series;
     let line_slot_color = (Emphasis::Series(line_i), c.pal.categorical[line_i]);
-    let (line_color, line_width) = if line_named {
-        let color = if c.intent.claim.tone == Tone::Bad {
-            c.named()
-        } else {
-            line_slot_color
-        };
-        (color, c.t.marks.line_width_named)
+    let line_color = line_slot_color;
+    let line_width = if line_named {
+        c.t.marks.line_width_named
     } else {
-        (line_slot_color, c.t.marks.line_width)
+        c.t.marks.line_width
     };
     let line_text = if line_color.1.contrast(c.pal.card) >= LINE_TEXT_CONTRAST {
         line_color
@@ -237,6 +308,101 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     } else {
         c.t.marks.line_width
     };
+    // The bad reading of a line the highlight names moves into a change chip
+    // beside the subtitle, or on a line of its own above the legend (ADR-255),
+    // following the call's finding so a focus moves nothing (ADR-078).
+    let call = if let Some(lead) = &c.intent.lead {
+        super::without_focus(c.intent, lead)
+    } else {
+        c.intent.clone()
+    };
+    if super::names_line(c.form, &call) && call.claim.tone == Tone::Bad {
+        let mut readings = line
+            .iter()
+            .enumerate()
+            .filter_map(|(i, cell)| cell.as_ref().map(|(v, _)| (i, *v)));
+        if let (Some((f, first)), Some((_, last))) = (readings.next(), readings.next_back())
+            && let Some(label) = chip_period(&xs, f)
+        {
+            let delta = last - first;
+            let change = if c.intent.line_unit == Some(Unit::Percent) {
+                let plain = NumberFormat::for_values(&rates);
+                let unit = if plain.format(delta.abs()).parse::<f64>() == Ok(1.0) {
+                    "pt"
+                } else {
+                    "pts"
+                };
+                format!("{} {unit}", plain.signed(delta))
+            } else {
+                lf.signed(delta)
+            };
+            let full = format!("{change} vs {label}");
+            let style = Style::new(c.t.text.subtitle_size, 600).tabular();
+            let full_w = c.width_of(&full, style);
+            let subtitle = c.items.iter().rev().find_map(|i| {
+                if i.part != Part::Subtitle {
+                    return None;
+                }
+                let Shape::Text {
+                    text, x, y, style, ..
+                } = &i.shape
+                else {
+                    return None;
+                };
+                Some((*x, *y, text.clone(), *style))
+            });
+            let beside = subtitle.and_then(|(x, y, text, sub_style)| {
+                let start = x + c.width_of(&text, sub_style) + CHIP_GAP + CHIP_PAD.0;
+                (start + full_w + CHIP_PAD.0 <= c.left + c.width).then_some((start, y))
+            });
+            let (text, chip_x, chip_y) = if let Some((x, y)) = beside {
+                (full, x, y)
+            } else {
+                let line = (style.size * 1.6).ceil();
+                let y = c.top + c.fonts.baseline_in_line(style.size, line);
+                c.top += line + 4.0;
+                let x = c.left + PAD + CHIP_PAD.0;
+                let chars: Vec<char> = full.chars().collect();
+                let room = c.left + c.width - CHIP_PAD.0 - x;
+                (c.fit_end(&chars, style, room), x, y)
+            };
+            let chip_w = c.width_of(&text, style);
+            let at = c.items.len();
+            c.text(
+                Part::Value,
+                text,
+                chip_x,
+                chip_y,
+                style,
+                Anchor::Start,
+                (Emphasis::Bad, c.pal.bad),
+            );
+            c.items[at].grow = Grow::Fade;
+            if let Some(a) = chip_plate_alpha(c) {
+                let bx = c.text_box(&c.items[at]).unwrap_or_else(|| {
+                    Rect::from_ltrb(
+                        chip_x,
+                        chip_y - 0.85 * style.size,
+                        chip_x + chip_w,
+                        chip_y + 0.25 * style.size,
+                    )
+                });
+                let plate = Item::new(
+                    Part::Guide,
+                    Shape::Rect {
+                        rect: bx.with_outset(CHIP_PAD),
+                        radius: 4.0,
+                        corners: Corners::All,
+                    },
+                    Emphasis::Bad,
+                    c.pal.bad.with_opacity(a),
+                )
+                .grow(Grow::Fade);
+                c.items.insert(at, plate);
+            }
+        }
+    }
+
     let mut entries: Vec<(String, (Emphasis, Rgba), Swatch)> = series
         .iter()
         .cloned()
@@ -593,6 +759,52 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         value_boxes.push(boxed);
     }
 
+    // Card-coloured halo pieces where the line and its dots cross columns,
+    // clipped to each column's rectangle (ADR-255).
+    let mut halo_shapes: Vec<Vec<(f32, f32)>> = Vec::new();
+    let halo_r = line_width / 2.0 + HALO;
+    let dot_halo_r = dot_r + HALO;
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        if len > f32::EPSILON {
+            let (nx, ny) = (-dy / len * halo_r, dx / len * halo_r);
+            halo_shapes.push(vec![
+                (a.0 + nx, a.1 + ny),
+                (b.0 + nx, b.1 + ny),
+                (b.0 - nx, b.1 - ny),
+                (a.0 - nx, a.1 - ny),
+            ]);
+        }
+    }
+    for &(x, y) in &path {
+        halo_shapes.push(disc(x, y, halo_r));
+    }
+    for &(_, x, y) in &pts {
+        halo_shapes.push(disc(x, y, dot_halo_r));
+    }
+    for &(_, _, _, rect) in &col_rects {
+        for poly in &halo_shapes {
+            let piece = clip_to(poly, rect);
+            if piece.len() < 3 {
+                continue;
+            }
+            let mut ops = Vec::with_capacity(piece.len() + 1);
+            if let Some(&(x, y)) = piece.first() {
+                ops.push(PathOp::Move(x, y));
+            }
+            for &(x, y) in piece.iter().skip(1) {
+                ops.push(PathOp::Line(x, y));
+            }
+            ops.push(PathOp::Close);
+            c.items.push(
+                Item::new(Part::Guide, Shape::Path { ops }, Emphasis::Card, c.pal.card)
+                    .grow(Grow::Wipe),
+            );
+        }
+    }
+
     // The line across the same plot, and its points.
     let (le, lcol) = line_color;
     if pts.len() > 1 {
@@ -765,7 +977,69 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .map(|(i, l)| (l.clone(), band.center(i)))
         .collect();
     let below = c.bottom_labels(&labels, bottom, Under::YearOnce);
-    bottom + below + PAD - c.top
+    bottom + below + PAD - top0
+}
+
+/// A 24-sided approximation of the disc at (`cx`, `cy`) of radius `r`.
+fn disc(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
+    (0..24_u16)
+        .map(|i| {
+            let a = std::f32::consts::TAU * f32::from(i) / 24.0;
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
+}
+
+/// Clips a convex polygon to `r`, Sutherland-Hodgman against its four edges.
+fn clip_to(poly: &[(f32, f32)], r: Rect) -> Vec<(f32, f32)> {
+    fn half(
+        poly: &[(f32, f32)],
+        value: impl Fn((f32, f32)) -> f32,
+        bound: f32,
+        above: bool,
+    ) -> Vec<(f32, f32)> {
+        let inside = |p: (f32, f32)| {
+            if above {
+                value(p) >= bound
+            } else {
+                value(p) <= bound
+            }
+        };
+        let mut out = Vec::with_capacity(poly.len() + 2);
+        let Some(&last) = poly.last() else {
+            return out;
+        };
+        let mut prev = last;
+        let mut prev_in = inside(prev);
+        for &cur in poly {
+            let cur_in = inside(cur);
+            if cur_in != prev_in {
+                let (a, b) = (value(prev), value(cur));
+                let t = (bound - a) / (b - a);
+                out.push((prev.0 + (cur.0 - prev.0) * t, prev.1 + (cur.1 - prev.1) * t));
+            }
+            if cur_in {
+                out.push(cur);
+            }
+            prev = cur;
+            prev_in = cur_in;
+        }
+        out
+    }
+    let mut out = poly.to_vec();
+    out = half(&out, |p| p.0, r.left, true);
+    out = half(&out, |p| p.0, r.right, false);
+    out = half(&out, |p| p.1, r.top, true);
+    half(&out, |p| p.1, r.bottom, false)
+}
+
+/// The largest faint red plate opacity that keeps the chip's text at 4.5:1
+/// on the plate in the theme the card is drawn in, or `None` where none does
+/// (ADR-255).
+fn chip_plate_alpha(c: &Ctx) -> Option<f32> {
+    [0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.04, 0.02]
+        .into_iter()
+        .find(|&a| c.pal.bad.contrast(c.pal.card.mix(c.pal.bad, a)) >= LINE_TEXT_CONTRAST)
 }
 
 /// Builds the columns' scale and the zero-anchored right-hand line scale whose
