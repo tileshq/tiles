@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use tiles_engine::color::Rgba;
 use tiles_engine::forms::RoleKind;
 use tiles_engine::hit::{hit_at, hit_map};
-use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
+use tiles_engine::scene::{Anchor, Corners, Emphasis, Finish, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Align, Engine, Moment, Options, RenderError, Scene, Theme};
 
@@ -105,6 +105,21 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
                 .any(|c| opaque(c) == opaque(y.color)),
             "{theme}: {y:?} takes its role's colour"
         );
+        // A soft mark takes its role's fill in each theme, a glow stays a
+        // glow, and a full mark stays full (ADR-256).
+        let fill = |role: Emphasis| {
+            let default = e.tokens().marks.fill_opacity;
+            match role {
+                Emphasis::Series(i) => palette.fill_opacity(i, default),
+                Emphasis::Accent => palette.fill_opacity(0, default),
+                _ => default,
+            }
+        };
+        let finish = match x.finish {
+            Finish::Soft(_) => Finish::Soft(fill(y.emphasis)),
+            other => other,
+        };
+        assert_eq!(y.finish, finish, "{theme}: {y:?} keeps its finish");
     }
 }
 
@@ -734,12 +749,12 @@ fn m4_lines_are_firm_with_points_and_areas_are_light_from_zero() {
         .marks()
         .find(|m| matches!(m.shape, Shape::Area { .. }))
         .expect("M4: an area");
-    assert!(marks.area_opacity < 0.5, "M4: areas are light");
-    assert_eq!(
-        f32::from(area.color.a),
-        (marks.area_opacity * 255.0).round(),
-        "M4: area at the tokens' opacity"
-    );
+    // An area is its ink at the soft fill, under a firm edge (ADR-256).
+    let Finish::Soft(fill) = area.finish else {
+        panic!("M4: an area is soft: {:?}", area.finish)
+    };
+    assert!(fill < 0.5, "M4: areas are light");
+    assert_eq!(area.color.a, 255, "M4: the area keeps its full ink for its edge");
     let zero = texts(&s, Part::AxisLabel).iter().any(|t| t == "0");
     assert!(zero, "M4: the area's axis starts at zero");
 }
