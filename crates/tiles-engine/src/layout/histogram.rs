@@ -352,6 +352,7 @@ pub(super) fn histogram(c: &mut Ctx) -> f32 {
             "{}% at {} or more",
             share_text(&NumberFormat::for_values(&[0.0]), pct),
             NumberFormat::for_values(&[t])
+                .as_ticks()
                 .with_unit(c.intent.unit)
                 .format(t)
         );

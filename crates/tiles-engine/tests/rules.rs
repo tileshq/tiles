@@ -12746,6 +12746,39 @@ fn m14_a_percent_histograms_ticks_and_bin_edges_keep_their_decimals() {
             "M14: each bin's edges read apart and touch the next, {spans:?}"
         );
     }
+    // A threshold of 99.85% is a bin edge, and the note names the cut point
+    // the share is counted from, as that edge reads.
+    let rows: Vec<serde_json::Value> = (0..20)
+        .map(|i| serde_json::json!({"uptime": 99.805 + f64::from(i) * 0.01, "limit": 99.85}))
+        .collect();
+    let mut v = intent(
+        "histogram",
+        &serde_json::json!({"x": "uptime", "threshold": "limit"}),
+        &rows,
+    );
+    v["unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let notes = texts(&s, Part::Value);
+    let [note] = notes.as_slice() else {
+        panic!("M14: one threshold note, {notes:?}");
+    };
+    let cut = note
+        .split_once(" at ")
+        .and_then(|(_, rest)| rest.strip_suffix(" or more"))
+        .unwrap_or_else(|| panic!("M14: {note}"));
+    assert_eq!(cut, "99.85%", "M14: the note names the threshold sent");
+    let edges: Vec<String> = s
+        .marks()
+        .filter_map(|m| tip_value(m.tip.as_deref()?, "uptime"))
+        .flat_map(|span| {
+            let (a, b) = span.split_once(" to ").unwrap();
+            [a.to_string(), b.to_string()]
+        })
+        .collect();
+    assert!(
+        edges.iter().any(|e| e == cut),
+        "M14: the note's cut point is a bin edge as it reads, {cut} in {edges:?}"
+    );
 }
 
 #[test]
