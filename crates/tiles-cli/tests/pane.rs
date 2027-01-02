@@ -56,6 +56,9 @@ struct Pane {
     seen: Vec<u8>,
     trace: PathBuf,
     dir: PathBuf,
+    /// How long the terminal takes to answer the probe once it is seen:
+    /// a runner that holds the test up past the pane's own wait.
+    reply_after: Duration,
 }
 
 impl Pane {
@@ -152,6 +155,7 @@ impl Pane {
             seen: Vec::new(),
             trace,
             dir,
+            reply_after: Duration::ZERO,
         }
     }
 
@@ -185,6 +189,7 @@ impl Pane {
                 self.seen.extend_from_slice(&chunk);
             }
             if !answered && has(&self.seen, b"\x1b[c") {
+                std::thread::sleep(self.reply_after);
                 self.pty.write_all(PROBE_REPLY).unwrap();
                 answered = true;
             }
@@ -426,6 +431,29 @@ fn updates<'a>(trace: &'a str, kind: &str) -> Vec<&'a str> {
 /// A pointer an SGR pixel report places at `x`, `y`; the report is 1-based.
 fn report(button: u8, x: u32, y: u32, end: char) -> Vec<u8> {
     format!("\x1b[<{button};{};{}{end}", x + 1, y + 1).into_bytes()
+}
+
+// A test's terminal answers the probe when the runner lets the test run. On
+// macOS CI (30-31 Dec 2026) a reply held up past the pane's half-second
+// probe wait left pixel reports off, the pane read the test's pixel places
+// as cells far off the screen, and no hover was ever drawn.
+#[cfg(debug_assertions)]
+#[test]
+fn a_probe_reply_held_up_past_half_a_second_still_turns_pixel_reports_on() {
+    let (x, y) = first_bar();
+    let mut pane = Pane::start("held-reply", &fixture("dashboard.json"), &[]);
+    pane.reply_after = Duration::from_millis(700);
+    let first = pane.first_frame();
+    assert!(
+        has(&pane.seen[..first], b"\x1b[?1016h"),
+        "the pane took the terminal as without pixel reports:\n{}",
+        pane.trace()
+    );
+    pane.send(&report(35, x, y, 'M'));
+    pane.wait_trace("kind=hover bytes", 1);
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
 }
 
 #[test]
