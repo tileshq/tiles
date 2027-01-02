@@ -3700,7 +3700,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
         }
         let mut named = v.clone();
         named["highlight"] = serde_json::json!(["C4"]);
-        for (s, pal) in in_every_theme(&named) {
+        for (s, pal) in in_every_theme_recurring(&named) {
             let theme = s.theme.name();
             let mut unnamed = 0usize;
             for (k, m) in s.marks().enumerate() {
