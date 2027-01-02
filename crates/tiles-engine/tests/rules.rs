@@ -1076,13 +1076,13 @@ fn n1_the_entrance_fades_floats_and_ends_on_the_settled_card() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(frames.len(), 10, "N1: 10 frames, 50 ms apart over 450 ms");
+    assert_eq!(frames.len(), 7, "N1: 7 frames, 50 ms apart over 300 ms");
     assert!(
         frames[0].rgba.chunks(4).all(|p| p[3] == 0),
         "N1: the first frame is fully faded"
     );
     let settled = e.frame_at(&s, 1.0, Moment::FINAL).unwrap();
-    assert_eq!(frames[9], settled, "N1: the last frame is the settled card");
+    assert_eq!(frames[6], settled, "N1: the last frame is the settled card");
     // Mid-entrance the bars are shorter than settled: count accent-red pixels.
     let red = e.tokens().palette(s.theme).bad;
     let count = |rgba: &[u8]| {

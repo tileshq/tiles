@@ -223,21 +223,21 @@ fn board_draws_each_card_alone(engine: &Engine, theme: Theme) {
     // each frame the board's size, from nothing to almost settled; the
     // settled picture is not among them.
     let frames = engine.board_entrance(&two, 2.0, Entrance::Full).unwrap();
-    // 450 ms and one 50 ms stagger, 50 ms apart: 10 frames and the settled
+    // 300 ms and one 50 ms stagger, 50 ms apart: 7 frames and the settled
     // picture.
-    assert_eq!(engine.board_frame_count(&two, Entrance::Full), 11);
-    assert_eq!(frames.len(), 10);
+    assert_eq!(engine.board_frame_count(&two, Entrance::Full), 8);
+    assert_eq!(frames.len(), 7);
     let (_, first) = decode(&frames[0]);
     assert_eq!(first.len(), board_px.len());
     assert!(first.chunks(4).all(|p| p[3] == 0), "frame 0 is transparent");
-    let (_, late) = decode(&frames[9]);
+    let (_, late) = decode(&frames[6]);
     assert_eq!(late.len(), board_px.len());
     assert_ne!(late, board_px, "the last entrance frame is not yet settled");
     let ink = |px: &[u8]| px.chunks(4).filter(|p| p[3] > 0).count();
     assert!(ink(&late) > ink(&board_px) * 9 / 10, "and is nearly there");
     // The right card starts 50 ms, one frame, after the left: on the second
     // frame the left card shows and the right has not begun.
-    assert!((engine.board_entrance_ms(&two, Entrance::Full) - 500.0).abs() < 0.01);
+    assert!((engine.board_entrance_ms(&two, Entrance::Full) - 350.0).abs() < 0.01);
     let alpha = |px: &[u8], left: bool| {
         px.chunks(board_row)
             .map(|line| {
@@ -489,9 +489,9 @@ fn reduced_board_fades_in_place(engine: &Engine, theme: Theme) {
 
     // The invisible screen's: one entrance for the whole row, no stagger.
     {
-        assert_eq!(engine.board_frame_count(&two, Entrance::Whole), 10);
+        assert_eq!(engine.board_frame_count(&two, Entrance::Whole), 7);
         let frames = engine.board_entrance(&two, 1.0, Entrance::Whole).unwrap();
-        assert_eq!(frames.len(), 9);
+        assert_eq!(frames.len(), 6);
         // Both cards show as much as each other from the first frame shown.
         let image = skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&frames[1])).unwrap();
         let (w, h) = (image.width(), image.height());
@@ -527,19 +527,40 @@ fn reduced_board_fades_in_place(engine: &Engine, theme: Theme) {
     }
 }
 
-/// Dashboard starts fall on whole 50 ms frames, at most 200 ms after the
-/// first, so each one shows on a wrapper tick.
+/// Dashboard starts fall on whole 50 ms frames, 50 ms apart and at most
+/// 100 ms after the first, so each one shows on a wrapper tick and a board
+/// of any size has entered within 400 ms.
 #[test]
-fn board_starts_are_whole_ticks_within_200_ms() {
+fn board_starts_are_whole_ticks_within_100_ms() {
     let engine = Engine::new().unwrap();
     assert_eq!(engine.start_ms(0, 1), 0.0);
+    let two: Vec<f32> = (0..2).map(|k| engine.start_ms(k, 2)).collect();
+    assert_eq!(two, [0.0, 50.0]);
+    let three: Vec<f32> = (0..3).map(|k| engine.start_ms(k, 3)).collect();
+    assert_eq!(three, [0.0, 50.0, 100.0]);
     let five: Vec<f32> = (0..5).map(|k| engine.start_ms(k, 5)).collect();
-    assert_eq!(five, [0.0, 50.0, 100.0, 150.0, 200.0]);
+    assert_eq!(five, [0.0, 0.0, 50.0, 50.0, 100.0]);
     let nine: Vec<f32> = (0..9).map(|k| engine.start_ms(k, 9)).collect();
-    assert_eq!(
-        nine,
-        [0.0, 0.0, 50.0, 50.0, 100.0, 100.0, 150.0, 150.0, 200.0]
-    );
+    assert_eq!(nine, [0.0, 0.0, 0.0, 0.0, 50.0, 50.0, 50.0, 50.0, 100.0]);
+    let card = scene(&engine, "column", Theme::default());
+    let board = |n: usize| tiles_engine::Board {
+        tiles: (0..n)
+            .map(|k| tiles_engine::Placed {
+                scene: card.clone(),
+                #[allow(clippy::cast_precision_loss)] // A card index.
+                x: 700.0 * k as f32,
+                y: 0.0,
+            })
+            .collect(),
+        width: 700.0 * 9.0,
+        height: 400.0,
+    };
+    for (n, ms) in [(1, 300.0), (2, 350.0), (3, 400.0), (9, 400.0)] {
+        assert!(
+            (engine.board_entrance_ms(&board(n), Entrance::Full) - ms).abs() < 0.01,
+            "{n} cards"
+        );
+    }
 }
 
 /// At 60 fps (ADR-104) a board's entrance is drawn three frames to each of

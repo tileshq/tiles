@@ -53,7 +53,7 @@ fn mains(frames: u8) -> Vec<(u64, u8)> {
 #[test]
 fn foot_plays_mains_entrance_at_mains_times() {
     let facts = replay::facts_of(&log());
-    for (frames, what) in [(10, "full motion"), (4, "reduce motion")] {
+    for (frames, what) in [(7, "full motion"), (4, "reduce motion")] {
         let seen = replay::replay_frames(&log(), Sink::Sixel, &facts, Some((120, 42)), frames);
         let entrances = seen.entrances();
         assert_eq!(

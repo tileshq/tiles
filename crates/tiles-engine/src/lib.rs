@@ -81,7 +81,7 @@ pub const MAX_SCALE: f32 = 4.0;
 /// Milliseconds between two cards' entrances on a board: one wrapper tick.
 const STAGGER_MS: f32 = 50.0;
 /// Most milliseconds between the first card's entrance and the last's.
-const MAX_STAGGER_MS: f32 = 200.0;
+const MAX_STAGGER_MS: f32 = 100.0;
 
 /// A card theme the build carries: one of the design tokens' themes, by
 /// name (ADR-021, ADR-036). Cards are drawn in the tokens' default theme
@@ -590,7 +590,7 @@ impl Engine {
 
     /// When card `k` of a board of `tiles` starts its entrance, in
     /// milliseconds after the first: 50 ms apart, closer when there are
-    /// many, so the last starts at most 200 ms after the first, always on a
+    /// many, so the last starts at most 100 ms after the first, always on a
     /// whole frame so a wrapper tick shows each start.
     #[must_use]
     pub fn start_ms(&self, k: usize, tiles: usize) -> f32 {

@@ -7,7 +7,7 @@
 - `grouped-bar-light` draws the fixture in the light theme.
 - `grouped-bar-dark` draws it in the dark theme with the same geometry.
 - `grouped-bar-obsidian` draws it in Obsidian, the default theme, with the same geometry.
-- `grouped-bar-frames` writes the 10-frame entrance ending on the settled card.
+- `grouped-bar-frames` writes the 7-frame entrance ending on the settled card.
 - `grouped-bar-categorical` covers categorical order.
 - `grouped-bar-values` covers values on bars.
 - `grouped-bar-legend-wrap` wraps a legend of many or long series onto more rows.
@@ -29,7 +29,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. Four region groups with a 2025 bar (the theme's second category colour, not grey) and a 2026 bar (blue) each, values above every bar, a legend with both years; South, the exception the title names, is not marked. The intent sends no highlight, so stderr reads `tiles: The title names "2026", so Tiles highlighted it.`
 - **Dark card.** Run the same with name `grouped-bar-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `grouped-bar-obsidian` and `--theme obsidian`. The transcript names `grouped-bar form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
-- **Entrance.** Run the light command with name `grouped-bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Entrance.** Run the light command with name `grouped-bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-06.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 06 matches `card.png`.
 - **Wrapped legend.** Follow `render-legend-wrap` in `cli-render.md` with name `grouped-bar-legend-wrap`. Every legend entry sits inside the card on two or more rows, and the columns start below the last row.
 
 ## Gotchas

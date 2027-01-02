@@ -14,8 +14,6 @@ pub struct Bezier(pub f32, pub f32, pub f32, pub f32);
 impl Bezier {
     /// CSS `ease`.
     pub const EASE: Bezier = Bezier(0.25, 0.1, 0.25, 1.0);
-    /// The float's settle curve.
-    pub const SETTLE: Bezier = Bezier(0.22, 1.0, 0.36, 1.0);
     /// The marks' grow curve.
     pub const GROW: Bezier = Bezier(0.33, 1.0, 0.68, 1.0);
     /// CSS `ease-out`.
@@ -81,9 +79,10 @@ impl Moment {
     /// The state at `ms` into the entrance.
     #[must_use]
     pub fn at(m: &MotionTokens, ms: f32) -> Self {
-        let settle = Bezier::SETTLE.at(ms / m.float_ms);
+        let fade = Bezier::from(m.fade_ease);
+        let settle = fade.at(ms / m.float_ms);
         Self {
-            opacity: Bezier::from(m.fade_ease).at(ms / m.fade_ms),
+            opacity: fade.at(ms / m.fade_ms),
             lift: m.float_px * (1.0 - settle),
             scale: m.start_scale + (1.0 - m.start_scale) * settle,
             grow: Bezier::GROW.at((ms - m.marks_start_ms) / (m.marks_end_ms - m.marks_start_ms)),
@@ -180,7 +179,6 @@ mod tests {
         let m = &tokens.motion;
         for b in [
             Bezier::EASE,
-            Bezier::SETTLE,
             Bezier::GROW,
             Bezier::EASE_OUT,
             Bezier::from(m.fade_ease),
@@ -207,27 +205,81 @@ mod tests {
         }
     }
 
+    /// One ease-out for the entrance: the float and the scale settle on
+    /// the tokens' fade curve, the strong ease-out, not a hand-typed
+    /// near-copy of it (the `settle` curve it replaced, (0.22, 1, 0.36, 1),
+    /// stood up to 0.011 from it, 0.11 px of the float).
     #[test]
-    fn the_entrance_has_10_frames_50_ms_apart_over_450_ms_and_ends_settled() {
+    fn the_float_and_the_scale_settle_on_the_tokens_fade_curve() {
         let t = Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();
         let m = &t.motion;
-        assert_eq!((m.frame_ms, m.duration_ms), (50.0, 450.0));
+        assert_eq!(m.fade_ease, [0.23, 1.0, 0.32, 1.0]);
+        // Lift and scale at 25, 50, 100 and 150 ms on (0.23, 1, 0.32, 1),
+        // from a Python bisection of the curve apart from the engine; the
+        // old settle curve stood 0.04 to 0.10 px and 1e-4 to 3e-4 of scale
+        // off these.
+        for (ms, lift, scale) in [
+            (25.0, 6.6171, 0.98015),
+            (50.0, 3.9778, 0.98807),
+            (100.0, 1.2310, 0.99631),
+            (150.0, 0.3402, 0.99898),
+        ] {
+            let at = Moment::at(m, ms);
+            assert!(
+                (at.lift - lift).abs() < 1e-3,
+                "{ms} ms: lift {} against {lift}",
+                at.lift
+            );
+            assert!(
+                (at.scale - scale).abs() < 2e-5,
+                "{ms} ms: scale {} against {scale}",
+                at.scale
+            );
+        }
+    }
+
+    #[test]
+    fn the_entrance_has_7_frames_50_ms_apart_over_300_ms_and_ends_settled() {
+        let t = Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();
+        let m = &t.motion;
+        assert_eq!((m.frame_ms, m.duration_ms), (50.0, 300.0));
+        assert_eq!((m.fade_ms, m.float_ms, m.float_px), (300.0, 300.0, 10.0));
+        assert_eq!((m.marks_start_ms, m.marks_end_ms), (70.0, 270.0));
+        assert_eq!((m.labels_start_ms, m.labels_end_ms), (200.0, 300.0));
         let frames = Moment::frames(m, Entrance::Full);
-        assert_eq!(frames.len(), 10);
+        assert_eq!(frames.len(), 7);
         let first = frames[0];
         assert_eq!(first.opacity, 0.0);
         assert!((first.lift - 10.0).abs() < 1e-4);
-        assert!((first.scale - 0.985).abs() < 1e-6);
+        assert!((first.scale - 0.97).abs() < 1e-6, "{}", first.scale);
         assert_eq!(first.grow, 0.0);
         assert_eq!(*frames.last().unwrap(), Moment::FINAL);
-        // Faded in by 300 ms, floated in by 400 ms; the marks start at
-        // 100 ms and land before the values have faded in.
-        assert!((Moment::at(m, 300.0).opacity - 1.0).abs() < 1e-6);
-        assert!(Moment::at(m, 400.0).lift.abs() < 1e-4);
-        assert_eq!(Moment::at(m, 100.0).grow, 0.0);
-        assert_eq!(Moment::at(m, 300.0).fade, 0.0);
-        assert!(Moment::at(m, 300.0).grow > 0.9);
-        assert!((Moment::at(m, 450.0).fade - 1.0).abs() < 1e-6);
+        // The first frame a 50 ms route shows is as far faded in as before
+        // (the fade keeps its 300 ms), and most of the float is behind it.
+        assert!(
+            (frames[1].opacity - 0.60).abs() < 0.01,
+            "{}",
+            frames[1].opacity
+        );
+        assert!(frames[1].lift < 4.5, "{}", frames[1].lift);
+        // Faded and floated in by 300 ms; the marks start at 70 ms and land
+        // before the values have faded in.
+        assert!((Moment::at(m, 299.9).opacity - 1.0).abs() < 1e-3);
+        assert!(Moment::at(m, 299.9).lift.abs() < 1e-3);
+        assert_eq!(Moment::at(m, 70.0).grow, 0.0);
+        assert_eq!(Moment::at(m, 200.0).fade, 0.0);
+        assert!(Moment::at(m, 200.0).grow > 0.9);
+        assert!((Moment::at(m, 300.0).fade - 1.0).abs() < 1e-6);
+        // Each of the five frames between shows something moving: the card
+        // floats in frames 1 to 4 and the values fade in frame 5.
+        for (k, f) in frames.iter().enumerate().take(5).skip(1) {
+            assert!(f.lift > 0.0 || f.grow < 1.0, "frame {k}");
+        }
+        assert!(
+            frames[5].fade > 0.5 && frames[5].fade < 1.0,
+            "{}",
+            frames[5].fade
+        );
         for w in frames.windows(2) {
             assert!(w[1].opacity >= w[0].opacity && w[1].grow >= w[0].grow);
             assert!(w[1].fade >= w[0].fade && w[1].lift <= w[0].lift);
@@ -257,11 +309,12 @@ mod tests {
 
     #[test]
     fn frames_are_counted_by_the_50_ms_steps_an_entrance_takes() {
-        assert_eq!(frame_count(450.0, 50.0), 10);
+        assert_eq!(frame_count(300.0, 50.0), 7);
+        assert_eq!(frame_count(450.0, 50.0), 10, "the 450 ms entrance before");
         assert_eq!(frame_count(150.0, 50.0), 4);
         assert_eq!(frame_count(540.0, 50.0), 12, "N1 resampled at 50 ms");
         assert_eq!(frame_count(350.0, 50.0), 8, "variant B");
-        assert_eq!(frame_count(650.0, 50.0), 14, "a dashboard of five");
+        assert_eq!(frame_count(400.0, 50.0), 9, "a dashboard of three or more");
     }
 
     /// The invisible screen's: one entrance a container, the data on the

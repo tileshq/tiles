@@ -324,12 +324,12 @@ fn render_writes_the_card_and_each_entrance_frame() {
     };
     std::fs::create_dir_all(&dir).unwrap();
     let report = render(&r, &[]).unwrap();
-    assert!(report.contains("10 frames"), "{report}");
-    for i in 0..10 {
+    assert!(report.contains("7 frames"), "{report}");
+    for i in 0..7 {
         let png = std::fs::read(dir.join(format!("frames/frame-{i:02}.png"))).unwrap();
         assert!(png.starts_with(b"\x89PNG"), "frame {i}");
     }
-    assert_eq!(std::fs::read_dir(dir.join("frames")).unwrap().count(), 10);
+    assert_eq!(std::fs::read_dir(dir.join("frames")).unwrap().count(), 7);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -51,7 +51,8 @@ pub struct Inputs<'a> {
     pub dirs: Option<Dirs>,
     /// What `opencode --help` and `--version` said, when it is on `PATH`.
     pub opencode: Option<&'a crate::opencode::Found>,
-    /// macOS's Reduce Motion, `None` when it cannot be read.
+    /// The system's reduced motion (macOS's Reduce Motion, or on Linux the
+    /// desktop's), `None` when it cannot be read.
     pub reduce_motion: Option<bool>,
     /// Each harness on `PATH` that was asked its `--version`, with the
     /// version it named.
@@ -723,7 +724,16 @@ mod tests {
                 .contains("\nmotion: off, from TILES_MOTION (TILES_MOTION=on|reduce|off)\n")
         );
         let none = |_: &str| None;
-        assert!(text(&none, Some(true)).contains("\nmotion: reduce, from macOS Reduce Motion "));
+        let system = if cfg!(target_os = "macos") {
+            "macOS Reduce Motion"
+        } else {
+            "the desktop's reduced motion"
+        };
+        assert!(
+            text(&none, Some(true)).contains(&format!("\nmotion: reduce, from {system} ")),
+            "{}",
+            text(&none, Some(true))
+        );
         assert!(text(&none, None).contains("\nmotion: on, from default "));
     }
 
