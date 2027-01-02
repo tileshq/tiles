@@ -323,7 +323,7 @@ impl Themes {
     /// or comes twice, the default is not in the list, a theme has fewer
     /// than two categorical colours or no neutral or context colours, its
     /// siblings are not one per categorical colour, or its ramp has fewer
-    /// than two steps.
+    /// than two steps or comes without a context grey.
     fn check(&self) -> Result<(), String> {
         if !(1..=MAX_THEMES).contains(&self.list.len()) {
             return Err(format!(
