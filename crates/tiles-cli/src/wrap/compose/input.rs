@@ -482,7 +482,16 @@ impl Input {
             // The drag and release of a press kept for a button reach nobody.
             let motion = report.button & 32 != 0;
             let named = matches!(view.mouse, Mouse::Cells | Mouse::Pixels(_));
-            let release = report.release || (!named && !motion && report.button & 3 == 3);
+            // A new left press ends the kept press and goes on.
+            if !report.release && report.button & (32 | 64 | 3) == 0 {
+                self.kept = false;
+            }
+            // A named release ends it only on the left button's own release.
+            let release = if named {
+                report.release && matches!(report.button & 3, 0)
+            } else {
+                report.release || (!motion && report.button & 3 == 3)
+            };
             if release {
                 self.kept = false;
                 return;
@@ -2180,7 +2189,7 @@ mod tests {
         pointer
             .iter()
             .filter(|p| matches!(p, Pointer::Click(_)))
-            .cloned()
+            .copied()
             .collect()
     }
 
