@@ -2539,6 +2539,37 @@ mod tests {
         assert_eq!(input.clicked(), Some(Button::Save));
     }
 
+    /// Download's pill, y 10 to 32 px into the card on 16 px rows, covers 6
+    /// px of the card's first row: a left press there, at Download's
+    /// column, reaches the agent, one in the row below is kept.
+    #[test]
+    fn a_press_in_a_row_the_pill_barely_covers_reaches_the_agent() {
+        use tiles_term::compose::buttons::Button;
+        let (mut pipe, band, (col, row), now) = download_wanted();
+        let now = pipe.due().map_or(now, |d| d.max(now));
+        pipe.frame(&mut One, now);
+        assert_eq!(row, band.row + 1, "the second row alone");
+        let mut input = Input::default();
+        input.buttons(&pipe.buttons_at());
+        let press = |r: u16| {
+            format!(
+                "\x1b[<0;{};{}M\x1b[<0;{};{}m",
+                col + 1,
+                r + 1,
+                col + 1,
+                r + 1
+            )
+        };
+        let above = press(band.row);
+        let sent = turn_end_with(&mut pipe, &mut input, above.as_bytes(), now);
+        assert_eq!(sent.concat(), above.as_bytes(), "the agent reads it all");
+        assert_eq!(input.clicked(), None);
+        let on = press(row);
+        let sent = turn_end_with(&mut pipe, &mut input, on.as_bytes(), now);
+        assert_eq!(sent, Vec::<Vec<u8>>::new(), "the agent reads none of it");
+        assert_eq!(input.clicked(), Some(Button::Save));
+    }
+
     /// Download shows, and the input was handed it; then the agent moves the
     /// card, and the frame the turn's end writes takes the button away: a
     /// left press where it was reaches the agent, and presses nothing.

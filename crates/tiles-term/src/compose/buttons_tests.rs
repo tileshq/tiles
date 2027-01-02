@@ -127,29 +127,48 @@ fn the_pill_sits_inside_the_card_plate_at_its_top_right_at_scale_2() {
     assert_eq!((laid.col, laid.row, laid.x_px, laid.y_px), (54, 10, 8, 16));
     assert_eq!(laid.geometry, geometry(&[Copy, Save], cell, 2.0));
     // The pill covers most of columns 55 to 61; each goes to the nearer
-    // target, and both take the two rows the pill touches.
+    // target. Of row 10 (y 340 to 374) it covers 14 px of 34, of row 11
+    // all: both take row 11 alone.
     assert_eq!(
         laid.targets,
         [
             Target {
                 button: Copy,
                 col: 55,
-                row: 10,
+                row: 11,
                 cols: 3,
-                rows: 2
+                rows: 1
             },
             Target {
                 button: Save,
                 col: 58,
-                row: 10,
+                row: 11,
                 cols: 4,
-                rows: 2
+                rows: 1
             },
         ]
     );
     let copy = &laid.targets[0];
-    assert!(copy.contains(55, 10) && copy.contains(57, 11));
-    assert!(!copy.contains(58, 10) && !copy.contains(55, 12) && !copy.contains(54, 10));
+    assert!(copy.contains(55, 11) && copy.contains(57, 11));
+    assert!(!copy.contains(58, 11) && !copy.contains(55, 10) && !copy.contains(54, 11));
+    assert!(!copy.contains(55, 12));
+}
+
+#[test]
+fn a_row_the_pill_covers_less_than_half_of_is_no_target() {
+    use Button::{Copy, Save};
+    // 16 px cells at scale 1: the plate's top at 6 px, the pill's 4 px
+    // below it and 22 px tall, y 10 to 32. It covers 6 px of the card's
+    // first row and all of its second: only the second is a target.
+    let cell = (8, 16);
+    let b = band(0, 0, 60, 0);
+    let laid = lay(&b, 80, cell, 1.0, plate(60, cell, 1), &[Copy, Save]).unwrap();
+    assert_eq!((laid.pill.1, laid.pill.3), (10, 32));
+    for t in &laid.targets {
+        assert_eq!((t.row, t.rows), (1, 1), "{t:?}");
+        assert!(!t.contains(t.col, 0) && t.contains(t.col, 1));
+    }
+    assert_eq!(laid.targets.len(), 2);
 }
 
 #[test]
@@ -167,7 +186,7 @@ fn the_pill_sits_inside_the_card_plate_at_its_top_right_at_scale_1() {
             .iter()
             .map(|t| (t.button, t.col, t.row, t.cols, t.rows))
             .collect::<Vec<_>>(),
-        [(Copy, 55, 10, 3, 2), (Save, 58, 10, 4, 2)]
+        [(Copy, 55, 11, 3, 1), (Save, 58, 11, 4, 1)]
     );
     // Download alone sits at the same right edge.
     let laid = lay(&b, 80, cell, 1.0, plate(60, cell, 1), &[Save]).unwrap();
@@ -362,10 +381,17 @@ proptest! {
             prop_assert!(laid.pill.0 >= origin.0 + plate.0);
             prop_assert!(laid.pill.2 <= origin.0 + plate.2);
             prop_assert!(laid.pill.1 >= origin.1 + plate.1);
-            prop_assert_eq!(laid.targets.len(), buttons.len());
+            if laid.pill.3 - laid.pill.1 >= ch64 {
+                prop_assert_eq!(laid.targets.len(), buttons.len());
+            }
             for (i, t) in laid.targets.iter().enumerate() {
                 prop_assert_eq!(t.button, buttons[i]);
                 prop_assert!(t.cols >= 1 && t.rows >= 1);
+                for r in t.row..t.row + t.rows {
+                    let (top, bottom) = (i64::from(r) * ch64, i64::from(r + 1) * ch64);
+                    let covered = bottom.min(laid.pill.3) - top.max(laid.pill.1);
+                    prop_assert!(covered * 2 >= ch64, "row {} covered {}", r, covered);
+                }
                 prop_assert!(t.col >= b.col && t.col + t.cols <= b.col + b.cols);
                 prop_assert!(t.row >= b.row && t.row + t.rows <= b.row + b.rows);
                 prop_assert!(i64::from(t.col) * cw64 < laid.pill.2);

@@ -1209,24 +1209,25 @@ fn placing(
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The buttons' cells over [`Deck`]'s card: the pill covers most of
-/// columns 21 to 27 in rows 1 and 2.
+/// The buttons' cells over [`Deck`]'s card: the pill, y 26 to 48 on 16 px
+/// rows, covers most of columns 21 to 27 in row 2 only; of row 1 it covers
+/// 6 px.
 fn targets() -> Vec<tiles_term::compose::buttons::Target> {
     use tiles_term::compose::buttons::{Button, Target};
     vec![
         Target {
             button: Button::Copy,
             col: 21,
-            row: 1,
+            row: 2,
             cols: 3,
-            rows: 2,
+            rows: 1,
         },
         Target {
             button: Button::Save,
             col: 24,
-            row: 1,
+            row: 2,
             cols: 4,
-            rows: 2,
+            rows: 1,
         },
     ]
 }
@@ -1396,6 +1397,37 @@ fn the_pill_stays_200_ms_after_the_pointer_leaves_and_needs_no_rest_back() {
     assert_eq!(hover.buttons(), targets());
 }
 
+/// A whole repaint, as after a stop and `fg`, clears the pill with the
+/// card still shown where it was: the pointer still on the card shows it
+/// again after the usual rest.
+#[test]
+fn a_pill_a_whole_repaint_cleared_shows_again_after_a_rest_on_the_card() {
+    use super::buttons::Face::Rest;
+    use tiles_term::compose::buttons::Button::{Copy, Save};
+    let (mut pipe, mut deck, mut now) = shown();
+    let t0 = std::time::Instant::now();
+    let (mut hover, _rx) = pill_shown(&mut pipe, &mut deck, &mut now, t0);
+    assert_eq!(pipe.buttons_at(), targets());
+    let band = pipe.shown().and_then(|f| f.bands.first().copied());
+    let _ = pipe.suspend();
+    let _ = pipe.resume();
+    frames(&mut pipe, &mut deck, &mut now);
+    assert_eq!(pipe.shown().and_then(|f| f.bands.first().copied()), band);
+    assert_eq!(pipe.buttons_at(), [], "the repaint cleared it");
+    let t1 = t0 + ms(1000);
+    hover.pointer(&mut pipe, 5, 3, || t1);
+    assert_eq!(hover.buttons_due(), Some(t1 + ms(150)));
+    hover.tick(&mut pipe, t1 + ms(149));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.tick(&mut pipe, t1 + ms(150));
+    let out = frames(&mut pipe, &mut deck, &mut now);
+    assert!(
+        out.contains(&placing(&[Copy, Save], &[Rest, Rest])),
+        "{out:?}"
+    );
+    assert_eq!(pipe.buttons_at(), targets());
+}
+
 #[test]
 fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_while() {
     use super::Done;
@@ -1405,8 +1437,11 @@ fn the_button_under_the_pointer_lights_and_a_click_shows_what_came_of_it_for_a_w
     let (mut pipe, mut deck, mut now) = shown();
     let t0 = std::time::Instant::now();
     let (mut hover, rx) = pill_shown(&mut pipe, &mut deck, &mut now, t0);
-    // Over Copy's cells, then Download's: each lights in turn.
-    hover.pointer(&mut pipe, 22, 1, || t0 + ms(300));
+    // Over the row the pill only grazes nothing lights; over Copy's
+    // cells, then Download's, each lights in turn.
+    hover.pointer(&mut pipe, 22, 1, || t0 + ms(280));
+    assert!(!frames(&mut pipe, &mut deck, &mut now).contains("o=z"));
+    hover.pointer(&mut pipe, 22, 2, || t0 + ms(300));
     let out = frames(&mut pipe, &mut deck, &mut now);
     assert!(out.contains(&placing(&both, &[Hovered, Rest])), "{out:?}");
     hover.pointer(&mut pipe, 25, 2, || t0 + ms(350));
@@ -1596,6 +1631,16 @@ fn the_pill_is_drawn_smooth_inside_its_picture_and_each_face_looks_its_own() {
             at(&rest, g.pill.0 + 1 + (scale as i64), mid)[3] > 200,
             "at {scale}"
         );
+        // A soft shadow under the pill, inside the picture: below its
+        // middle it fades a row at a time, not one flat step.
+        let cx = i64::midpoint(g.pill.0, g.pill.2);
+        let under: Vec<u8> = (g.pill.3..h as i64).map(|y| at(&rest, cx, y)[3]).collect();
+        assert!(under[0] > 0, "{under:?} at {scale}");
+        assert!(
+            under.windows(2).all(|p| p[1] < p[0] || p[0] == 0),
+            "{under:?} at {scale}"
+        );
+        assert!(under[0] > 2 * under[1], "{under:?} at {scale}");
         // The separator is lighter than the fill beside it.
         let beside = at(&rest, sep.0 - 2, mid);
         let line = at(&rest, sep.0, mid);

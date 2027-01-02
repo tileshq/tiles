@@ -196,10 +196,10 @@ pub struct Laid {
 /// below the plate's. The picture moves left to end a column short of the
 /// screen's last where it would reach it. Each button takes the columns
 /// the pill covers at least half of that are nearer its target's middle
-/// than another's, in every row the pill touches. None where the band has
-/// not settled, its top row is not shown (`first > 0`), no button is
-/// offered, or the pill would start left of the plate or pass the band's
-/// last row.
+/// than another's, in the rows the pill covers at least half of. None
+/// where the band has not settled, its top row is not shown (`first > 0`),
+/// no button is offered, or the pill would start left of the plate or pass
+/// the band's last row.
 #[must_use]
 #[allow(clippy::many_single_char_names)]
 pub fn lay(
@@ -267,18 +267,20 @@ pub fn lay(
         }
         entry.1 = entry.1.saturating_add(1);
     }
-    let rows = u16::try_from((pill.3 - 1) / ch - pill.1 / ch + 1).ok()?;
-    let target_row = u16::try_from(pill.1 / ch).ok()?;
+    let covered: Vec<i64> = (pill.1 / ch..=(pill.3 - 1) / ch)
+        .filter(|r| (((r + 1) * ch).min(pill.3) - (r * ch).max(pill.1)) * 2 >= ch)
+        .collect();
+    let target_row = covered.first().and_then(|&r| u16::try_from(r).ok());
+    let rows = u16::try_from(covered.len()).ok()?;
     let targets = g
         .boxes
         .iter()
         .zip(got)
         .filter_map(|((button, _), (first, cols))| {
-            let col = first?;
             Some(Target {
                 button: *button,
-                col,
-                row: target_row,
+                col: first?,
+                row: target_row?,
                 cols,
                 rows,
             })
@@ -336,6 +338,13 @@ impl Layer {
     #[must_use]
     pub fn shown(&self) -> Option<&Buttons> {
         self.placed.as_ref()
+    }
+
+    /// Whether a pill is wanted or on screen: neither once a whole repaint
+    /// cleared it.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.want.is_some() || self.placed.is_some()
     }
 
     /// Writes the pill's change for a frame that shows `bands`: the one

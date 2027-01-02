@@ -46,8 +46,6 @@ use tiles_term::detect::{Multiplexer, Terminal};
 
 use card::{Card, Target};
 
-/// The rest on a card before its pill shows (ADR-247).
-const BUTTONS_REST: Duration = Duration::from_millis(150);
 /// How long the pill stays after the pointer leaves its card (ADR-247).
 const GRACE: Duration = Duration::from_millis(200);
 /// How long a button shows its check after its action is done (ADR-247).
@@ -63,7 +61,7 @@ pub const ENV: &str = "TILES_HOVER";
 pub const USAGE: &str = "tiles hover <off|on>";
 
 /// How long the pointer rests on a cell before the first bubble is asked
-/// (ADR-254).
+/// (ADR-254), and on a card before its pill shows (ADR-247).
 pub const REST: Duration = Duration::from_millis(150);
 
 /// Whether the person turned hover off: `TILES_HOVER=off` for a session,
@@ -595,7 +593,7 @@ impl Hover {
     /// shown its time (ADR-247).
     #[must_use]
     pub fn buttons_due(&self) -> Option<Instant> {
-        let resting = self.waiting.map(|(_, _, _, _, start)| start + BUTTONS_REST);
+        let resting = self.waiting.map(|(_, _, _, _, start)| start + REST);
         let leaving = self.over.as_ref().and_then(|o| o.left).map(|l| l + GRACE);
         let marks = self
             .over
@@ -610,7 +608,7 @@ impl Hover {
     pub fn tick(&mut self, pipe: &mut Pipe, now: Instant) {
         self.gone(pipe);
         if let Some((card, band, col, row, start)) = self.waiting
-            && now >= start + BUTTONS_REST
+            && now >= start + REST
         {
             self.waiting = None;
             if self.able(pipe, Some(band)) == Some(band)
@@ -745,13 +743,12 @@ impl Hover {
     }
 
     /// Forgets the card the buttons showed over once the frame no longer
-    /// shows its band: that frame took them away (ADR-247).
+    /// shows its band, or a whole repaint cleared the pill: either took
+    /// them away, and the next rest on the card shows them again (ADR-247).
     fn gone(&mut self, pipe: &Pipe) {
-        if self
-            .over
-            .as_ref()
-            .is_some_and(|o| !pipe.shown().is_some_and(|f| f.bands.contains(&o.band)))
-        {
+        if self.over.as_ref().is_some_and(|o| {
+            !pipe.buttons_wanted() || !pipe.shown().is_some_and(|f| f.bands.contains(&o.band))
+        }) {
             self.over = None;
         }
     }

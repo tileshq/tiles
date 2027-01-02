@@ -699,6 +699,13 @@ impl Pipe {
         }
     }
 
+    /// Whether the Copy and Download pill is wanted or on screen: neither
+    /// once it was taken away, or a whole repaint cleared it (ADR-247).
+    #[must_use]
+    pub fn buttons_wanted(&self) -> bool {
+        self.encoder.buttons_ref().any()
+    }
+
     /// The cells each button on screen now takes: where a press is kept
     /// from the agent (ADR-247).
     #[must_use]

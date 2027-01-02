@@ -128,11 +128,7 @@ pub fn picture(
     let r = pill.height() / 2.0;
     let hair = 1.0 / scale;
     let mut items = vec![
-        rect(
-            pill.with_offset((0.0, 1.0)).with_outset((1.0, 1.0)),
-            r + 1.0,
-            Rgba::black(0.3),
-        ),
+        rect(pill.with_offset((0.0, 0.5)), r, Rgba::black(0.45)).blurred(1.0),
         rect(
             pill.with_outset((hair, hair)),
             r + hair,
