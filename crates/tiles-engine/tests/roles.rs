@@ -649,13 +649,16 @@ fn adr257_a_bad_findings_named_bar_stays_red() {
 /// An engine on the plain tokens without ADR-257's keys, as a design pack
 /// sealed before them.
 fn engine_without_roles() -> Engine {
+    // One folder per call: tests run side by side and each removes its own.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let mut none = plain_tokens();
     for t in none["themes"]["list"].as_array_mut().unwrap() {
         for k in ["siblings", "context_grey", "ramp"] {
             t.as_object_mut().unwrap().remove(k);
         }
     }
-    let dir = std::env::temp_dir().join(format!("tiles-roles-{}", std::process::id()));
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tiles-roles-{}-{call}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("tokens.json"), none.to_string()).unwrap();
     let e = Engine::with_assets(Some(&dir)).unwrap();
