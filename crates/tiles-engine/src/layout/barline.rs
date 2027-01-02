@@ -1034,16 +1034,12 @@ fn clip_to(poly: &[(f32, f32)], r: Rect) -> Vec<(f32, f32)> {
 }
 
 /// The largest faint red plate opacity that keeps the chip's text at 4.5:1
-/// on the plate in every theme, or `None` where none does (ADR-255).
+/// on the plate in the theme the card is drawn in, or `None` where none does
+/// (ADR-255).
 fn chip_plate_alpha(c: &Ctx) -> Option<f32> {
     [0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.04, 0.02]
         .into_iter()
-        .find(|&a| {
-            crate::Theme::all().iter().all(|&theme| {
-                let pal = c.t.palette(theme);
-                pal.bad.contrast(pal.card.mix(pal.bad, a)) >= LINE_TEXT_CONTRAST
-            })
-        })
+        .find(|&a| c.pal.bad.contrast(c.pal.card.mix(c.pal.bad, a)) >= LINE_TEXT_CONTRAST)
 }
 
 /// Builds the columns' scale and the zero-anchored right-hand line scale whose
