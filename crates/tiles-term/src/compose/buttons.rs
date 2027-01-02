@@ -343,9 +343,6 @@ impl Layer {
     /// settled; the one placed and no longer wanted, or whose band is
     /// gone, taken away.
     pub fn draw(&mut self, bands: &[Band], out: &mut Vec<u8>) {
-        if self.want.is_none() && self.placed.is_none() {
-            return;
-        }
         if let Some(b) = &self.want
             && (b.band.step < b.band.steps || !bands.contains(&b.band))
         {
@@ -380,9 +377,6 @@ impl Layer {
     /// The screen was cleared for a whole repaint: none stands, and none is
     /// placed again until asked.
     pub fn cleared(&mut self, out: &mut Vec<u8>) {
-        if self.want.is_none() && self.placed.is_none() {
-            return;
-        }
         self.want = None;
         if self.placed.take().is_some() {
             out.extend(kitty::unplace(ID));

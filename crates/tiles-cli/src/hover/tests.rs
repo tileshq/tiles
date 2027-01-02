@@ -178,6 +178,12 @@ fn the_drawing_thread_ends_after_the_drawing_it_is_on_once_the_loop_is_gone() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)]
 fn the_drawing_thread_lays_out_the_card_as_drawn_and_as_drawn_again_for_a_window() {
     use super::{Ask, Asked, Done, Worker};
     let (dir, cache, made) = drawn("worker");
@@ -1132,6 +1138,12 @@ fn inflate(zlib: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)]
 fn the_pill_is_drawn_smooth_inside_its_picture_and_each_face_looks_its_own() {
     use super::buttons::Face::{self, Done, Failed, Hovered, Pressed, Rest};
     use tiles_term::compose::buttons::{Button, geometry};
@@ -1157,7 +1169,7 @@ fn the_pill_is_drawn_smooth_inside_its_picture_and_each_face_looks_its_own() {
         assert_eq!(at(&rest, 0, 0)[3], 0, "at {scale}");
         assert_eq!(at(&rest, g.pill.0, g.pill.1)[3], 0, "at {scale}");
         let sep = g.separator.unwrap();
-        let mid = (g.pill.1 + g.pill.3) / 2;
+        let mid = i64::midpoint(g.pill.1, g.pill.3);
         assert!(
             at(&rest, g.pill.0 + 1 + (scale as i64), mid)[3] > 200,
             "at {scale}"
