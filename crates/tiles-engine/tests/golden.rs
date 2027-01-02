@@ -746,12 +746,13 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 /// drawn with the macOS system fonts behind Inter (ADR-050), against
 /// `worst-case-macos/`. Those fonts change between macOS releases, so only a
 /// machine whose fonts match the ones the baselines were drawn with,
-/// recorded in `worst-case-macos/fonts.txt`, checks them. Any other machine,
-/// Linux CI among them, says so and checks nothing here; the test above
-/// still checks the same cases drawn with Inter alone. A Mac whose fonts
-/// differ from the record, the macOS CI runner among them, prints a
-/// `SKIPPED` line naming the fonts that differ, which shows even though the
-/// test passes, also in the CI job summary, and fails CI's daily run.
+/// recorded in `worst-case-macos/fonts.txt`, checks them: the macOS CI
+/// runner, which drew them (ADR-260). Any other machine, Linux CI among
+/// them, says so and checks nothing here; the test above still checks the
+/// same cases drawn with Inter alone. A Mac whose fonts differ from the
+/// record, a runner on a new image among them, prints a `SKIPPED` line
+/// naming the fonts that differ, which shows even though the test passes,
+/// also in the CI job summary, and fails CI's daily run.
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");

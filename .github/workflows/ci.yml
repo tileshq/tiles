@@ -237,6 +237,7 @@ jobs:
       # included (about 9 minutes more), as the release job runs them on
       # macOS, so a macOS-only failure shows on the pull request.
       - name: tests
+        id: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
@@ -248,6 +249,36 @@ jobs:
           name: golden-diff-macOS
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      # The macOS baselines beyond Inter as this runner draws them (ADR-260):
+      # the one golden test again, in the same build, with TILES_BLESS=1,
+      # which rewrites worst-case-macos/ with this runner's fonts.txt and
+      # images. When that changes a file, the job summary names it and the
+      # folder is kept as the macos-baselines artifact: the set a pull
+      # request whose macOS images went stale commits, and the set to commit
+      # after a new runner image changed the fonts and failed the daily run.
+      # It runs whether the tests passed or failed, but not after a cancel.
+      - name: Redraw the macOS baselines on this runner
+        id: redraw
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        shell: bash
+        run: |
+          TILES_BLESS=1 cargo test --workspace --locked --test golden -- --exact worst_cases_beyond_inter_match_their_macos_baselines
+          changed="$(git status --porcelain -- crates/tiles-engine/tests/golden-plain/worst-case-macos)"
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo '```'
+              echo "worst-case-macos/ as this runner draws it differs from the committed folder; the macos-baselines artifact holds it:"
+              echo "$changed"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the macOS baselines this runner drew
+        if: ${{ !cancelled() && steps.redraw.outputs.changed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-baselines
+          path: crates/tiles-engine/tests/golden-plain/worst-case-macos
       # tiles open's real window under osascript (ADR-217): the test opens a
       # card, the window presses its own Download button, and it fails unless
       # the window comes up and the card's PNG lands in a throwaway home's

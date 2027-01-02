@@ -1,6 +1,6 @@
 # ADR-157: The daily run fails while no macOS font baseline is checked
 
-- Status: Accepted; amends [ADR-050](ADR-050-macos-system-fonts-behind-inter.md)'s "Neither CI runner does, so a change to how they draw is seen on that Mac, not in CI"
+- Status: Accepted; amends [ADR-050](ADR-050-macos-system-fonts-behind-inter.md)'s "Neither CI runner does, so a change to how they draw is seen on that Mac, not in CI"; amended by [ADR-260](ADR-260-the-macos-font-baselines-are-drawn-on-the-ci-runner.md): the baselines and `fonts.txt` are the macOS CI runner's, so the daily run compares them, and the macOS job keeps the runner's redrawn set as an artifact
 - Date: 2026-12-14
 - Decision: A Mac whose system fonts differ from `worst-case-macos/fonts.txt` prints a `SKIPPED` line naming the fonts that differ, past the test harness's capture and in the GitHub Actions job summary, and CI's scheduled daily run fails on it; pull requests, pushes and local runs still pass with the line
 
