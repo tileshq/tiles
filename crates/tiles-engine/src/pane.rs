@@ -14,6 +14,85 @@ use crate::scene::{Anchor, Corners, Emphasis, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::Tokens;
 
+/// A pane card's side margin in CSS pixels (ADR-204): two columns and two
+/// pixels in on an eight-pixel cell, so two cards side by side stand
+/// 2 + 8 + 2 = 12 px apart.
+pub const PANE_CARD_MARGIN_X: f32 = 2.0;
+/// A pane card's top margin in CSS pixels (ADR-204): four above the box, so
+/// two cards one above the other stand 8 + 4 = 12 px apart.
+pub const PANE_CARD_MARGIN_TOP: f32 = 4.0;
+/// A pane card's bottom margin in CSS pixels (ADR-204).
+pub const PANE_CARD_MARGIN_BOTTOM: f32 = 8.0;
+/// A pane card's padding inside its border in CSS pixels (ADR-204).
+pub const PANE_CARD_PADDING: f32 = 12.0;
+/// A pane card's corner radius in CSS pixels (ADR-204).
+pub const PANE_CARD_RADIUS: f32 = 10.0;
+/// A pane card title's weight (ADR-117, ADR-204), one step under the pane's
+/// heading whatever the tokens say.
+pub const PANE_CARD_TITLE_WEIGHT: u16 = 500;
+/// A pane card title's size in CSS pixels (ADR-117, ADR-204), whatever the
+/// tokens say.
+pub const PANE_CARD_TITLE_SIZE: f32 = 15.0;
+/// A pane card title's line height in CSS pixels (ADR-117, ADR-204),
+/// whatever the tokens say.
+pub const PANE_CARD_TITLE_LINE: f32 = 19.0;
+/// A pane card title's tracking in em (ADR-117, ADR-204), whatever the
+/// tokens say.
+pub const PANE_CARD_TITLE_TRACKING_EM: f32 = -0.01;
+/// How far a light theme's pane card edge moves from `line` towards `ink`
+/// (ADR-204), so the card stands firmer against the page.
+pub const PANE_CARD_EDGE_MIX: f32 = 0.05;
+/// A light theme pane card's single shadow: its drop in CSS pixels (ADR-204).
+pub const PANE_SHADOW_DY: f32 = 1.0;
+/// A light theme pane card's single shadow: its blur radius in CSS pixels
+/// (ADR-204).
+pub const PANE_SHADOW_BLUR: f32 = 2.0;
+/// A light theme pane card's single shadow: its black opacity (ADR-204).
+pub const PANE_SHADOW_ALPHA: f32 = 0.08;
+/// The pane heading's title size in CSS pixels (ADR-117, ADR-204).
+pub const PANE_HEADING_SIZE: f32 = 18.0;
+/// The pane heading's title line height in CSS pixels (ADR-117, ADR-204).
+pub const PANE_HEADING_LINE: f32 = 24.0;
+/// The pane heading's title weight (ADR-117, ADR-204).
+pub const PANE_HEADING_WEIGHT: u16 = 600;
+/// The pane heading's title tracking in em (ADR-117, ADR-204).
+pub const PANE_HEADING_TRACKING_EM: f32 = -0.015;
+/// The pane heading's note size in CSS pixels (ADR-117, ADR-204).
+pub const PANE_NOTE_SIZE: f32 = 12.0;
+/// The pane heading's note line height in CSS pixels (ADR-117, ADR-204).
+pub const PANE_NOTE_LINE: f32 = 16.0;
+/// The pane heading's note weight (ADR-117, ADR-204).
+pub const PANE_NOTE_WEIGHT: u16 = 400;
+/// A waiting card's words: size, line height and the gap under their title,
+/// in CSS pixels, and the weight of what could not be read (ADR-220).
+pub const PANE_WAIT_SIZE: f32 = 12.0;
+/// A waiting card's line height in CSS pixels (ADR-220).
+pub const PANE_WAIT_LINE: f32 = 16.0;
+/// The weight of a failed card's `what` line (ADR-220).
+pub const PANE_WAIT_WHAT_WEIGHT: u16 = 500;
+/// The weight of a waiting card's words and a failed card's `why` (ADR-220).
+pub const PANE_WAIT_WEIGHT: u16 = 400;
+
+/// The tokens a pane card is laid out on (ADR-204): the pane's own fixed
+/// margins, padding, corner radius and title type, whatever the tokens say.
+/// A chat card takes the tokens unchanged.
+pub(crate) fn card_tokens(tokens: &Tokens, pane: bool) -> std::borrow::Cow<'_, Tokens> {
+    if !pane {
+        return std::borrow::Cow::Borrowed(tokens);
+    }
+    let mut out = tokens.clone();
+    out.card.margin_x = PANE_CARD_MARGIN_X;
+    out.card.margin_top = PANE_CARD_MARGIN_TOP;
+    out.card.margin_bottom = PANE_CARD_MARGIN_BOTTOM;
+    out.card.padding = PANE_CARD_PADDING;
+    out.card.radius = PANE_CARD_RADIUS;
+    out.text.title_size = PANE_CARD_TITLE_SIZE;
+    out.text.title_line = PANE_CARD_TITLE_LINE;
+    out.text.title_weight = PANE_CARD_TITLE_WEIGHT;
+    out.text.title_tracking_em = PANE_CARD_TITLE_TRACKING_EM;
+    std::borrow::Cow::Owned(out)
+}
+
 /// Most tooltip lines drawn.
 pub const MAX_TIP_LINES: usize = 6;
 /// The tooltip's first line, the mark's name: size and line height.
@@ -120,6 +199,7 @@ fn piece(card: &Scene, bounds: Rect, scale: f32, items: Vec<Item>) -> Piece {
             height,
             card: Rect::from_wh(width, height),
             boxed: false,
+            pane: false,
             plot: Rect::from_wh(width, height),
             y_axis: false,
             fit: None,
@@ -1075,8 +1155,6 @@ const RESET_KEY: (&str, &str) = ("r", "resets");
 const INLINE_TITLE: f32 = 0.6;
 /// Space between the title and a chip beside it.
 const CHIP_CLEAR: f32 = 24.0;
-/// Space between the title's last line and a chip under it.
-const CHIP_UNDER: f32 = 2.0;
 
 /// Where the chip stands on a heading `inner` CSS pixels wide of a pane
 /// `width` wide, for a chip whose frame and reset key take `fixed`: whether
@@ -1103,7 +1181,7 @@ fn chip_room(
         let room = HeadingRoom {
             title_width: inner,
             // The chip may stand in the gap that ends the heading.
-            foot: CHIP_UNDER + CHIP_H - crate::layout::HEADING_GAP,
+            foot: CHIP_H - crate::layout::HEADING_GAP,
             note: !focused,
         };
         (false, (0.4 * free, 0.6 * free), room)
@@ -1140,7 +1218,7 @@ pub(crate) fn heading(
     let frame = 2.0 * CHIP_PAD + CHIP_DOT + 3.0 * CHIP_GAP + fonts.width("×", value);
     let cap_w = fonts.width(RESET_KEY.0, cap) + 2.0 * KEY_CAP.1;
     let tail_w = CHIP_TAIL.0 + cap_w + CHIP_TAIL.1 + fonts.width(RESET_KEY.1, words);
-    let side = tokens.card.margin_x + tokens.card.border;
+    let side = PANE_CARD_MARGIN_X;
     let (inline, (column_max, value_max), room) = chip_room(
         opts.width,
         opts.width - 2.0 * side,
@@ -1155,15 +1233,15 @@ pub(crate) fn heading(
     let column = fit(fonts, &name, key, column_max);
     let value_text = fit(fonts, chip.value, value, value_max);
     let chip_w = frame + fonts.width(&column, key) + fonts.width(&value_text, value);
-    let title_line = crate::layout::HEADING_LINE;
-    let top = crate::layout::heading_air(tokens, opts);
+    let title_line = PANE_HEADING_LINE;
+    let top = crate::layout::heading_air(opts);
     let (x, mid) = if inline {
         (opts.width - side, top + title_line / 2.0)
     } else {
         let lines = f32::from(u16::try_from(scene.part(Part::Title).count()).unwrap_or(u16::MAX));
         (
             side + chip_w + tail_w,
-            top + lines * title_line + CHIP_UNDER + CHIP_H / 2.0,
+            top + lines * title_line + CHIP_H / 2.0,
         )
     };
     let mut row = Leftward {
@@ -1403,6 +1481,7 @@ pub(crate) fn text_grid(
         height,
         card,
         boxed: true,
+        pane: false,
         plot: card.with_inset((t.padding, t.padding)),
         y_axis: false,
         fit: None,
@@ -1416,16 +1495,48 @@ pub(crate) fn text_grid(
 pub enum Wait<'a> {
     /// Its rows are being asked for, in these words.
     Loading(&'a str),
-    /// Its rows were not to be had, and these words say why.
-    Failed(&'a str),
+    /// Its rows were not to be had: what could not be read, and why in plain
+    /// words.
+    Failed {
+        /// What could not be read, such as `Could not read signups.json`.
+        what: &'a str,
+        /// Why, in plain words.
+        why: &'a str,
+    },
 }
 
-/// A card that waits for its rows, or was left without them: its title as
-/// a card writes it and, under it, what [`Wait`] says, in the muted ink
-/// while it loads and in the ink once it failed. It is at least
+/// A text item of a waiting card, starting at `x` on baseline `y`.
+fn waiting_text(
+    items: &mut Vec<Item>,
+    text: String,
+    x: f32,
+    y: f32,
+    part: Part,
+    style: Style,
+    ink: (Emphasis, Rgba),
+) {
+    items.push(Item::new(
+        part,
+        Shape::Text {
+            text,
+            x,
+            y,
+            style,
+            anchor: Anchor::Start,
+        },
+        ink.0,
+        ink.1,
+    ));
+}
+
+/// A card that waits for its rows, or was left without them: its title as a
+/// pane card writes it and, under it, what [`Wait`] says, in the muted ink
+/// while it loads and, once it failed, what could not be read in the ink
+/// and why in the muted ink. It is at least
 /// `min_height` CSS pixels tall, so a page of waiting cards stands roughly
 /// where its charts will, and it ends on whole cells with the rest inside
 /// its box, as a card does.
+#[allow(clippy::too_many_lines)] // One card's two states, read in order.
 pub(crate) fn waiting(
     tokens: &Tokens,
     fonts: &Fonts,
@@ -1434,7 +1545,8 @@ pub(crate) fn waiting(
     min_height: f32,
     opts: &Options,
 ) -> Scene {
-    let t = tokens;
+    let tokens = card_tokens(tokens, true);
+    let t = tokens.as_ref();
     let pal = t.palette(opts.theme);
     let inset = t.card.border + t.card.padding;
     let left = t.card.margin_x + inset;
@@ -1446,24 +1558,12 @@ pub(crate) fn waiting(
     }
     .running_as(title);
     let mut y = t.card.margin_top + inset;
-    let mut put = |text: String, y: f32, part: Part, style: Style, ink: (Emphasis, Rgba)| {
-        items.push(Item::new(
-            part,
-            Shape::Text {
-                text,
-                x: left,
-                y,
-                style,
-                anchor: Anchor::Start,
-            },
-            ink.0,
-            ink.1,
-        ));
-    };
     for line in fonts.wrap_balanced(title, title_style, width) {
         let baseline = y + fonts.baseline_in_line(t.text.title_size, t.text.title_line);
-        put(
+        waiting_text(
+            &mut items,
             line,
+            left,
             baseline,
             Part::Title,
             title_style,
@@ -1471,19 +1571,49 @@ pub(crate) fn waiting(
         );
         y += t.text.title_line;
     }
-    let (says, ink) = match wait {
-        Wait::Loading(says) => (says, (Emphasis::Muted, pal.muted)),
-        Wait::Failed(says) => (says, (Emphasis::Ink, pal.ink)),
-    };
-    let says_style = Style::new(t.text.subtitle_size, 400).running_as(says);
-    let lines = fonts.wrap_balanced(says, says_style, width);
-    if !lines.is_empty() {
-        y += t.text.subtitle_gap;
-    }
-    for line in lines {
-        let baseline = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
-        put(line, baseline, Part::Subtitle, says_style, ink);
-        y += t.text.subtitle_line;
+    match wait {
+        Wait::Loading(says) => {
+            let says_style = Style::new(PANE_WAIT_SIZE, PANE_WAIT_WEIGHT).running_as(says);
+            let lines = fonts.wrap_balanced(says, says_style, width);
+            if !lines.is_empty() {
+                y += t.text.subtitle_gap;
+            }
+            for line in lines {
+                let baseline = y + fonts.baseline_in_line(PANE_WAIT_SIZE, PANE_WAIT_LINE);
+                waiting_text(
+                    &mut items,
+                    line,
+                    left,
+                    baseline,
+                    Part::Subtitle,
+                    says_style,
+                    (Emphasis::Muted, pal.muted),
+                );
+                y += PANE_WAIT_LINE;
+            }
+        }
+        Wait::Failed { what, why } => {
+            let what_style = Style::new(PANE_WAIT_SIZE, PANE_WAIT_WHAT_WEIGHT).running_as(what);
+            let why_style = Style::new(PANE_WAIT_SIZE, PANE_WAIT_WEIGHT).running_as(why);
+            let what_lines = fonts.wrap_balanced(what, what_style, width);
+            let why_lines = fonts.wrap_balanced(why, why_style, width);
+            if !what_lines.is_empty() || !why_lines.is_empty() {
+                y += t.text.subtitle_gap;
+            }
+            let lines = what_lines
+                .into_iter()
+                .map(|line| (line, what_style, (Emphasis::Ink, pal.ink)))
+                .chain(
+                    why_lines
+                        .into_iter()
+                        .map(|line| (line, why_style, (Emphasis::Muted, pal.muted))),
+                );
+            for (line, style, ink) in lines {
+                let baseline = y + fonts.baseline_in_line(PANE_WAIT_SIZE, PANE_WAIT_LINE);
+                waiting_text(&mut items, line, left, baseline, Part::Subtitle, style, ink);
+                y += PANE_WAIT_LINE;
+            }
+        }
     }
     let mut height = (y + inset + t.card.margin_bottom).max(min_height).ceil();
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
@@ -1502,6 +1632,7 @@ pub(crate) fn waiting(
         height,
         card,
         boxed: true,
+        pane: true,
         plot: Rect::from_ltrb(left, y, left + width, card.bottom - inset),
         y_axis: false,
         fit: None,

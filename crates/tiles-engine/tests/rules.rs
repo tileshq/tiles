@@ -1510,8 +1510,12 @@ fn a_waiting_card_reads_on_its_card_whole_in_every_theme() {
     let e = engine();
     let title = "Payments by region and method, second quarter 2026 (EUR)";
     let loading = "Asking Omni's payments topic for its rows…";
-    let failed = "omni: the query was refused: no field named payments.amount_eur in the \
-                  payments topic; ask for one of its fields";
+    let (what, why) = (
+        "Could not read Omni's payments topic",
+        "The query was refused: no field named payments.amount_eur in the payments topic; ask \
+         for one of its fields.",
+    );
+    let failed = format!("{what} {why}");
     let cell = 19.0;
     for &theme in Theme::all() {
         let pal = e.tokens().palette(theme);
@@ -1524,7 +1528,7 @@ fn a_waiting_card_reads_on_its_card_whole_in_every_theme() {
                 };
                 for (wait, says) in [
                     (Wait::Loading(loading), loading),
-                    (Wait::Failed(failed), failed),
+                    (Wait::Failed { what, why }, failed.as_str()),
                 ] {
                     let at = format!("{says:?} at {width} in {}", theme.name());
                     let s = e.pane_waiting(title, wait, min_height, &opts);
@@ -1605,31 +1609,28 @@ fn a_pane_heading_keeps_its_title_whole_and_a_focus_adds_no_reflow() {
         let plain = e.pane_heading(title, Some(note), None, &opts);
         let with = e.pane_heading(title, Some(note), Some(chip), &opts);
         let lines = texts(&plain, Part::Title);
-        // A card's heading wraps inside its bar's padding, which the pane's
-        // has none of (ADR-086).
-        let same_room = e.heading(
-            title,
-            Some(note),
-            &Options {
-                width: width + 2.0 * e.tokens().card.padding,
-                ..opts
-            },
-        );
         assert_eq!(with.height, plain.height, "a focus reflows at {width}");
         assert_eq!(texts(&with, Part::Title), lines, "at {width}");
         assert_eq!(
-            lines,
-            texts(&same_room, Part::Title),
+            lines.concat().replace(' ', ""),
+            title.replace(' ', ""),
             "the title keeps its own lines at {width}"
         );
         for line in &lines {
             assert!(!line.ends_with('…'), "{line:?} is cut at {width}");
             assert!(line.contains(' '), "{line:?} stands alone at {width}");
         }
+        // The note wraps at the pane's full width, whatever its title.
+        let short = e.pane_heading("Shop", Some(note), None, &opts);
         assert_eq!(
             texts(&plain, Part::Subtitle),
-            texts(&same_room, Part::Subtitle),
+            texts(&short, Part::Subtitle),
             "the note keeps the full width at {width}"
+        );
+        assert_eq!(
+            texts(&plain, Part::Subtitle).concat().replace(' ', ""),
+            note.replace(' ', ""),
+            "the note is whole at {width}"
         );
         let chip_box = with
             .items
@@ -14855,10 +14856,14 @@ fn the_row_a_list_row_refusal_shows_draws_in_every_form() {
 
 /// The house type, the maintainer's pick A: Inter Medium, the bundled static
 /// weight 500, for the dashboard heading at 16 px tracked -0.01 em and for
-/// every card title (T10).
+/// every card title (T10). The pane's heading leads its cards at 18 px on
+/// a 24 px line, weight 600, tracked -0.015 em (ADR-117).
 const HEADING_SIZE: f32 = 16.0;
 const HEADING_LINE: f32 = 20.0;
 const HEADING_TRACKING_EM: f32 = -0.01;
+const PANE_HEADING: (f32, f32, u16, f32) = (18.0, 24.0, 600, -0.015);
+const PANE_HEADING_LINE: f32 = 24.0;
+const PANE_NOTE_LINE: f32 = 16.0;
 const TITLE_TRACKING_EM: f32 = -0.01;
 const MEDIUM: u16 = 500;
 
@@ -14897,26 +14902,31 @@ fn t10_the_heading_is_type_a() {
         assert!(!titles.is_empty(), "T10 {at}: no title");
         wrapped += usize::from(titles.len() > 1);
         let mut last: Option<f32> = None;
+        let (size, line, weight, tracking) = if at.starts_with("pane ") {
+            PANE_HEADING
+        } else {
+            (HEADING_SIZE, HEADING_LINE, MEDIUM, HEADING_TRACKING_EM)
+        };
         for title in titles {
             let Shape::Text { style, y, .. } = &title.shape else {
                 panic!("T10 {at}: a title is text")
             };
             if let Some(last) = last {
                 assert!(
-                    (y - last - HEADING_LINE).abs() < 1e-3,
-                    "T10 {at}: the heading's lines are {} px apart, not 20",
+                    (y - last - line).abs() < 1e-3,
+                    "T10 {at}: the heading's lines are {} px apart, not {line}",
                     y - last
                 );
             }
             last = Some(*y);
             assert_eq!(
                 (style.size, style.weight, style.drawn_weight()),
-                (HEADING_SIZE, MEDIUM, MEDIUM),
-                "T10 {at}: the heading is Inter Medium at 16 px"
+                (size, weight, weight),
+                "T10 {at}: the heading's type"
             );
             assert!(
-                (style.tracking_em - HEADING_TRACKING_EM).abs() < 1e-6,
-                "T10 {at}: the heading is tracked -0.01 em, not {}",
+                (style.tracking_em - tracking).abs() < 1e-6,
+                "T10 {at}: the heading is tracked {tracking} em, not {}",
                 style.tracking_em
             );
         }
@@ -15242,19 +15252,9 @@ fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
     let long = "Payments by region and method, second quarter 2026 (EUR)";
     // A text's baseline.
     let base = |i: &Item| text_rows(i).1;
-    // From a title's last baseline to its note's, where the note is under
-    // it: a wrapped title in a card's bar.
-    let bar = e.heading(
-        long,
-        Some("Example data"),
-        &Options {
-            width: 320.0,
-            ..Options::default()
-        },
-    );
-    assert!(bar.part(Part::Title).count() > 1, "the bar's title wraps");
-    let under = base(bar.part(Part::Subtitle).next().unwrap())
-        - base(bar.part(Part::Title).last().unwrap());
+    // From a title's last baseline to its note's, in the pane's own type:
+    // the 4 px gap between their lines and the two line heights' baselines.
+    let under = 22.0;
     for &theme in Theme::all() {
         let ink = e.tokens().palette(theme).ink;
         for width in [280.0, 320.0, 470.0, 632.0, 1000.0, 1600.0] {
@@ -15275,7 +15275,7 @@ fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
                     );
                     let first = text_rows(titles[0]);
                     assert!(
-                        first.0 >= cell && first.1 <= cell + HEADING_LINE,
+                        first.0 >= cell && first.1 <= cell + PANE_HEADING_LINE,
                         "{at}: the title's first line ({}..{}) leaves its line under the air",
                         first.0,
                         first.1
@@ -15294,9 +15294,9 @@ fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
                     // chip under the title is taller than the note over.
                     #[allow(clippy::cast_precision_loss)]
                     let text = cell
-                        + titles.len() as f32 * HEADING_LINE
+                        + titles.len() as f32 * PANE_HEADING_LINE
                         + t.subtitle_gap
-                        + s.part(Part::Subtitle).count() as f32 * t.subtitle_line;
+                        + s.part(Part::Subtitle).count() as f32 * PANE_NOTE_LINE;
                     assert!(
                         s.height >= text && s.height < text + 4.0 + 3.0 + cell,
                         "{at}: {} px tall around {text} px of lines",
@@ -15341,7 +15341,7 @@ fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
                     "{at}: the note without a focus"
                 );
                 #[allow(clippy::cast_precision_loss)]
-                let under = s.card.top + s.part(Part::Title).count() as f32 * HEADING_LINE;
+                let under = s.card.top + s.part(Part::Title).count() as f32 * PANE_HEADING_LINE;
                 let b = chip_box(&s).expect("the chip's box");
                 assert!(
                     b.top >= under - 0.01 && b.bottom <= s.height + 0.01,
@@ -15361,9 +15361,9 @@ fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
                     let t = &e.tokens().text;
                     #[allow(clippy::cast_precision_loss)]
                     let lines = 19.0
-                        + s.part(Part::Title).count() as f32 * HEADING_LINE
+                        + s.part(Part::Title).count() as f32 * PANE_HEADING_LINE
                         + t.subtitle_gap
-                        + t.subtitle_line;
+                        + PANE_NOTE_LINE;
                     assert!(
                         s.height < lines + 4.0 + 3.0 + 19.0,
                         "{at}: {} px tall around {lines} px of lines",
@@ -15409,7 +15409,7 @@ fn a_short_title_gives_the_panes_chip_the_notes_place_in_half_a_window() {
             seen.contains(&"plan") && seen.contains(&"Enterprise"),
             "at {width} the chip is cut: {seen:?}"
         );
-        let under = s.card.top + HEADING_LINE;
+        let under = s.card.top + PANE_HEADING_LINE;
         let b = chip_box(&s).expect("the chip's box");
         assert!(
             b.top >= under - 0.01 && b.top - under < 4.0,

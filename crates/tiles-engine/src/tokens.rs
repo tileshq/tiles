@@ -98,6 +98,13 @@ pub struct MarkTokens {
 /// Most themes one tokens file carries.
 pub const MAX_THEMES: usize = 16;
 
+/// How far the card colour moves to black for the page of a dark theme that
+/// names none: a third (ADR-070).
+pub const PAGE_DARK: f32 = 1.0 / 3.0;
+/// How far the card colour moves to black for the page of a light theme that
+/// names none: a twentieth (ADR-070).
+pub const PAGE_LIGHT: f32 = 0.05;
+
 /// Every theme the tokens carry (ADR-036): a design pack's, or the source
 /// tree's.
 #[derive(Debug, Clone, Deserialize)]
@@ -185,9 +192,9 @@ impl Palette {
     pub fn page(&self) -> Rgba {
         self.page.unwrap_or_else(|| {
             let t = if self.card.is_light() {
-                0.05
+                PAGE_LIGHT
             } else {
-                1.0 / 3.0
+                PAGE_DARK
             };
             self.card.mix(Rgba::black(1.0), t)
         })

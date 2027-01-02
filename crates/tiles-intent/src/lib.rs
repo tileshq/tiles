@@ -95,6 +95,19 @@ pub struct IntentError {
     pub problem: String,
     /// What to send instead.
     pub fix: String,
+    /// The column a field named that the rows, file, query or Omni fields
+    /// lack, with the columns they have, where that is what is wrong.
+    pub missing: Option<Box<MissingColumn>>,
+}
+
+/// A column a field named that is not among the columns there are, and
+/// those columns, each whole (ADR-220).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingColumn {
+    /// The column the field named.
+    pub column: String,
+    /// The columns there are, in their order.
+    pub columns: Vec<String>,
 }
 
 impl IntentError {
@@ -105,6 +118,7 @@ impl IntentError {
             key: one_line(key.as_ref()),
             problem: one_line(problem.as_ref()),
             fix: one_line(fix.as_ref()),
+            missing: None,
         }
     }
 }
@@ -1710,11 +1724,17 @@ fn resolve_column(
             found.clone_into(column);
             Ok(())
         }
-        None => Err(IntentError::new(
-            key,
-            format!("column \"{}\" is not in {origin}", clip(column)),
-            format!("use one of: {}", table.columns.join(", ")),
-        )),
+        None => Err(IntentError {
+            missing: Some(Box::new(MissingColumn {
+                column: column.clone(),
+                columns: table.columns.clone(),
+            })),
+            ..IntentError::new(
+                key,
+                format!("column \"{}\" is not in {origin}", clip(column)),
+                format!("use one of: {}", table.columns.join(", ")),
+            )
+        }),
     }
 }
 

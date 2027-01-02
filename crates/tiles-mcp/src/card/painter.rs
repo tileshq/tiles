@@ -121,6 +121,7 @@ impl EnginePainter {
                 row,
                 look,
                 among,
+                false,
                 0.0,
                 &super::compare::shared(&[row.to_vec()]).concat(),
             )?
@@ -136,11 +137,13 @@ impl EnginePainter {
     /// comes with the [`tiles_engine::Align`] it was laid out with, so it
     /// can be laid out again the same way. `shorter` is the CSS pixels
     /// each plot is shorter by ([`tiles_engine::Align::shorter`]).
+    #[allow(clippy::too_many_arguments)] // The row, its look, and how it lines up.
     fn row_layout(
         &self,
         row: &[Tile<'_>],
         look: &Look,
         among: bool,
+        pane: bool,
         shorter: f32,
         shared: &[super::compare::Shared],
     ) -> Result<Line, Refusal> {
@@ -164,6 +167,7 @@ impl EnginePainter {
                 compact: *compact,
                 under,
                 among,
+                pane,
                 shorter,
                 ..tiles_engine::Align::default()
             })
@@ -348,7 +352,7 @@ impl EnginePainter {
         &self,
         rows: &[Vec<Tile<'_>>],
         lines: &mut [Line],
-        (look, among): (&Look, bool),
+        (look, among, pane): (&Look, bool, bool),
         (above, view): (u16, u16),
         shared: &[Vec<super::compare::Shared>],
     ) {
@@ -371,6 +375,7 @@ impl EnginePainter {
                 &rows[i],
                 look,
                 among,
+                pane,
                 shorter,
                 shared.get(i).map_or(&[], Vec::as_slice),
             )
@@ -421,6 +426,7 @@ impl EnginePainter {
         rows: &[Vec<Tile<'_>>],
         look: &Look,
         among: bool,
+        pane: bool,
     ) -> Result<Vec<Vec<super::compare::Shared>>, Refusal> {
         use super::compare;
         if !look.beside {
@@ -433,7 +439,7 @@ impl EnginePainter {
         for pass in 0..2 {
             let mut plots = Vec::new();
             for (row, shared) in rows.iter().zip(&shared) {
-                for (scene, _, _) in self.row_layout(row, look, among, 0.0, shared)? {
+                for (scene, _, _) in self.row_layout(row, look, among, pane, 0.0, shared)? {
                     let long = if pass == 0 {
                         f32::MAX
                     } else {
@@ -486,20 +492,28 @@ impl EnginePainter {
             sizes.push(vec![(cols, cell_rows(scene.height))]);
             cards.push((scene, None, None));
         }
-        let shared = self.shared(rows, look, among)?;
+        let pane = matches!(on, On::Pane { .. });
+        let shared = self.shared(rows, look, among, pane)?;
         let mut lines = Vec::with_capacity(rows.len());
         for (i, row) in rows.iter().enumerate() {
             lines.push(self.row_layout(
                 row,
                 look,
                 among,
+                pane,
                 0.0,
                 shared.get(i).map_or(&[], Vec::as_slice),
             )?);
         }
         if let On::Pane { view: Some(view) } = on {
             let above = sizes.iter().flatten().map(|(_, r)| *r).sum();
-            self.fit_page(rows, &mut lines, (look, among), (above, view), &shared);
+            self.fit_page(
+                rows,
+                &mut lines,
+                (look, among, pane),
+                (above, view),
+                &shared,
+            );
         }
         for (row, laid) in rows.iter().zip(lines) {
             let mut size = Vec::new();

@@ -23,6 +23,7 @@ fn scene(items: Vec<Item>) -> Scene {
         height: 100.0,
         card: Rect::from_xywh(0.0, 0.0, 200.0, 100.0),
         boxed: false,
+        pane: false,
         plot: Rect::from_xywh(0.0, 0.0, 200.0, 100.0),
         y_axis: false,
         fit: None,

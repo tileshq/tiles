@@ -71,7 +71,7 @@ use tiles_engine::pane::Wait;
 use tiles_engine::{Moment, Scene};
 use tiles_intent::document::{self, Document};
 use tiles_intent::source::OmniSource;
-use tiles_intent::{Intent, one_line};
+use tiles_intent::{Intent, MissingColumn, one_line};
 use tiles_mcp::card::{
     Call, EnginePainter, Fetch, Fetched, Look, Painter as _, Pending, Query, RowsFrom, Tile,
 };
@@ -215,17 +215,40 @@ fn changed() -> Note {
 }
 /// A key at the right of the status line: its cap and what it does.
 type KeyCap = (&'static str, &'static str);
-const KEY_SCROLL: KeyCap = (" ↑↓ ", " scroll");
-const KEY_SORT: KeyCap = (" s ", " sort");
-const KEY_DRILL: KeyCap = (" d ", " drill");
-const KEY_UP: KeyCap = (" u ", " up");
-const KEY_RESET: KeyCap = (" r ", " reset");
-const KEY_SAVE: KeyCap = (" w ", " save");
+const KEY_SCROLL: KeyCap = ("↑↓", " scroll");
+const KEY_SORT: KeyCap = ("s", " sort");
+const KEY_DRILL: KeyCap = ("d", " drill");
+const KEY_UP: KeyCap = ("u", " up");
+const KEY_RESET: KeyCap = ("r", " reset");
+const KEY_SAVE: KeyCap = ("w", " save");
 /// The keys of the name prompt `w` opens.
-const KEY_ENTER: KeyCap = (" enter ", " save");
-const KEY_ESCAPE: KeyCap = (" esc ", " cancel");
-const KEY_HELP: KeyCap = (" ? ", " keys");
-const KEY_CLOSE: KeyCap = (" q ", " close");
+const KEY_ENTER: KeyCap = ("enter", " save");
+const KEY_ESCAPE: KeyCap = ("esc", " cancel");
+const KEY_HELP: KeyCap = ("?", " keys");
+const KEY_CLOSE: KeyCap = ("q", " close");
+/// How far the page moves towards the ink for a key cap's ground, and for
+/// its side edges (ADR-204).
+const KEY_CAP_FILL: f32 = 0.10;
+const KEY_CAP_EDGE: f32 = 0.18;
+
+/// Three spans that draw `key` as a key cap: its side edges in `edge` and
+/// the key in `ink`, all on `fill`.
+fn push_cap<'a>(
+    spans: &mut Vec<pane::Span<'a>>,
+    key: &'a str,
+    ink: [u8; 3],
+    fill: [u8; 3],
+    edge: [u8; 3],
+) {
+    for (text, colour) in [("\u{258f}", edge), (key, ink), ("\u{2595}", edge)] {
+        spans.push(pane::Span {
+            text,
+            fg: Some(colour),
+            bg: Some(fill),
+            bold: false,
+        });
+    }
+}
 /// What `?` shows in place of the cards (ADR-197): each key and gesture of
 /// the pane and what it does, in the order a user meets them. Every line
 /// passes through the sanitizer, as the status line does, and any key
@@ -303,7 +326,7 @@ impl Right {
         let gap = if self.wide { 2 } else { 1 };
         let count = self.count.iter().map(|c| c.chars().count());
         let keys = self.keys.iter();
-        let keys = keys.map(|(cap, does)| cap.chars().count() + does.chars().count());
+        let keys = keys.map(|(cap, does)| cap.chars().count() + 2 + does.chars().count());
         let parts = usize::from(self.count.is_some()) + self.keys.len();
         count.chain(keys).sum::<usize>()
             + gap * parts.saturating_sub(1)
@@ -643,12 +666,13 @@ enum Content {
 }
 
 /// Why a pane's first cards were left without rows: the reason, which may
-/// quote a row, and the card it is about, by its place in the call, where
-/// it is about one.
+/// quote a row, the card it is about, by its place in the call, where it is
+/// about one, and the column it named that its rows lack, where that is why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Lost {
     why: String,
     card: Option<usize>,
+    missing: Option<Box<MissingColumn>>,
 }
 
 /// What card `i` of `cards` says under its title: what it waits for, in
@@ -659,12 +683,79 @@ fn waits(cards: &Pending, lost: Option<&Lost>, i: usize) -> String {
         None => match cards.cards.get(i).map(|c| &c.from) {
             Some(RowsFrom::Omni(topic)) => format!("Asking Omni's {topic} topic for its rows…"),
             Some(RowsFrom::Warehouse) => "Asking the warehouse for its rows…".into(),
-            Some(RowsFrom::File(name)) => format!("Reading its rows from {name}…"),
-            Some(RowsFrom::Call) | None => "Drawn once the other cards have their rows.".into(),
+            Some(RowsFrom::File(name)) => format!("Reading rows from {name}…"),
+            Some(RowsFrom::Call) | None => "Waiting for the other cards".into(),
         },
-        Some(lost) if lost.card.unwrap_or(0) == i => one_line(&lost.why),
-        Some(_) => "Not drawn, since another card could not be.".into(),
+        Some(lost) if lost.card.unwrap_or(0) == i => failed_what(cards, i),
+        Some(_) => "Not drawn yet".into(),
     }
+}
+
+/// What card `i` could not read, for its failed card's heading.
+fn failed_what(cards: &Pending, i: usize) -> String {
+    match cards.cards.get(i).map(|c| &c.from) {
+        Some(RowsFrom::File(name)) => format!("Could not read {name}"),
+        Some(RowsFrom::Omni(topic)) => format!("Could not read Omni's {topic} topic"),
+        Some(RowsFrom::Warehouse) => "Could not read the warehouse".into(),
+        Some(RowsFrom::Call) | None => "Could not read the rows".into(),
+    }
+}
+
+/// Why the card of `cards` that `lost` is about failed, in plain words
+/// (ADR-220): a column it named that its rows lack said with the names its
+/// rows have, else the reason in plain words.
+fn lost_in_plain_words(cards: &Pending, lost: &Lost) -> String {
+    let from = cards.cards.get(lost.card.unwrap_or(0)).map(|c| &c.from);
+    match &lost.missing {
+        Some(missing) => column_reason(missing, from),
+        None => reason_in_plain_words(&lost.why),
+    }
+}
+
+/// The reason a card failed in plain words (ADR-220): one line with leading
+/// `name: ` tags dropped, capitalised and ended with a full stop.
+fn reason_in_plain_words(reason: &str) -> String {
+    let mut said = one_line(reason);
+    while let Some((tag, rest)) = said.split_once(": ") {
+        if tag.is_empty() || tag.chars().any(char::is_whitespace) {
+            break;
+        }
+        said = rest.to_string();
+    }
+    if let Some((at, c)) = said.char_indices().find(|(_, c)| c.is_alphabetic()) {
+        let upper: String = c.to_uppercase().collect();
+        said.replace_range(at..at + c.len_utf8(), &upper);
+    }
+    if !matches!(said.chars().last(), Some('.' | '!' | '?' | '…')) {
+        said.push('.');
+    }
+    said
+}
+
+/// A column a card named that its rows lack, in plain words: the column and
+/// the names there are, each whole, said as the file's, the query's, the
+/// Omni fields or the call's rows, as `from` says the card's rows come.
+fn column_reason(missing: &MissingColumn, from: Option<&RowsFrom>) -> String {
+    let quoted: Vec<String> = missing
+        .columns
+        .iter()
+        .map(|name| format!("\u{201c}{name}\u{201d}"))
+        .collect();
+    let list = match quoted.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, head)) => format!("{} and {last}", head.join(", ")),
+    };
+    let has = match from {
+        Some(RowsFrom::File(_)) => "the file has",
+        Some(RowsFrom::Warehouse) => "the query has",
+        Some(RowsFrom::Omni(_)) => "the Omni fields are",
+        Some(RowsFrom::Call) | None => "the rows have",
+    };
+    format!(
+        "The card names a column \u{201c}{}\u{201d}; {has} {list}.",
+        missing.column
+    )
 }
 
 /// Where the rows of `call`'s cards came from, in a few words of the
@@ -877,9 +968,26 @@ struct Fail {
     /// The card it is about, by its place in the call, where it is about
     /// one.
     card: Option<usize>,
+    /// The column the card named that its rows lack, where that is why.
+    missing: Option<Box<MissingColumn>>,
 }
 
 impl Fail {
+    /// The failure of a call refused while its rows were read, about `card`
+    /// where it is about one.
+    fn refused((card, e): (Option<usize>, tiles_mcp::card::Refusal)) -> Self {
+        let missing = match &e {
+            tiles_mcp::card::Refusal::Intent(e) => e.missing.clone(),
+            _ => None,
+        };
+        Self {
+            why: e.to_string(),
+            elsewhere: false,
+            card,
+            missing,
+        }
+    }
+
     /// The same as the agent may read it.
     fn not(self) -> Not {
         if self.elsewhere {
@@ -1058,12 +1166,9 @@ fn read_held(
         why,
         elsewhere: false,
         card: None,
+        missing: None,
     })?;
-    Call::read_naming(json, &painter, &fetch).map_err(|(card, e)| Fail {
-        why: e.to_string(),
-        elsewhere: false,
-        card,
-    })
+    Call::read_naming(json, &painter, &fetch).map_err(Fail::refused)
 }
 
 /// Runs `job` on a thread: where what it gets arrives, and what ends once it
@@ -1321,15 +1426,18 @@ impl App<'_> {
                     .collect()
             }
             Content::Waiting { cards, lost } => {
+                let why = lost.as_ref().map(|l| lost_in_plain_words(cards, l));
                 let says: Vec<String> = (0..cards.cards.len())
                     .map(|i| waits(cards, lost.as_ref(), i))
                     .collect();
                 let wait = |i: usize| {
                     let says = says.get(i).map_or("", String::as_str);
-                    if lost.is_some() {
-                        Wait::Failed(says)
-                    } else {
-                        Wait::Loading(says)
+                    match lost.as_ref() {
+                        Some(lost) if lost.card.unwrap_or(0) == i => Wait::Failed {
+                            what: says,
+                            why: why.as_deref().unwrap_or(""),
+                        },
+                        _ => Wait::Loading(says),
                     }
                 };
                 let laid = cards.lay_out_pane(&self.painter, &look, wait);
@@ -1523,6 +1631,11 @@ impl App<'_> {
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let page = pal.page();
+        let (fill, edge) = (
+            rgb(page.mix(pal.ink, KEY_CAP_FILL)),
+            rgb(page.mix(pal.ink, KEY_CAP_EDGE)),
+        );
         let room = usize::from(self.size.1.saturating_sub(1));
         let forms = [
             format!("the pane is too narrow for the card: widen it to {need} columns"),
@@ -1542,14 +1655,10 @@ impl App<'_> {
                 (inset.as_str(), f.as_str())
             });
         let left = [pane::Span::new(inset, muted), pane::Span::new(text, ink)];
-        let right = [
-            pane::Span {
-                bg: Some(rgb(pal.grid)),
-                ..pane::Span::new(KEY_CLOSE.0, ink)
-            },
-            pane::Span::new(KEY_CLOSE.1, muted),
-            pane::Span::new(inset, muted),
-        ];
+        let mut right = Vec::new();
+        push_cap(&mut right, KEY_CLOSE.0, ink, fill, edge);
+        right.push(pane::Span::new(KEY_CLOSE.1, muted));
+        right.push(pane::Span::new(inset, muted));
         pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &right).into_bytes()
     }
 
@@ -1879,6 +1988,11 @@ impl App<'_> {
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let page = pal.page();
+        let (fill, edge) = (
+            rgb(page.mix(pal.ink, KEY_CAP_FILL)),
+            rgb(page.mix(pal.ink, KEY_CAP_EDGE)),
+        );
         let mut texts = self.picked_texts(rgb(pal.accent.mix(pal.ink, 0.45)), muted);
         let guide = self.guide();
         if self.opening {
@@ -1919,10 +2033,7 @@ impl App<'_> {
             if !keys.is_empty() {
                 keys.push(pane::Span::new(gap, muted));
             }
-            keys.push(pane::Span {
-                bg: Some(rgb(pal.grid)),
-                ..pane::Span::new(cap, ink)
-            });
+            push_cap(&mut keys, cap, ink, fill, edge);
             keys.push(pane::Span::new(does, muted));
         }
         keys.push(pane::Span::new(&inset, muted));
@@ -1939,6 +2050,11 @@ impl App<'_> {
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let page = pal.page();
+        let (fill, edge) = (
+            rgb(page.mix(pal.ink, KEY_CAP_FILL)),
+            rgb(page.mix(pal.ink, KEY_CAP_EDGE)),
+        );
         let room = usize::from(self.size.1).saturating_sub(1);
         let right = Right {
             wide: true,
@@ -1984,14 +2100,11 @@ impl App<'_> {
             if !keys.is_empty() {
                 keys.push(pane::Span::new("  ", muted));
             }
-            keys.push(pane::Span {
-                bg: Some(rgb(pal.grid)),
-                ..pane::Span::new(cap, ink)
-            });
+            push_cap(&mut keys, cap, ink, fill, edge);
             keys.push(pane::Span::new(does, muted));
         }
-        let edge = " ".repeat(margin);
-        keys.push(pane::Span::new(&edge, muted));
+        let edge_pad = " ".repeat(margin);
+        keys.push(pane::Span::new(&edge_pad, muted));
         pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &keys).into_bytes()
     }
 
@@ -2307,7 +2420,12 @@ impl App<'_> {
     fn help_bytes(&self) -> Vec<u8> {
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
-        let (ink, muted, cap) = (rgb(pal.ink), rgb(pal.muted), rgb(pal.grid));
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let page = pal.page();
+        let (fill, edge) = (
+            rgb(page.mix(pal.ink, KEY_CAP_FILL)),
+            rgb(page.mix(pal.ink, KEY_CAP_EDGE)),
+        );
         let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
         let status = self.size.0.saturating_sub(1);
         let chars = |s: &str| s.chars().count();
@@ -2329,18 +2447,13 @@ impl App<'_> {
             out.push_str(&pane::status_spans(1, self.size.1, &title, &[]));
         }
         for ((key, what), row) in HELP.iter().zip(first..status) {
-            let key = format!(" {key} ");
-            let pad = if column { widest + 2 } else { chars(&key) };
-            let gap = " ".repeat(pad - chars(&key) + 2);
-            let line = [
-                pane::Span::new(&inset, muted),
-                pane::Span {
-                    bg: Some(cap),
-                    ..pane::Span::new(&key, ink)
-                },
-                pane::Span::new(&gap, muted),
-                pane::Span::new(what, ink),
-            ];
+            let key_width = chars(key) + 2;
+            let pad = if column { widest + 2 } else { key_width };
+            let gap = " ".repeat(pad - key_width + 2);
+            let mut line = vec![pane::Span::new(&inset, muted)];
+            push_cap(&mut line, key, ink, fill, edge);
+            line.push(pane::Span::new(&gap, muted));
+            line.push(pane::Span::new(what, ink));
             out.push_str(&pane::status_spans(row, self.size.1, &line, &[]));
         }
         out.into_bytes()
@@ -3619,11 +3732,7 @@ impl App<'_> {
         let (id, said) = (self.card.clone(), self.note.clone());
         let Some(job) = job else {
             let (got, sent) = self.asking(parser, |app, fetch| {
-                Call::read_naming(json, &app.painter, fetch).map_err(|(card, e)| Fail {
-                    why: e.to_string(),
-                    elsewhere: false,
-                    card,
-                })
+                Call::read_naming(json, &app.painter, fetch).map_err(Fail::refused)
             })?;
             // Made on the waiting cards.
             if !self.held(&sent)? {
@@ -3751,7 +3860,11 @@ impl App<'_> {
                     job: None,
                 };
                 match self.put(None, id, saved, content, parser) {
-                    Err(e) => Lost { why: e, card: None },
+                    Err(e) => Lost {
+                        why: e,
+                        card: None,
+                        missing: None,
+                    },
                     Ok(open) => {
                         // As at a first frame that has its rows: why the
                         // picks are not there stands for what the cards say.
@@ -3782,6 +3895,7 @@ impl App<'_> {
             Err(fail) => Lost {
                 why: fail.why,
                 card: fail.card,
+                missing: fail.missing,
             },
         };
         if self.by_agent {
@@ -3792,8 +3906,8 @@ impl App<'_> {
         }
         self.opening = false;
         self.note = Some(Note::new(
-            "the rows could not be fetched; the card says why",
-            "no rows",
+            "1 card could not be drawn; it says why",
+            "1 card not drawn",
         ));
         self.begin("lost");
         self.lay_out()?;
@@ -4248,6 +4362,7 @@ fn read_job(json: String, omni: crate::serve::SharedOmni, by: By, asks_omni: boo
                 why,
                 elsewhere: true,
                 card: None,
+                missing: None,
             })?;
         }
         let ask = |query: Query<'_>| match query {
@@ -5576,7 +5691,7 @@ mod tests {
                 assert_eq!(guides(app), at_top, "{screen}");
                 // The line on screen is the one this scroll wrote.
                 assert_eq!(screen, said(app));
-                assert!(screen.contains(" ↑↓  scroll"), "{screen}");
+                assert!(screen.contains("\u{258f}↑↓\u{2595} scroll"), "{screen}");
                 let now = more(&screen).unwrap_or(0);
                 assert_eq!(now, ends_below(app), "{screen}");
                 if now != seen[seen.len() - 1] {
@@ -5622,7 +5737,7 @@ mod tests {
                 let count = more(&text).unwrap_or(0);
                 assert_eq!(count, ends_below(app), "{rows}: {text}");
                 assert_eq!(text.contains("scroll"), count > 0, "{rows}: {text}");
-                assert!(text.contains(" q  close"), "{rows}: {text}");
+                assert!(text.contains("\u{258f}q\u{2595} close"), "{rows}: {text}");
                 counts.insert(count);
             });
         }
@@ -5705,7 +5820,7 @@ mod tests {
         );
         // The last column stays empty.
         assert!(end < cols, "{at}");
-        assert!(text.ends_with(" q  close"), "{at}");
+        assert!(text.ends_with("\u{258f}q\u{2595} close"), "{at}");
         let below = ends_below(app);
         let count = count_said(&text);
         assert_eq!(count.map(|c| c.0), (below > 0).then_some(below), "{at}");
@@ -5713,12 +5828,16 @@ mod tests {
         // each with the columns it takes in the tight form.
         let offers = app.offers();
         let parts = [
-            (app.scrolls(), text.contains(" ↑↓  scroll"), 12),
-            (offers.sort, text.contains(" s  sort"), 9),
-            (offers.drill, text.contains(" d  drill"), 10),
-            (offers.up, text.contains(" u  up"), 7),
+            (
+                app.scrolls(),
+                text.contains("\u{258f}↑↓\u{2595} scroll"),
+                12,
+            ),
+            (offers.sort, text.contains("\u{258f}s\u{2595} sort"), 9),
+            (offers.drill, text.contains("\u{258f}d\u{2595} drill"), 10),
+            (offers.up, text.contains("\u{258f}u\u{2595} up"), 7),
             (below > 0, count.is_some_and(|c| c.1), 5),
-            (picked, text.contains(" r  reset"), 10),
+            (picked, text.contains("\u{258f}r\u{2595} reset"), 10),
         ];
         assert!(parts.iter().all(|p| p.0 || !p.1), "{at}");
         let on: Vec<_> = parts.iter().filter(|p| p.0).collect();
@@ -5841,12 +5960,18 @@ mod tests {
             app.cell = (8, 16);
             app.lay_out().unwrap();
             let n = ends_below(app);
-            assert_eq!(said(app), format!("click a value  ↓ {n} more  q  close"));
+            assert_eq!(
+                said(app),
+                format!("click a value  ↓ {n} more \u{258f}q\u{2595} close")
+            );
             first_line(app, &tty);
             let (x, y) = mark(app);
             app.handle(&[press(x, y)]).unwrap();
             (app.note, app.pointer) = (None, None);
-            assert_eq!(said(app), format!("1 value highlighted  ↓ {n}  q  close"));
+            assert_eq!(
+                said(app),
+                format!("1 value highlighted  ↓ {n} \u{258f}q\u{2595} close")
+            );
         });
     }
 
@@ -5879,10 +6004,16 @@ mod tests {
         let json = pane_fixture("dashboard.json");
         with_app(&json, (200, 160), &no_server(), &tty, |app| {
             let first = first_line(app, &tty);
-            for key in [" s  sort", " d  drill", " u  up", " r  reset", "scroll"] {
+            for key in [
+                "\u{258f}s\u{2595} sort",
+                "\u{258f}d\u{2595} drill",
+                "\u{258f}u\u{2595} up",
+                "\u{258f}r\u{2595} reset",
+                "scroll",
+            ] {
                 assert!(!first.contains(key), "{key}: {first}");
             }
-            assert!(first.contains(" q  close"), "{first}");
+            assert!(first.contains("\u{258f}q\u{2595} close"), "{first}");
             let Content::Dashboard { shown, .. } = &app.content else {
                 panic!("a dashboard");
             };
@@ -5896,11 +6027,11 @@ mod tests {
                 let (x, y) = middle(app, i);
                 screen = act(app, &tty, &screen, &[move_to(x, y)]);
                 assert_eq!(screen, said(app), "over the {}", forms[card]);
-                if screen.contains(" s  sort") {
+                if screen.contains("\u{258f}s\u{2595} sort") {
                     sorted.push(forms[card].as_str());
                 }
                 assert!(
-                    !screen.contains("drill") && !screen.contains(" u  up"),
+                    !screen.contains("drill") && !screen.contains("\u{258f}u\u{2595} up"),
                     "{screen}"
                 );
                 // Off every card again, the key is gone from the screen.
@@ -5923,7 +6054,7 @@ mod tests {
             app.size.1 = 160;
             let (x, y) = mark(app);
             screen = act(app, &tty, &screen, &[press(x, y)]);
-            assert!(screen.contains(" r  reset"), "{screen}");
+            assert!(screen.contains("\u{258f}r\u{2595} reset"), "{screen}");
             screen = act(
                 app,
                 &tty,
@@ -5987,15 +6118,15 @@ mod tests {
     // at 70 the card change still says what to do.
     #[test]
     fn a_note_is_readable_on_a_narrow_pane() {
-        // In 20 rows the card is not fitted to the pane (ADR-204) and ends below it.
-        with_app(BARS, (20, 120), &no_server(), &Screen::default(), |app| {
+        // In 16 rows the card is not fitted to the pane (ADR-204) and ends below it.
+        with_app(BARS, (16, 120), &no_server(), &Screen::default(), |app| {
             app.note = Some("no value there".into());
             app.size.1 = 40;
             assert!(line(app).contains("no value there"), "{}", line(app));
             app.size.1 = 30;
             // At 30 it is cut at a word beside the count, which it never
             // takes the place of.
-            assert_eq!(said(app), "no value…  ↓ 1  q  close");
+            assert_eq!(said(app), "no value…  ↓ 1 \u{258f}q\u{2595} close");
             app.note = Some(super::changed());
             for cols in 20..=120 {
                 app.size.1 = cols;
@@ -6261,6 +6392,7 @@ mod tests {
     // erase and a colour; the pointer does nothing then, and any key closes
     // them and does nothing else, `q` included, and draws the cards again.
     #[test]
+    #[allow(clippy::too_many_lines)] // Every key and gesture, in order.
     fn the_keys_show_every_key_through_the_sanitizer_and_any_key_closes_them() {
         let tty = Screen::default();
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
@@ -6293,12 +6425,17 @@ mod tests {
                 let text = screen_text(&shown);
                 assert!(text.contains("\n  Keys\n"), "{text}");
                 // The title alone is bold, in the theme's ink, and each key
-                // stands on a cap of the theme's grid colour, as the keys
-                // of the status line do.
+                // stands on a cap of the page moved a tenth towards the ink,
+                // its sides in the page moved 18% towards it, as the keys of
+                // the status line do (ADR-204).
                 let raw = String::from_utf8_lossy(&shown);
                 let pal = app.engine().tokens().palette(app.look.theme);
                 let sgr = |c: tiles_engine::color::Rgba| format!("{};{};{}", c.r, c.g, c.b);
-                let (ink, cap) = (sgr(pal.ink), sgr(pal.grid));
+                let ink = sgr(pal.ink);
+                let (fill, edge) = (
+                    sgr(pal.page().mix(pal.ink, 0.10)),
+                    sgr(pal.page().mix(pal.ink, 0.18)),
+                );
                 assert!(
                     raw.contains(&format!("\x1b[1;38;2;{ink}mKeys\x1b[0m")),
                     "{raw:?}"
@@ -6306,19 +6443,27 @@ mod tests {
                 assert_eq!(raw.matches("\x1b[1;38;2;").count(), 1, "{raw:?}");
                 for (k, _) in EVERY_KEY {
                     assert!(
-                        raw.contains(&format!("\x1b[38;2;{ink};48;2;{cap}m {k} \x1b[0m")),
+                        raw.contains(&format!(
+                            "\x1b[38;2;{edge};48;2;{fill}m\u{258f}\x1b[0m\
+                             \x1b[38;2;{ink};48;2;{fill}m{k}\x1b[0m\
+                             \x1b[38;2;{edge};48;2;{fill}m\u{2595}\x1b[0m"
+                        )),
                         "{k}: {raw:?}"
                     );
                 }
                 assert_eq!(
-                    raw.matches(&format!(";48;2;{cap}m")).count(),
-                    EVERY_KEY.len(),
+                    raw.matches(&format!(";48;2;{fill}m")).count(),
+                    3 * EVERY_KEY.len(),
                     "a cap a key and no other: {raw:?}"
+                );
+                assert!(
+                    !raw.contains(&format!(";48;2;{}m", sgr(pal.grid))),
+                    "{raw:?}"
                 );
                 for (k, does) in EVERY_KEY {
                     let line = text
                         .lines()
-                        .find(|l| l.starts_with(&format!("   {k}   ")))
+                        .find(|l| l.starts_with(&format!("  \u{258f}{k}\u{2595}  ")))
                         .unwrap_or_else(|| panic!("{k}: {text}"));
                     assert!(line.contains(does), "{k}: {line}");
                 }
@@ -6380,10 +6525,13 @@ mod tests {
             app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
             let wide = screen_text(&take(&tty));
             assert!(
-                wide.contains("   Page Up, Page Down, Home, End   scroll a page"),
+                wide.contains("  \u{258f}Page Up, Page Down, Home, End\u{2595}  scroll a page"),
                 "{wide}"
             );
-            assert!(wide.contains("   q                               close"));
+            assert!(
+                wide.contains("  \u{258f}q\u{2595}") && wide.contains("close the pane"),
+                "{wide}"
+            );
             for (rows, cols) in [
                 (16, 60),
                 (15, 60),
@@ -6414,7 +6562,7 @@ mod tests {
                     moves.iter().all(|row| *row <= rows),
                     "{moves:?} in {rows} rows"
                 );
-                let keys = text.lines().filter(|l| l.starts_with("   ")).count();
+                let keys = text.lines().filter(|l| l.starts_with("  \u{258f}")).count();
                 let title = text.contains("\n  Keys\n");
                 let expected = match rows {
                     16.. => (EVERY_KEY.len(), true),
@@ -6563,7 +6711,7 @@ mod tests {
     // shortens no sooner for it.
     #[test]
     fn the_status_line_names_the_keys_key_only_where_nothing_gives_way_to_it() {
-        const HELP: &str = "?  keys   ";
+        const HELP: &str = "\u{258f}?\u{2595} keys  ";
         // The widest pane too narrow for it: the short guide, `q close`,
         // and on the dashboard the count and `↑↓ scroll`, fill the line.
         // A pane of one card names no other chart in its hint (ADR-222).
@@ -6576,7 +6724,8 @@ mod tests {
                 app.focus = Some(true);
                 let wide = said(app);
                 assert!(
-                    wide.starts_with(hint.0.trim()) && wide.ends_with("   ?  keys   q  close"),
+                    wide.starts_with(hint.0.trim())
+                        && wide.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
                     "{wide}"
                 );
                 let (mut before, mut gone) = (wide, None);
@@ -6590,7 +6739,10 @@ mod tests {
                     if gone.is_some() {
                         assert!(!line.contains('?'), "{cols}: {line}");
                     } else if line.contains('?') {
-                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                        assert!(
+                            line.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
+                            "{cols}: {line}"
+                        );
                     } else {
                         // Everything else stays as it was a column wider.
                         assert_eq!(line, before.replace(HELP, ""), "{cols}");
@@ -6613,7 +6765,7 @@ mod tests {
     // has it go, and the line never names `w` without it.
     #[test]
     fn the_status_line_gives_up_w_save_before_the_keys_key() {
-        const SAVE: &str = "w  save   ";
+        const SAVE: &str = "\u{258f}w\u{2595} save  ";
         // The widest pane too narrow for `? keys`, as ADR-197's test has it.
         for (json, hint, widest_without_keys) in [
             (BARS.to_string(), super::HINT_ONE, 38),
@@ -6625,7 +6777,7 @@ mod tests {
                 let wide = said(app);
                 assert!(
                     wide.starts_with(hint.0.trim())
-                        && wide.ends_with("   w  save   ?  keys   q  close"),
+                        && wide.ends_with("  \u{258f}w\u{2595} save  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
                     "{wide}"
                 );
                 let (mut before, mut gone, mut keys_gone) = (wide, None, None);
@@ -6636,14 +6788,20 @@ mod tests {
                         break;
                     }
                     let line = said(app);
-                    let (save, keys) = (line.contains("w  save"), line.contains("?  keys"));
+                    let (save, keys) = (
+                        line.contains("\u{258f}w\u{2595} save"),
+                        line.contains("\u{258f}?\u{2595} keys"),
+                    );
                     assert!(keys || !save, "{cols}: w save without ? keys: {line}");
                     if gone.is_some() {
                         assert!(!save, "{cols}: {line}");
                     } else if !save {
                         // Everything else stays as it was a column wider.
                         assert_eq!(line, before.replace(SAVE, ""), "{cols}");
-                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                        assert!(
+                            line.ends_with("  \u{258f}?\u{2595} keys  \u{258f}q\u{2595} close"),
+                            "{cols}: {line}"
+                        );
                         gone = Some(cols);
                     }
                     if keys_gone.is_none() && !keys {
@@ -6652,12 +6810,13 @@ mod tests {
                     before = line;
                 }
                 assert_eq!(keys_gone, Some(widest_without_keys));
-                let without_save = widest_without_keys + u16::try_from(SAVE.len()).unwrap();
+                let without_save =
+                    widest_without_keys + u16::try_from(SAVE.chars().count()).unwrap();
                 assert_eq!(gone, Some(without_save));
                 // `w` asks for a name whether or not the line names it.
                 app.size = (24, without_save);
                 app.lay_out().unwrap();
-                assert!(app.narrow.is_none() && !said(app).contains("w  save"));
+                assert!(app.narrow.is_none() && !said(app).contains("\u{258f}w\u{2595} save"));
                 app.handle(&keys("w")).unwrap();
                 assert!(line(app).contains("save as"), "{}", line(app));
             });
@@ -6718,35 +6877,35 @@ mod tests {
             };
             assert_eq!(
                 shown,
-                (759, 851, 450, 478),
+                (745, 857, 425, 453),
                 "France's bar is where the screen showed it"
             );
 
             // Germany's bar and the Netherlands', as clicked there.
-            for (at, region) in [((820, 420), "Germany"), ((790, 498), "Netherlands")] {
+            for (at, region) in [((800, 400), "Germany"), ((800, 485), "Netherlands")] {
                 let (x, y) = cell(at.0, at.1);
                 app.handle(&[press(x, y)]).unwrap();
                 assert_eq!(focus(app).as_deref(), Some(region), "{at:?}");
             }
-            // France's, at both places clicked: column 113 and 109 of row
-            // 22, whose middle pixel is above the bar.
-            for at in [(800, 454), (770, 454)] {
+            // Germany's, at both places clicked: columns 113 and 109 of row
+            // 18, whose middle pixel is above the bar.
+            for at in [(800, 385), (770, 385)] {
                 let (x, y) = cell(at.0, at.1);
-                assert_eq!(y, 22, "{at:?}");
+                assert_eq!(y, 18, "{at:?}");
                 app.handle(&[press(x, y)]).unwrap();
-                assert_eq!(focus(app).as_deref(), Some("France"), "{at:?}");
+                assert_eq!(focus(app).as_deref(), Some("Germany"), "{at:?}");
                 assert!(!line(app).contains("no value there"), "{}", line(app));
                 // A second click there clears it, as on any mark.
                 app.handle(&[press(x, y)]).unwrap();
                 assert_eq!(focus(app), None, "{at:?}");
             }
-            // The pointer over that cell shows France's tooltip, so the
+            // The pointer over that cell shows Germany's tooltip, so the
             // tooltip and the click agree.
-            let (x, y) = cell(800, 454);
+            let (x, y) = cell(800, 385);
             app.handle(&[move_to(x, y)]).unwrap();
             let (slot, hit) = app.pointed().unwrap();
             assert!(
-                app.slots[slot].hits[hit].tip.starts_with("region: France"),
+                app.slots[slot].hits[hit].tip.starts_with("region: Germany"),
                 "{}",
                 app.slots[slot].hits[hit].tip
             );
@@ -7489,8 +7648,14 @@ mod tests {
         let rows = rows_of(&client);
         let size = (40, 120);
         with_app_asking(BY_MONTH, size, &no_server(), &tty, &fetch, &rows, |app| {
-            let keys =
-                |text: &str| [" s  sort", " d  drill", " u  up"].map(|key| text.contains(key));
+            let keys = |text: &str| {
+                [
+                    "\u{258f}s\u{2595} sort",
+                    "\u{258f}d\u{2595} drill",
+                    "\u{258f}u\u{2595} up",
+                ]
+                .map(|key| text.contains(key))
+            };
             let mut screen = first_line(app, &tty);
             assert_eq!(keys(&screen), [false; 3], "{screen}");
             // August's column, the month the replay answers a drill into.
@@ -7889,11 +8054,11 @@ mod tests {
                 assert_eq!(kept_line.0, own.0);
                 assert_eq!((kept_line.1, kept_line.3), (own.1, own.3));
                 // The heading's title stands under one row of air, 16 px;
-                // the kept one's 20 px line has 6 px over it and 6 under
+                // the kept one's 24 px line has 4 px over it and 4 under
                 // in its two rows.
                 assert!((app.look.cell_height_css() - 16.0).abs() < 0.01);
                 assert!(
-                    (kept_line.2 - (own.2 - 16.0 + 6.0)).abs() < 0.01,
+                    (kept_line.2 - (own.2 - 16.0 + 4.0)).abs() < 0.01,
                     "{kept_line:?} {own:?}"
                 );
                 assert!((kept.scene.height - 32.0).abs() < 0.01);
@@ -8760,7 +8925,11 @@ mod tests {
             ..Screen::default()
         };
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
-            assert!(line(app).contains(" w  save"), "{}", line(app));
+            assert!(
+                line(app).contains("\u{258f}w\u{2595} save"),
+                "{}",
+                line(app)
+            );
             let (x, y) = mark(app);
             app.handle(&[press(x, y)]).unwrap();
             assert_eq!(focus(app).as_deref(), Some("Mon"));
@@ -8769,7 +8938,7 @@ mod tests {
             app.handle(&keys("w")).unwrap();
             assert!(line(app).contains("save as \u{258f}"), "{}", line(app));
             assert!(
-                line(app).contains(" enter  save   esc  cancel"),
+                line(app).contains("\u{258f}enter\u{2595} save  \u{258f}esc\u{2595} cancel"),
                 "{}",
                 line(app)
             );
@@ -9105,7 +9274,7 @@ mod tests {
             );
             let closed = screen_text(&closed);
             assert!(!closed.contains("save as"), "{closed}");
-            assert!(closed.contains(" w  save"), "{closed}");
+            assert!(closed.contains("\u{258f}w\u{2595} save"), "{closed}");
             app.handle(&keys("w")).unwrap();
             assert!(app.keeps.typing().is_some() && !app.help);
             assert!(said(app).starts_with("save as"), "{}", said(app));
@@ -9132,7 +9301,11 @@ mod tests {
                 // line, and before its keys where it has them.
                 let said = line(app);
                 let said = said.trim();
-                let moved = if said.contains(" enter ") { 2 } else { 0 };
+                let moved = if said.contains("\u{258f}enter\u{2595}") {
+                    2
+                } else {
+                    0
+                };
                 assert!(said.contains("z\u{258f}"), "{cols}: {said}");
                 assert!(
                     said.chars().count() < usize::from(cols) + moved,
@@ -9157,13 +9330,13 @@ mod tests {
         }
         with_app(BARS, (40, 120), &no_server(), &Screen::default(), |app| {
             let line = String::from_utf8(app.status_bytes()).unwrap();
-            let of_keys = ground(&line, " q ").expect("q stands on a ground");
-            for key in [" w ", " ? "] {
+            let of_keys = ground(&line, "q").expect("q stands on a ground");
+            for key in ["w", "?"] {
                 assert_eq!(ground(&line, key).as_ref(), Some(&of_keys), "{line:?}");
             }
             app.handle(&keys("w")).unwrap();
             let prompt = String::from_utf8(app.status_bytes()).unwrap();
-            for key in [" enter ", " esc "] {
+            for key in ["enter", "esc"] {
                 assert_eq!(
                     ground(&prompt, key).as_ref(),
                     Some(&of_keys),
@@ -9193,5 +9366,70 @@ mod tests {
         let err = plan_drill(&call, &call.intents, &State::default(), 0, 0).unwrap_err();
         assert!(err.contains("Omni date field"), "{err}");
         assert!(drilled(&refuse, &painter, &call.requests[0], &[]).is_err());
+    }
+
+    // ADR-220: what a failed card says in plain words: one line, no
+    // source's or parser's leading tag, capitalised and stopped.
+    #[test]
+    fn a_failed_cards_reason_reads_in_plain_words() {
+        use super::reason_in_plain_words;
+        assert_eq!(
+            reason_in_plain_words("omni: no Omni login was found"),
+            "No Omni login was found."
+        );
+        assert_eq!(
+            reason_in_plain_words("omni: Omni answered 404: no topic named orders"),
+            "Omni answered 404: no topic named orders."
+        );
+        // A tag with a space is the sentence, not a tag; punctuation it
+        // ends with is kept and not doubled.
+        assert_eq!(
+            reason_in_plain_words("No card of that id: check the call"),
+            "No card of that id: check the call."
+        );
+        assert_eq!(
+            reason_in_plain_words("omni: the topic ended?"),
+            "The topic ended?"
+        );
+        assert_eq!(
+            reason_in_plain_words("omni: the query was refused…"),
+            "The query was refused…"
+        );
+        assert_eq!(
+            reason_in_plain_words("omni: no field named x! already stops"),
+            "No field named x! already stops."
+        );
+    }
+
+    // ADR-220: a column a card named that its rows lack is said with the
+    // names its rows have, each whole even where it holds a comma, as the
+    // file's, the query's, the Omni fields or the call's rows.
+    #[test]
+    fn a_missing_column_is_said_as_its_source_names_it() {
+        use super::{MissingColumn, RowsFrom, column_reason};
+        let missing = |columns: &[&str]| MissingColumn {
+            column: "week".into(),
+            columns: columns.iter().map(|c| (*c).to_string()).collect(),
+        };
+        let file = RowsFrom::File("signups.json".into());
+        assert_eq!(
+            column_reason(&missing(&["Revenue, EUR", "wk"]), Some(&file)),
+            "The card names a column \u{201c}week\u{201d}; the file has \u{201c}Revenue, EUR\u{201d} and \u{201c}wk\u{201d}."
+        );
+        assert_eq!(
+            column_reason(&missing(&["a", "b", "c"]), Some(&RowsFrom::Warehouse)),
+            "The card names a column \u{201c}week\u{201d}; the query has \u{201c}a\u{201d}, \u{201c}b\u{201d} and \u{201c}c\u{201d}."
+        );
+        assert_eq!(
+            column_reason(
+                &missing(&["orders.day", "orders.count"]),
+                Some(&RowsFrom::Omni("orders".into()))
+            ),
+            "The card names a column \u{201c}week\u{201d}; the Omni fields are \u{201c}orders.day\u{201d} and \u{201c}orders.count\u{201d}."
+        );
+        assert_eq!(
+            column_reason(&missing(&["a"]), Some(&RowsFrom::Call)),
+            "The card names a column \u{201c}week\u{201d}; the rows have \u{201c}a\u{201d}."
+        );
     }
 }

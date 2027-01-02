@@ -201,6 +201,44 @@ fn assert_kept(whole: &(Scene, Intent), shown: &(Scene, Intent), gone: &str, wha
     assert!(new.is_empty(), "{what}: marks in new colours {new:?}");
 }
 
+/// Asserts that `back`, the pane's first card shown again with every
+/// series, is `whole`, the card first drawn, in the slot it stands in now.
+/// A click draws a card in place, at least as tall as its slot, until the
+/// pane lays the page out again: where the slot grew while a series was
+/// hidden, `back` keeps that slot's height, its box reaching down to the
+/// slot's foot, with the same intent, marks, texts, plot and colours.
+#[allow(clippy::float_cmp)] // Heights and edges are whole CSS pixels.
+fn assert_back(app: &App<'_>, whole: &(Scene, Intent), back: &(Scene, Intent), what: &str) {
+    if back.0.card == whole.0.card {
+        assert_eq!(back, whole, "{what}, shown again");
+        return;
+    }
+    let what = format!("{what}, shown again in a slot grown while it was hidden");
+    let slot = app.slots.iter().find(|s| s.intent == Some(0)).unwrap();
+    let foot = f32::from(slot.cells.1) * app.look.cell_height_css();
+    assert_eq!(back.1, whole.1, "{what}: its intent");
+    assert_eq!(back.0.items, whole.0.items, "{what}: its items");
+    assert_eq!(back.0.plot, whole.0.plot, "{what}: its plot");
+    assert_eq!(
+        colours(&back.0, &back.1),
+        colours(&whole.0, &whole.1),
+        "{what}: its colours"
+    );
+    assert_eq!(back.0.height, foot, "{what}: its slot's height");
+    let (was, now) = (whole.0.card, back.0.card);
+    assert_eq!(
+        (now.left, now.top, now.right),
+        (was.left, was.top, was.right),
+        "{what}: its box's sides"
+    );
+    assert_eq!(
+        foot - now.bottom,
+        whole.0.height - was.bottom,
+        "{what}: its box ends at the slot's foot"
+    );
+    assert!(back.0.height > whole.0.height, "{what}: it only grows");
+}
+
 /// A selection of `value` in `column`, clicked on the first card.
 fn on(column: &str, value: &str) -> Selection {
     Selection {
@@ -232,9 +270,10 @@ fn a_hidden_series_leaves_every_other_series_its_colour() {
                     assert_kept(&whole, &clicked, name, &what);
                     let again = relaid(app);
                     assert_kept(&whole, &again, name, &format!("{what}, laid out again"));
-                    // With every series back the card is the one first drawn.
+                    // With every series back the card is the one first drawn,
+                    // in the slot it stands in now.
                     let back = show(app, &[], None).unwrap();
-                    assert_eq!(back, whole, "{what}, shown again");
+                    assert_back(app, &whole, &back, &what);
                     assert_eq!(relaid(app), whole, "{what}, shown and laid out again");
                     checked += 1;
                 }

@@ -578,6 +578,88 @@ fn on_the_page(png: &[u8], page: tiles_engine::color::Rgba) -> Vec<u8> {
         .to_vec()
 }
 
+// ADR-204: the page stands on one grid. Every line's cards begin and end
+// 18 px in from the window's sides (two columns and the card's 2 px), two
+// cards side by side stand 12 px apart, as do two lines of cards, and the
+// heading's title begins on the cards' outer edge.
+#[test]
+fn the_page_stands_on_one_grid() {
+    let painter = EnginePainter::new().unwrap();
+    for cols in [76u16, 83, 108, 124, 160] {
+        let (laid, look) = lay(&painter, cols);
+        let width = look.width_css(cols);
+        let mut lines: Vec<Vec<(f32, f32, f32, f32)>> = Vec::new();
+        let mut row = None;
+        for c in &laid.cards {
+            if c.scene.form == "heading" {
+                let x = c
+                    .scene
+                    .items
+                    .iter()
+                    .filter(|i| i.part == tiles_engine::scene::Part::Title)
+                    .find_map(|i| match &i.shape {
+                        tiles_engine::scene::Shape::Text { x, .. } => Some(c.x + x),
+                        _ => None,
+                    })
+                    .expect("the heading has a title");
+                assert_eq!(x, 18.0, "{cols}: the heading's title");
+                continue;
+            }
+            let card = c.scene.card;
+            let bx = (
+                c.x + card.left,
+                c.y + card.top,
+                c.x + card.right,
+                c.y + card.bottom,
+            );
+            match lines.last_mut() {
+                Some(line) if row == Some(c.at.1) => line.push(bx),
+                _ => lines.push(vec![bx]),
+            }
+            row = Some(c.at.1);
+        }
+        assert!(lines.len() >= 3, "{cols}: {lines:?}");
+        for line in &lines {
+            assert_eq!(line[0].0, 18.0, "{cols}: {line:?}");
+            assert_eq!(width - line[line.len() - 1].2, 18.0, "{cols}: {line:?}");
+            for pair in line.windows(2) {
+                assert_eq!(pair[1].0 - pair[0].2, 12.0, "{cols}: {line:?}");
+            }
+        }
+        for pair in lines.windows(2) {
+            let bottom = pair[0].iter().map(|b| b.3).fold(0.0, f32::max);
+            let top = pair[1].iter().map(|b| b.1).fold(f32::MAX, f32::min);
+            assert_eq!(top - bottom, 12.0, "{cols}: {pair:?}");
+        }
+    }
+}
+
+// ADR-204: the cards stand the same distance under the heading at every
+// width. With no value focused, the first line of cards begins as far down
+// at 83 and 108 columns, where a focused value's chip would stand under the
+// title, as at 124, where it would stand beside it: the room the heading
+// keeps for the chip adds no row.
+#[test]
+fn the_first_cards_stand_as_far_under_the_heading_at_every_width() {
+    let painter = EnginePainter::new().unwrap();
+    let tops: Vec<(u16, f32)> = [83u16, 108, 124]
+        .into_iter()
+        .map(|cols| {
+            let (laid, _) = lay(&painter, cols);
+            let top = laid
+                .cards
+                .iter()
+                .filter(|c| c.scene.form != "heading")
+                .map(|c| c.y + c.scene.card.top)
+                .fold(f32::MAX, f32::min);
+            (cols, top)
+        })
+        .collect();
+    for (_, t) in &tops {
+        assert_eq!(*t, tops[2].1, "{tops:?}");
+    }
+}
+
 /// The whole page as one picture at the widths of half a window, of the
 /// first wide pane and of a wide one: the heading with its row of air and
 /// its note under the title, the three scorecards in a line, the trend, the

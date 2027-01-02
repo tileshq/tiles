@@ -462,6 +462,10 @@ pub struct Scene {
     /// Whether the card's box, border and shadow are drawn; the pane's
     /// heading is text alone ([`crate::Engine::pane_heading`]).
     pub boxed: bool,
+    /// The scene is drawn in the pane's own frame (ADR-204): its corner
+    /// radius, shadows and edge rather than the tokens' card chrome. A scene
+    /// in a chat leaves it false.
+    pub pane: bool,
     /// The plot area the marks sit in.
     pub plot: Rect,
     /// Whether the chart draws a y axis with tick labels.
