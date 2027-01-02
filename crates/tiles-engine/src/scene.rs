@@ -57,10 +57,8 @@ pub enum Emphasis {
     /// named line (ADR-257).
     Sibling(usize),
     /// The one context grey every line beside a named line takes from five
-    /// lines (ADR-257).
+    /// lines, and a ranked bar chart's Other (ADR-257).
     ContextGrey,
-    /// The neutral grey of a ranked bar chart's Other (ADR-257).
-    Other,
     /// The n-th step of the tonal ramp, for a ranked bar (ADR-257).
     Ramp(usize),
     /// Gridlines.

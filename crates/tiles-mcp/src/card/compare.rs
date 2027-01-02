@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use tiles_engine::Align;
+use tiles_engine::{Align, is_other};
 use tiles_intent::{Intent, Unit};
 
 use super::Tile;
@@ -309,13 +309,6 @@ fn labels(i: &Intent) -> Vec<String> {
     out
 }
 
-/// Whether `label` names an Other group: "other" or "others", in any case.
-fn other_label(label: &str) -> bool {
-    ["other", "others"]
-        .iter()
-        .any(|o| label.trim().eq_ignore_ascii_case(o))
-}
-
 /// What each card of a call shares, row by row; bars come after a layout
 /// ([`bars`]).
 pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
@@ -331,7 +324,7 @@ pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
         for row in &card.table.rows {
             let Some(cell) = row.get(x) else { continue };
             let label = cell.label();
-            if other_label(&label) || cats.contains(&label) {
+            if is_other(&label) || cats.contains(&label) {
                 continue;
             }
             cats.push(label);

@@ -173,12 +173,9 @@ pub struct Palette {
     #[serde(default)]
     pub siblings: Vec<Rgba>,
     /// The one context grey every line beside a named line takes from five
-    /// lines (ADR-257).
+    /// lines, and a ranked bar chart's Other (ADR-257).
     #[serde(default)]
     pub context_grey: Option<Rgba>,
-    /// The neutral grey of a ranked bar chart's Other (ADR-257).
-    #[serde(default)]
-    pub other: Option<Rgba>,
     /// The tonal ramp of a ranked bar chart, accent first (ADR-257).
     #[serde(default)]
     pub ramp: Vec<Rgba>,

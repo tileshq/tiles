@@ -71,16 +71,10 @@ fn role_colours(p: &Palette, role: Emphasis, fall_bar: bool) -> Vec<Rgba> {
         Emphasis::Series(i) => vec![p.categorical[i]],
         Emphasis::Neutral(i) => vec![p.neutrals[i]],
         Emphasis::Context(i) => vec![p.context[i]],
-        // ADR-257's roles: a line's sibling, the one context grey, Other's
-        // grey and a ranked bar's step of the tonal ramp.
+        // ADR-257's roles: a line's sibling, the one context grey (Other's
+        // too) and a ranked bar's step of the tonal ramp.
         Emphasis::Sibling(i) => vec![p.siblings[i]],
         Emphasis::ContextGrey => p.context_grey.into_iter().collect(),
-        Emphasis::Other => p
-            .other
-            .or(p.context_grey)
-            .or(p.ramp.last().copied())
-            .into_iter()
-            .collect(),
         Emphasis::Ramp(i) => vec![p.ramp[i]],
         // A waterfall's step connectors are gridline-quiet in muted.
         Emphasis::Grid => vec![p.grid, p.muted],
@@ -12709,6 +12703,49 @@ fn m14_a_histogram_share_is_exact_wherever_its_threshold_falls() {
         ],
         "M14: bins stay on the round grid"
     );
+}
+
+/// A percent histogram's ticks and bin edges keep the decimals their step
+/// needs past a rate's one decimal (ADR-257): over 99.80% to 100% each tick
+/// and each bin's edges read apart, in order, and none under 100 reads 100.0%.
+#[test]
+fn m14_a_percent_histograms_ticks_and_bin_edges_keep_their_decimals() {
+    let rows: Vec<serde_json::Value> = (0..20)
+        .map(|i| serde_json::json!({"uptime": 99.805 + f64::from(i) * 0.01}))
+        .collect();
+    let mut v = intent("histogram", &serde_json::json!({"x": "uptime"}), &rows);
+    v["unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let percent = |t: &str| t.strip_suffix('%').and_then(|n| n.parse::<f64>().ok());
+    let ticks: Vec<f64> = s
+        .part(Part::AxisLabel)
+        .filter_map(Item::text)
+        .filter_map(percent)
+        .collect();
+    assert!(ticks.len() >= 3, "M14: the value axis ticks, {ticks:?}");
+    assert!(
+        ticks.windows(2).all(|w| w[0] < w[1]),
+        "M14: each tick reads apart, in order, {ticks:?}"
+    );
+    assert!(
+        ticks.iter().all(|t| (99.8..=100.0).contains(t)),
+        "M14: {ticks:?}"
+    );
+    let spans: Vec<(f64, f64)> = s
+        .marks()
+        .filter_map(|m| tip_value(m.tip.as_deref()?, "uptime"))
+        .map(|span| {
+            let (a, b) = span.split_once(" to ").unwrap();
+            (percent(a).unwrap(), percent(b).unwrap())
+        })
+        .collect();
+    assert!(!spans.is_empty(), "M14: each bin's span in its tip");
+    for pair in spans.windows(2) {
+        assert!(
+            pair[0].0 < pair[0].1 && (pair[0].1 - pair[1].0).abs() < 1e-9,
+            "M14: each bin's edges read apart and touch the next, {spans:?}"
+        );
+    }
 }
 
 #[test]

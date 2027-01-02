@@ -2329,7 +2329,8 @@ const OTHER: &str = "Other";
 
 /// Whether `label` names the group [`OTHER`] is, as data often names it:
 /// "other" or "others" in any letter case.
-fn is_other(label: &str) -> bool {
+#[must_use]
+pub fn is_other(label: &str) -> bool {
     ["other", "others"]
         .iter()
         .any(|o| label.trim().eq_ignore_ascii_case(o))
@@ -3490,7 +3491,7 @@ impl Ctx<'_> {
     /// A ranked bar's colour (ADR-257): in a theme with a ramp, a lone
     /// card's bars take the tonal ramp by rank, one colour's steps from the
     /// accent towards the card with the largest first, and Other in the
-    /// neutral grey. A named bar takes the accent (or red on a bad finding),
+    /// one context grey. A named bar takes the accent (or red on a bad finding),
     /// and the rest step past it. A bar chart whose categories recur in
     /// another card of its call keeps ADR-240's category colours, as does
     /// one in a theme without a ramp.
@@ -3508,12 +3509,13 @@ impl Ctx<'_> {
             return self.named();
         }
         if is_other(label) {
-            let c = self
+            let last = self.pal.ramp.len() - 1;
+            return self
                 .pal
-                .other
-                .or(self.pal.context_grey)
-                .unwrap_or_else(|| self.pal.ramp[self.pal.ramp.len() - 1]);
-            return (Emphasis::Other, c);
+                .context_grey
+                .map_or((Emphasis::Ramp(last), self.pal.ramp[last]), |g| {
+                    (Emphasis::ContextGrey, g)
+                });
         }
         let source = self.all.unwrap_or(self.intent);
         let mut sums: Vec<(String, f64)> = Vec::new();

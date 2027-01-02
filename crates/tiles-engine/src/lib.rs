@@ -35,7 +35,7 @@ pub mod tokens;
 use tiles_intent::{Intent, IntentError};
 
 pub use forms::Form;
-pub use layout::MAX_CATEGORIES;
+pub use layout::{MAX_CATEGORIES, is_other};
 pub use motion::{Entrance, Moment};
 pub use scene::{Board, Fit, Placed, Scene};
 pub use tokens::Tokens;

@@ -174,10 +174,16 @@ impl NumberFormat {
         }
     }
 
+    /// Whether a rate's cap holds: a percent on a chart whose largest value
+    /// is 1% or more, not on its ticks nor in a headline (ADR-257).
+    fn rate_cap_holds(&self) -> bool {
+        self.unit == Some(Unit::Percent) && !self.ticks && !self.significant && self.max >= 1.0
+    }
+
     /// At most [`RATE_DECIMALS`] for a percent on a chart whose largest value
     /// is 1% or more (playbook T6, ADR-257); ticks and a headline keep theirs.
     fn rate_capped(self) -> Self {
-        if self.unit == Some(Unit::Percent) && !self.ticks && !self.significant && self.max >= 1.0 {
+        if self.rate_cap_holds() {
             Self {
                 decimals: self.decimals.min(RATE_DECIMALS),
                 ..self
@@ -248,12 +254,21 @@ impl NumberFormat {
         }
     }
 
+    /// The same format for an axis's ticks or a bin's edges, which keep the
+    /// decimals their step needs past a rate's cap (ADR-257).
+    #[must_use]
+    pub fn as_ticks(self) -> Self {
+        Self {
+            ticks: true,
+            ..self
+        }
+    }
+
     /// For axis ticks: thousands written `3k` when every tick is a whole
     /// thousand (and no larger compact applies), as the gallery's axes do.
     #[must_use]
     pub fn for_ticks(ticks: &[f64]) -> Self {
-        let mut plain = Self::for_values(ticks);
-        plain.ticks = true;
+        let plain = Self::for_values(ticks).as_ticks();
         let max = ticks.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
         let thousands = ticks.iter().all(|v| (v / 1000.0).fract() == 0.0);
         if plain.suffix.is_empty() && max >= 1000.0 && thousands {
@@ -324,6 +339,8 @@ impl NumberFormat {
             0
         } else if self.significant {
             significant_decimals(x, self.figures)
+        } else if self.rate_cap_holds() {
+            rate_decimals(x, self.decimals)
         } else {
             self.decimals
         };
@@ -397,6 +414,23 @@ impl NumberFormat {
     }
 }
 
+/// A capped rate's decimals for `x`, or, where they would write a rate that
+/// is not zero as 0.0% or one under 100% as 100.0%, the fewest past them that
+/// do not: 99.95 reads 99.95%, not 100.0% (ADR-257).
+fn rate_decimals(x: f64, capped: usize) -> usize {
+    let misread = |d: usize| {
+        let shown: f64 = format!("{:.*}", d, x.abs()).parse().unwrap_or(0.0);
+        (x != 0.0 && shown == 0.0) || (x.abs() < 100.0 && shown >= 100.0)
+    };
+    if misread(capped) {
+        (capped + 1..=MOST_DECIMALS)
+            .find(|&d| !misread(d))
+            .unwrap_or(capped)
+    } else {
+        capped
+    }
+}
+
 /// `x` rounded to three significant figures: 999600 is 1000000.
 fn round_significant(x: f64) -> f64 {
     if x == 0.0 || !x.is_finite() {
@@ -449,6 +483,36 @@ mod tests {
         assert_eq!(ticks.format(12.25), "12.25%", "ticks keep their decimals");
         let headline = NumberFormat::for_headline(&[12.41]).with_unit(Some(Unit::Percent));
         assert_eq!(headline.format(12.41), "12.4%");
+    }
+
+    /// One decimal may merge two rates, 12.31% and 12.34% both reading
+    /// 12.3%, but never writes a rate under 100% as 100.0% nor one above
+    /// zero as 0.0%: those take the decimals they need (ADR-257).
+    #[test]
+    fn a_capped_rate_never_reads_a_whole_or_no_share_it_is_not() {
+        use tiles_intent::Unit;
+        let rate = |values: &[f64], v: f64| {
+            NumberFormat::for_values(values)
+                .with_unit(Some(Unit::Percent))
+                .format(v)
+        };
+        let uptime = [99.91, 99.95, 99.99];
+        assert_eq!(rate(&uptime, 99.91), "99.9%");
+        assert_eq!(rate(&uptime, 99.95), "99.95%");
+        assert_eq!(rate(&uptime, 99.99), "99.99%");
+        assert_eq!(rate(&[99.95, 100.0], 100.0), "100.0%");
+        assert_eq!(rate(&[12.31, 12.34], 12.31), "12.3%");
+        assert_eq!(rate(&[12.31, 12.34], 12.34), "12.3%");
+        assert_eq!(rate(&[12.4, 0.03], 0.03), "0.03%");
+        assert_eq!(rate(&[12.4, 0.0], 0.0), "0.0%");
+        let target = NumberFormat::for_values(&[12.4])
+            .with_unit(Some(Unit::Percent))
+            .exact_for(99.96);
+        assert_eq!(target.format(99.96), "99.96%", "a target on the chart too");
+        let edges = NumberFormat::for_values(&[99.8, 99.85, 99.9])
+            .as_ticks()
+            .with_unit(Some(Unit::Percent));
+        assert_eq!(edges.format(99.85), "99.85%", "a bin's edges keep theirs");
     }
 
     #[test]

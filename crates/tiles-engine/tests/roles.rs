@@ -1,5 +1,5 @@
 //! ADR-257's colour roles: the sibling line colour of each category, the
-//! one context grey, the Other grey and the tonal ramp a theme may carry,
+//! one context grey, which Other takes too, and the tonal ramp a theme may carry,
 //! the checks each meets wherever a theme carries it, and where the engine
 //! draws them: the lines beside a named line at two to four series and from
 //! five, a lone ranked bar chart and its Other, and, in a theme without them,
@@ -122,7 +122,6 @@ fn adr257_the_plain_themes_carry_every_role() {
             p.name
         );
         assert!(p.context_grey.is_some(), "{}: a context grey", p.name);
-        assert!(p.other.is_some(), "{}: an Other grey", p.name);
         assert!(p.ramp.len() >= 2, "{}: a tonal ramp", p.name);
     }
 }
@@ -141,14 +140,20 @@ fn adr257_tokens_refuse_a_sibling_list_of_another_length_or_a_one_step_ramp() {
     // A theme with none of the keys still loads, as a pack sealed before them.
     let mut none = plain_tokens();
     for t in none["themes"]["list"].as_array_mut().unwrap() {
-        for k in ["siblings", "context_grey", "other", "ramp"] {
+        for k in ["siblings", "context_grey", "ramp"] {
             t.as_object_mut().unwrap().remove(k);
         }
     }
     let t = Tokens::from_json(&none.to_string()).unwrap();
     let p = t.themes.default_palette();
     assert!(p.siblings.is_empty() && p.ramp.is_empty());
-    assert!(p.context_grey.is_none() && p.other.is_none());
+    assert!(p.context_grey.is_none());
+    // Other is the one context grey: a theme carrying a grey of its own is
+    // refused.
+    let mut other = plain_tokens();
+    other["themes"]["list"][0]["other"] = serde_json::json!("#787774");
+    let err = Tokens::from_json(&other.to_string()).unwrap_err();
+    assert!(err.contains("other"), "{err}");
 }
 
 /// How `c` is seen with each vision.
@@ -198,8 +203,8 @@ fn role_failures(p: &Palette) -> Vec<String> {
             ));
         }
     }
-    for (name, grey) in [("context_grey", p.context_grey), ("other", p.other)] {
-        let Some(g) = grey else { continue };
+    if let Some(g) = p.context_grey {
+        let name = "context_grey";
         let r = contrast(g, p.card);
         if r < 3.0 {
             out.push(format!("{theme}: {name} is {r:.2}:1 on the card"));
@@ -239,9 +244,8 @@ fn role_failures(p: &Palette) -> Vec<String> {
                 "{theme}: each ramp step stands nearer the card than the one before: {from_card:.1?}"
             ));
         }
-        let other = p.other.or(p.context_grey);
         for (k, s) in p.ramp.iter().enumerate() {
-            if let Some(o) = other {
+            if let Some(o) = p.context_grey {
                 let d = distance(o, *s, None);
                 if d < 8.0 {
                     out.push(format!("{theme}: Other is {d:.1} from ramp step {}", k + 1));
@@ -507,7 +511,7 @@ fn adr257_a_lone_ranked_bar_chart_takes_the_ramp_by_rank() {
 }
 
 #[test]
-fn adr257_other_takes_the_neutral_grey_in_the_ramp() {
+fn adr257_other_takes_the_one_context_grey_in_the_ramp() {
     let e = engine();
     for &theme in Theme::all() {
         let p = e.tokens().palette(theme);
@@ -518,7 +522,7 @@ fn adr257_other_takes_the_neutral_grey_in_the_ramp() {
         let other = drawn.iter().find(|b| b.0 == "Other").expect("Other's bar");
         assert_eq!(
             (other.1, other.2),
-            (Emphasis::Other, p.other.unwrap()),
+            (Emphasis::ContextGrey, p.context_grey.unwrap()),
             "{theme:?}: Other is grey"
         );
         // Other takes no rank: Northwind, the largest, is still ramp step 1.
@@ -576,7 +580,7 @@ fn adr257_columns_and_lollipops_keep_their_colours() {
         let s = scene_in(&e, &fixture(form), Theme::default());
         assert!(
             !s.marks()
-                .any(|m| matches!(m.emphasis, Emphasis::Ramp(_) | Emphasis::Other)),
+                .any(|m| matches!(m.emphasis, Emphasis::Ramp(_) | Emphasis::ContextGrey)),
             "{form}: no ramp"
         );
     }
@@ -608,7 +612,7 @@ fn adr257_a_bad_findings_named_bar_stays_red() {
 fn engine_without_roles() -> Engine {
     let mut none = plain_tokens();
     for t in none["themes"]["list"].as_array_mut().unwrap() {
-        for k in ["siblings", "context_grey", "other", "ramp"] {
+        for k in ["siblings", "context_grey", "ramp"] {
             t.as_object_mut().unwrap().remove(k);
         }
     }
@@ -648,7 +652,6 @@ fn adr257_every_role_is_drawn_in_its_own_colour_in_every_theme() {
     let role = |p: &Palette, r: Emphasis| match r {
         Emphasis::Sibling(k) => Some(p.siblings[k]),
         Emphasis::ContextGrey => p.context_grey,
-        Emphasis::Other => p.other,
         Emphasis::Ramp(k) => Some(p.ramp[k.min(p.ramp.len() - 1)]),
         _ => None,
     };
