@@ -1374,22 +1374,7 @@ fn with_a_maker_a_card_never_stands_over_text_that_moved() {
 /// frame that moves them, nothing made (ADR-245).
 #[test]
 fn with_a_maker_a_card_the_frame_shows_never_blinks() {
-    for s in seen_rex() {
-        let (long, what) = &s.rows_blank;
-        assert_eq!(
-            *long,
-            Duration::ZERO,
-            "{}: rows out of sight, {what}",
-            s.name
-        );
-        let (long, at, what) = &s.blank;
-        assert_eq!(
-            *long,
-            Duration::ZERO,
-            "{}: no picture at {at:?}, {what}",
-            s.name
-        );
-    }
+    assert_never_blinks(seen_rex());
 }
 
 /// On Warp, which ignores crop rectangles, a chart with a maker never blinks
@@ -1403,7 +1388,13 @@ fn with_a_maker_a_card_the_frame_shows_never_blinks() {
 /// (ADR-259).
 #[test]
 fn on_warp_with_a_maker_a_card_the_frame_shows_never_blinks() {
-    for s in seen_made() {
+    assert_never_blinks(seen_made());
+}
+
+/// No replay in `seen` leaves a row a frame shows out of sight, nor a card
+/// the frame shows with no picture at all.
+fn assert_never_blinks(seen: &[Seen]) {
+    for s in seen {
         let (long, what) = &s.rows_blank;
         assert_eq!(
             *long,
