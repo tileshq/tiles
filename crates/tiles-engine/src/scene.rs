@@ -53,6 +53,16 @@ pub enum Emphasis {
     Neutral(usize),
     /// The n-th context grey, for a line beside a named line (K1).
     Context(usize),
+    /// The sibling colour of the n-th categorical slot, for a line beside a
+    /// named line (ADR-257).
+    Sibling(usize),
+    /// The one context grey every line beside a named line takes from five
+    /// lines (ADR-257).
+    ContextGrey,
+    /// The neutral grey of a ranked bar chart's Other (ADR-257).
+    Other,
+    /// The n-th step of the tonal ramp, for a ranked bar (ADR-257).
+    Ramp(usize),
     /// Gridlines.
     Grid,
     /// Tracks behind marks.

@@ -541,6 +541,7 @@ pub(crate) fn scene(
         reach: align.reach,
         bars: align.bars,
         own: align.own,
+        hues: align.hues,
     };
     // Where the card's foot stands at the height asked for: whole pixels at
     // or under it, as a least height lands (below).
@@ -3252,6 +3253,9 @@ struct Ctx<'a> {
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
     own: bool,
+    /// Whether its categories recur in another card of its call
+    /// ([`crate::Align::hues`]).
+    hues: bool,
 }
 
 /// One category with its value and source rows.
@@ -3481,6 +3485,58 @@ impl Ctx<'_> {
             1 + k % (self.pal.series - 1)
         };
         (Emphasis::Series(slot), self.pal.categorical[slot])
+    }
+
+    /// A ranked bar's colour (ADR-257): in a theme with a ramp, a lone
+    /// card's bars take the tonal ramp by rank, one colour's steps from the
+    /// accent towards the card with the largest first, and Other in the
+    /// neutral grey. A named bar takes the accent (or red on a bad finding),
+    /// and the rest step past it. A bar chart whose categories recur in
+    /// another card of its call keeps ADR-240's category colours, as does
+    /// one in a theme without a ramp.
+    fn ranked_bar_color(
+        &self,
+        highlighted: bool,
+        any_named: bool,
+        label: &str,
+        order: &[String],
+    ) -> (Emphasis, Rgba) {
+        if self.pal.ramp.is_empty() || self.hues {
+            return self.bar_color(highlighted, any_named, label, order);
+        }
+        if any_named && highlighted {
+            return self.named();
+        }
+        if is_other(label) {
+            let c = self
+                .pal
+                .other
+                .or(self.pal.context_grey)
+                .unwrap_or_else(|| self.pal.ramp[self.pal.ramp.len() - 1]);
+            return (Emphasis::Other, c);
+        }
+        let source = self.all.unwrap_or(self.intent);
+        let mut sums: Vec<(String, f64)> = Vec::new();
+        if let (Some(x), Some(y)) = (source.column("x"), source.column("y")) {
+            for row in &source.table.rows {
+                let Some(value) = row[y].number() else {
+                    continue;
+                };
+                let label = row[x].label();
+                if is_other(&label) || (any_named && self.is_highlight(&label)) {
+                    continue;
+                }
+                if let Some(entry) = sums.iter_mut().find(|(l, _)| *l == label) {
+                    entry.1 += value;
+                } else {
+                    sums.push((label, value));
+                }
+            }
+        }
+        sums.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let r = sums.iter().position(|(l, _)| l == label).unwrap_or(0);
+        let step = (if any_named { 1 + r } else { r }).min(self.pal.ramp.len() - 1);
+        (Emphasis::Ramp(step), self.pal.ramp[step])
     }
 
     /// A value label's colour (playbook K4).
@@ -4944,13 +5000,19 @@ enum Under {
     Values,
 }
 
+/// From this many lines every line beside a named one takes the one
+/// context grey (ADR-257).
+const ONE_GREY_FROM: usize = 5;
+
 /// How one series is coloured (ADR-240).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeriesColor {
     /// Named by the highlight: the accent, or red for a bad tone.
     Named,
-    /// A line beside a named line: the k-th context grey, the last for
-    /// every line past the list (K1, ADR-047).
+    /// A line beside a named line: the sibling of the categorical slot it
+    /// would fill at two to four lines, or the one context grey from five
+    /// (ADR-257); a theme without them keeps the k-th context grey, the
+    /// last for every line past the list (K1, ADR-047).
     Rest(usize),
     /// The i-th categorical colour (K6): with nothing named, a series takes
     /// its place in order; beside a named series, the k-th unnamed series
@@ -4975,14 +5037,34 @@ impl SeriesColor {
             }
         }
     }
+
+    /// [`SeriesColor::resolve`] for one of `lines` series (ADR-257): beside a
+    /// named line, from [`ONE_GREY_FROM`] lines every other line takes the
+    /// theme's one context grey, and below that the k-th unnamed line takes the
+    /// sibling of the categorical slot it would fill, `k + 1`; a theme without
+    /// those colours keeps the ordered context greys.
+    fn resolve_among(self, pal: &Palette, tone: Tone, lines: usize) -> (Emphasis, Rgba) {
+        if let SeriesColor::Rest(k) = self {
+            if lines >= ONE_GREY_FROM {
+                if let Some(g) = pal.context_grey {
+                    return (Emphasis::ContextGrey, g);
+                }
+            } else if !pal.siblings.is_empty() {
+                let i = (k + 1) % pal.series;
+                return (Emphasis::Sibling(i), pal.siblings[i]);
+            }
+        }
+        self.resolve(pal, tone)
+    }
 }
 
 /// Each series' colour, given which the highlight names (ADR-240). Side-by-
 /// side series, filled as areas (stacks, groups, shares, a bar-line's
 /// columns), keep their categorical order when nothing is named; beside a
 /// named series the k-th unnamed series takes `Series(k)`, the slot after
-/// the accent. Lines beside a named line keep the ordered context greys
-/// (ADR-047), and with nothing named the categorical order.
+/// the accent. Lines beside a named line take their sibling colours at two
+/// to four lines and the one context grey from five (ADR-257), and with
+/// nothing named the categorical order.
 fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
     let any = named.iter().any(|b| *b);
     let mut unnamed = 0usize;
@@ -5023,7 +5105,10 @@ fn distinct_series_colours(
     for k in 0..line {
         scheme.push(SeriesColor::Series(named.len() + k));
     }
-    let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
+    let drawn: Vec<Rgba> = scheme
+        .iter()
+        .map(|s| s.resolve_among(pal, tone, named.len()).1)
+        .collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
         .collect();
@@ -5122,7 +5207,8 @@ fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]
-/// and which the highlight names. On a card with series hidden
+/// and which the highlight names; lines beside a named line take their
+/// siblings or the one context grey (ADR-257). On a card with series hidden
 /// ([`Ctx::all`]), each series takes the colour it has among every series of
 /// the card drawn with them all, by its name and not by its place among
 /// those left, so hiding one never recolours another (ADR-214); a name
@@ -5130,9 +5216,10 @@ fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
     let Some(all) = c.all else {
+        let lines = series.len();
         let colors = series_scheme(&hl, filled)
             .into_iter()
-            .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+            .map(|colour| colour.resolve_among(c.pal, c.intent.claim.tone, lines))
             .collect();
         return (colors, hl);
     };
@@ -5157,11 +5244,12 @@ fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rg
     }
     let named: Vec<bool> = every.iter().map(|s| all.highlight.contains(s)).collect();
     let scheme = series_scheme(&named, filled);
+    let lines = every.len();
     let colors = series
         .iter()
         .map(|s| {
             let i = every.iter().position(|n| n == s).unwrap_or(0);
-            scheme[i].resolve(c.pal, all.claim.tone)
+            scheme[i].resolve_among(c.pal, all.claim.tone, lines)
         })
         .collect();
     (colors, hl)

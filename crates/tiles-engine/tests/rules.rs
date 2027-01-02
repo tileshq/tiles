@@ -3528,6 +3528,23 @@ fn scatter_labels_stay_inside_the_plot_and_points_off_its_edge() {
 
 /// `v` laid out in every theme the build carries, each with its palette.
 fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
+    in_every_theme_aligned(v, Align::default())
+}
+
+/// [`in_every_theme`] for a card whose categories recur in another card of
+/// its call: a bar chart keeps each category's own colour there, where a
+/// lone one takes the tonal ramp (ADR-257).
+fn in_every_theme_recurring(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
+    in_every_theme_aligned(
+        v,
+        Align {
+            hues: true,
+            ..Align::default()
+        },
+    )
+}
+
+fn in_every_theme_aligned(v: &serde_json::Value, align: Align) -> Vec<(Scene, Palette)> {
     let e = engine();
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
     Theme::all()
@@ -3537,7 +3554,7 @@ fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
                 theme,
                 ..Options::default()
             };
-            let s = e.scene(&intent, &opts).unwrap();
+            let s = e.scene_aligned(&intent, &opts, align).unwrap();
             (s, e.tokens().palette(theme).clone())
         })
         .collect()
@@ -3611,7 +3628,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                 .take_while(|l| **l != label)
                 .count()
         };
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             let theme = s.theme.name();
             let bad = v["claim"]["tone"] == "bad";
             let mut unnamed = 0usize;
@@ -3655,7 +3672,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
             .iter()
             .map(|r| r[x].as_str().unwrap().to_string())
             .collect();
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             let theme = s.theme.name();
             for m in s.marks() {
                 let row = m.datum.expect("a bar marks its row");
@@ -3678,7 +3695,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     let fields = serde_json::json!({"x": "c", "y": "v"});
     for form in ["bar", "column"] {
         let v = intent(form, &fields, &rows);
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             assert_nine_bars_wrap(form, &s, &pal);
         }
         let mut named = v.clone();
@@ -3720,7 +3737,7 @@ fn adr240_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
         .map(|r| r[x].as_str().unwrap().to_string())
         .collect();
     let named_label = v["highlight"][0].as_str().unwrap().to_string();
-    for (s, pal) in in_every_theme(&v) {
+    for (s, pal) in in_every_theme_recurring(&v) {
         let theme = s.theme.name();
         let mut unnamed = 0usize;
         for m in s.marks() {
@@ -3817,7 +3834,7 @@ fn adr240_a_bar_keeps_its_category_colour_in_any_order() {
     ];
     let fields = serde_json::json!({"x": "c", "y": "v"});
     let v = intent("bar", &fields, &rows);
-    for (s, pal) in in_every_theme(&v) {
+    for (s, pal) in in_every_theme_recurring(&v) {
         let theme = s.theme.name();
         for m in s.marks() {
             let row = m.datum.expect("a bar marks its row");
@@ -6450,7 +6467,11 @@ fn only_the_rest_group_ever_shares_a_series_colour() {
         match e.scene(&parsed, &opts) {
             Ok(s) => {
                 drawn += 1;
-                let quietest = *e.tokens().palette(theme).context.last().unwrap();
+                // From five lines the lines beside a named one share the one
+                // context grey (ADR-257); a theme without it, the last of
+                // the ordered greys.
+                let pal = e.tokens().palette(theme);
+                let quietest = pal.context_grey.unwrap_or(*pal.context.last().unwrap());
                 let series = drawn_series(&s, &v);
                 assert!(!series.is_empty(), "{at}: no series drawn");
                 for (i, (a, ca)) in series.iter().enumerate() {

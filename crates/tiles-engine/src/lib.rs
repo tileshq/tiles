@@ -250,6 +250,10 @@ pub struct Align {
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
+    /// Its categories recur in another card of its call: a bar chart keeps
+    /// each category's own colour (ADR-240) and takes no tonal ramp
+    /// (ADR-257).
+    pub hues: bool,
 }
 
 impl Default for Options {
