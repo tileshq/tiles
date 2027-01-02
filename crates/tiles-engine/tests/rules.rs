@@ -4493,6 +4493,10 @@ fn a_bar_lines_line_and_dots_wear_a_card_halo_over_its_columns_only() {
     );
 }
 
+/// The faint red plate opacities a change chip may stand on, strongest
+/// first (ADR-255).
+const CHIP_PLATE_OPACITIES: [f32; 8] = [0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.04, 0.02];
+
 /// The change chip of a bar-line scene: its text item and the plate under
 /// it, where it has one. The chip is the only value written in red that
 /// says what its change is against.
@@ -4512,8 +4516,9 @@ fn change_chip(s: &Scene) -> Option<(&Item, Option<&Item>)> {
 /// A bar-line whose bad finding names its line carries the bad reading in a
 /// red change chip beside its subtitle: the line's change from its first
 /// reading to its last, signed, in points for a percent line, and what it
-/// is against, in red on a faint red plate that keeps the text at 4.5:1.
-/// A good finding, or a bad one that names a month, writes no chip.
+/// is against, in red on the strongest faint red plate that keeps the text
+/// at 4.5:1 in the theme it is drawn in, or on none where no faint plate
+/// does (a design pack's house light red). A good finding, or a bad one that names a month, writes no chip.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
@@ -4565,6 +4570,19 @@ fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
                 chip_box.right <= inner + 0.5,
                 "{theme}: the chip {chip_box:?} stays inside the card's padding, {inner}"
             );
+            // The plate is chosen in the theme the card is drawn in: the
+            // strongest faint red that keeps the red text at 4.5:1 on it
+            // there, or none where no faint red does.
+            let want = CHIP_PLATE_OPACITIES
+                .into_iter()
+                .find(|&a| pal.bad.contrast(pal.card.mix(pal.bad, a)) >= 4.5);
+            let Some(want) = want else {
+                assert!(
+                    plate.is_none(),
+                    "{theme}: no faint plate keeps the red text at 4.5:1 here, so the chip stands on none"
+                );
+                continue;
+            };
             let plate = plate.unwrap_or_else(|| panic!("{theme}: the chip stands on a plate"));
             assert_eq!(
                 Rgba {
@@ -4574,10 +4592,10 @@ fn a_bad_bar_line_carries_its_change_in_a_red_chip_beside_its_subtitle() {
                 pal.bad,
                 "{theme}: the plate is red"
             );
-            assert!(
-                plate.color.a > 0 && plate.color.a < 64,
-                "{theme}: the plate is faint, alpha {}",
-                plate.color.a
+            assert_eq!(
+                plate.color,
+                pal.bad.with_opacity(want),
+                "{theme}: the plate is the strongest faint red, {want}, that keeps the text at 4.5:1 in this theme"
             );
             let plate_box = plate.bounds();
             assert!(
