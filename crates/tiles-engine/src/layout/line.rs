@@ -248,7 +248,8 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                     .grow(Grow::Wipe),
             );
         }
-        // The approved area has no edge stroke; the labelled variant keeps one.
+        // The approved area's edge is its soft fill's firm cap, not a stroked
+        // line (ADR-256); the labelled variant keeps its stroked line too.
         if pts.len() > 1 && (!area || labelled) {
             // A lone line sits a touch under full strength, as the prototype's does.
             let alpha = if scol.is_some() {
