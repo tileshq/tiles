@@ -52,6 +52,19 @@ pub fn split(which: Sink, facts: &Facts) -> u8 {
     }
 }
 
+/// Whether the terminal that answered `facts` keeps a picture a cell and
+/// shows a deleted one's cells as a pattern until text is written there:
+/// xterm.js (VS Code's terminal), whose image addon keeps each cell's tile
+/// of a picture after a kitty delete. Every other terminal on the
+/// cut-picture route drops a deleted picture's placement whole.
+#[must_use]
+pub fn per_cell(facts: &Facts) -> bool {
+    facts
+        .version
+        .as_deref()
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("xterm.js"))
+}
+
 /// Engine frames, the settled one included, of an entrance main draws in
 /// `frames`, drawn `split` to each of main's (ADR-104).
 #[must_use]
@@ -88,7 +101,8 @@ pub fn make_paced(
         Sink::Precut => Box::new(
             precut::Precut::of_session(steps, session)
                 .paced(split)
-                .crops(facts.source_rect),
+                .crops(facts.source_rect)
+                .per_cell(per_cell(facts)),
         ),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
         Sink::Text => Box::new(text::Text::default()),

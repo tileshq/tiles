@@ -483,6 +483,15 @@ pub trait BandSink {
     fn erased_by_text(&self) -> bool {
         false
     }
+    /// The cells that pictures the last draw deleted leave with no picture
+    /// over them, a span a row: row, first column, end. A terminal that
+    /// keeps a picture a cell (xterm.js) shows a deleted one's cells as a
+    /// pattern until text is written there, so the encoder writes them
+    /// again, as the screen stands, in the same update and before the
+    /// draw's pictures. None where the terminal drops a deleted picture.
+    fn bare(&mut self) -> Vec<(u16, u16, u16)> {
+        Vec::new()
+    }
     /// The card exists: the tool returned. Upload ahead, outside any frame,
     /// after the alternate screen is taken. Called once a card, and again
     /// after the card was drawn anew.
