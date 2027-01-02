@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tiles_term::compose::buttons::{MARGIN, PAD, TARGET, pill_width};
+
 mod asked;
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
@@ -345,8 +347,14 @@ const CELL: (u32, u32) = (18, 36);
 /// The screen cell, column then row from 1, under the middle of Download in
 /// the last placement of the pill in `text`: from the cursor move written
 /// just before it, its pixel offsets into that cell and its size.
-/// Download is the pill's right half where it holds two buttons (wider
-/// than twice its height), else the whole pill.
+/// Download is the pill's last target, from the pill's own sizes: the
+/// picture is [`MARGIN`] round a pill of one or two targets, at the scale
+/// its width gives.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 fn download_at(text: &str) -> Option<(u32, u32)> {
     let at = text.rfind(PILL)?;
     let start = text[..at].rfind("\x1b_G")?;
@@ -361,7 +369,12 @@ fn download_at(text: &str) -> Option<(u32, u32)> {
     let open = cup.rfind("\x1b[")?;
     let (row, col) = cup[open + 2..].split_once(';')?;
     let (col, row): (u32, u32) = (col.parse().ok()?, row.parse().ok()?);
-    let middle = if w > 2 * h { x + w * 3 / 4 } else { x + w / 2 };
+    // Two targets make a picture well over 1.5 times as wide as it is tall
+    // (60 by 26 to 32 CSS pixels), one about square (32 by the same).
+    let targets = if 2 * w > 3 * h { 2 } else { 1 };
+    let scale = w as f32 / (2.0 * MARGIN + pill_width(targets));
+    let last = (MARGIN + PAD + TARGET / 2.0) * scale;
+    let middle = x + w - last.round() as u32;
     Some((col + middle / CELL.0, row + (y + h / 2) / CELL.1))
 }
 
