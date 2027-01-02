@@ -683,6 +683,51 @@ fn adr257_a_theme_without_the_keys_draws_as_before() {
     );
 }
 
+/// ADR-257: in a theme that carries no tonal ramp (the house pack until it
+/// takes the keys), a bar card whose categories recur across the call's bar
+/// cards draws its bars, accent and Other exactly as a lone one does, in
+/// ADR-240's category colours, not the call's slots after the accent.
+#[test]
+fn adr257_recurring_bars_in_a_theme_without_the_keys_draw_as_before() {
+    let e = engine_without_roles();
+    let call: Vec<String> = ["Umbrella", "Acme", "Initech", "Northwind", "Globex"]
+        .iter()
+        .map(|n| (*n).to_string())
+        .collect();
+    for (named, other) in [(None, false), (None, true), (Some("Acme"), false)] {
+        let mut v = accounts(named, other, false);
+        v["data"]["rows"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|r| r["account"] != "Hooli");
+        let intent = parse(&v);
+        let draw = |hues: Option<Vec<String>>| {
+            let align = Align {
+                hues,
+                ..Align::default()
+            };
+            let s = e
+                .scene_aligned(&intent, &Options::default(), align)
+                .unwrap();
+            bars(&e, &s, &intent)
+        };
+        let before = draw(None);
+        assert_eq!(
+            draw(Some(call.clone())),
+            before,
+            "named {named:?}, Other {other}: the bars draw as before"
+        );
+        if named.is_none() {
+            assert!(
+                before
+                    .iter()
+                    .any(|(n, e, _)| n == "Acme" && *e == Emphasis::Series(0)),
+                "the card's first category keeps the accent: {before:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn adr257_every_role_is_drawn_in_its_own_colour_in_every_theme() {
     // The scene of each theme places the same items, each in its role's
