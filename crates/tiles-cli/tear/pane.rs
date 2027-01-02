@@ -28,7 +28,7 @@
 //! draws (a card drawn is a layout painted, compressed and sent: a frame's
 //! time). After every frame:
 //! - it writes no more than its budget ([`budget`]): 2 KB for a held
-//!   tile's frame, 4 KB besides its pictures for any other, and 128 KB for
+//!   tile's frame, 4 KB besides its pictures for any other, and 160 KB for
 //!   each card a tile's new width draws (`frame-bytes`, `card-bytes`);
 //! - it draws only cards whose layout it changed or that came into view
 //!   (`a-frame-draws-only-what-changed-or-came-into-view`), and a held
@@ -102,7 +102,10 @@ mod budget {
     /// make way, a drop, a scroll, each placed again with no pixels.
     pub const PLACED: usize = 4 * 1024;
     /// Each card a tile's new width draws, sharp again at the new size.
-    pub const CARD: usize = 128 * 1024;
+    /// 128 KB until ADR-256's glow under a named line, which makes the
+    /// fixture's line card about a fifth larger (150 KB at 80 columns,
+    /// where it wrote 125 KB).
+    pub const CARD: usize = 160 * 1024;
     /// PLACEHOLDER, until these frames have a budget of their own: each
     /// card any other frame draws, new to the view, at a window's new
     /// width or after a tile landed. The widest card wrote 183 KB when
@@ -113,12 +116,13 @@ mod budget {
 
 /// A known fault, masked: a card drawn again at a tile's new width writes
 /// more than [`budget::CARD`] once it is [`WIDE`] columns wide or wider
-/// (the fixture's line chart wrote 132 KB at 84 columns, and a card 120
-/// columns wide 157 KB). The trial ends there; `--masks run` shows it. A
-/// narrower card over the budget is not this fault, and fails.
+/// (the fixture's line chart, its named line glowing, wrote 169 KB at 88
+/// columns, and a card 120 columns wide 191 KB). The trial ends there;
+/// `--masks run` shows it. A narrower card over the budget is not this
+/// fault, and fails.
 const WIDE_CARD_OVER_BUDGET: &str = "a-wide-card-drawn-again-is-over-its-budget";
 /// The columns from which a card is wide: under it every card of the
-/// fixture is within [`budget::CARD`], the largest 130,592 bytes at 83.
+/// fixture is within [`budget::CARD`], the largest 160,892 bytes at 83.
 const WIDE: u16 = 84;
 
 /// KiB the process may hold more than it did after the first frame: one
