@@ -203,14 +203,16 @@ fn adr256_the_tokens_give_a_primary_fill_of_about_four_fifths() {
     assert!((t.marks.primary_fill_opacity - 0.8).abs() < 1e-6);
 }
 
-/// The role a column or bar takes (ADR-256, Intensity = Role): a bar the
-/// highlight names is primary; a bar is context beside a bar the highlight
-/// names, or behind a bar-line's line the highlight names; with neither,
-/// every bar is primary.
+/// The role a column or bar takes (ADR-256, Intensity = Role): bars are
+/// context only beside a spotlight or hero bar in a ranked chart (the bar
+/// form) and behind a hero line in a combo (a bar-line whose line the
+/// highlight names); the hero bar itself, and every bar of a plain column,
+/// bar or grouped-bar chart, is primary, a named grouped bar or column
+/// included.
 fn primary(s: &Scene, m: &Item) -> bool {
-    let named_bar = s
-        .marks()
-        .any(|b| b.highlighted && matches!(b.shape, Shape::Rect { .. }));
+    let named_bar = s.form == "bar"
+        && s.marks()
+            .any(|b| b.highlighted && matches!(b.shape, Shape::Rect { .. }));
     let named_line = s.form == "bar-line"
         && s.marks()
             .any(|l| l.highlighted && matches!(l.shape, Shape::Line { .. }));
@@ -306,17 +308,14 @@ fn m2_bars_nothing_names_are_primary() {
     }
 }
 
-/// M2 (ADR-256, Intensity = Role): a bar the highlight names is the hero,
-/// at the primary fill under its cap, and the bars beside it are context,
-/// each at its role's fill.
+/// M2 (ADR-256, Intensity = Role): in a ranked chart, the bar the
+/// highlight names is the hero, at the primary fill under its cap, and the
+/// bars beside it are context, each at its role's fill.
 #[test]
-fn m2_a_named_bar_is_primary_and_the_bars_beside_it_are_context() {
+fn m2_a_ranked_charts_hero_bar_is_primary_and_the_bars_beside_it_are_context() {
     let e = engine();
     let t = e.tokens();
-    let mut grouped = fixture("grouped-bar");
-    grouped["highlight"] = serde_json::json!(["East"]);
-    grouped["title"] = "East closed the most deals in both years".into();
-    for (name, v) in [("bar", fixture("bar")), ("grouped-bar", grouped)] {
+    for (name, v) in [("bar", fixture("bar"))] {
         for &theme in Theme::all() {
             let s = scene_in(&e, &v, theme);
             let bars = bar_finishes(&s);
@@ -332,6 +331,100 @@ fn m2_a_named_bar_is_primary_and_the_bars_beside_it_are_context() {
                 };
                 assert_eq!(f, want, "M2 {name} {theme:?}: {role:?} named {named}");
             }
+        }
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): grouped bars and the columns of a
+/// column chart are primary even when the highlight names one of them: the
+/// named one keeps its emphasis as before, and every bar takes the primary
+/// fill.
+/// Neither is a ranked chart, so no bar there is context.
+#[test]
+fn m2_named_grouped_bars_and_columns_stay_primary() {
+    let e = engine();
+    let p = e.tokens().marks.primary_fill_opacity;
+    let mut grouped = fixture("grouped-bar");
+    grouped["highlight"] = serde_json::json!(["East"]);
+    grouped["title"] = "East closed the most deals in both years".into();
+    let mut column = fixture("column");
+    column["highlight"] = serde_json::json!(["W6"]);
+    column["title"] = "Weekly signups".into();
+    column["claim"]["tone"] = "good".into();
+    for (name, v) in [
+        ("grouped-bar named East", grouped),
+        ("column named W6", column),
+        ("grouped-bar titled 2026", fixture("grouped-bar")),
+    ] {
+        for &theme in Theme::all() {
+            let s = scene_in(&e, &v, theme);
+            let bars = bar_finishes(&s);
+            assert!(
+                bars.iter().any(|b| b.0) && bars.iter().any(|b| !b.0),
+                "{name}: a named bar and bars beside it"
+            );
+            for (named, role, f) in bars {
+                assert_eq!(
+                    f,
+                    Finish::Soft(p),
+                    "M2 {name} {theme:?}: a {role:?} bar, named {named}, is primary"
+                );
+            }
+        }
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): beside a red column a bad finding
+/// names, the other columns of a column chart are primary; the red one is
+/// drawn full (K2).
+#[test]
+fn m2_columns_beside_a_bad_named_column_stay_primary() {
+    let e = engine();
+    let p = e.tokens().marks.primary_fill_opacity;
+    for name in ["column", "gallery/column-highlight"] {
+        let v = fixture(name);
+        for &theme in Theme::all() {
+            let s = scene_in(&e, &v, theme);
+            let bars = bar_finishes(&s);
+            assert!(
+                bars.iter().any(|b| b.1 != Emphasis::Bad),
+                "{name}: other columns"
+            );
+            for (_, role, f) in bars {
+                let want = if role == Emphasis::Bad {
+                    Finish::Solid
+                } else {
+                    Finish::Soft(p)
+                };
+                assert_eq!(f, want, "M2 {name} {theme:?}: a {role:?} column");
+            }
+        }
+    }
+}
+
+/// M2 (ADR-256, Intensity = Role): a bar-line whose highlight names a
+/// column but not its line has no hero line, so its columns are primary.
+#[test]
+fn m2_a_bar_lines_columns_are_primary_when_no_line_is_named() {
+    let e = engine();
+    let p = e.tokens().marks.primary_fill_opacity;
+    let mut v = combo_naming_nothing();
+    v["highlight"] = serde_json::json!(["orders"]);
+    for &theme in Theme::all() {
+        let s = scene_in(&e, &v, theme);
+        let bars = bar_finishes(&s);
+        assert!(bars.iter().any(|b| b.0), "a named column series");
+        assert!(
+            !s.marks()
+                .any(|l| l.highlighted && matches!(l.shape, Shape::Line { .. })),
+            "the line is not named"
+        );
+        for (named, role, f) in bars {
+            assert_eq!(
+                f,
+                Finish::Soft(p),
+                "M2 {theme:?}: a {role:?} column, named {named}, with no hero line"
+            );
         }
     }
 }
@@ -378,37 +471,45 @@ fn k2_a_bad_named_column_stays_full_red() {
 }
 
 #[test]
-fn adr256_a_themes_own_slot_fill_reaches_its_columns() {
+fn adr256_a_themes_own_slot_fill_reaches_its_context_bars() {
+    let fills = [0.38, 0.3, 0.33, 0.36, 0.31, 0.34];
     let mut v = tokens_value();
     let dark = dark_index(&v);
-    v["themes"]["list"][dark]["categorical_fill"] = serde_json::json!([0.38, 0.3]);
+    v["themes"]["list"][dark]["categorical_fill"] = serde_json::json!(fills);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("adr256-slot-fill");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("tokens.json"), v.to_string()).unwrap();
     let e = Engine::with_assets(Some(&dir)).unwrap();
-    // A named region makes every other region's columns context, which
-    // take their slot's fill (Intensity = Role).
-    let mut intent = fixture("grouped-bar");
-    intent["highlight"] = serde_json::json!(["East"]);
-    intent["title"] = "East closed the most deals in both years".into();
-    let s = scene_in(&e, &intent, Theme::from_name("dark").unwrap());
-    let finishes = |slot: usize| -> Vec<Finish> {
-        s.marks()
-            .filter(|m| !m.highlighted && m.emphasis == Emphasis::Series(slot))
-            .map(|m| m.finish)
-            .collect()
-    };
-    assert!(!finishes(0).is_empty() && !finishes(1).is_empty());
-    assert!(
-        finishes(0).iter().all(|f| *f == Finish::Soft(0.38)),
-        "{:?}",
-        finishes(0)
-    );
-    assert!(
-        finishes(1).iter().all(|f| *f == Finish::Soft(0.3)),
-        "{:?}",
-        finishes(1)
-    );
+    let dark = Theme::from_name("dark").unwrap();
+    // The bars beside a ranked chart's hero bar and the columns behind a
+    // combo's hero line are context, and take their slot's fill
+    // (Intensity = Role).
+    for (name, intent) in [
+        ("bar", fixture("bar")),
+        ("bar-line", combo_naming_the_line()),
+    ] {
+        let s = scene_in(&e, &intent, dark);
+        let mut slots = Vec::new();
+        for m in s.marks() {
+            let Emphasis::Series(i) = m.emphasis else {
+                continue;
+            };
+            if m.highlighted || !matches!(m.shape, Shape::Rect { .. }) || i >= fills.len() {
+                continue;
+            }
+            assert_eq!(m.finish, Finish::Soft(fills[i]), "{name}: slot {i}");
+            slots.push(i);
+        }
+        slots.sort_unstable();
+        slots.dedup();
+        assert!(
+            !slots.is_empty(),
+            "{name}: some context bar takes a slot's fill"
+        );
+        if name == "bar" {
+            assert!(slots.len() >= 2, "bar: two slots' fills, {slots:?}");
+        }
+    }
 }
 
 /// Every fixture's file, recursively.
