@@ -248,18 +248,18 @@ fn a_pill_that_changes_look_is_sent_again_over_itself() {
 }
 
 /// A press shows its button pressed, then its answer replaces that: each
-/// change sends that button alone, over itself.
+/// look is its own picture of the one pill, sent again over itself.
 #[test]
-fn a_pressed_button_and_then_its_answer_are_each_sent_alone() {
+fn a_pressed_look_and_then_its_answer_each_send_the_one_pill_again() {
     let mut layer = Layer::default();
-    let b = band(10, 4, 30, 0);
-    layer.want(Some(both(b, State::Ready, State::Ready)));
+    let b = band(10, 4, 60, 0);
+    layer.want(Some(pill(b, 1)));
     layer.draw(&[b], &mut Vec::new());
-    for state in [State::Pressed, State::Failed] {
-        assert!(layer.want(Some(both(b, State::Ready, state))), "{state:?}");
+    for (tag, look) in [(2, "pressed"), (3, "failed")] {
+        assert!(layer.want(Some(pill(b, tag))), "{look}");
         let mut out = Vec::new();
         layer.draw(&[b], &mut out);
-        assert_eq!(commands(&out), [(true, IDS[1])], "{state:?}");
+        assert_eq!(commands(&out), [(true, ID)], "{look}");
     }
 }
 
