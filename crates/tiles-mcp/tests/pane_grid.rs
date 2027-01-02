@@ -634,6 +634,32 @@ fn the_page_stands_on_one_grid() {
     }
 }
 
+// ADR-204: the cards stand the same distance under the heading at every
+// width. With no value focused, the first line of cards begins as far down
+// at 83 and 108 columns, where a focused value's chip would stand under the
+// title, as at 124, where it would stand beside it: the room the heading
+// keeps for the chip adds no row.
+#[test]
+fn the_first_cards_stand_as_far_under_the_heading_at_every_width() {
+    let painter = EnginePainter::new().unwrap();
+    let tops: Vec<(u16, f32)> = [83u16, 108, 124]
+        .into_iter()
+        .map(|cols| {
+            let (laid, _) = lay(&painter, cols);
+            let top = laid
+                .cards
+                .iter()
+                .filter(|c| c.scene.form != "heading")
+                .map(|c| c.y + c.scene.card.top)
+                .fold(f32::MAX, f32::min);
+            (cols, top)
+        })
+        .collect();
+    for (_, t) in &tops {
+        assert_eq!(*t, tops[2].1, "{tops:?}");
+    }
+}
+
 /// The whole page as one picture at the widths of half a window, of the
 /// first wide pane and of a wide one: the heading with its row of air and
 /// its note under the title, the three scorecards in a line, the trend, the

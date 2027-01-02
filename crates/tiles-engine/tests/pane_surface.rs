@@ -384,6 +384,81 @@ fn a_pane_card_draws_the_panes_frame() {
     }
 }
 
+// ADR-204: on cells 16 px tall the heading is as tall at the widths of 83
+// and 108 columns, where a focused value's chip stands under the title, as
+// at 124, where it stands beside it, so the cards start the same distance
+// under it at every width. With a value focused the chip under the title
+// clears the title's descenders (Inter's descender is under a quarter of
+// an em), replaces the note, and ends inside the heading, above the cards.
+#[test]
+fn the_heading_keeps_no_row_for_a_chip_under_its_title() {
+    let e = Engine::new().expect("the embedded assets should load");
+    let (title, note) = ("Subscription health", Some("Acme Cloud · Q4 2026"));
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    let at = |width: f32| Options {
+        width,
+        theme: dark(),
+        cell_height: Some(16.0),
+    };
+    let mut heights = Vec::new();
+    for (width, under) in [(632.0, true), (832.0, true), (960.0, false)] {
+        let plain = e.pane_heading(title, note, None, &at(width));
+        let focused = e.pane_heading(title, note, Some(chip), &at(width));
+        assert_eq!(
+            focused.height, plain.height,
+            "{width}: a focus moves nothing"
+        );
+        heights.push((width, plain.height));
+        let chip_box = focused
+            .items
+            .iter()
+            .filter(|i| !plain.items.contains(i) && i.text().is_none())
+            .map(tiles_engine::scene::Item::bounds)
+            .reduce(|a, b| {
+                skia_safe::Rect::from_ltrb(
+                    a.left.min(b.left),
+                    a.top.min(b.top),
+                    a.right.max(b.right),
+                    a.bottom.max(b.bottom),
+                )
+            })
+            .expect("the chip is drawn");
+        let title_foot = focused
+            .part(Part::Title)
+            .filter_map(|i| match &i.shape {
+                Shape::Text { y, style, .. } => Some(y + 0.25 * style.size),
+                _ => None,
+            })
+            .fold(0.0, f32::max);
+        assert!(
+            chip_box.bottom <= focused.height,
+            "{width}: the chip {chip_box:?} reaches under the heading, {}",
+            focused.height
+        );
+        if under {
+            assert!(
+                chip_box.top >= title_foot,
+                "{width}: the chip {chip_box:?} meets the title, whose ink ends at {title_foot}"
+            );
+            assert_eq!(focused.part(Part::Subtitle).count(), 0, "{width}");
+        } else {
+            assert!(
+                chip_box.top < title_foot,
+                "{width}: the chip is beside the title"
+            );
+        }
+    }
+    for (_, h) in &heights {
+        assert_eq!(
+            *h, heights[2].1,
+            "the cards stand as far under the heading at every width: {heights:?}"
+        );
+    }
+}
+
 // ADR-220 with ADR-204: a waiting card on the pane stands in the pane's
 // frame and grid, says what it waits for in 12/16 muted, and a card left
 // without rows says in words alone what could not be read in the ink at

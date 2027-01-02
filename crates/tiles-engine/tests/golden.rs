@@ -680,8 +680,8 @@ fn every_pane_heading_matches_its_baselines_in_every_theme() {
 
 /// A card of the pane before its rows are here (ADR-220): its title and
 /// what it waits for, as tall as the chart to come; and one left without
-/// rows, a dot in the bad colour, what it could not read and why, wrapped
-/// under the title.
+/// rows, what it could not read and why, in words alone, wrapped under the
+/// title.
 #[test]
 fn every_pane_waiting_card_matches_its_baselines_in_every_theme() {
     use tiles_engine::pane::Wait;

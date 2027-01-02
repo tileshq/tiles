@@ -1155,8 +1155,6 @@ const RESET_KEY: (&str, &str) = ("r", "resets");
 const INLINE_TITLE: f32 = 0.6;
 /// Space between the title and a chip beside it.
 const CHIP_CLEAR: f32 = 24.0;
-/// Space between the title's last line and a chip under it.
-const CHIP_UNDER: f32 = 2.0;
 
 /// Where the chip stands on a heading `inner` CSS pixels wide of a pane
 /// `width` wide, for a chip whose frame and reset key take `fixed`: whether
@@ -1183,7 +1181,7 @@ fn chip_room(
         let room = HeadingRoom {
             title_width: inner,
             // The chip may stand in the gap that ends the heading.
-            foot: CHIP_UNDER + CHIP_H - crate::layout::HEADING_GAP,
+            foot: CHIP_H - crate::layout::HEADING_GAP,
             note: !focused,
         };
         (false, (0.4 * free, 0.6 * free), room)
@@ -1243,7 +1241,7 @@ pub(crate) fn heading(
         let lines = f32::from(u16::try_from(scene.part(Part::Title).count()).unwrap_or(u16::MAX));
         (
             side + chip_w + tail_w,
-            top + lines * title_line + CHIP_UNDER + CHIP_H / 2.0,
+            top + lines * title_line + CHIP_H / 2.0,
         )
     };
     let mut row = Leftward {
