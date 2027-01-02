@@ -151,7 +151,8 @@ fn adr256_a_fill_outside_zero_to_one_is_refused() {
         let mut v = tokens_value();
         let dark = dark_index(&v);
         v["themes"]["list"][dark]["categorical_fill"] = serde_json::json!([bad]);
-        let err = Tokens::from_json(&v.to_string()).expect_err("a slot fill outside 0 to 1 is refused");
+        let err =
+            Tokens::from_json(&v.to_string()).expect_err("a slot fill outside 0 to 1 is refused");
         assert!(err.contains("categorical_fill"), "{bad}: {err}");
     }
     let mut v = tokens_value();
@@ -210,10 +211,7 @@ fn k2_a_bad_named_column_stays_full_red() {
         for &theme in Theme::all() {
             let s = scene_in(&e, &v, theme);
             let pal = e.tokens().palette(theme);
-            let bad: Vec<&Item> = s
-                .marks()
-                .filter(|m| m.emphasis == Emphasis::Bad)
-                .collect();
+            let bad: Vec<&Item> = s.marks().filter(|m| m.emphasis == Emphasis::Bad).collect();
             assert!(!bad.is_empty(), "K2 {name}: the named column is red");
             for m in bad {
                 assert_eq!(m.finish, Finish::Solid, "K2 {name} {theme:?}: full red");
@@ -243,8 +241,16 @@ fn adr256_a_themes_own_slot_fill_reaches_its_columns() {
             .collect()
     };
     assert!(!finishes(0).is_empty() && !finishes(1).is_empty());
-    assert!(finishes(0).iter().all(|f| *f == Finish::Soft(0.38)), "{:?}", finishes(0));
-    assert!(finishes(1).iter().all(|f| *f == Finish::Soft(0.3)), "{:?}", finishes(1));
+    assert!(
+        finishes(0).iter().all(|f| *f == Finish::Soft(0.38)),
+        "{:?}",
+        finishes(0)
+    );
+    assert!(
+        finishes(1).iter().all(|f| *f == Finish::Soft(0.3)),
+        "{:?}",
+        finishes(1)
+    );
 }
 
 /// Every fixture's file, recursively.
@@ -313,7 +319,10 @@ fn adr256_no_other_form_or_part_changes_its_finish() {
 }
 
 fn glowing(s: &Scene) -> Vec<&Item> {
-    s.items.iter().filter(|i| i.finish == Finish::Glow).collect()
+    s.items
+        .iter()
+        .filter(|i| i.finish == Finish::Glow)
+        .collect()
 }
 
 /// M4 (ADR-256): the line the title or highlight names carries a thin glow,
@@ -341,10 +350,16 @@ fn m4_the_named_line_alone_glows() {
             .find(|m| matches!(m.shape, Shape::Line { .. }))
             .expect("M22: a line");
         if line.emphasis == Emphasis::Bad {
-            assert!(glow.is_empty(), "K2 combo {theme:?}: a red line keeps no glow");
+            assert!(
+                glow.is_empty(),
+                "K2 combo {theme:?}: a red line keeps no glow"
+            );
         } else {
             assert_eq!(glow.len(), 1, "M4 combo {theme:?}: the named line glows");
-            assert!(std::ptr::eq(glow[0], line), "M4 combo: the line, not a mark");
+            assert!(
+                std::ptr::eq(glow[0], line),
+                "M4 combo: the line, not a mark"
+            );
         }
 
         // Nothing named: no glow.
@@ -421,7 +436,9 @@ fn column_values(e: &Engine, s: &Scene) -> Vec<String> {
                 tiles_engine::scene::Anchor::End => x - w,
             };
             let mid = (left + w / 2.0, y - style.size * 0.35);
-            !patches.iter().any(|p| p.contains(mid))
+            !patches
+                .iter()
+                .any(|p| p.left <= mid.0 && mid.0 <= p.right && p.top <= mid.1 && mid.1 <= p.bottom)
         })
         .filter_map(|v| v.text().map(str::to_string))
         .collect()
@@ -454,7 +471,11 @@ fn rects(s: &Scene) -> Vec<Rect> {
 fn m22_a_bar_line_whose_line_the_call_names_writes_no_column_value() {
     let e = engine();
     for &theme in Theme::all() {
-        for v in [fixture("bar-line-combo"), combo_naming_the_line(), fixture("bar-line")] {
+        for v in [
+            fixture("bar-line-combo"),
+            combo_naming_the_line(),
+            fixture("bar-line"),
+        ] {
             let s = scene_in(&e, &v, theme);
             assert_eq!(
                 column_values(&e, &s),
@@ -487,7 +508,10 @@ fn m22_a_bar_line_whose_line_the_call_names_writes_no_column_value() {
     let focused = e
         .scene(&with_lead(&combo_naming_the_line(), "2026-03"), &opts)
         .unwrap();
-    assert!(column_values(&e, &focused).is_empty(), "ADR-078: still none");
+    assert!(
+        column_values(&e, &focused).is_empty(),
+        "ADR-078: still none"
+    );
     assert_eq!(rects(&focused), rects(&call), "ADR-078: no column moves");
     // A focus on the line the call does not name writes every value still.
     let call = e
@@ -641,7 +665,10 @@ fn m2_a_soft_area_draws_a_firm_edge_along_its_top() {
             "M2 at {scale}: the edge is firm"
         );
         let mid = i32::from(px.at(x, device(60.0, scale)));
-        assert!((mid - 64).abs() <= 2, "M2 at {scale}: the body is the fill, {mid}");
+        assert!(
+            (mid - 64).abs() <= 2,
+            "M2 at {scale}: the body is the fill, {mid}"
+        );
     }
 }
 
@@ -677,7 +704,11 @@ fn m4_a_glow_is_thin_and_only_on_the_glowing_line() {
             "M4 at {scale}: the glow is faint, {}",
             glow.at(x, near)
         );
-        assert_eq!(plain.at(x, near), 0, "M4 at {scale}: a solid line spills nothing");
+        assert_eq!(
+            plain.at(x, near),
+            0,
+            "M4 at {scale}: a solid line spills nothing"
+        );
         assert_eq!(glow.at(x, far), 0, "M4 at {scale}: the glow is thin");
         assert_eq!(
             glow.at(x, device(50.0, scale)),

@@ -754,7 +754,10 @@ fn m4_lines_are_firm_with_points_and_areas_are_light_from_zero() {
         panic!("M4: an area is soft: {:?}", area.finish)
     };
     assert!(fill < 0.5, "M4: areas are light");
-    assert_eq!(area.color.a, 255, "M4: the area keeps its full ink for its edge");
+    assert_eq!(
+        area.color.a, 255,
+        "M4: the area keeps its full ink for its edge"
+    );
     let zero = texts(&s, Part::AxisLabel).iter().any(|t| t == "0");
     assert!(zero, "M4: the area's axis starts at zero");
 }
@@ -1834,7 +1837,6 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
             "bar-line at 288",
             "bar-line at 296",
             "bar-line at 312",
-            "bar-line at 408",
             "flow at 288",
             "flow at 296",
             "flow at 472",
@@ -4905,18 +4907,16 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
                 "ADR-240 {theme}: every column keeps its series colour: {m:?}"
             );
         }
+        // The line carries the claim, so no column writes a value: June's
+        // no more than the rest (ADR-256).
         let column_values: Vec<&Item> = s
             .part(Part::Value)
             .filter(|v| v.text().is_some_and(|t| !t.ends_with('%')))
             .collect();
-        assert!(!column_values.is_empty(), "{theme}: column values drawn");
-        for v in &column_values {
-            assert_eq!(
-                (v.color, v.highlighted),
-                (column_values[0].color, false),
-                "K4 {theme}: June's column values muted like the rest: {v:?}"
-            );
-        }
+        assert!(
+            column_values.is_empty(),
+            "ADR-256 {theme}: no column value beside the named line: {column_values:?}"
+        );
     }
 }
 
@@ -16142,11 +16142,21 @@ fn m22_two_column_values_side_by_side_never_read_as_one_number() {
     );
 }
 
+/// The combo fixture under a title that names neither its line nor any
+/// column series: where the line carries the claim its columns write no
+/// value (ADR-256, `tests/fills.rs`), so ADR-159's floors for column values
+/// are held on the combo whose line nothing names.
+fn combo_by_its_columns() -> serde_json::Value {
+    let mut combo = fixture("bar-line-combo");
+    combo["title"] = "Monthly totals for 2026".into();
+    combo
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // Checks 896 px and 960 px layout invariants on the combo fixture.
 fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     let e = engine();
-    let combo = fixture("bar-line-combo");
+    let combo = combo_by_its_columns();
     let rates: Vec<f64> = combo["data"]["rows"]
         .as_array()
         .unwrap()
@@ -16262,7 +16272,7 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     }
 }
 
-/// The combo fixture's first `months` months as a card `width` px wide: its
+/// The combo whose line nothing names, its first `months` months as a card `width` px wide: its
 /// column values in month order, line values, left-axis ticks and month
 /// labels, after checking the line reads from its right-hand axis.
 fn combo_on_a_terminal(
@@ -16270,7 +16280,7 @@ fn combo_on_a_terminal(
     months: usize,
     width: f32,
 ) -> (Vec<String>, Vec<String>, usize, Vec<String>) {
-    let mut combo = fixture("bar-line-combo");
+    let mut combo = combo_by_its_columns();
     let rows = combo["data"]["rows"].as_array().unwrap()[..months].to_vec();
     let rates: Vec<f64> = rows
         .iter()
