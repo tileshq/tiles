@@ -71,6 +71,17 @@ fn role_colours(p: &Palette, role: Emphasis, fall_bar: bool) -> Vec<Rgba> {
         Emphasis::Series(i) => vec![p.categorical[i]],
         Emphasis::Neutral(i) => vec![p.neutrals[i]],
         Emphasis::Context(i) => vec![p.context[i]],
+        // ADR-257's roles: a line's sibling, the one context grey, Other's
+        // grey and a ranked bar's step of the tonal ramp.
+        Emphasis::Sibling(i) => vec![p.siblings[i]],
+        Emphasis::ContextGrey => p.context_grey.into_iter().collect(),
+        Emphasis::Other => p
+            .other
+            .or(p.context_grey)
+            .or(p.ramp.last().copied())
+            .into_iter()
+            .collect(),
+        Emphasis::Ramp(i) => vec![p.ramp[i]],
         // A waterfall's step connectors are gridline-quiet in muted.
         Emphasis::Grid => vec![p.grid, p.muted],
         Emphasis::Track => vec![p.track],
@@ -4585,7 +4596,7 @@ fn adr240_too_many_series_name_the_series_count_wherever_the_named_one_sits() {
 }
 
 #[test]
-fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
+fn adr240_lines_beside_a_named_line_take_their_siblings() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let mut v = intent("multi-line", &fields, &series_rows(3));
     v["highlight"] = serde_json::json!(["S1"]);
@@ -4595,15 +4606,15 @@ fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
             let Some(row) = m.datum else { continue };
             let series = v["data"]["rows"][row]["s"].as_str().unwrap();
             let want = match series {
-                "S0" => (Emphasis::Context(0), pal.context[0]),
+                "S0" => (Emphasis::Sibling(1), pal.siblings[1]),
                 "S1" => (Emphasis::Accent, pal.accent),
-                "S2" => (Emphasis::Context(1), pal.context[1]),
+                "S2" => (Emphasis::Sibling(2), pal.siblings[2]),
                 other => panic!("unknown series {other}"),
             };
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-240 {theme}: {series} keeps its ordered context grey"
+                "ADR-257 {theme}: {series} takes its sibling colour"
             );
         }
     }
@@ -5972,28 +5983,30 @@ fn crowded_series_never_reorder_the_periods() {
 }
 
 #[test]
-fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_count() {
+fn k1_a_spotlight_on_one_line_among_many_draws_the_rest_in_the_one_context_grey() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let e = engine();
     for form in ["multi-line", "slope"] {
         let mut v = intent(form, &fields, &series_rows(9));
         v["highlight"] = serde_json::json!(["S3"]);
         let s = scene_of(&v).unwrap_or_else(|e| panic!("{form}: {e}"));
-        let context = &e.tokens().palette(s.theme).context;
-        let last = context.len() - 1;
+        let grey = e.tokens().palette(s.theme).context_grey;
         for m in s.marks() {
             let Some(row) = m.datum else { continue };
             let name = v["data"]["rows"][row]["s"].as_str().unwrap();
             let i: usize = name[1..].parse().unwrap();
+            // From five lines every unnamed line takes the one grey (ADR-257).
             let want = match i {
                 3 => Emphasis::Accent,
-                // The unnamed lines in series order: S0, S1, S2, then S4 on.
-                _ => Emphasis::Context((if i < 3 { i } else { i - 1 }).min(last)),
+                _ => Emphasis::ContextGrey,
             };
             assert_eq!(
                 m.emphasis, want,
-                "K1 {form}: {name} takes the accent if named, else its context grey"
+                "K1 {form}: {name} takes the accent if named, else the one context grey"
             );
+            if want == Emphasis::ContextGrey {
+                assert_eq!(Some(Rgba { a: 255, ..m.color }), grey, "K1 {form}: {name}");
+            }
         }
     }
     let err = scene_of(&intent("multi-line", &fields, &series_rows(9)))
@@ -13062,12 +13075,13 @@ fn m18_a_bump_chart_ranks_each_period_largest_first() {
             "M18"
         );
     }
-    // The rest take the ordered context greys; each line is named at its end.
+    // The four others of five lines take the one context grey (ADR-257);
+    // each line is named at its end.
     assert!(
         s.marks()
             .filter(|m| !m.highlighted)
-            .all(|m| matches!(m.emphasis, Emphasis::Context(_))),
-        "K1: the unnamed lines take context greys"
+            .all(|m| m.emphasis == Emphasis::ContextGrey),
+        "K1: the unnamed lines take the one context grey"
     );
     assert_eq!(
         texts(&s, Part::Legend).len(),
