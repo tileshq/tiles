@@ -565,7 +565,8 @@ struct App<'a> {
     fetch: &'a Fetch<'a>,
     content: Content,
     look: Look,
-    /// The terminal detected at start, for reading a new cell size.
+    /// The terminal detected at start, for reading a new cell size and for
+    /// whether it keeps a picture with no placement.
     terminal: Terminal,
     /// One cell in device pixels.
     cell: (u16, u16),
@@ -589,9 +590,11 @@ struct App<'a> {
     kept_sent: Option<(u32, u32)>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
-    /// Each slot whose picture the terminal may have dropped: kitty frees
-    /// every picture with no placement when it frees one (`d=I`), so a
-    /// card out of view then is sent again when it comes back.
+    /// Each slot whose picture the terminal does not hold, sent again when
+    /// the card comes back into view: one drawn again while out of view,
+    /// never sent then, and in kitty one out of view when a picture was
+    /// freed, since kitty frees every picture with no placement when it
+    /// frees one (`d=I`). Ghostty keeps those ([`scroll::frees_unplaced`]).
     lost: Vec<bool>,
     /// The hover overlay on screen.
     overlay: Option<Overlay>,
@@ -1609,18 +1612,22 @@ impl App<'_> {
         Ok(())
     }
 
-    /// The bytes that free image `id`, each slot with no rows placed then
-    /// marked lost: kitty frees those pictures with it.
+    /// The bytes that free image `id`. Where the terminal frees with it
+    /// every picture left with no placement ([`scroll::frees_unplaced`]),
+    /// each slot with no rows placed is then marked lost; where it keeps
+    /// them, a scroll places them again with no pixels sent.
     fn delete(&mut self, id: u32) -> Vec<u8> {
-        for i in 0..self.slots.len() {
-            if self.rect(i).is_none() {
-                self.lost[i] = true;
+        if scroll::frees_unplaced(self.terminal) {
+            for i in 0..self.slots.len() {
+                if self.rect(i).is_none() {
+                    self.lost[i] = true;
+                }
             }
-        }
-        // The kept title's picture goes the same way while it is off the
-        // view.
-        if self.kept_rows(self.page().offset) == 0 {
-            self.kept_sent = None;
+            // The kept title's picture goes the same way while it is off
+            // the view.
+            if self.kept_rows(self.page().offset) == 0 {
+                self.kept_sent = None;
+            }
         }
         kitty::delete(id)
     }
@@ -5087,6 +5094,56 @@ mod tests {
                 assert!(!text(&down).contains(&title));
             },
         );
+    }
+
+    // Kitty frees every picture left with no placement when it frees one,
+    // the title held at the page's top among them: after a hover there
+    // goes, the cards out of view are lost and the first scroll off the
+    // top sends the title again. Ghostty keeps them: no card is lost, and
+    // the title is placed with nothing sent.
+    #[test]
+    fn a_freed_picture_takes_the_pictures_held_out_of_view_only_where_the_terminal_frees_them() {
+        let title = format!("i={}", super::TITLE_ID);
+        for (terminal, frees) in [
+            (Terminal::Kitty, true),
+            (Terminal::Unknown, true),
+            (Terminal::Ghostty, false),
+        ] {
+            with_app(
+                &seven_cards(),
+                (30, 83),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    app.terminal = terminal;
+                    app.moves = super::Moves::Place;
+                    app.draw_all("test").unwrap();
+                    assert!(app.kept_sent.is_some(), "{terminal:?}: the title is held");
+                    let (x, y) = mark(app);
+                    assert!(app.hover(x, y).unwrap().is_some(), "{terminal:?}");
+                    let off = app.hover(0, 0).unwrap().expect("the hover goes");
+                    assert!(
+                        text(&off).contains("\x1b_Ga=d,d=I,"),
+                        "{terminal:?}: its picture is freed"
+                    );
+                    let unplaced: Vec<bool> = (0..app.slots.len())
+                        .map(|i| app.rect(i).is_none())
+                        .collect();
+                    assert!(unplaced.contains(&true), "{terminal:?}: a card out of view");
+                    let lost: Vec<bool> = unplaced.iter().map(|out| *out && frees).collect();
+                    assert_eq!(app.lost, lost, "{terminal:?}");
+                    assert_eq!(app.kept_sent.is_none(), frees, "{terminal:?}");
+                    let one = app.scroll_page(1).unwrap().unwrap();
+                    let at = super::pane::move_to(0, app.slots[0].at.0);
+                    let how = if frees { "a=T" } else { "a=p" };
+                    assert!(
+                        text(&one).contains(&format!("{at}\x1b_G{how}"))
+                            && text(&one).contains(&title),
+                        "{terminal:?}: the title on the first row by {how}"
+                    );
+                },
+            );
+        }
     }
 
     // ADR-204: the pane the split gave is laid out again as it is resized,

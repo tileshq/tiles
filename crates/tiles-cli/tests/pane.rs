@@ -118,6 +118,10 @@ impl Pane {
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .env("TERM", "xterm-256color")
             .env_remove("TERM_PROGRAM")
+            .env_remove("TILES_TERMINAL")
+            .env_remove("TILES_ROUTE")
+            .env_remove("KITTY_WINDOW_ID")
+            .env_remove("GHOSTTY_RESOURCES_DIR")
             .env_remove("TILES_SCALE")
             .env_remove("TMUX")
             .env_remove("STY")
@@ -3658,6 +3662,9 @@ fn kept(offset: u16, view: u16) -> u16 {
 /// A terminal that honours a placement's source rectangle, so a scroll
 /// places the pictures it holds again.
 const GHOSTTY: &[(&str, &str)] = &[("TERM_PROGRAM", "ghostty")];
+/// kitty, which places them again the same way, and frees every picture
+/// left with no placement when it frees one.
+const KITTY: &[(&str, &str)] = &[("TERM", "xterm-kitty")];
 const DOWN: &[u8] = b"\x1b[B";
 const UP: &[u8] = b"\x1b[A";
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
@@ -3876,6 +3883,8 @@ fn a_click_after_scrolling_hits_the_mark_under_the_pointer() {
 // placements are gone). A click at the foot frees the cards it draws
 // again, so the cards out of view then are gone: Home sends each again
 // before placing it, else kitty shows a blank page with no heading.
+// Ghostty keeps a picture with no placement: there Home sends only the
+// cards the click drew again while out of view, never sent then.
 #[test]
 fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back() {
     let (board, rows) = tall();
@@ -3889,64 +3898,191 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
         i32::midpoint(hit.top, hit.bottom),
     );
     let y = page_y - u32::from(most) * u32::from(CELL.1);
-    let mut pane = Pane::start_in(
-        "tall-freed",
-        &fixture("tall-dashboard.json"),
-        GHOSTTY,
-        (SHORT, COLS),
-        None,
-    );
-    let mut from = pane.first_frame();
-    scrolled(&mut pane, &mut from, END, 1);
-    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
-    pane.wait_trace("kind=click bytes", 1);
-    let clicked = pane.wait_from(from, b"1 value highlighted");
-    let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
-    assert!(
-        has(&pane.seen[from..click_end], b"\x1b_Ga=d,d=I,"),
-        "the click frees a picture"
-    );
-    from = click_end;
-    let home = scrolled(&mut pane, &mut from, HOME, 2);
-    pane.send(b"q");
-    let (status, _, trace) = pane.finish();
-    assert!(status.success(), "{status:?}");
-    let mut sent_again = 0;
-    for i in 0..board.laid.cards.len() {
-        if placed(&board, i, most).is_some() || placed(&board, i, 0).is_none() {
-            continue;
-        }
-        let first = 7_000_000 + 2 * u32::try_from(i).unwrap();
-        let ids = [first, first + 1];
-        let id = ids
-            .into_iter()
-            .find(|id| has(&home, format!("\x1b_Ga=p,q=2,C=1,i={id},p=1,").as_bytes()))
-            .unwrap_or_else(|| panic!("card {i} placed at the top"));
-        assert!(
-            has(
-                &home,
-                format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()
-            ),
-            "card {i}, out of view when a picture was freed, sent again as {id}"
+    for (name, terminal, frees) in [
+        ("tall-freed", KITTY, true),
+        ("tall-freed-kept", GHOSTTY, false),
+    ] {
+        let mut pane = Pane::start_in(
+            name,
+            &fixture("tall-dashboard.json"),
+            terminal,
+            (SHORT, COLS),
+            None,
         );
-        sent_again += 1;
+        let mut from = pane.first_frame();
+        scrolled(&mut pane, &mut from, END, 1);
+        pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+        pane.wait_trace("kind=click bytes", 1);
+        let clicked = pane.wait_from(from, b"1 value highlighted");
+        let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
+        let click = pane.seen[from..click_end].to_vec();
+        assert!(
+            has(&click, b"\x1b_Ga=d,d=I,"),
+            "{name}: the click frees a picture"
+        );
+        from = click_end;
+        let home = scrolled(&mut pane, &mut from, HOME, 2);
+        pane.send(b"q");
+        let (status, _, trace) = pane.finish();
+        assert!(status.success(), "{name}: {status:?}");
+        let (mut sent_again, mut held) = (0, 0);
+        for i in 0..board.laid.cards.len() {
+            if placed(&board, i, most).is_some() || placed(&board, i, 0).is_none() {
+                continue;
+            }
+            let first = 7_000_000 + 2 * u32::try_from(i).unwrap();
+            let ids = [first, first + 1];
+            let id = ids
+                .into_iter()
+                .find(|id| has(&home, format!("\x1b_Ga=p,q=2,C=1,i={id},p=1,").as_bytes()))
+                .unwrap_or_else(|| panic!("{name}: card {i} placed at the top"));
+            // The click freed the first picture of each card it drew again.
+            let drawn_again = has(
+                &click,
+                format!("\x1b_Ga=d,d=I,q=2,i={first}\x1b\\").as_bytes(),
+            );
+            assert_eq!(id == first + 1, drawn_again, "{name}: card {i} as {id}");
+            let sent = has(
+                &home,
+                format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes(),
+            );
+            assert_eq!(
+                sent,
+                frees || drawn_again,
+                "{name}: card {i}, out of view when a picture was freed, as {id}"
+            );
+            sent_again += usize::from(sent);
+            held += usize::from(!sent);
+        }
+        assert!(
+            sent_again > 0,
+            "{name}: the heading at least was out of view"
+        );
+        if frees {
+            assert_eq!(held, 0, "{name}");
+        } else {
+            assert!(held > 0, "{name}: a card the click left alone is held");
+        }
+        let scroll = updates(&trace, "scroll");
+        let n = scroll[1]
+            .split(' ')
+            .find_map(|w| w.strip_prefix("update="))
+            .unwrap();
+        let drawn = trace
+            .lines()
+            .filter(|l| l.contains(&format!(" draw update={n} kind=scroll card=")))
+            .filter(|l| !l.ends_with("card=overlay"))
+            .count();
+        assert_eq!(drawn, sent_again, "{name}: {trace}");
+        assert!(
+            scroll[1].ends_with(&format!("cards={sent_again}")),
+            "{name}: {trace}"
+        );
     }
-    assert!(sent_again > 0, "the heading at least was out of view");
-    let scroll = updates(&trace, "scroll");
-    let n = scroll[1]
-        .split(' ')
-        .find_map(|w| w.strip_prefix("update="))
-        .unwrap();
-    let drawn = trace
-        .lines()
-        .filter(|l| l.contains(&format!(" draw update={n} kind=scroll card=")))
-        .filter(|l| !l.ends_with("card=overlay"))
-        .count();
-    assert_eq!(drawn, sent_again, "{trace}");
-    assert!(
-        scroll[1].ends_with(&format!("cards={sent_again}")),
-        "{trace}"
+}
+
+/// Two marks in view with the page of `board` at its foot, `most` rows
+/// down: where the pointer is on each, in device pixels on the pane.
+fn two_marks_at_the_foot(board: &Dashboard, most: u16) -> [(u32, u32); 2] {
+    let ch = u32::from(CELL.1);
+    let (top, foot) = (
+        u32::from(most + TITLE_ROWS) * ch,
+        u32::from(most + VIEW) * ch,
     );
+    let mut marks = board.laid.cards.iter().enumerate().flat_map(|(i, c)| {
+        tiles_engine::hit::hit_map(&c.scene, board.look.scale)
+            .into_iter()
+            .enumerate()
+            .filter_map(move |(h, hit)| {
+                let (x, y) = on_pane(
+                    c,
+                    i32::midpoint(hit.left, hit.right),
+                    i32::midpoint(hit.top, hit.bottom),
+                );
+                ((top..foot).contains(&y) && laid_hit(board, x, y) == Some((i, h)))
+                    .then(|| (x, y - u32::from(most) * ch))
+            })
+    });
+    let first = marks.next().expect("a mark in view at the foot");
+    let second = marks.next().expect("another mark in view at the foot");
+    [first, second]
+}
+
+// A hover that moves to another mark frees the overlay it leaves (`d=I`).
+// Ghostty keeps a picture with no placement through that (1.4.0), so the
+// cards out of view then are still held: Home after two hovers at the foot
+// places each again and sends no card. Kitty frees them with the overlay,
+// and is sent each again.
+#[test]
+fn a_hover_costs_a_card_out_of_view_only_where_the_terminal_frees_it() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let marks = two_marks_at_the_foot(&board, most);
+    for (name, terminal, frees) in [
+        ("tall-hover-kept", GHOSTTY, false),
+        ("tall-hover-freed", KITTY, true),
+    ] {
+        let mut pane = Pane::start_in(
+            name,
+            &fixture("tall-dashboard.json"),
+            terminal,
+            (SHORT, COLS),
+            None,
+        );
+        let mut from = pane.first_frame();
+        scrolled(&mut pane, &mut from, END, 1);
+        let mut hover = Vec::new();
+        for (n, (x, y)) in marks.into_iter().enumerate() {
+            pane.send(&report(35, x, y, 'M'));
+            pane.wait_trace("kind=hover bytes", n + 1);
+            let end = pane.wait_from(from, b"\x1b[?2026l");
+            hover = pane.seen[from..end].to_vec();
+            from = end;
+        }
+        assert!(
+            has(&hover, b"\x1b_Ga=d,d=I,q=2,i=6999990\x1b\\"),
+            "{name}: the second hover frees the first one's overlay"
+        );
+        let home = scrolled(&mut pane, &mut from, HOME, 2);
+        pane.send(b"q");
+        let (status, _, trace) = pane.finish();
+        assert!(status.success(), "{name}: {status:?}");
+        let mut back = 0;
+        for i in 0..board.laid.cards.len() {
+            if placed(&board, i, most).is_some() {
+                continue;
+            }
+            let Some(at) = placed(&board, i, 0) else {
+                continue;
+            };
+            assert!(has(&home, &at), "{name}: card {i} placed at the top");
+            let id = 7_000_000 + 2 * u32::try_from(i).unwrap();
+            assert_eq!(
+                has(
+                    &home,
+                    format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()
+                ),
+                frees,
+                "{name}: card {i}, out of view when the overlay was freed"
+            );
+            back += 1;
+        }
+        assert!(back > 0, "{name}: the heading at least comes back");
+        let sent = if frees { back } else { 0 };
+        let scroll = updates(&trace, "scroll");
+        assert_eq!(scroll.len(), 2, "{name}: {trace}");
+        assert!(
+            scroll[1].ends_with(&format!("cards={sent}")),
+            "{name}: {trace}"
+        );
+        if !frees {
+            assert!(
+                home.len() < 64 * 1024,
+                "{name}: Home sends {} bytes",
+                home.len()
+            );
+        }
+    }
 }
 
 // A click at the foot draws again the cards it focuses, the heading with
