@@ -3531,21 +3531,34 @@ fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
     in_every_theme_aligned(v, &Align::default())
 }
 
-/// [`in_every_theme`] for a card whose categories recur in another card of
-/// its call: a bar chart keeps each category's own colour there, where a
-/// lone one takes the tonal ramp (ADR-257).
+/// [`in_every_theme`] in themes that carry no tonal ramp, where a bar chart
+/// keeps ADR-240's category colours; with a ramp, a lone one takes the ramp
+/// and one whose categories recur across a call's bar cards takes the
+/// call's slots after the accent (ADR-257, `tests/roles.rs`).
 fn in_every_theme_recurring(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
-    in_every_theme_aligned(
-        v,
-        &Align {
-            hues: Some(Vec::new()),
-            ..Align::default()
-        },
-    )
+    // One folder per call: tests run side by side and each removes its own.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain/tokens.json");
+    let mut tokens: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for t in tokens["themes"]["list"].as_array_mut().unwrap() {
+        t.as_object_mut().unwrap().remove("ramp");
+    }
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tiles-no-ramp-{}-{call}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tokens.json"), tokens.to_string()).unwrap();
+    let e = Engine::with_assets(Some(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    in_every_theme_of(&e, v, &Align::default())
 }
 
 fn in_every_theme_aligned(v: &serde_json::Value, align: &Align) -> Vec<(Scene, Palette)> {
-    let e = engine();
+    in_every_theme_of(&engine(), v, align)
+}
+
+fn in_every_theme_of(e: &Engine, v: &serde_json::Value, align: &Align) -> Vec<(Scene, Palette)> {
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
     Theme::all()
         .iter()

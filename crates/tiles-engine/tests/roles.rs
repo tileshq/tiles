@@ -562,37 +562,54 @@ fn adr257_other_takes_the_one_context_grey_in_the_ramp() {
 #[test]
 fn adr257_bars_whose_categories_recur_across_cards_keep_their_category_colours() {
     let e = engine();
-    let v = accounts(None, false, false);
-    let intent = parse(&v);
-    let hues = Align {
-        hues: Some(Vec::new()),
-        ..Align::default()
-    };
-    let s = e.scene_aligned(&intent, &Options::default(), hues).unwrap();
     let p = e.tokens().palette(Theme::default());
-    // ADR-240: the first category in the call's order takes slot 1, the
-    // rest the slots after it.
-    let order = [
-        "Acme",
-        "Northwind",
-        "Globex",
-        "Initech",
-        "Umbrella",
-        "Hooli",
-    ];
-    for (name, emphasis, colour) in bars(&e, &s, &intent) {
-        let i = order.iter().position(|n| *n == name).unwrap();
-        let slot = if i == 0 {
-            0
-        } else {
-            1 + (i - 1) % (p.series - 1)
+    let keyed = |v: &serde_json::Value, call: &[&str]| {
+        let intent = parse(v);
+        let align = Align {
+            hues: Some(call.iter().map(|n| (*n).to_string()).collect()),
+            ..Align::default()
         };
-        assert_eq!(
-            (emphasis, colour),
-            (Emphasis::Series(slot), p.categorical[slot]),
-            "{name}"
-        );
+        let s = e
+            .scene_aligned(&intent, &Options::default(), align)
+            .unwrap();
+        bars(&e, &s, &intent)
+    };
+    // Five accounts, Hooli left out, so the call's order fits the slots
+    // after the accent.
+    let five = |named: Option<&str>, other: bool| {
+        let mut v = accounts(named, other, false);
+        let rows = v["data"]["rows"].as_array_mut().unwrap();
+        rows.retain(|r| r["account"] != "Hooli");
+        v
+    };
+    let call = ["Umbrella", "Acme", "Initech", "Northwind", "Globex"];
+    // ADR-257: the call's first category takes the first slot after the
+    // accent, the rest the slots after it; with nothing named no bar takes
+    // the accent, and Other takes the one context grey.
+    for (named, other) in [(None, false), (None, true), (Some("Acme"), false)] {
+        for (name, emphasis, colour) in keyed(&five(named, other), &call) {
+            let want = if Some(name.as_str()) == named {
+                (Emphasis::Accent, p.accent)
+            } else if name == "Other" {
+                (Emphasis::ContextGrey, p.context_grey.unwrap())
+            } else {
+                let i = call.iter().position(|n| *n == name).unwrap();
+                (Emphasis::Series(1 + i), p.categorical[1 + i])
+            };
+            assert_eq!(
+                (emphasis, colour),
+                want,
+                "{name}, named {named:?}, Other {other}"
+            );
+        }
     }
+    // Six accounts outnumber the five slots after the accent: the card keeps
+    // its own ramp rather than wrapping two accounts onto one colour.
+    let six = keyed(&accounts(None, false, false), &RANKED);
+    assert!(
+        six.iter().all(|(_, e, _)| matches!(e, Emphasis::Ramp(_))),
+        "{six:?}"
+    );
 }
 
 #[test]
