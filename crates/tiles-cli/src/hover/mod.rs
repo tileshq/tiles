@@ -16,10 +16,11 @@
 //!
 //! Only cards whose rows the model typed answer: a card drawn from Omni or
 //! a warehouse keeps its rows in the chart server's memory (ADR-027) and
-//! stays still; the Copy and Download buttons show on any card whose id
-//! Tiles knows (ADR-247): one pill inside the card plate, after a 150 ms
-//! rest on the card, gone 200 ms after the pointer leaves it, a check shown
-//! for 1200 ms when a button's action is done and a cross for 2000 ms when
+//! stays still. The Copy and Download buttons (ADR-247) show only on a card
+//! this process can lay out again, so a card drawn from Omni or warehouse
+//! rows it does not hold gets no pill (see PR 349): one pill inside the card
+//! plate, after a 150 ms rest on the card, gone 200 ms after the pointer
+//! leaves it, a check shown for 1200 ms when a button's action is done and a cross for 2000 ms when
 //! it fails. `TILES_HOVER=off`, or `tiles hover off` for good, turns both
 //! off ([`off_because`]).
 //!
