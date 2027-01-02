@@ -6113,8 +6113,7 @@ mod recurring_categories {
     fn role_of(r: &[(String, Emphasis)], name: &str) -> Emphasis {
         r.iter()
             .find(|(l, _)| l == name)
-            .map(|(_, e)| *e)
-            .unwrap_or_else(|| panic!("no bar for {name} in {r:?}"))
+            .map_or_else(|| panic!("no bar for {name} in {r:?}"), |(_, e)| *e)
     }
 
     #[test]

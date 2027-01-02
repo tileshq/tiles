@@ -205,7 +205,7 @@ pub struct Options {
 
 /// How a card lines up with the other cards of its row, so their titles,
 /// headline numbers, change lines and sparklines sit on the same lines.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 #[allow(clippy::struct_excessive_bools)] // One answer each.
 pub struct Align {
     /// A scorecard among others ([`Form::is_scorecard`]): no default
@@ -250,10 +250,12 @@ pub struct Align {
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
     pub own: bool,
-    /// Its categories recur in another card of its call: a bar chart keeps
-    /// each category's own colour (ADR-240) and takes no tonal ramp
-    /// (ADR-257).
-    pub hues: bool,
+    /// `None`: a lone ranked bar chart takes the tonal ramp (ADR-257).
+    /// `Some(order)`: its categories recur in another card of its call, so
+    /// a bar chart keeps each category's own colour (ADR-240), keyed to the
+    /// call's category order `order`, and a category reads in one colour on
+    /// every card of the call.
+    pub hues: Option<Vec<String>>,
 }
 
 impl Default for Options {

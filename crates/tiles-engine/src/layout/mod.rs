@@ -438,7 +438,7 @@ pub(crate) fn scene(
     let note = match &intent.lead {
         Some(lead) if intent.note.is_some() => {
             let call = without_focus(intent, lead);
-            let own = scene(tokens, fonts, form, &call, opts, align, all)?;
+            let own = scene(tokens, fonts, form, &call, opts, align.clone(), all)?;
             Some(note_items(&own))
         }
         _ => None,
@@ -541,7 +541,7 @@ pub(crate) fn scene(
         reach: align.reach,
         bars: align.bars,
         own: align.own,
-        hues: align.hues,
+        hues: align.hues.clone(),
     };
     // Where the card's foot stands at the height asked for: whole pixels at
     // or under it, as a least height lands (below).
@@ -3254,9 +3254,9 @@ struct Ctx<'a> {
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
     own: bool,
-    /// Whether its categories recur in another card of its call
-    /// ([`crate::Align::hues`]).
-    hues: bool,
+    /// The call's category order when its categories recur in another card
+    /// of its call, else `None` ([`crate::Align::hues`]).
+    hues: Option<Vec<String>>,
 }
 
 /// One category with its value and source rows.
@@ -3493,8 +3493,9 @@ impl Ctx<'_> {
     /// accent towards the card with the largest first, and Other in the
     /// one context grey. A named bar takes the accent (or red on a bad finding),
     /// and the rest step past it. A bar chart whose categories recur in
-    /// another card of its call keeps ADR-240's category colours, as does
-    /// one in a theme without a ramp.
+    /// another card of its call keeps ADR-240's category colours keyed to
+    /// the call's category order, any category that order lacks following
+    /// in the card's own order, as does one in a theme without a ramp.
     fn ranked_bar_color(
         &self,
         highlighted: bool,
@@ -3502,7 +3503,16 @@ impl Ctx<'_> {
         label: &str,
         order: &[String],
     ) -> (Emphasis, Rgba) {
-        if self.pal.ramp.is_empty() || self.hues {
+        if let Some(call) = &self.hues {
+            let mut keyed = call.clone();
+            for label in order {
+                if !call.contains(label) && !keyed.contains(label) {
+                    keyed.push(label.clone());
+                }
+            }
+            return self.bar_color(highlighted, any_named, label, &keyed);
+        }
+        if self.pal.ramp.is_empty() {
             return self.bar_color(highlighted, any_named, label, order);
         }
         if any_named && highlighted {

@@ -732,7 +732,7 @@ impl App<'_> {
                 laid.cards
                     .into_iter()
                     .map(|c| {
-                        let intent = c.align.and_then(|_| order.next());
+                        let intent = c.align.as_ref().and_then(|_| order.next());
                         let mut slot = Slot {
                             intent,
                             align: c.align,
@@ -2086,7 +2086,7 @@ impl App<'_> {
         };
         let align = tiles_engine::Align {
             min_height: f32::from(slot.cells.1) * look.cell_height_css(),
-            ..slot.align?
+            ..slot.align.clone()?
         };
         match all {
             Some(all) => self.painter.lay_card_keeping(&tile, all, &look, align),
@@ -2129,7 +2129,7 @@ impl App<'_> {
         let mut changed = Vec::new();
         let mut refused = Vec::new();
         for (i, slot) in self.slots.iter().enumerate() {
-            let (Some(k), Some(_)) = (slot.intent, slot.align) else {
+            let (Some(k), Some(_)) = (slot.intent, slot.align.as_ref()) else {
                 continue;
             };
             if intents[k] == shown[k] && !refocus {

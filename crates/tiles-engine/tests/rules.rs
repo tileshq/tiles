@@ -394,7 +394,8 @@ fn k6_a_card_laid_out_against_the_card_with_every_series_keeps_each_colour() {
                 left.highlight.retain(|h| h != gone);
                 let what = format!("{form}, named {named}, without {gone}");
                 let align = tiles_engine::Align::default();
-                let Ok(scene) = e.scene_keeping(&left, &all, &Options::default(), align) else {
+                let Ok(scene) = e.scene_keeping(&left, &all, &Options::default(), align.clone())
+                else {
                     continue;
                 };
                 let want: Vec<_> = before.iter().filter(|(n, _)| n != gone).cloned().collect();
@@ -492,10 +493,10 @@ fn k6_a_card_laid_out_against_itself_is_the_card() {
             drawn.extend(labels.iter().map(|l| focused_on(&call, l)));
         }
         for card in drawn {
-            let Ok(own) = e.scene_aligned(&card, &opts, align) else {
+            let Ok(own) = e.scene_aligned(&card, &opts, align.clone()) else {
                 continue;
             };
-            let kept = e.scene_keeping(&card, &card, &opts, align).unwrap();
+            let kept = e.scene_keeping(&card, &card, &opts, align.clone()).unwrap();
             assert!(
                 kept == own,
                 "{} with {:?} focused",
@@ -522,14 +523,18 @@ fn k6_a_card_reads_no_series_from_its_title_that_the_card_with_every_series_did_
         named(&e.scene(&left, &opts).unwrap()),
         "by itself the card left reads 2026 from its title"
     );
-    assert!(!named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    assert!(!named(
+        &e.scene_keeping(&left, &all, &opts, align.clone()).unwrap()
+    ));
     // And one the title of the card with every series does name still
     // leads the card left, focused or not.
     let all = three_years("Every region closed more deals in 2026");
     let left = without_series(&all, "2024");
-    assert!(named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    assert!(named(
+        &e.scene_keeping(&left, &all, &opts, align.clone()).unwrap()
+    ));
     let (all, left) = (focused_on(&all, "North"), focused_on(&left, "North"));
-    let own = e.scene_aligned(&left, &opts, align).unwrap();
+    let own = e.scene_aligned(&left, &opts, align.clone()).unwrap();
     let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
     let order = |s: &Scene| -> Vec<Option<usize>> { s.marks().map(|i| i.datum).collect() };
     assert_eq!(order(&kept), order(&own), "the card's order");
@@ -573,8 +578,8 @@ fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
     assert!(e.scene(&all, &opts).is_err(), "seven refuse the focus");
     for gone in ["Free", "Starter", "Scale", "Enterprise", "Team", "Business"] {
         let left = focused_on(&without_series(&call, gone), "Growth");
-        let own = e.scene_aligned(&left, &opts, align).unwrap();
-        let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
+        let own = e.scene_aligned(&left, &opts, align.clone()).unwrap();
+        let kept = e.scene_keeping(&left, &all, &opts, align.clone()).unwrap();
         assert!(kept == own, "without {gone}");
     }
 }
@@ -1753,13 +1758,13 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
         let intent = tiles_intent::parse(&card.to_string()).unwrap();
         let widths = (280..=720).step_by(16).map(|w| w as f32);
         let widths = widths.chain([288.0, 357.0]);
-        for (width, align) in widths.flat_map(|w| aligns.map(|a| (w, a))) {
+        for (width, align) in widths.flat_map(|w| aligns.clone().map(|a| (w, a))) {
             let opts = Options {
                 width,
                 theme: dark(),
                 cell_height: Some(12.5),
             };
-            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let s = e.scene_aligned(&intent, &opts, align.clone()).unwrap();
             let inner = s.card.with_inset((border, border));
             let mut clear: Vec<_> = s.part(Part::Title).map(|t| text_box(&e, t)).collect();
             clear.extend(s.part(Part::Value).map(|v| text_box(&e, v)));
@@ -1915,7 +1920,7 @@ fn a_big_number_tooltip_leaves_the_hover_ring_clear() {
         for width in (280..=720).step_by(16).map(|w| w as f32) {
             for (theme, align) in [dark(), light()]
                 .into_iter()
-                .flat_map(|t| aligns.map(|a| (t, a)))
+                .flat_map(|t| aligns.clone().map(|a| (t, a)))
             {
                 let opts = Options {
                     width,
@@ -3227,12 +3232,15 @@ fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
                 width,
                 ..Options::default()
             };
-            let Ok(whole) = e.scene_aligned(&intent, &opts, among) else {
+            let Ok(whole) = e.scene_aligned(&intent, &opts, among.clone()) else {
                 continue;
             };
             for shorter in [17.0_f32, 34.0, 51.0, 68.0, 85.0, 102.0, 118.0, 124.0, 400.0] {
                 let at = format!("{} at {width} px, {shorter} px shorter", form.name);
-                let align = tiles_engine::Align { shorter, ..among };
+                let align = tiles_engine::Align {
+                    shorter,
+                    ..among.clone()
+                };
                 let s = e
                     .scene_aligned(&intent, &opts, align)
                     .unwrap_or_else(|err| panic!("{at}: {err}"));
@@ -3292,14 +3300,14 @@ fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
     }
     let line = tiles_intent::parse(&fixture("line").to_string()).unwrap();
     let opts = Options::default();
-    let whole = e.scene_aligned(&line, &opts, among).unwrap();
+    let whole = e.scene_aligned(&line, &opts, among.clone()).unwrap();
     let short = e
         .scene_aligned(
             &line,
             &opts,
             tiles_engine::Align {
                 shorter: 68.0,
-                ..among
+                ..among.clone()
             },
         )
         .unwrap();
@@ -3520,7 +3528,7 @@ fn scatter_labels_stay_inside_the_plot_and_points_off_its_edge() {
 
 /// `v` laid out in every theme the build carries, each with its palette.
 fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
-    in_every_theme_aligned(v, Align::default())
+    in_every_theme_aligned(v, &Align::default())
 }
 
 /// [`in_every_theme`] for a card whose categories recur in another card of
@@ -3529,14 +3537,14 @@ fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
 fn in_every_theme_recurring(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
     in_every_theme_aligned(
         v,
-        Align {
-            hues: true,
+        &Align {
+            hues: Some(Vec::new()),
             ..Align::default()
         },
     )
 }
 
-fn in_every_theme_aligned(v: &serde_json::Value, align: Align) -> Vec<(Scene, Palette)> {
+fn in_every_theme_aligned(v: &serde_json::Value, align: &Align) -> Vec<(Scene, Palette)> {
     let e = engine();
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
     Theme::all()
@@ -3546,7 +3554,7 @@ fn in_every_theme_aligned(v: &serde_json::Value, align: Align) -> Vec<(Scene, Pa
                 theme,
                 ..Options::default()
             };
-            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let s = e.scene_aligned(&intent, &opts, align.clone()).unwrap();
             (s, e.tokens().palette(theme).clone())
         })
         .collect()
@@ -11517,7 +11525,7 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
             width,
             ..Options::default()
         };
-        e.scene_aligned(intent, &opts, among)
+        e.scene_aligned(intent, &opts, among.clone())
     };
     // (x, baseline, right end) of each value line.
     let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
@@ -11623,7 +11631,7 @@ fn a_scorecards_comparison_is_cut_to_its_width_never_past_the_edge() {
             width,
             ..Options::default()
         };
-        e.scene_aligned(&intent, &opts, among)
+        e.scene_aligned(&intent, &opts, among.clone())
     };
     // (text, x, baseline, right end) of each value line.
     let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {

@@ -88,7 +88,7 @@ const NOTHING: &[&str] = &[
 ];
 
 /// What each card of a call shares with others; the default shares nothing.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Shared {
     /// The values its scale reaches, lowest and highest.
     pub reach: Option<(f64, f64)>,
@@ -99,8 +99,9 @@ pub(super) struct Shared {
     /// says what it shows: the measure under its title, and its own axis.
     pub own: bool,
     /// Its bar chart's categories recur in another card of the call, so it
-    /// keeps each category's own colour (ADR-257).
-    pub hues: bool,
+    /// keeps each category's own colour keyed to the call's category order
+    /// (ADR-257), which is `None` when they do not.
+    pub hues: Option<Vec<String>>,
 }
 
 impl Shared {
@@ -109,7 +110,7 @@ impl Shared {
         align.reach = self.reach;
         align.bars = self.bars;
         align.own = self.own;
-        align.hues = self.hues;
+        align.hues.clone_from(&self.hues);
     }
 }
 
@@ -315,6 +316,8 @@ pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
     let cards: Vec<&Intent> = rows.iter().flatten().map(|t| t.intent).collect();
     let mut out = vec![Shared::default(); cards.len()];
     let seen: Vec<Vec<String>> = cards.iter().map(|c| labels(c)).collect();
+    let mut kept = Vec::new();
+    let mut order: Vec<String> = Vec::new();
     for (i, card) in cards.iter().enumerate() {
         if card.form != "bar" {
             continue;
@@ -338,7 +341,17 @@ pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
             })
             .count();
         let need = if cats.len() < 2 { cats.len() } else { 2 };
-        out[i].hues = !cats.is_empty() && recur >= need;
+        if !cats.is_empty() && recur >= need {
+            kept.push(i);
+            for label in cats {
+                if !order.contains(&label) {
+                    order.push(label);
+                }
+            }
+        }
+    }
+    for i in kept {
+        out[i].hues = Some(order.clone());
     }
     let families = families(&cards);
     for family in &families {

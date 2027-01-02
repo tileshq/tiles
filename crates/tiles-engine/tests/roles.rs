@@ -247,7 +247,10 @@ fn role_failures(p: &Palette) -> Vec<String> {
         for (k, s) in p.ramp.iter().enumerate() {
             let r = contrast(*s, p.card);
             if r < 3.0 {
-                out.push(format!("{theme}: ramp step {} is {r:.2}:1 on the card", k + 1));
+                out.push(format!(
+                    "{theme}: ramp step {} is {r:.2}:1 on the card",
+                    k + 1
+                ));
             }
             if let Some(o) = p.context_grey {
                 let d = distance(o, *s, None);
@@ -291,10 +294,12 @@ fn adr257_a_faint_sibling_a_tinted_grey_or_a_ramp_that_turns_back_fails() {
     back.ramp = vec![back.accent, back.card, back.accent];
     assert!(role_failures(&back).iter().any(|f| f.contains("ramp step")));
     let mut fading = good;
-    fading.ramp = ["#41cacf", "#3aa5a8", "#358688", "#306f6f", "#2d5a5a", "#294a48"]
-        .iter()
-        .map(|h| Rgba::parse(h).unwrap())
-        .collect();
+    fading.ramp = [
+        "#41cacf", "#3aa5a8", "#358688", "#306f6f", "#2d5a5a", "#294a48",
+    ]
+    .iter()
+    .map(|h| Rgba::parse(h).unwrap())
+    .collect();
     fading.ramp[0] = fading.accent;
     let failures = role_failures(&fading);
     assert!(
@@ -560,7 +565,7 @@ fn adr257_bars_whose_categories_recur_across_cards_keep_their_category_colours()
     let v = accounts(None, false, false);
     let intent = parse(&v);
     let hues = Align {
-        hues: true,
+        hues: Some(Vec::new()),
         ..Align::default()
     };
     let s = e.scene_aligned(&intent, &Options::default(), hues).unwrap();

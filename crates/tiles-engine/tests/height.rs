@@ -318,13 +318,13 @@ fn a_card_among_others_meets_an_asked_height() {
             compact: form.is_scorecard(),
             ..Align::default()
         };
-        let Ok(natural) = engine.scene_aligned(&intent, &opts, align) else {
+        let Ok(natural) = engine.scene_aligned(&intent, &opts, align.clone()) else {
             continue;
         };
         let ask = |height: f32| {
             let align = Align {
                 height: Some(height),
-                ..align
+                ..align.clone()
             };
             engine.scene_aligned(&intent, &opts, align).unwrap()
         };

@@ -33,6 +33,7 @@ impl EnginePainter {
 
     /// Lays out one card, lined up with its row by `align`, and describes
     /// it.
+    #[allow(clippy::needless_pass_by_value)] // Consumed for its fields and cloned to retry.
     fn face(
         &self,
         tile: &Tile<'_>,
@@ -61,8 +62,8 @@ impl EnginePainter {
         };
         let mut notes = notes;
         let lay = |intent: &Intent| match all {
-            Some(all) => self.engine.scene_keeping(intent, all, &opts, align),
-            None => self.engine.scene_aligned(intent, &opts, align),
+            Some(all) => self.engine.scene_keeping(intent, all, &opts, align.clone()),
+            None => self.engine.scene_aligned(intent, &opts, align.clone()),
         };
         let scene = match lay(intent) {
             // A note with no room beside its mark is left out, not refused.
@@ -174,7 +175,10 @@ impl EnginePainter {
         let lay = |align: &[tiles_engine::Align]| {
             row.iter()
                 .zip(align)
-                .map(|(t, a)| self.face(t, look, *a, None).map(|(s, f)| (s, f, *a)))
+                .map(|(t, a)| {
+                    let a = a.clone();
+                    self.face(t, look, a.clone(), None).map(|(s, f)| (s, f, a))
+                })
                 .collect::<Result<Vec<_>, Refusal>>()
         };
         let faces = lay(&align)?;
@@ -427,7 +431,7 @@ impl EnginePainter {
         if !look.beside {
             for s in shared.iter_mut().flatten() {
                 *s = compare::Shared {
-                    hues: s.hues,
+                    hues: s.hues.clone(),
                     ..compare::Shared::default()
                 };
             }
