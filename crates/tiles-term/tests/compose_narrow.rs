@@ -403,7 +403,6 @@ impl Lab {
             })
             .expect("facts");
         facts.source_rect = source_rect;
-        facts.places_again = source_rect;
         let size = recs
             .iter()
             .find_map(|(_, r)| match r {
