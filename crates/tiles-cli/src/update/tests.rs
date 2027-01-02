@@ -1811,6 +1811,22 @@ fn the_path_hint_names_the_startup_file_of_the_login_shell() {
         let lines = m.run(&Args::default()).unwrap();
         assert_eq!(lines[1], said, "{shell} {made:?}");
     }
+    // zsh reads the .zshrc in ZDOTDIR, the one tiles setup writes.
+    m.vars.insert("SHELL".into(), "/bin/zsh".into());
+    let away = m.root.join("my zsh");
+    for (zdotdir, said) in [
+        (home.join(".config/zsh"), echo("~/.config/zsh/.zshrc")),
+        (
+            away.clone(),
+            echo(&format!("'{}'", away.join(".zshrc").display())),
+        ),
+        (home.clone(), echo("~/.zshrc")),
+    ] {
+        m.vars
+            .insert("ZDOTDIR".into(), zdotdir.display().to_string());
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(lines[1], said, "{zdotdir:?}");
+    }
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
@@ -2531,6 +2547,68 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A root with `bin/tiles` and a `.crates2.json` that lists one install,
+/// `id` with `bins`, as `cargo install --root` leaves it.
+fn cargo_root_listing(dir: &Path, id: &str, bins: &str) -> PathBuf {
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        dir.join(".crates2.json"),
+        format!(r#"{{"installs":{{"{id}":{{"bins":{bins}}}}}}}"#),
+    )
+    .unwrap();
+    dir.join("bin/tiles")
+}
+
+#[test]
+fn a_record_of_another_package_with_a_tiles_binary_is_not_cargos_tiles() {
+    // Another package that also installs a binary named tiles: its record
+    // lists a tiles bin, but not the package Tiles is built from, so the
+    // tiles beside it is not one tiles update may rebuild with cargo.
+    let dir = scratch("cargo-other-pkg");
+    let package = dir.join("usr/local/bin/tiles");
+    let other = cargo_root_listing(
+        &dir.join("other"),
+        "other-pkg 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
+        r#"["tiles"]"#,
+    );
+    let ours = cargo_root_listing(
+        &dir.join("ours"),
+        "tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)",
+        r#"["tiles"]"#,
+    );
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(
+        installed(false, Some(&ours), &package, None),
+        Installed::Cargo
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_record_of_tiles_cli_without_its_tiles_binary_is_not_cargos_tiles() {
+    // A record of the package Tiles is built from that lists no tiles
+    // binary (installed with --bin of another one): the tiles beside it
+    // was not put there by that install.
+    let dir = scratch("cargo-other-bin");
+    let package = dir.join("usr/local/bin/tiles");
+    let id = "tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)";
+    let other = cargo_root_listing(&dir.join("other"), id, r#"["tiles-x"]"#);
+    let ours = cargo_root_listing(&dir.join("ours"), id, r#"["tiles-x","tiles"]"#);
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(
+        installed(false, Some(&ours), &package, None),
+        Installed::Cargo
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A fake `cargo` in `m.root/tools` that logs what it is given to
 /// `cargo.log` and, as `cargo install` does, builds a `tiles` reporting
 /// the `TILES_VERSION` it was built with into `<root>/bin`, the `--root`
@@ -2572,7 +2650,7 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         root.display()
     );
     let switch = format!(
-        "nothing was changed. Run {install} to update it, or cargo uninstall --root {} tiles-cli, then tiles update, to switch to the release build",
+        "nothing was changed. Run {install} to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then cargo uninstall --root {} tiles-cli, to switch to the release build",
         root.display()
     );
 
@@ -2640,6 +2718,325 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// cargo's `tiles` 0.0.0 in `m.root/cargo/bin`, running, with cargo's
+/// home set; returns it and cargo's root.
+fn cargos_running(m: &mut Machine) -> (PathBuf, PathBuf) {
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    let root = std::fs::canonicalize(&home).unwrap();
+    (cargos, root)
+}
+
+/// The arguments of the `tiles update` that `advice`'s switch to the
+/// release build runs first, read as `tiles update` reads its own.
+fn first_step(advice: &str) -> Args {
+    let Some((_, rest)) = advice.split_once("TILES_BIN_DIR=~/.local/bin tiles update") else {
+        panic!("no switch to the release build in {advice}");
+    };
+    let Some((words, _)) = rest.split_once(", then cargo uninstall ") else {
+        panic!("no cargo uninstall after the switch in {advice}");
+    };
+    let words: Vec<String> = words.split_whitespace().map(String::from).collect();
+    parse(&words).unwrap_or_else(|why| panic!("tiles update {words:?}: {why}"))
+}
+
+#[test]
+fn a_switch_from_cargos_tiles_to_the_release_build_never_leaves_no_tiles() {
+    // No cargo on PATH. The way to the release build must not start with
+    // cargo uninstall and then need the tiles it took away.
+    let mut m = Machine::new("cargo-switch");
+    let (cargos, root) = cargos_running(&mut m);
+    let before = std::fs::read(&cargos).unwrap();
+    let uninstall = format!("cargo uninstall --root {} tiles-cli", root.display());
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(
+        e.ends_with(&format!(
+            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then {uninstall}, to switch to the release build"
+        )),
+        "{e}"
+    );
+    assert!(
+        !e.contains(&format!("{uninstall}, then tiles update")),
+        "{e}"
+    );
+
+    // Its first step, run from cargo's tiles as it reads, installs the
+    // release build where TILES_BIN_DIR names, with no cargo, and leaves
+    // cargo's copy for the cargo uninstall after it.
+    m.vars.insert(
+        "TILES_BIN_DIR".into(),
+        m.root.join("bin").display().to_string(),
+    );
+    let lines = m.run(&first_step(&e)).unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 0.0.0 to 9.9.9 at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn a_switch_from_cargos_tiles_on_a_downgrade_names_the_older_release() {
+    // cargo's tiles is newer than the release asked for, the latest. A
+    // bare tiles update would find nothing newer and install nothing, so
+    // the switch names that release and --allow-older.
+    let mut m = Machine::new("cargo-switch-older");
+    let (cargos, root) = cargos_running(&mut m);
+    script(&cargos, "echo 'tiles 10.0.0 (intent schema 1)'");
+    m.current = "10.0.0";
+    let before = std::fs::read(&cargos).unwrap();
+    let older = Args {
+        tag: Some(Version::release(9, 9, 9)),
+        allow_older: true,
+        ..Args::default()
+    };
+    let e = m.run(&older).unwrap_err();
+    assert!(
+        e.ends_with(&format!(
+            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9 --allow-older, then cargo uninstall --root {} tiles-cli, to switch to the release build",
+            root.display()
+        )),
+        "{e}"
+    );
+
+    // Followed as it reads, it installs v9.9.9 before cargo's goes.
+    m.vars.insert(
+        "TILES_BIN_DIR".into(),
+        m.root.join("bin").display().to_string(),
+    );
+    let lines = m.run(&first_step(&e)).unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 10.0.0 to 9.9.9 at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// cargo's `tiles` 0.0.0, put by `cargo install --root ~/.local` at
+/// `~/.local/bin/tiles`, the very file the release build goes to: `HOME`
+/// is `m.root/home`, whose `.local` links to `m.root`, so cargo's copy is
+/// [`Machine::dest`]. Returns cargo's root.
+fn cargos_in_local(m: &mut Machine) -> PathBuf {
+    let home = m.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::os::unix::fs::symlink(&m.root, home.join(".local")).unwrap();
+    std::fs::write(
+        m.root.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.0.0#0123abcd)":{"bins":["tiles"]}}}"#,
+    )
+    .unwrap();
+    script(&m.dest(), "echo 'tiles 0.0.0 (intent schema 1)'");
+    let cargo_home = m.root.join("cargo-home");
+    std::fs::create_dir_all(&cargo_home).unwrap();
+    m.vars
+        .insert("CARGO_HOME".into(), cargo_home.display().to_string());
+    m.vars.insert("HOME".into(), home.display().to_string());
+    m.running = Some(home.join(".local/bin/tiles"));
+    m.current = "0.0.0";
+    std::fs::canonicalize(&m.root).unwrap()
+}
+
+/// Follows the steps `advice` names after `from` and before `, to switch
+/// to the release build` on [`cargos_in_local`]'s machine, as each reads:
+/// `cargo uninstall` deletes every bin cargo's record of the root lists,
+/// whatever the file now holds, as cargo does; `install.sh` from a
+/// release page installs that release, or the archive it is given, at
+/// `~/.local/bin/tiles`, as `scripts/test_install.sh` shows it does.
+fn follow_switch(m: &mut Machine, root: &Path, advice: &str, from: &str) {
+    let Some((_, rest)) = advice.split_once(from) else {
+        panic!("no {from:?} in {advice}");
+    };
+    let Some((steps, _)) = rest.split_once(", to switch to the release build") else {
+        panic!("no switch to the release build in {advice}");
+    };
+    let local_bin = m.root.join("home/.local/bin");
+    for step in steps.split(", then ") {
+        let step = step.strip_prefix("run ").unwrap_or(step);
+        if let Some(args) = step.strip_prefix("TILES_BIN_DIR=~/.local/bin tiles update") {
+            let words: Vec<String> = args.split_whitespace().map(String::from).collect();
+            let args = parse(&words).unwrap_or_else(|why| panic!("{step}: {why}"));
+            assert!(m.dest().exists(), "{step}: no tiles is left to run");
+            m.vars
+                .insert("TILES_BIN_DIR".into(), local_bin.display().to_string());
+            m.run(&args).unwrap_or_else(|e| panic!("{step}: {e}"));
+        } else if step == "also set TILES_BIN_DIR=~/.local/bin to install the archive there" {
+            assert!(m.dest().exists(), "{step}: no tiles is left to run");
+            m.vars
+                .insert("TILES_BIN_DIR".into(), local_bin.display().to_string());
+            m.run(&Args::default())
+                .unwrap_or_else(|e| panic!("{step}: {e}"));
+        } else if step == format!("cargo uninstall --root {} tiles-cli", root.display()) {
+            let _ = std::fs::remove_file(root.join("bin/tiles"));
+        } else if let Some(rest) =
+            step.strip_prefix("curl -fsSL https://github.com/tileshq/tiles/releases/download/v")
+        {
+            let Some((tag, how)) = rest.split_once("/install.sh | ") else {
+                panic!("{step}: no install.sh");
+            };
+            let says = if how == format!("sh -s v{tag}") {
+                tag.to_string()
+            } else {
+                let archive = m.vars["TILES_ARCHIVE"].clone();
+                let sums = m.vars["TILES_SUMS"].clone();
+                assert_eq!(
+                    how,
+                    format!("TILES_ARCHIVE={archive} TILES_SUMS={sums} sh"),
+                    "{step}"
+                );
+                let name = Path::new(&archive).file_name().unwrap().to_str().unwrap();
+                archive_version(name, m.target).unwrap().to_string()
+            };
+            script(&m.dest(), &format!("echo 'tiles {says}'"));
+        } else {
+            panic!("{step}: not a step this test knows, in {advice}");
+        }
+    }
+}
+
+#[test]
+fn a_switch_from_cargos_tiles_in_a_root_of_local_never_leaves_no_tiles() {
+    // cargo install --root ~/.local: cargo's tiles is ~/.local/bin/tiles.
+    // The release build installed there first goes over cargo's file, and
+    // the cargo uninstall after it then deletes it, leaving no tiles. The
+    // switch named must leave the release build, followed as it reads.
+    let mut m = Machine::new("cargo-local-root");
+    let root = cargos_in_local(&mut m);
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(
+        e.starts_with(&format!(
+            "cargo installed this tiles, {}, but cargo is not on PATH; nothing was changed.",
+            m.root.join("home/.local/bin/tiles").display()
+        )),
+        "{e}"
+    );
+    follow_switch(&mut m, &root, &e, " to update it, or ");
+    assert!(m.dest().exists(), "no tiles is left after {e}");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n", "{e}");
+    let _ = std::fs::remove_dir_all(&m.root);
+
+    // The same with a release downloaded by hand, which cargo's tiles
+    // refuses.
+    let mut m = Machine::new("cargo-local-root-by-hand");
+    m.gh = None;
+    let root = cargos_in_local(&mut m);
+    let downloads = m.root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let (archive, sums) = release(&downloads, "9.9.9", "9.9.9");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(
+        e.contains("so it does not install TILES_ARCHIVE; nothing was changed."),
+        "{e}"
+    );
+    follow_switch(&mut m, &root, &e, " to rebuild it with cargo, or ");
+    assert!(m.dest().exists(), "no tiles is left after {e}");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n", "{e}");
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn tiles_update_from_cargos_tiles_refuses_a_release_archive_it_would_not_install() {
+    // On a Mac with cargo on PATH and a signed release downloaded by hand:
+    // cargo's tiles rebuilds with cargo, so the archive is refused, never
+    // passed over in silence for a cargo build.
+    let mut m = Machine::new("cargo-by-hand");
+    m.gh = None;
+    let (cargos, root) = cargos_running(&mut m);
+    let before = std::fs::read(&cargos).unwrap();
+    let local = std::fs::read(m.dest()).unwrap();
+    m.cargo = Some(fake_cargo(&m, &m.root.join("cargo"), false));
+    let downloads = m.root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let (archive, sums) = release(&downloads, "9.9.9", "9.9.9");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+    let refusal = format!(
+        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or also set TILES_BIN_DIR=~/.local/bin to install the archive there, then run cargo uninstall --root {} tiles-cli, to switch to the release build",
+        cargos.display(),
+        root.display()
+    );
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    for args in [Args::default(), check] {
+        assert_eq!(m.run(&args).unwrap_err(), refusal);
+    }
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
+
+    // An archive of this tiles' own release would install nothing, so it
+    // is not refused, and no switch is offered that ends with no tiles.
+    let same = downloads.join("same");
+    std::fs::create_dir_all(&same).unwrap();
+    let (archive_same, sums_same) = release(&same, "0.0.0", "0.0.0");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive_same.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums_same.display().to_string());
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 0.0.0; nothing to do"]
+    );
+    assert_eq!(
+        m.run(&Args {
+            check: true,
+            ..Args::default()
+        })
+        .unwrap(),
+        ["tiles 0.0.0 is the latest release of tileshq/tiles"]
+    );
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+
+    // With TILES_BIN_DIR too, the archive is checked and installed there.
+    m.vars.insert(
+        "TILES_BIN_DIR".into(),
+        m.root.join("bin").display().to_string(),
+    );
+    let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 0.0.0 to 9.9.9 at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
@@ -2848,7 +3245,7 @@ fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     assert_eq!(
         m.run(&Args::default()).unwrap_err(),
         format!(
-            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
+            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then cargo uninstall --root {r} tiles-cli, to switch to the release build",
             rooted.display(),
             r = root.display()
         )

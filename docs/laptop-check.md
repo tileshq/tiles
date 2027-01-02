@@ -8,13 +8,13 @@ On a laptop that still has `~/.local/bin/tiles` from an earlier `install.sh`, ah
 
 ## Warp
 
-Run these in a Warp tab, one harness at a time ([ADR-025](adr/ADR-025-warp-cell-size-rows-and-laptop-check.md)). `tiles check` prints one line per check, `pass` or `fail` first, and exits non-zero when any fails. Give it the tag you installed:
+Run these in a Warp tab, one harness at a time ([ADR-025](adr/ADR-025-warp-cell-size-rows-and-laptop-check.md)). `tiles check` prints one line per check, `pass` or `fail` first, and exits non-zero when any fails. Its `version:` line names the release this copy is, as in `version: tiles X.Y.Z, from release vX.Y.Z`, so check that it is the one you installed:
 
 ```sh
-tiles check --tag v0.1.1
+tiles check
 ```
 
-It checks the version against the tag; the terminal and route; the graphics answer; the cell size `tiles run` would pass, with the terminal's cell-size reply and the window size beside it, failing on a `TILES_CELL_PX` cards ignore (not `WxH` device px within 2-200 by 2-400), which leaves them the default 16x32 cell; `TILES_ROWS` and the tallest card it allows; the entrance the route plays (`motion: entrance on the kitty-precut route, 10 frames at 50 ms`, or `reduce` or `off`); who draws for each harness on `PATH` (each reads "drawn by tiles run"); for Pi, Claude Code and Codex, the version on `PATH` against the ones Tiles is tested with, failing on a major and minor version that matches none of them ([ADR-032](adr/ADR-032-update-command-and-harness-versions.md)); the OpenCode version and how a `tiles run opencode` session loads Tiles; the theme in use; and, for the newest five cards, their theme, claim tone and rows. A card taller than its terminal allowed fails, whatever its theme. A card saved in another theme reads `saved in the <theme> theme, not <in use>`, or `no saved theme` when its meta names none, and is not failed for that; a line then names `tiles cache clear`, which removes every saved card. A red highlight is a bad claim tone ([card rule K2](card-rules.md)), not another theme. Piping the report into a file to send back (`tiles check --tag v0.1.1 | tee check.txt`) reports the same facts, since `tiles check` and `tiles doctor` ask `/dev/tty` when one of stdin and stdout is a terminal and the other is not ([ADR-054](adr/ADR-054-dev-tty-only-beside-a-terminal.md)).
+It checks the version; the terminal and route; the graphics answer; the cell size `tiles run` would pass, with the terminal's cell-size reply and the window size beside it, failing on a `TILES_CELL_PX` cards ignore (not `WxH` device px within 2-200 by 2-400), which leaves them the default 16x32 cell; `TILES_ROWS` and the tallest card it allows; the entrance the route plays (`motion: entrance on the kitty-precut route, 10 frames at 50 ms`, or `reduce` or `off`); who draws for each harness on `PATH` (each reads "drawn by tiles run"); for Pi, Claude Code and Codex, the version on `PATH` against the ones Tiles is tested with, failing on a major and minor version that matches none of them ([ADR-032](adr/ADR-032-update-command-and-harness-versions.md)); the OpenCode version and how a `tiles run opencode` session loads Tiles; the theme in use; and, for the newest five cards, their theme, claim tone and rows. A card taller than its terminal allowed fails, whatever its theme. A card saved in another theme reads `saved in the <theme> theme, not <in use>`, or `no saved theme` when its meta names none, and is not failed for that; a line then names `tiles cache clear`, which removes every saved card. A red highlight is a bad claim tone ([card rule K2](card-rules.md)), not another theme. Piping the report into a file to send back (`tiles check | tee check.txt`) reports the same facts, since `tiles check` and `tiles doctor` ask `/dev/tty` when one of stdin and stdout is a terminal and the other is not ([ADR-054](adr/ADR-054-dev-tty-only-beside-a-terminal.md)).
 
 Then for each of `claude`, `pi` and `opencode`, start the harness with a trace:
 
@@ -26,7 +26,7 @@ Record the Warp window (Cmd-Shift-5) for both prompts. Ask "Chart our weekly sig
 
 What the recording shows ([invisible-screen.md](invisible-screen.md)):
 
-- The whole card appears at once and fades and floats in over about half a second, at the conversation's end within half a second of its chart tool returning, before the model types its block; the block, typed, takes the card's place ([invisible-screen.md](invisible-screen.md#a-card-at-its-tools-return)). No row of it appears a band at a time, it never covers a line of text, and Claude Code's input rule pinned at the foot of the full screen is never cut.
+- The whole card appears at once and fades and floats in over about half a second, at its block's first row, once the words above the block are written and before those under it, and no line lands over it after it shows; the block, typed, takes the card's place ([invisible-screen.md](invisible-screen.md#a-card-made-ahead)). No row of it appears a band at a time, it never covers a line of text, and Claude Code's input rule pinned at the foot of the full screen is never cut.
 - Press Esc while a card's rows are being typed: the card stays whole where it stood, and the Interrupted line and input box show under it.
 - While a card's block is typed, the harness's own lines (Pi's editor, Claude Code's working lines and input box, OpenCode's status lines) stay visible under the card, never hidden or covered; they move down by the rows the card takes when it first shows.
 - No frame shows the card's place empty, and no frame shows another card's picture there, in either theme. Step the recording (`ffmpeg -ss <t> -frames:v 1`) across the card's arrival and across a scroll.
@@ -37,7 +37,7 @@ What the recording shows ([invisible-screen.md](invisible-screen.md)):
 Quit the harness and run the check again with the same trace:
 
 ```sh
-TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check --tag v0.1.1
+TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check
 ```
 
 Its `trace:` line says whether the composed screen saw every card of that session whole, its block's last row in and its card known, which the trace records as `<id> whole:`; a card it never saw whole is one that stayed blank. A card that took the text route, such as one with a Korean title or an emoji, is drawn by no screen and is not counted; a session whose cards all took the text route says `sent its 1 card as text, not drawn: <id>` (or `sent all N cards as text, not drawn: ...`) and passes. A session that saved no card of its own says `made no card` and names none. A session that gave up says `gave up the invisible screen (<why>), so it showed no card from then on`, and fails the check. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
@@ -52,7 +52,7 @@ Then for each of `claude`, `pi` and `opencode`, with Terminal.app taking the lef
 TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run claude
 ```
 
-Ask for the signups chart above. When the card lands, a window titled with the card's title opens right of the Terminal window, at the card's size, dark for Obsidian. Terminal stays the active app: its title bar stays lit and the next keystroke lands in the harness. In the terminal the card is drawn as text in its block's place: one line with its title and where it is (the window beside the terminal, or `tiles open <id>`), with no token text or fence line around it. The tool's result says `It is drawn as text in this terminal.`, and neither the result nor the reply tells you to run `tiles open <id>`. Ask for the mini dashboard: the dashboard replaces the chart in the same window, which keeps its top-left corner unless the wider card would run past the screen's edge, and then shifts back so the whole window stays on the screen. Close the window with its close button, ask for one more chart: it opens again. Quit the harness: the window closes. The trace has `window: opened with <id>`, `window: swapped in <id>`, `window: closed by the user` and `window: closed as tiles run ended` lines. With `TILES_WINDOW=off tiles run claude` no window opens, each card is still drawn as text in its block's place, and the tool's result names `tiles open <id>`, which the reply may pass on.
+Ask for the signups chart above. When the card lands, a window titled with the card's title opens right of the Terminal window, at the card's size, dark for Obsidian. Terminal stays the active app: its title bar stays lit and the next keystroke lands in the harness. In the terminal the card is drawn as text in its block's place: one line with its title and where it is (the window beside the terminal, or `tiles open <id>`), with no token text or fence line around it. The tool's result says `It is drawn as text in this terminal.`, and neither the result nor the reply tells you to run `tiles open <id>`. Ask for the mini dashboard: the dashboard replaces the chart in the same window, which keeps its top-left corner unless the wider card would run past the screen's edge, and then shifts back so the whole window stays on the screen. Close the window with its close button, ask for one more chart: it opens again. Quit the harness: the window closes. The trace has `window: opened with <id>`, `window: swapped in <id>`, `window: closed by the user` and `window: closed as tiles run ended` lines. With `TILES_WINDOW=off tiles run claude` no window opens, each card is still drawn as text in its block's place, the tool's result says `tiles open <id>` prints its file's path, and the reply gives the card's key numbers, since nothing shows the chart ([ADR-244](adr/ADR-244-on-the-text-route-a-card-is-one-line-its-title-and-where-it-is.md)).
 
 ## OpenCode inside herdr in Rex
 
@@ -79,6 +79,31 @@ Where Pi was installed with `tiles install pi` and runs as `pi`, outside `tiles 
 - **Regular mode, Pi 1.7.0.** In kitty or Ghostty: a card drawn near the foot of the screen, a scroll back, a resize, a theme change, and a 49-row dashboard in 37 rows. The card is drawn once, is not sent again while a reply types under it, and no scrollback is lost.
 - **The padding, in Pi 1.7.0.** With Pi's `outputPad` setting at 0, and again at 2: the panel around the call, while it runs and after, and around a refused chart looks as it does in a Pi with no Tiles change at the same setting. In a pane of 60 to 66 columns and in a wide one, the signups chart has the size it has there.
 - **The rest.** With `TILES_ROWS` unset: a pane of 60 to 64 columns (a small card has the size it has in Pi's panel); two cards, the upper one part hidden; then a click on the row, a theme change, a resumed session holding an old card, `/export`, and scrolling back with the scrollbar always on, each with a card part hidden. An installed Pi in a terminal with no pictures shows one line under the call's panel.
+
+## Cards that answer the pointer
+
+These rows check the bubble over a card in the chat ([ADR-173](adr/ADR-173-a-card-in-the-chat-shows-the-value-under-a-resting-pointer-as-one-bubble-inside-its-own-cells.md)); [surfaces.md](surfaces.md#cards-that-answer-the-pointer) says what a user sees. Run each with `TILES_TRACE="$HOME/Downloads/tiles-trace.txt"` set, design pack 3, the window at its usual size, in a long chat (five or more exchanges, two or more earlier charts). Keep the trace and a recording of the window.
+
+**RX-H2, Rex, first, with no agent.** Hover is off in Rex until this row passes: a passing RX-H2 is what turns it on, in a later change. Run it on a build of this branch with Rex added to hover's routes (`hover::off_because`). In Rex, run `tiles run claude`, ask for the signups chart, and rest the pointer on a bar. PASS: a ring sits on the bar and a tooltip of its values over the card, inside the card's own cells, the card unharmed under them; move off the bars and both go cleanly, leaving the card as drawn; rest again and they come back. The trace has `hover: on` and a `placed, … bytes … ms after the report` line. A bubble that shows beside the bar, under the card, or leaves a piece behind is a FAIL: hover stays off in Rex, and Rex gets the bubble drawn into the card instead before it is turned on.
+
+Then, with the rows below, in each of HV-OC-GH (OpenCode in Ghostty), HV-OC-RX (OpenCode in Rex), HV-OC-HD (OpenCode in herdr in Rex), HV-CC-RX, HV-CC-GH, HV-CC-WP and HV-CC-IT (Claude Code's default layout in Rex, Ghostty, Warp and iTerm2):
+
+1. Ask for a line chart of weekly signups over eight weeks without asking for its values: the card shows the axis only.
+2. Rest the pointer on a point, then move along the line across five points.
+3. Press a key.
+4. Rest on a point again, then wheel up two and down two.
+5. Rest again, then Cmd-Tab away and back.
+6. Click on the card, and drag-select over the chat text near it.
+7. Ask for a third chart with the pointer resting on the first.
+8. In Claude Code, Shift-drag (Option-drag in iTerm2) selects text.
+
+PASS, in every row and on every chart: a bubble shows on the first frame after the pointer rests on a mark, and the trace's `… ms after the report` lines are 16 ms or under at the 95th percentile; no frame shows two bubbles, a bubble outside its own card's cells or over any text, or one on a card that moved since the frame before; no bubble stands more than a frame after a key, a wheel, a focus change, a new card or a resize; the bubble's text is the point's (the trace names it); OpenCode's click, drag-select and wheel work as before, and Claude Code's wheel scrolls as before; the arrival rules for the chart that stands whole at its tool's return still hold with the pointer moving.
+
+Where hover is off for the terminal (Rex until RX-H2 passes, and Warp, iTerm2 and herdr until their own checks pass), the row passes when no bubble shows and `tiles doctor`'s `hover:` line and the trace's give the reason (`rex is not yet checked for it` in HV-OC-RX and HV-CC-RX until then); every other rule holds. HV-OC-RX and HV-OC-HD are the OpenCode rows with hover off.
+
+HV-OC-GH is the one row where hover is on and the agent asked for the mouse itself, so every report of the pointer reaches OpenCode too. PASS there as well: the bubble shows over a mark of a chart card in the chat, and OpenCode's click, drag-select and wheel work exactly as they do with hover off.
+
+**HV-OFF.** In Ghostty run `tiles hover off`, then `tiles run claude` and steps 1 to 4: no bubble, and the trace has `hover: off because the saved setting is off`. Run `tiles hover on`, then `TILES_HOVER=off tiles run claude`: the same, with `TILES_HOVER=off` as the reason.
 
 ## Claude Code in Ghostty
 

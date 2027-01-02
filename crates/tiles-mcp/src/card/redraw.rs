@@ -109,7 +109,7 @@ fn origin_of(cache: &Cache, id: &str) -> String {
 /// Saved card `id`'s call, drawn again with `look` (`None`: the geometry
 /// it was first drawn at, with `theme`) from the rows this process fetched
 /// for it the first time, so Omni is never asked twice.
-fn draw_saved(
+pub(super) fn draw_saved(
     id: &str,
     painter: &dyn Painter,
     cache: &Cache,
@@ -159,6 +159,7 @@ fn draw_saved(
             // The picture is drawn again, whatever block its text has.
             text: false,
             companion: false,
+            window: super::WINDOW,
         })
     };
     let look = match look {

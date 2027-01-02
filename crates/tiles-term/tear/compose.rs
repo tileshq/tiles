@@ -28,7 +28,11 @@
 //!   the card's first frame included), when the last row of the block in
 //!   view is another (the person's wheel). So the card is never given up
 //!   while a row typed since the last look is in view, and a resize loses no
-//!   typed row and types none.
+//!   typed row and types none;
+//! - the person's pointer rests on the card, so a bubble asked over the
+//!   card as the last frame showed it settled stands only where this frame
+//!   shows that card as it was: one that frame moved, cut or took away is
+//!   taken away in the frame's own write (ADR-173).
 //!
 //! The faults found on main are masked as known bugs, each only where its
 //! own failure can show: the frame must have the fault's shape, on the
@@ -42,9 +46,10 @@ use serde_json::{Value, json};
 use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Test, TestInfo, World, g};
 use tiles_term::block;
 use tiles_term::compose::Frame;
+use tiles_term::compose::bubble::{Bubble, Layer, Piece, Told as Shown};
 use tiles_term::compose::frame::{self, Card};
 use tiles_term::compose::scene::{MOST, REDRAW, Scene, When};
-use tiles_term::compose::types::{Grid, Text, chars};
+use tiles_term::compose::types::{Band, Grid, Text, chars};
 
 use crate::{cover, seeds};
 
@@ -68,6 +73,11 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// has it. Only on held frames, from a size change after the block began (or
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
+/// The mask ends at the first frame that is not held, which Tiles' own
+/// scroll makes, so composed-screen seed 11 (a resize in a hold, Tiles' view
+/// scrolled up and back, `OpenCode`'s box 22 to 23 at 130 ms) still fails
+/// `shell-line-stays`, as on main; its token is in the test
+/// `composed_screen_seed_11_still_moves_the_box`.
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// The shapes every pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`), so that a change to the
@@ -82,9 +92,13 @@ const COVER: &[(&str, f64)] = &[
     ("redrawn-for-a-new-size", 50.0),
     ("wheeled-over-a-block", 50.0),
     (AT_RETURN, 8.0),
+    (BUBBLE_DROPPED, 45.0),
 ];
-/// A trial whose card's place is made from its tool's return, as `tiles run`
-/// makes it (ADR-238).
+/// A bubble stood over the card and the frame that moved it, cut it or
+/// took it away took the bubble away too (ADR-173).
+const BUBBLE_DROPPED: &str = "bubble-taken-away-with-its-card";
+/// A trial whose card's place is made from its tool's return (ADR-238);
+/// `tiles run` now waits for the block's first row (ADR-246).
 const AT_RETURN: &str = "placed-at-its-tools-return";
 
 /// Most frames the scene may ask for between two steps.
@@ -510,6 +524,12 @@ pub struct Screen {
     /// scene's own: a card shown within [`REDRAW`] of its first look is
     /// shown at a resize.
     told: Option<Told>,
+    /// The bubble over the card, as the encoder draws it, and the bands of
+    /// the bubbles asked, by serial.
+    bubble: Layer,
+    asked: Vec<(u64, Band)>,
+    /// The bands of the last frame.
+    bands: Vec<Band>,
 }
 
 /// A resize that the next card shown ahead is to know of.
@@ -553,6 +573,9 @@ impl Screen {
             labels: Vec::new(),
             resized_ahead: false,
             told: None,
+            bubble: Layer::default(),
+            asked: Vec::new(),
+            bands: Vec::new(),
         }
     }
 
@@ -688,11 +711,13 @@ impl Screen {
                 _ => {}
             }
         }
+        let bubble = self.bubble(&f.bands);
         let result = self
             .twice(&shot, &rows)
             .and_then(|()| self.still(&shot, quiet))
             .and_then(|()| self.whole(&shot, &view))
-            .and_then(|()| self.stall(&shot, &view, &rows, &notes));
+            .and_then(|()| self.stall(&shot, &view, &rows, &notes))
+            .and(bubble);
         // The hold that followed the resize is over.
         if self.shot.as_ref().is_some_and(|s| s.held) && !shot.held {
             self.held_resize = false;
@@ -703,6 +728,61 @@ impl Screen {
         self.seen = Some(self.term.clone());
         self.shot = Some(shot);
         result
+    }
+
+    /// The pointer rests on the card: a bubble is asked over the card as
+    /// the last frame showed it settled, as the loop asks it from
+    /// `Pipe::shown`, and this frame's write draws the bubble layer. A
+    /// bubble stands only over a card this frame shows as it was asked.
+    fn bubble(&mut self, bands: &[Band]) -> Result<(), Failure> {
+        let at = self.now.as_millis();
+        if self.bubble.placed().is_none()
+            && !self.bubble.owes()
+            && let Some(band) = self.bands.iter().find(|b| b.step >= b.steps).copied()
+        {
+            let serial = self.asked.last().map_or(1, |a| a.0 + 1);
+            self.asked.push((serial, band));
+            // One cell of the card's first row in view.
+            let piece = Piece {
+                col: 0,
+                row: band.first,
+                x_px: 0,
+                y_px: 0,
+                cols: 1,
+                rows: 1,
+                width: 8,
+                height: 16,
+                zlib: std::sync::Arc::new(vec![0]),
+            };
+            self.bubble.want(Some(Bubble {
+                serial,
+                band,
+                pieces: vec![piece],
+            }));
+        }
+        let mut out = Vec::new();
+        self.bubble.draw(bands, &mut out);
+        for told in self.bubble.told() {
+            if let Shown::Gone { why, .. } = told
+                && why != "taken away"
+            {
+                self.labels.push(BUBBLE_DROPPED);
+            }
+        }
+        self.bands = bands.to_vec();
+        let Some(serial) = self.bubble.placed() else {
+            return Ok(());
+        };
+        let band = self.asked.iter().find(|a| a.0 == serial).map(|a| a.1);
+        match band {
+            Some(band) if band.step >= band.steps && bands.contains(&band) => Ok(()),
+            _ => Err(Failure::assert(
+                "bubble-on-its-card",
+                format!(
+                    "bubble {serial} over {band:?} stands at {at} ms, the frame shows {bands:?}"
+                ),
+            )),
+        }
     }
 
     /// No row shows twice.
@@ -1592,6 +1672,149 @@ mod tests {
             s.act(&a).expect("the trial's looks pass");
         }
         assert!(s.card_shown(), "the card whole on its block");
+    }
+
+    /// `OpenCode`'s box after a hold the clock ended, where the hold showed
+    /// it on another row than the agent's screen has it: the frame the clock
+    /// alone brings moves no box. Two shapes tear found (composed-screen seed
+    /// 3 trial 546, seed 33 with resizes weighted 4): a card placed at its
+    /// tool's return, the window grown, and the first characters of a block
+    /// typed under the card where the place made ahead took the blank row
+    /// over the box, held to its stall, the window grown before the block
+    /// began or in its hold. The box moved a row at the stall.
+    #[test]
+    fn a_hold_the_clock_ends_moves_no_box() {
+        let start = |when, said, intro| ScreenAction::Start {
+            layout: 0,
+            when,
+            n: 6,
+            said,
+            intro,
+            rows: 16,
+            cols: 58,
+        };
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let resize = |ms, rows| ScreenAction::Resize {
+            ms,
+            rows,
+            cols: 58,
+            word: true,
+        };
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(300, 1),
+            ScreenAction::Look { ms: 160 },
+            resize(0, 23),
+            ScreenAction::Word { ms: 430 },
+            typed(110, 15),
+            typed(0, 5),
+            typed(0, 3),
+            typed(4000, 1),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+        let s = trial(&[
+            start(2, 10, 1),
+            typed(0, 2),
+            typed(1000, 21),
+            typed(0, 1),
+            resize(0, 24),
+            resize(4000, 16),
+        ]);
+        assert!(s.notes.contains(&"hold: stalled"), "{:?}", s.notes);
+    }
+
+    /// A box the agent pins to the foot of its main screen, as `OpenCode`'s
+    /// is in this model: the window grown in a hold, the person reading
+    /// above in Tiles' own view while the agent draws its screen for the new
+    /// size and types the block whole, then back. The hold that goes on
+    /// shows the box where the agent has it for the new size, so the clock
+    /// that ends it moves no box. Composed-screen seed 5, trial 169 shrunk:
+    /// the hold went on over the old size's screen, and the box moved a row
+    /// at its end.
+    #[test]
+    fn a_hold_back_from_tiles_scroll_keeps_the_new_size_box() {
+        let typed = |ms, chars| ScreenAction::Type { ms, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        let s = trial(&[
+            ScreenAction::Start {
+                layout: 0,
+                when: 0,
+                n: 6,
+                said: 1,
+                intro: 0,
+                rows: 16,
+                cols: 58,
+            },
+            typed(0, 1),
+            typed(0, 1),
+            typed(0, 2),
+            ScreenAction::Resize {
+                ms: 0,
+                rows: 17,
+                cols: 58,
+                word: true,
+            },
+            scroll(1),
+            ScreenAction::Redraw { ms: 0 },
+            typed(0, 60),
+            typed(0, 60),
+            typed(0, 2),
+            scroll(0),
+            typed(130, 1),
+        ]);
+        assert!(s.card_shown(), "the card shows");
+    }
+
+    /// Known bug [`HELD_AFTER_RESIZE`], still open at composed-screen seed
+    /// 11: `OpenCode`'s card shown ahead of a 22-row block, the window grown
+    /// a row, a row typed, Tiles' own view scrolled up while the agent types
+    /// and draws its screen for the new size, then back. A frame the clock
+    /// alone brings moves the box a row (22 to 23 at 130 ms), off the frames
+    /// the mask covers, as on main. The shrunk token's resize is seen by a
+    /// look alone; the same steps with it reported in words fail the same
+    /// way. Shrunk: `tpbt1_VFBCVAEBM-vJUUyj2EkdAAAkAAcAAwAAAwAAAgADBAAKIQAABAABAwAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgALIQABAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAUHAAQAAwAArQIAAQIAAAgAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAYHAAEA2QQAAQAAAQAABQYAAwADAACtAgAAAgADAAADAwACAwIBAAADBgACAAMAggGtAgACAAACAwACAMLNqWM`.
+    /// A fix makes the last look pass: then this test asks it to.
+    #[test]
+    fn composed_screen_seed_11_still_moves_the_box() {
+        let typed = |chars| ScreenAction::Type { ms: 0, chars };
+        let scroll = |up| ScreenAction::Scroll { ms: 0, up };
+        for word in [false, true] {
+            let mut steps = vec![ScreenAction::Start {
+                layout: 0,
+                when: 1,
+                n: 22,
+                said: 1,
+                intro: 0,
+                rows: 26,
+                cols: 58,
+            }];
+            steps.extend(
+                [
+                    60, 2, 1, 6, 5, 60, 8, 60, 60, 8, 1, 6, 18, 22, 11, 60, 60, 1, 4, 3,
+                ]
+                .map(typed),
+            );
+            steps.extend([
+                ScreenAction::Resize {
+                    ms: 0,
+                    rows: 27,
+                    cols: 58,
+                    word,
+                },
+                typed(3),
+                scroll(1),
+                typed(3),
+                typed(4),
+                ScreenAction::Redraw { ms: 0 },
+                scroll(0),
+            ]);
+            let mut s = trial(&steps);
+            assert_eq!(
+                failed(s.act(&ScreenAction::Word { ms: 130 })),
+                (false, "shell-line-stays".into()),
+                "word {word}: the box moved with nothing but the clock on, unmasked"
+            );
+        }
     }
 
     /// A block that takes no row after its card's first frame, the card in

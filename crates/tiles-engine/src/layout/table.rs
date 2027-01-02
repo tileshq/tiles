@@ -62,7 +62,9 @@ const SORTED: &str = " ↓";
 enum Kind {
     /// Numbers, right-aligned.
     Numbers,
-    /// Text, left-aligned.
+    /// Text, left-aligned and cut to the column; a number among it is
+    /// still written as a number column writes it, right-aligned and
+    /// whole, since a number is never cut.
     Text,
 }
 
@@ -335,7 +337,7 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
         .collect();
     let cell_text = |col: usize, k: usize, r: usize| match (&intent.table.rows[r][col], kinds[k].0)
     {
-        (Cell::Number(n), Kind::Numbers) => kinds[k].1.format(*n),
+        (Cell::Number(n), _) => kinds[k].1.format(*n),
         (cell, _) => cell.label(),
     };
     let header = |col: usize| tiles_intent::text::drawable(&intent.table.columns[col]);
@@ -375,10 +377,18 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
                     width: cells.max(head),
                     least: cells.max(c.width_of("…", ls)),
                 },
-                Kind::Text => Col {
-                    width: cells.max(head),
-                    least: cells.max(head).min(TEXT_MIN),
-                },
+                Kind::Text => {
+                    let numbers = widest(
+                        &mut shown
+                            .iter()
+                            .filter(|&&r| matches!(intent.table.rows[r][col], Cell::Number(_)))
+                            .map(|&r| (cell_text(col, k, r), vs)),
+                    );
+                    Col {
+                        width: cells.max(head),
+                        least: cells.max(head).min(TEXT_MIN).max(numbers),
+                    }
+                }
             }
         })
         .collect();
@@ -654,9 +664,11 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
             if matches!(cells[col], Cell::Null) {
                 continue;
             }
-            let (text, anchor, x) = match kinds[k].0 {
-                Kind::Numbers => (cell_text(col, k, r), Anchor::End, right(i)),
-                Kind::Text => (
+            let (text, anchor, x) = match (kinds[k].0, &cells[col]) {
+                (Kind::Numbers, _) | (Kind::Text, Cell::Number(_)) => {
+                    (cell_text(col, k, r), Anchor::End, right(i))
+                }
+                (Kind::Text, _) => (
                     fit(c, &cell_text(col, k, r), vs, cols[i].width),
                     Anchor::Start,
                     lefts[i],

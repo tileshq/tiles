@@ -4,6 +4,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
+use super::ahead;
+use super::bubble::{Bubble, Told};
 use super::encode::{Encoder, Uploads};
 use super::facts::Facts;
 use super::frame::{self, Card, Show};
@@ -110,8 +112,20 @@ pub struct Effects {
     pub redraw: bool,
 }
 
+/// The agent placed its cursor past the screen's last column at `since`, so
+/// it is still drawing for an older, wider size; `rows` are the rows it has
+/// placed its cursor on since. Every hold after a resize counts its
+/// `SYNC_WAIT` from the first one's start, so the agent's frames are held
+/// 1 s at most after a resize however its holds end. No hold begins before
+/// the first resize.
+struct Past {
+    since: Duration,
+    rows: Vec<bool>,
+}
+
 /// Everything but the router, which lends its pieces to this while it
 /// feeds.
+#[allow(clippy::struct_excessive_bools)] // Independent facts, none a step of another.
 struct Body {
     memory: Vt100Memory,
     /// The last whole screen.
@@ -124,6 +138,23 @@ struct Body {
     in_update: Option<Duration>,
     now: Duration,
     size: (u16, u16),
+    /// The agent placed its cursor past the screen's last column at `since`,
+    /// so it is still drawing for an older, wider size, with the rows it has
+    /// placed its cursor on since. The agent's screen is its own again once
+    /// it has placed its cursor on every row, outside a synchronized update,
+    /// or at a resize. Every hold after a resize counts its `SYNC_WAIT` from
+    /// the first one's start, so the agent's frames are held 1 s at most
+    /// after a resize however its holds end. No hold begins before the first
+    /// resize.
+    past: Option<Past>,
+    /// A hold of `past` ran out the `SYNC_WAIT` counted from the first hold's
+    /// start since the last resize, so no other begins until the next one. It
+    /// starts set, before the first resize, when no hold has begun.
+    spent: bool,
+    /// When the first hold of `past` began since the last resize; every later
+    /// one counts its `SYNC_WAIT` from there. `None` until the first resize,
+    /// before which no hold begins.
+    began: Option<Duration>,
     /// The agent's panel right of its conversation: the width above which
     /// it shows, and the columns it takes.
     panel: Option<(u16, u16)>,
@@ -223,6 +254,14 @@ impl Host for Feeding<'_> {
             self.body.in_update = None;
             self.body.dirty |= self.body.grid.in_update;
             self.body.owed = true;
+            if self
+                .body
+                .past
+                .as_ref()
+                .is_some_and(|past| past.rows.iter().all(|&row| row))
+            {
+                self.body.past = None;
+            }
             return;
         }
         if self.body.in_update.is_some() {
@@ -235,6 +274,35 @@ impl Host for Feeding<'_> {
             self.body.read();
         }
         self.body.in_update = Some(self.body.now);
+    }
+
+    fn placed(&mut self, row: u16, col: u16) {
+        if col > self.body.size.1 {
+            if self.body.spent {
+                return;
+            }
+            if let Some(past) = &mut self.body.past {
+                past.rows = vec![false; usize::from(self.body.size.0)];
+            } else {
+                let since = *self.body.began.get_or_insert(self.body.now);
+                self.body.past = Some(Past {
+                    since,
+                    rows: vec![false; usize::from(self.body.size.0)],
+                });
+            }
+            return;
+        }
+        let Some(past) = &mut self.body.past else {
+            return;
+        };
+        let index = usize::from(row).saturating_sub(1);
+        if let Some(mark) = past.rows.get_mut(index) {
+            *mark = true;
+        }
+        let all = past.rows.iter().all(|&row| row);
+        if all && self.body.in_update.is_none() {
+            self.body.past = None;
+        }
     }
 }
 
@@ -325,6 +393,9 @@ impl Pipe {
                 in_update: None,
                 now: Duration::ZERO,
                 size,
+                past: None,
+                spent: true,
+                began: None,
                 panel,
                 typing: None,
                 live: Vec::new(),
@@ -431,6 +502,9 @@ impl Pipe {
         }
         self.body.size = (rows, cols);
         self.body.now = now;
+        self.body.past = None;
+        self.body.spent = false;
+        self.body.began = None;
         self.body.after = None;
         self.body.owed = false;
         self.body.memory.resize(rows, cols);
@@ -524,13 +598,20 @@ impl Pipe {
     /// frame that shows the lines a settle held, or still holds them, is
     /// kept back for the pictures it replaces, a tick at most; or the
     /// agent's update holds a screen of another size, which no frame draws,
-    /// [`SYNC_WAIT`] at most. No answer is given to text that is not on
-    /// screen.
+    /// [`SYNC_WAIT`] at most; or the agent placed its cursor past the last
+    /// column after a resize, which no frame draws, [`SYNC_WAIT`] at most
+    /// from the first such placement. No answer is given to text that is not
+    /// on screen.
     #[must_use]
     pub fn withholds(&self, now: Duration) -> bool {
         let settles = self.scene.settles() || self.reveal == Reveal::Owes;
         let kept = self.kept.is_some() && (settles || self.reveal != Reveal::No);
-        kept || (settles && self.held(now) && self.stale())
+        let past_holds = self
+            .body
+            .past
+            .as_ref()
+            .is_some_and(|past| now.saturating_sub(past.since) < SYNC_WAIT);
+        kept || (settles && ((self.held(now) && self.stale()) || past_holds))
     }
 
     /// A card was drawn again: a frame is due.
@@ -545,11 +626,64 @@ impl Pipe {
         self.router.ledger.owns_mouse()
     }
 
+    /// Whether the agent's own screen shows `text` left of its panel on a
+    /// row from the top of its input box down, where its footer tells what
+    /// a key does, not in the conversation over it: the screen as it stands
+    /// when the agent has drawn since its last whole screen was read and is
+    /// not inside an update, else that last whole screen.
+    pub fn footer_shows(&mut self, text: &str) -> bool {
+        let edge = self.body.edge();
+        let mut fresh = Grid::default();
+        let grid = if self.body.dirty && self.body.in_update.is_none() {
+            self.body.memory.screen(&mut fresh);
+            &fresh
+        } else {
+            &self.body.grid
+        };
+        ahead::box_of(grid, edge).is_some_and(|top| {
+            (top..grid.rows).any(|y| {
+                let row: String = grid.chars(y).into_iter().take(usize::from(edge)).collect();
+                row.contains(text)
+            })
+        })
+    }
+
     /// The bytes that take the mouse for Tiles' own scroll, or give it
     /// back, when that has changed.
     pub fn mouse(&mut self) -> Vec<u8> {
         let want = !self.body.grid.alternate;
         self.router.ledger.own_mouse(want)
+    }
+
+    /// Shows `bubble` over its card from the next frame, or takes the one
+    /// shown away (ADR-173): written in that frame's own update, and gone
+    /// in the write of any frame that no longer shows its band as it was
+    /// drawn for. Nothing for a sink that places no bubble.
+    pub fn hover(&mut self, bubble: Option<Bubble>) {
+        if bubble.is_some() && !self.sink.bubbles() {
+            return;
+        }
+        if self.encoder.layer().want(bubble) {
+            self.body.ready = true;
+        }
+    }
+
+    /// Whether this session's sink can place a hover bubble.
+    #[must_use]
+    pub fn bubbles(&self) -> bool {
+        self.sink.bubbles()
+    }
+
+    /// Counts each time the bubble was asked away: an answer to an ask
+    /// made before it changed comes too late.
+    #[must_use]
+    pub fn hover_epoch(&self) -> u64 {
+        self.encoder.layer_ref().epoch()
+    }
+
+    /// What became of bubbles since the last call, for the trace.
+    pub fn hover_told(&mut self) -> Vec<Told> {
+        self.encoder.layer().told()
     }
 
     /// Whether a picture waits to be made: ahead, so that a step of an
@@ -693,6 +827,10 @@ impl Pipe {
             Some(since) => floor.max(since + SYNC_WAIT),
             None => floor,
         });
+        if let Some(past) = &self.body.past {
+            return (self.body.ready || self.body.dirty)
+                .then_some(floor.max(past.since + SYNC_WAIT));
+        }
         if self.stale() {
             return dirty;
         }
@@ -735,8 +873,9 @@ impl Pipe {
     /// Looks for cards that came to the cache while the agent wrote
     /// nothing: its tool returned and the model is still thinking. A card
     /// that came is expected, and the next frame makes its place
-    /// (ADR-238). `tiles run` calls it every [`POLL`]; it costs a look at
-    /// the folder's time when nothing came.
+    /// (ADR-238), or, in reading order, the frame its block's first row
+    /// lands (ADR-246). `tiles run` calls it every [`POLL`]; it costs a look
+    /// at the folder's time when nothing came.
     pub fn look(&mut self, deck: &mut dyn Deck) {
         let fresh = deck.fresh();
         if !fresh.is_empty() {
@@ -785,7 +924,16 @@ impl Pipe {
         }
         self.stepped = None;
         let held = self.held(now);
-        if held && self.stale() {
+        if self
+            .body
+            .past
+            .as_ref()
+            .is_some_and(|past| now.saturating_sub(past.since) >= SYNC_WAIT)
+        {
+            self.body.past = None;
+            self.body.spent = true;
+        }
+        if (held && self.stale()) || self.body.past.is_some() {
             return Vec::new();
         }
         self.body.now = now;
@@ -1123,6 +1271,7 @@ impl Pipe {
         // What was not sent yet is not sent after the rest was deleted.
         self.kept = None;
         self.uploads.clear();
+        self.encoder.layer().leave(out);
         let sink = &mut self.sink;
         let _ = contained(|| sink.leave(out));
     }

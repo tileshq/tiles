@@ -92,6 +92,62 @@ fn an_update_left_open_is_composed_after_a_second() {
     assert_eq!(p.due(), Some(ms(12).min(FLOOR)));
 }
 
+/// `OpenCode`'s screen of 10 rows: `talk` in its conversation, and its
+/// box at the foot with the cursor in it and `foot` under it.
+fn opencode_foot(talk: &str, foot: &str) -> Vec<u8> {
+    let rows = [
+        "  line 1",
+        talk,
+        "",
+        "",
+        "  ┃",
+        "  ┃ + box",
+        "  ┃",
+        "  ╹▀▀▀▀▀▀▀",
+        foot,
+        "",
+    ];
+    let mut out = Vec::new();
+    for (y, row) in rows.iter().enumerate() {
+        out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
+    }
+    out.extend(b"\x1b[6;7H\x1b[?25h");
+    out
+}
+
+/// The agent's footer shows "esc again to interrupt" when it is drawn under
+/// its box, not when the conversation over the box quotes it.
+#[test]
+fn footer_shows_text_under_the_box_only() {
+    const AGAIN: &str = "  esc again to interrupt";
+    for (talk, foot, shows) in [
+        ("", AGAIN, true),
+        (AGAIN, "  esc interrupt", false),
+        ("", "  esc interrupt", false),
+    ] {
+        let mut p = Pipe::new((10, 60), Facts::default(), Box::new(Precut::new(0)), None);
+        p.feed(&opencode_foot(talk, foot), ms(0));
+        p.frame(&mut None_, ms(0));
+        assert_eq!(
+            p.footer_shows("esc again to interrupt"),
+            shows,
+            "{talk:?} {foot:?}"
+        );
+    }
+}
+
+/// What the agent drew since the last frame is read: its footer shows the
+/// hint drawn after that frame, before the next is made.
+#[test]
+fn footer_shows_text_drawn_since_the_last_frame() {
+    let mut p = Pipe::new((10, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(&opencode_foot("", "  esc interrupt"), ms(0));
+    p.frame(&mut None_, ms(0));
+    assert!(!p.footer_shows("esc again to interrupt"), "before");
+    p.feed(&opencode_foot("", "  esc again to interrupt"), ms(10));
+    assert!(p.footer_shows("esc again to interrupt"), "drawn since");
+}
+
 /// The frame's text, a line a row.
 fn text_of(f: &Frame) -> Vec<String> {
     (0..f.rows)
@@ -118,6 +174,155 @@ fn a_resize_inside_an_open_update_waits_for_its_end() {
     assert_ne!(p.frame(&mut None_, ms(104)), b"");
     let f = p.shown().unwrap();
     assert_eq!((f.rows, text_of(f)[0].as_str()), (4, "new"));
+}
+
+#[test]
+fn a_screen_written_past_its_last_column_is_not_drawn_until_every_row_is_written_again() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(120)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "old");
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    p.feed(
+        b"\x1b[1;1Hnew\x1b[K\x1b[2;1H\x1b[K\x1b[3;1H\x1b[K\
+          \x1b[4;1H\x1b[K\x1b[5;1H\x1b[K\x1b[6;1H\x1b[K",
+        ms(130),
+    );
+    assert!(p.due().is_some_and(|d| d <= ms(130)));
+    assert_ne!(p.frame(&mut None_, ms(130)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "new");
+}
+
+#[test]
+fn a_screen_written_past_its_last_column_is_drawn_after_a_second() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.due(), Some(ms(110) + SYNC_WAIT));
+    assert_ne!(p.frame(&mut None_, ms(110) + SYNC_WAIT), b"");
+}
+
+/// An agent that places its cursor past the last column again and again, as
+/// one that keeps a stale width or asks the terminal's size by `CSI 999;999H`,
+/// is held a second from the first time, not from each: then its screen is
+/// drawn as it writes, and held again only after the next resize.
+#[test]
+fn a_screen_written_past_its_last_column_again_and_again_is_drawn_a_second_after_the_first() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    let since = ms(110);
+    let mut drawn = Vec::new();
+    for tick in 0..300u64 {
+        let now = since + ms(10 * tick);
+        if tick % 20 == 0 {
+            let line = format!("\x1b[1;15H*\x1b[2;1Hline-{}\x1b[K", tick / 20);
+            p.feed(line.as_bytes(), now);
+        }
+        if p.due().is_some_and(|due| due <= now) && !p.frame(&mut None_, now).is_empty() {
+            drawn.push(now);
+        }
+    }
+    assert_eq!(
+        drawn.first(),
+        Some(&(since + SYNC_WAIT)),
+        "the first frame comes a second after the first write past the last column: {drawn:?}"
+    );
+    assert_eq!(text_of(p.shown().unwrap())[1], "line-14");
+    assert_eq!(
+        drawn.len(),
+        10,
+        "after the second, each write is drawn: {drawn:?}"
+    );
+    // The next resize holds the screen again.
+    p.resize(6, 12, ms(3200));
+    p.frame(&mut None_, ms(3200));
+    p.feed(b"\x1b[1;15H*\x1b[2;1Hnew\x1b[K", ms(3210));
+    assert_eq!(p.frame(&mut None_, ms(3220)), b"");
+    assert_eq!(p.due(), Some(ms(3210) + SYNC_WAIT));
+    assert_ne!(p.frame(&mut None_, ms(3210) + SYNC_WAIT), b"");
+    assert_eq!(text_of(p.shown().unwrap())[1], "new");
+}
+
+/// An agent that writes every row and then places its cursor past the last
+/// column, again and again (a size probe `CSI 999;999H` at the end of each
+/// redraw, or a stale width's input cursor), is held a second from the
+/// first time after a resize, not from each.
+#[test]
+fn every_row_then_past_the_last_column_again_and_again_is_drawn_a_second_after_the_first() {
+    use std::fmt::Write as _;
+
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    let since = ms(110);
+    let mut drawn = Vec::new();
+    for tick in 0..300u64 {
+        let now = since + ms(10 * tick);
+        if tick % 20 == 0 {
+            let mut line = String::new();
+            for row in 1..=6 {
+                let _ = write!(line, "\x1b[{row};1Hr{row}-{}\x1b[K", tick / 20);
+            }
+            line.push_str("\x1b[999;999H");
+            p.feed(line.as_bytes(), now);
+        }
+        if p.due().is_some_and(|due| due <= now) && !p.frame(&mut None_, now).is_empty() {
+            drawn.push(now);
+        }
+    }
+    assert_eq!(drawn.first(), Some(&(since + SYNC_WAIT)), "{drawn:?}");
+    assert_eq!(drawn.len(), 10, "{drawn:?}");
+}
+
+/// Before any resize no older width exists, so a cursor placed past the last
+/// column, as by a harness that asks the terminal's size by `CSI 999;999H` as
+/// it starts, holds no frame: the session's first second is drawn as it
+/// comes. The first resize makes the rule hold again.
+#[test]
+fn a_size_probe_before_any_resize_holds_no_frame() {
+    let mut p = pipe();
+    p.feed(b"hello\x1b[999;999H\x1b[6n", ms(0));
+    assert!(p.due().is_some_and(|d| d <= ms(0)), "{:?}", p.due());
+    assert_ne!(p.frame(&mut None_, ms(0)), b"");
+    assert_eq!(text_of(p.shown().unwrap())[0], "hello");
+    for tick in 1..10u64 {
+        let now = ms(50 * tick);
+        let line = format!("\x1b[2;1Hline-{tick}\x1b[K\x1b[999;999H");
+        p.feed(line.as_bytes(), now);
+        assert!(p.due().is_some_and(|d| d <= now), "{tick}: {:?}", p.due());
+        assert_ne!(p.frame(&mut None_, now), b"", "{tick}");
+        assert_eq!(text_of(p.shown().unwrap())[1], format!("line-{tick}"));
+    }
+    p.resize(6, 10, ms(600));
+    p.frame(&mut None_, ms(600));
+    p.feed(b"\x1b[1;15Hwide", ms(610));
+    assert_eq!(p.frame(&mut None_, ms(620)), b"", "held after the resize");
+    assert_eq!(p.due(), Some(ms(610) + SYNC_WAIT));
+}
+
+#[test]
+fn a_resize_ends_a_screen_written_past_its_last_column() {
+    let mut p = pipe();
+    p.feed(b"old", ms(0));
+    p.frame(&mut None_, ms(0));
+    p.resize(6, 10, ms(100));
+    p.frame(&mut None_, ms(100));
+    p.feed(b"\x1b[1;15Hwide", ms(110));
+    assert_eq!(p.frame(&mut None_, ms(140)), b"");
+    p.resize(6, 20, ms(150));
+    assert_ne!(p.frame(&mut None_, ms(150)), b"");
 }
 
 #[test]
@@ -657,4 +862,165 @@ fn a_full_screen_agents_stop_is_given_back_as_before() {
             assert_eq!(now, before, "{name} {stop:?}");
         }
     }
+}
+
+/// A pipe on kitty's placeholder route showing [`One`]'s card settled, its
+/// block's two rows at the top of six; and the band it shows.
+fn shown_card() -> (Pipe, One, Band, Duration) {
+    let sink = crate::compose::sink::placeholder::Placeholder::new(true, 8);
+    let mut p = Pipe::new((6, 40), Facts::default(), Box::new(sink), None);
+    let mut deck = One(true);
+    p.feed(b"[tile:5fab86 01/02]\r\n[tile:5fab86 02/02]\r\n", ms(0));
+    let mut now = ms(0);
+    for _ in 0..200 {
+        p.frame(&mut deck, now);
+        while p.upload().is_some() {}
+        now += ms(10);
+        if let Some(b) = p.shown().and_then(|f| f.bands.first().copied())
+            && b.step >= b.steps
+            && !p.sending()
+        {
+            return (p, deck, b, now);
+        }
+    }
+    panic!("the card never settled");
+}
+
+fn bubble(serial: u64, band: Band) -> crate::compose::bubble::Bubble {
+    crate::compose::bubble::Bubble {
+        serial,
+        band,
+        pieces: vec![crate::compose::bubble::Piece {
+            col: 2,
+            row: 1,
+            x_px: 3,
+            y_px: 4,
+            cols: 2,
+            rows: 1,
+            width: 12,
+            height: 6,
+            zlib: std::sync::Arc::new(vec![1, 2, 3]),
+        }],
+    }
+}
+
+/// The frames written from `now` until one writes something.
+fn next_write(p: &mut Pipe, deck: &mut One, now: &mut Duration) -> String {
+    for _ in 0..100 {
+        let out = p.frame(deck, *now);
+        *now += ms(10);
+        if !out.is_empty() {
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+    }
+    String::new()
+}
+
+#[test]
+fn a_bubble_is_written_inside_the_frames_update_and_goes_in_the_write_that_moves_its_card() {
+    let (mut p, mut deck, band, mut now) = shown_card();
+    assert!(p.bubbles());
+    p.hover(Some(bubble(1, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = out
+        .split("\x1b[?2026h")
+        .nth(1)
+        .and_then(|u| u.split("\x1b[?2026l").next())
+        .unwrap_or_default();
+    // Row 1 of the card is screen row 2; column 2 is screen column 3.
+    assert!(
+        inside.contains("\x1b[2;3H\x1b_Ga=T,f=32,o=z") && inside.contains("s=12,v=6,X=3,Y=4"),
+        "{out:?}"
+    );
+    assert!(inside.contains(&format!("i={}", 0x004f_ff00)), "{out:?}");
+    assert!(matches!(
+        p.hover_told().as_slice(),
+        [crate::compose::bubble::Told::Placed { serial: 1, .. }]
+    ));
+    // The same bubble again writes nothing more.
+    p.hover(Some(bubble(1, band)));
+    assert_eq!(next_write(&mut p, &mut deck, &mut now), "");
+    // The agent's text scrolls the card up a row: the frame that moves it
+    // takes the bubble away, inside its own update, and places none.
+    p.feed(b"\r\n\r\n\r\n\r\nmore\r\n", now);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    let inside = out
+        .split("\x1b[?2026h")
+        .nth(1)
+        .and_then(|u| u.split("\x1b[?2026l").next())
+        .unwrap_or_default();
+    assert!(
+        inside.contains(&format!("a=d,d=i,q=2,i={}", 0x004f_ff00)),
+        "{out:?}"
+    );
+    assert!(!out.contains("o=z"), "{out:?}");
+    let told = p.hover_told();
+    assert!(
+        matches!(
+            told.as_slice(),
+            [
+                crate::compose::bubble::Told::Gone {
+                    serial: 1,
+                    why: "its card moved or changed"
+                },
+                ..
+            ]
+        ),
+        "{told:?}"
+    );
+    // A bubble for a band no longer shown never goes up.
+    p.hover(Some(bubble(2, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(!out.contains("o=z"), "{out:?}");
+}
+
+#[test]
+fn a_bubble_goes_when_asked_away_and_at_the_leave() {
+    let (mut p, mut deck, band, mut now) = shown_card();
+    p.hover(Some(bubble(1, band)));
+    next_write(&mut p, &mut deck, &mut now);
+    p.hover(None);
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(
+        out.contains(&format!("i={}", 0x004f_ff00)) && out.contains("a=d"),
+        "{out:?}"
+    );
+    p.hover(Some(bubble(3, band)));
+    let out = next_write(&mut p, &mut deck, &mut now);
+    assert!(out.contains(&format!("i={}", 0x004f_ff00)), "{out:?}");
+    let out = String::from_utf8_lossy(&p.leave()).into_owned();
+    assert!(
+        out.contains(&format!("a=d,d=i,q=2,i={}", 0x004f_ff00)),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn a_sink_that_places_no_bubble_takes_none() {
+    let mut p = pipe();
+    let band = Band {
+        card: 1,
+        row: 0,
+        col: 0,
+        rows: 2,
+        cols: 10,
+        first: 0,
+        card_rows: 2,
+        card_cols: 10,
+        step: 1,
+        steps: 1,
+        surround: Colour::Default,
+    };
+    // The cut-picture route places it; the text route does not.
+    assert!(p.bubbles());
+    let mut t = Pipe::new(
+        (6, 20),
+        Facts::default(),
+        Box::new(crate::compose::sink::text::Text::default()),
+        None,
+    );
+    assert!(!t.bubbles());
+    t.hover(Some(bubble(1, band)));
+    assert_eq!(t.hover_epoch(), 0);
+    p.hover(None);
 }

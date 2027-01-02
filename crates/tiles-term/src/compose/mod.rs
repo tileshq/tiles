@@ -9,6 +9,7 @@
 //! Everything here is pure: bytes and clock in, bytes out.
 
 pub mod ahead;
+pub mod bubble;
 pub mod encode;
 pub mod facts;
 pub mod fade;

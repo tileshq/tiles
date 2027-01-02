@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, harness, help, install_args, named, parse, parse_args, picture, read_input,
-    refusal, render, source_command, source_lines, version_line, write_atomic,
+    Command, Render, harness, help, install_args, named, parse, parse_args, picture, print_doctor,
+    read_input, refusal, render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -622,8 +622,8 @@ fn licence_prints_the_code_design_and_font_licences() {
 /// Every command this build has, as `tiles --help` and the parser know them.
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
-        "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "cache",
-        "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
+        "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "hover",
+        "cache", "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
     ];
     if cfg!(debug_assertions) {
         names.push("pane");
@@ -812,6 +812,7 @@ Cards
   tiles open          show a card again and print its file
   tiles copy          put a card's picture on the clipboard
   tiles save          save a card's picture to Downloads
+  tiles hover off     turn off the value shown under the pointer
   tiles cache clear   delete every saved card
 
 Set up by hand
@@ -856,4 +857,41 @@ options:
   --tools           with --auto, set up the coding tools alone, add no line to a
                     startup file, and print nothing when nothing needed it"
     );
+}
+
+/// A reader that takes its first line and is then gone, as `head -1` is.
+struct Head(Vec<u8>);
+
+impl std::io::Write for Head {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.0.contains(&b'\n') {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        let line = b
+            .iter()
+            .position(|&c| c == b'\n')
+            .map_or(b.len(), |i| i + 1);
+        self.0.extend_from_slice(&b[..line]);
+        Ok(line)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn doctor_stops_printing_when_its_reader_is_gone() {
+    let text = "tiles 0.4.0\nterminal: kitty\ncache: /tmp/cards, 0 saved";
+    let mut whole = Vec::new();
+    assert_eq!(
+        print_doctor(&mut whole, text),
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(whole, format!("{text}\n").into_bytes());
+    let mut head = Head(Vec::new());
+    assert_eq!(
+        print_doctor(&mut head, text),
+        std::process::ExitCode::FAILURE
+    );
+    assert_eq!(head.0, b"tiles 0.4.0\n");
 }
