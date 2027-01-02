@@ -10,8 +10,12 @@
 //! line, or stands within 4 px of another on one line of type; a left axis
 //! appears if and only if any column value is left out (M1); paired columns
 //! keep a pair gap of at most 2 px and group padding of at most 0.1 of the
-//! band step; no gridline strikes any written value; and a named
-//! value is left out only beside another named or the last point. ADR-159's
+//! band step; no gridline strikes any written value; a named
+//! value is left out only beside another named or the last point; and the
+//! line writes a value only at a key point, one the highlight names, its
+//! first, its last, or one at its lowest or highest value (ADR-257), so a
+//! card is held to fewer line values than under ADR-143 only where a key
+//! point goes unwritten. ADR-159's
 //! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
 //! its fallback, so it may write fewer line values, column values or
 //! category labels than it did under ADR-143, as `bar_line_sweep_adr143.txt`
