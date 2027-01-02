@@ -5826,13 +5826,16 @@ fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
 /// right-hand axis from 0%, with a cell of 7x17 px at scale 1 (iTerm2), 8x17
 /// at scale 1, 8x17 at scale 2 (Ghostty, 4 CSS px a column), 16x32 at scale 2
 /// (Warp, kitty, Ghostty) and 14x34 at scale 2 (iTerm2 on a Retina screen);
-/// the picture covers its columns' cells exactly.
+/// the picture covers its columns' cells exactly. The combo's title names
+/// neither its line nor a column series: where it names the line, the
+/// columns write no values (ADR-256).
 #[test]
 fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
-    let combo: serde_json::Value = serde_json::from_str(include_str!(
+    let mut combo: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tiles-engine/tests/intents/bar-line-combo.json"
     ))
     .unwrap();
+    combo["title"] = "Monthly totals for 2026".into();
     for (cell_px, scale) in [
         ((7.0, 17.0), 1.0),
         ((8.0, 17.0), 1.0),
@@ -5906,31 +5909,42 @@ fn saved_card(json: &str) -> (serde_json::Value, Look) {
 /// `orders` the shorter series, no `orders` column carried its value; and in
 /// kitty on a Retina screen (14x25 at scale 2, 7 CSS px a column), with
 /// `Contacts` about a twentieth of `Orders`, no `Contacts` column carried its
-/// value and a left axis 0-35k was drawn. Each now writes every value of both
-/// series, every month and no left axis.
+/// value and a left axis 0-35k was drawn. Each writes every point's value
+/// and every month. Where the title names the contact rate (kitty's), the
+/// line carries the claim and the columns write no values, read from a left
+/// axis (ADR-256); the others write every value of both series and no left
+/// axis.
 #[test]
 fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
-    for (name, json) in [
+    for (name, json, line_named) in [
         (
             "ghostty 8x17 at 2",
             include_str!("../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-100-columns.json"),
+            false,
         ),
         (
             "iterm2 7x17 at 1",
             include_str!(
                 "../../../../fixtures/cards/bar-line-iterm2-100-columns-small-orders.json"
             ),
+            false,
         ),
         (
             "kitty 14x25 at 2",
             include_str!("../../../../fixtures/cards/bar-line-kitty-14x25-at-2-100-columns.json"),
+            true,
         ),
     ] {
         let (call, look) = saved_card(json);
         let w = written(&call, &look);
-        assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
+        if line_named {
+            assert_eq!(w.columns, [] as [String; 0], "{name}: no column value");
+            assert!(w.left >= 2, "{name}: a left axis");
+        } else {
+            assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
+            assert_eq!(w.left, 0, "{name}: no left axis");
+        }
         assert_eq!(w.line.len(), 12, "{name}: {:?}", w.line);
-        assert_eq!(w.left, 0, "{name}: no left axis");
         assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
         assert_eq!(
             w.under,
@@ -5948,25 +5962,30 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
 /// ADR-159's amendment its 88 and 72 columns were laid out 352 and 288 px
 /// wide, so it drew a left axis, no value over any column, only some of the
 /// rates, and every second month at 99 columns and every third at 80. Laid
-/// out 8 px a column, it writes every column's value, every
-/// point's value and every month at both widths, with no left axis. The
+/// out 8 px a column, it writes every point's value and every month at both
+/// widths. The 80-column call's title writes every column's value with no
+/// left axis; the 99-column call's title names the conversion, so the line
+/// carries the claim and the columns write no values, read from a left axis
+/// (ADR-256). The
 /// calls are kept as the model sent them, less `axis`, which a bar-line now
 /// refuses, and with `highlight` naming only December, as a highlight now
 /// names values the rows hold.
 #[test]
 fn a_one_series_bar_line_writes_every_value_and_month_at_80_and_99_columns() {
-    for (name, json) in [
+    for (name, json, line_named) in [
         (
             "99 columns",
             include_str!(
                 "../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-one-series-99-columns.json"
             ),
+            true,
         ),
         (
             "80 columns",
             include_str!(
                 "../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-one-series-80-columns.json"
             ),
+            false,
         ),
     ] {
         let (call, look) = saved_card(json);
@@ -5976,14 +5995,20 @@ fn a_one_series_bar_line_writes_every_value_and_month_at_80_and_99_columns() {
             "{name}: 4 CSS px a column"
         );
         let w = written(&call, &look);
-        assert_eq!(
-            w.columns,
-            [
-                "1,200", "1,350", "1,280", "1,500", "1,620", "1,700", "1,820", "1,790", "1,950",
-                "2,100", "2,240", "2,400"
-            ],
-            "{name}: every column's value"
-        );
+        if line_named {
+            assert_eq!(w.columns, [] as [String; 0], "{name}: no column value");
+            assert!(w.left >= 2, "{name}: a left axis");
+        } else {
+            assert_eq!(
+                w.columns,
+                [
+                    "1,200", "1,350", "1,280", "1,500", "1,620", "1,700", "1,820", "1,790",
+                    "1,950", "2,100", "2,240", "2,400"
+                ],
+                "{name}: every column's value"
+            );
+            assert_eq!(w.left, 0, "{name}: no left axis");
+        }
         assert_eq!(
             w.line,
             [
@@ -5992,7 +6017,6 @@ fn a_one_series_bar_line_writes_every_value_and_month_at_80_and_99_columns() {
             ],
             "{name}: every point's value"
         );
-        assert_eq!(w.left, 0, "{name}: no left axis");
         assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
         assert_eq!(
             w.under,

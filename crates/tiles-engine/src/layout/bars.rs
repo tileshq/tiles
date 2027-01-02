@@ -181,6 +181,7 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     let any_named = c.any_highlight();
     let order = c.category_order();
     let mut note_at = None;
+    let spot = pts.iter().any(|p| c.is_highlight(&p.label));
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = if style == BarStyle::Bar {
@@ -230,6 +231,7 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                     Item::new(Part::Mark, shape, e, col)
                         .datum(p.rows[0], tip)
                         .highlighted(hl)
+                        .finish(c.bar_finish(e, hl || !spot))
                         .grow(Grow::FromX(base)),
                 );
             }

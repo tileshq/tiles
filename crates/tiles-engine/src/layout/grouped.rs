@@ -104,6 +104,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
                 Item::new(Part::Mark, shape, e, col)
                     .datum(rows[0], tip)
                     .highlighted(hl)
+                    .finish(c.bar_finish(e, true))
                     .grow(Grow::FromY(zero)),
             );
             if fits {

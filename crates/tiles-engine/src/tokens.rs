@@ -62,6 +62,20 @@ pub struct TypeTokens {
     pub delta_weight: u16,
 }
 
+/// The default soft fill of a mark, when a pack gives none (ADR-256).
+pub const FILL_OPACITY: f32 = 0.25;
+
+fn default_fill_opacity() -> f32 {
+    FILL_OPACITY
+}
+
+/// The default fill of a primary column or bar (ADR-256, Intensity = Role).
+pub const PRIMARY_FILL_OPACITY: f32 = 0.78;
+
+fn default_primary_fill_opacity() -> f32 {
+    PRIMARY_FILL_OPACITY
+}
+
 /// Marks (playbook M1 to M5).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +97,16 @@ pub struct MarkTokens {
     pub point_radius: f32,
     pub point_radius_highlight: f32,
     pub point_opacity: f32,
+    /// No longer read (ADR-256): areas take `fill_opacity`; kept so packs
+    /// that carry it still load.
+    #[serde(default)]
     pub area_opacity: f32,
+    /// The soft fill of a mark's body (ADR-256).
+    #[serde(default = "default_fill_opacity")]
+    pub fill_opacity: f32,
+    /// The fuller fill of a primary column or bar (ADR-256, Intensity = Role).
+    #[serde(default = "default_primary_fill_opacity")]
+    pub primary_fill_opacity: f32,
     pub stem_width: f32,
     pub dot_radius: f32,
     pub head_radius: f32,
@@ -157,6 +180,11 @@ pub struct Palette {
     pub grid: Rgba,
     pub track: Rgba,
     pub categorical: Vec<Rgba>,
+    /// The body opacity of each categorical slot's soft marks, in slot
+    /// order; a slot the list does not reach takes `marks.fill_opacity`
+    /// (ADR-256).
+    #[serde(default)]
+    pub categorical_fill: Vec<f32>,
     pub neutrals: Vec<Rgba>,
     /// The ordered greys of the lines beside a named line (K1, ADR-047):
     /// the first unnamed line takes the first, and every line past the
@@ -204,6 +232,13 @@ impl Palette {
     #[must_use]
     pub fn raised_line(&self) -> Rgba {
         self.card.mix(self.ink, 0.13)
+    }
+
+    /// The soft fill of categorical slot `slot`: its own where
+    /// `categorical_fill` reaches it, else `default` (ADR-256).
+    #[must_use]
+    pub fn fill_opacity(&self, slot: usize, default: f32) -> f32 {
+        self.categorical_fill.get(slot).copied().unwrap_or(default)
     }
 
     /// A lighter tint of the accent: the accent moved part of the way to
@@ -337,6 +372,19 @@ impl Themes {
                     "tokens.json: theme {name} needs neutrals and context colours"
                 ));
             }
+            if p.categorical_fill.len() > p.categorical.len() {
+                return Err(format!(
+                    "tokens.json: theme {name} categorical_fill is longer than its categorical colours"
+                ));
+            }
+            if p.categorical_fill
+                .iter()
+                .any(|v| !v.is_finite() || *v <= 0.0 || *v > 1.0)
+            {
+                return Err(format!(
+                    "tokens.json: theme {name} categorical_fill entries must be over 0 and at most 1"
+                ));
+            }
         }
         if self.get(&self.default).is_none() {
             return Err(format!(
@@ -370,6 +418,20 @@ impl Tokens {
         t.motion.check()?;
         if t.marks.plot_height <= 0.0 || t.marks.row_step <= 0.0 || t.marks.tick_spacing <= 0.0 {
             return Err("tokens.json: marks sizes must be positive".into());
+        }
+        if !t.marks.fill_opacity.is_finite()
+            || t.marks.fill_opacity <= 0.0
+            || t.marks.fill_opacity > 1.0
+        {
+            return Err("tokens.json: marks.fill_opacity must be over 0 and at most 1".into());
+        }
+        if !t.marks.primary_fill_opacity.is_finite()
+            || t.marks.primary_fill_opacity <= 0.0
+            || t.marks.primary_fill_opacity > 1.0
+        {
+            return Err(
+                "tokens.json: marks.primary_fill_opacity must be over 0 and at most 1".into(),
+            );
         }
         let series = t
             .themes

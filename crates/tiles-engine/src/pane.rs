@@ -10,7 +10,7 @@ use skia_safe::Rect;
 use crate::Options;
 use crate::color::Rgba;
 use crate::hit::Hit;
-use crate::scene::{Anchor, Corners, Emphasis, Item, Part, Scene, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Finish, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::Tokens;
 
@@ -870,6 +870,7 @@ fn ring_items(
             if m.part == Part::Mark {
                 let mut wash = m.clone();
                 wash.color = Rgba::white(LIGHTEN);
+                wash.finish = Finish::Solid;
                 wash.part = Part::Guide;
                 wash.datum = None;
                 wash.tip = None;

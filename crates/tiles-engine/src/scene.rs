@@ -72,6 +72,26 @@ pub enum Anchor {
     End,
 }
 
+/// How a mark's body is drawn beyond its colour (ADR-256).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Finish {
+    /// In its colour, as every item was drawn before.
+    Solid,
+    /// Its colour at this opacity, under a solid cap `CAP_WIDTH` deep in
+    /// the full colour at its value end: a column's top (a negative one's
+    /// bottom), a bar's right end (a negative one's left end), an area's top
+    /// edge.
+    Soft(f32),
+    /// A line over a thin glow of its own colour.
+    Glow,
+}
+
+/// How deep a soft mark's cap is, in CSS px (ADR-256).
+pub const CAP_WIDTH: f32 = 2.0;
+
+/// How far a glow reaches past its line's edge, in CSS px (ADR-256).
+pub const GLOW_REACH: f32 = 6.0;
+
 /// A rectangle's softened corners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Corners {
@@ -272,6 +292,8 @@ pub struct Item {
     pub emphasis: Emphasis,
     /// Its colour, resolved from the theme.
     pub color: Rgba,
+    /// How its body is drawn beyond its colour (ADR-256).
+    pub finish: Finish,
     /// The row it draws, if any.
     pub datum: Option<usize>,
     /// Whether the intent's highlight names it.
@@ -296,6 +318,7 @@ impl Item {
             shape,
             emphasis,
             color,
+            finish: Finish::Solid,
             datum: None,
             highlighted: false,
             grow: Grow::Still,
@@ -317,6 +340,13 @@ impl Item {
     #[must_use]
     pub fn highlighted(mut self, on: bool) -> Self {
         self.highlighted = on;
+        self
+    }
+
+    /// The same item with a finish.
+    #[must_use]
+    pub fn finish(mut self, finish: Finish) -> Self {
+        self.finish = finish;
         self
     }
 
