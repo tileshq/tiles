@@ -438,7 +438,7 @@ pub(crate) fn scene(
     let note = match &intent.lead {
         Some(lead) if intent.note.is_some() => {
             let call = without_focus(intent, lead);
-            let own = scene(tokens, fonts, form, &call, opts, align, all)?;
+            let own = scene(tokens, fonts, form, &call, opts, align.clone(), all)?;
             Some(note_items(&own))
         }
         _ => None,
@@ -541,6 +541,7 @@ pub(crate) fn scene(
         reach: align.reach,
         bars: align.bars,
         own: align.own,
+        hues: align.hues.clone(),
     };
     // Where the card's foot stands at the height asked for: whole pixels at
     // or under it, as a least height lands (below).
@@ -2328,7 +2329,8 @@ const OTHER: &str = "Other";
 
 /// Whether `label` names the group [`OTHER`] is, as data often names it:
 /// "other" or "others" in any letter case.
-fn is_other(label: &str) -> bool {
+#[must_use]
+pub fn is_other(label: &str) -> bool {
     ["other", "others"]
         .iter()
         .any(|o| label.trim().eq_ignore_ascii_case(o))
@@ -3252,6 +3254,9 @@ struct Ctx<'a> {
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
     own: bool,
+    /// The call's category order when its categories recur in another card
+    /// of its call, else `None` ([`crate::Align::hues`]).
+    hues: Option<Vec<String>>,
 }
 
 /// One category with its value and source rows.
@@ -3268,6 +3273,10 @@ struct Sums {
     values: Vec<Option<f64>>,
     rows: Vec<usize>,
 }
+
+/// The fill a ranked chart's bars are drawn at (ADR-256's primary fill),
+/// which pull request 541 owns.
+const RAMP_FILL: f32 = 0.78;
 
 impl Ctx<'_> {
     /// The measure `flex` names, as this card draws it: its natural one,
@@ -3481,6 +3490,105 @@ impl Ctx<'_> {
             1 + k % (self.pal.series - 1)
         };
         (Emphasis::Series(slot), self.pal.categorical[slot])
+    }
+
+    /// A ranked bar's colour (ADR-257): in a theme with a ramp, a lone
+    /// card's bars take the tonal ramp by rank, one colour's steps from the
+    /// accent towards the card with the largest first, and Other in the
+    /// one context grey. A named bar takes the accent (or red on a bad finding),
+    /// and the rest step past it. A bar chart whose categories recur in
+    /// another bar card of its call keeps ADR-240's category colours keyed to
+    /// the call's category order, any category that order lacks following
+    /// in the card's own order, when all those categories fit the slots after
+    /// the accent; otherwise it takes its own ramp. A theme without a ramp
+    /// or a context grey keeps ADR-240's colours, recurring cards too.
+    fn ranked_bar_color(
+        &self,
+        highlighted: bool,
+        any_named: bool,
+        label: &str,
+        order: &[String],
+    ) -> (Emphasis, Rgba) {
+        if !self.pal.ramp.is_empty()
+            && let (Some(call), Some(grey)) = (&self.hues, self.pal.context_grey)
+        {
+            let mut keyed = call.clone();
+            for label in order {
+                if is_other(label) {
+                    continue;
+                }
+                if !call.contains(label) && !keyed.contains(label) {
+                    keyed.push(label.clone());
+                }
+            }
+            if keyed.len() < self.pal.series {
+                if any_named && highlighted {
+                    return self.named();
+                }
+                if is_other(label) {
+                    return (Emphasis::ContextGrey, grey);
+                }
+                let p = keyed.iter().position(|l| l == label).unwrap_or(0);
+                return (Emphasis::Series(1 + p), self.pal.categorical[1 + p]);
+            }
+        }
+        if self.pal.ramp.is_empty() {
+            return self.bar_color(highlighted, any_named, label, order);
+        }
+        if any_named && highlighted {
+            return self.named();
+        }
+        if is_other(label) {
+            let last = self.pal.ramp.len() - 1;
+            return self
+                .pal
+                .context_grey
+                .map_or((Emphasis::Ramp(last), self.pal.ramp[last]), |g| {
+                    (Emphasis::ContextGrey, g)
+                });
+        }
+        let source = self.all.unwrap_or(self.intent);
+        let mut sums: Vec<(String, f64)> = Vec::new();
+        if let (Some(x), Some(y)) = (source.column("x"), source.column("y")) {
+            for row in &source.table.rows {
+                let Some(value) = row[y].number() else {
+                    continue;
+                };
+                let label = row[x].label();
+                if is_other(&label) || (any_named && self.is_highlight(&label)) {
+                    continue;
+                }
+                if let Some(entry) = sums.iter_mut().find(|(l, _)| *l == label) {
+                    entry.1 += value;
+                } else {
+                    sums.push((label, value));
+                }
+            }
+        }
+        sums.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let r = sums.iter().position(|(l, _)| l == label).unwrap_or(0);
+        let last = self.pal.ramp.len() - 1;
+        let step = if any_named {
+            let accent = self.pal.card.mix(self.pal.accent, RAMP_FILL);
+            let apart: Vec<usize> = self
+                .pal
+                .ramp
+                .iter()
+                .enumerate()
+                .filter(|(_, colour)| {
+                    self.pal.card.mix(**colour, RAMP_FILL).contrast(accent) >= 1.1
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if apart.is_empty() {
+                (1 + r).min(last)
+            } else {
+                apart[r.min(apart.len() - 1)]
+            }
+        } else {
+            r.min(last)
+        };
+        (Emphasis::Ramp(step), self.pal.ramp[step])
     }
 
     /// A value label's colour (playbook K4).
@@ -4944,13 +5052,19 @@ enum Under {
     Values,
 }
 
+/// From this many lines every line beside a named one takes the one
+/// context grey (ADR-257).
+const ONE_GREY_FROM: usize = 5;
+
 /// How one series is coloured (ADR-240).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeriesColor {
     /// Named by the highlight: the accent, or red for a bad tone.
     Named,
-    /// A line beside a named line: the k-th context grey, the last for
-    /// every line past the list (K1, ADR-047).
+    /// A line beside a named line: the sibling of the categorical slot it
+    /// would fill at two to four lines, or the one context grey from five
+    /// (ADR-257); a theme without them keeps the k-th context grey, the
+    /// last for every line past the list (K1, ADR-047).
     Rest(usize),
     /// The i-th categorical colour (K6): with nothing named, a series takes
     /// its place in order; beside a named series, the k-th unnamed series
@@ -4975,14 +5089,34 @@ impl SeriesColor {
             }
         }
     }
+
+    /// [`SeriesColor::resolve`] for one of `lines` series (ADR-257): beside a
+    /// named line, from [`ONE_GREY_FROM`] lines every other line takes the
+    /// theme's one context grey, and below that the k-th unnamed line takes the
+    /// sibling of the categorical slot it would fill, `k + 1`; a theme without
+    /// those colours keeps the ordered context greys.
+    fn resolve_among(self, pal: &Palette, tone: Tone, lines: usize) -> (Emphasis, Rgba) {
+        if let SeriesColor::Rest(k) = self {
+            if lines >= ONE_GREY_FROM {
+                if let Some(g) = pal.context_grey {
+                    return (Emphasis::ContextGrey, g);
+                }
+            } else if !pal.siblings.is_empty() {
+                let i = (k + 1) % pal.series;
+                return (Emphasis::Sibling(i), pal.siblings[i]);
+            }
+        }
+        self.resolve(pal, tone)
+    }
 }
 
 /// Each series' colour, given which the highlight names (ADR-240). Side-by-
 /// side series, filled as areas (stacks, groups, shares, a bar-line's
 /// columns), keep their categorical order when nothing is named; beside a
 /// named series the k-th unnamed series takes `Series(k)`, the slot after
-/// the accent. Lines beside a named line keep the ordered context greys
-/// (ADR-047), and with nothing named the categorical order.
+/// the accent. Lines beside a named line take their sibling colours at two
+/// to four lines and the one context grey from five (ADR-257), and with
+/// nothing named the categorical order.
 fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
     let any = named.iter().any(|b| *b);
     let mut unnamed = 0usize;
@@ -5023,7 +5157,10 @@ fn distinct_series_colours(
     for k in 0..line {
         scheme.push(SeriesColor::Series(named.len() + k));
     }
-    let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
+    let drawn: Vec<Rgba> = scheme
+        .iter()
+        .map(|s| s.resolve_among(pal, tone, named.len()).1)
+        .collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
         .collect();
@@ -5122,7 +5259,8 @@ fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]
-/// and which the highlight names. On a card with series hidden
+/// and which the highlight names; lines beside a named line take their
+/// siblings or the one context grey (ADR-257). On a card with series hidden
 /// ([`Ctx::all`]), each series takes the colour it has among every series of
 /// the card drawn with them all, by its name and not by its place among
 /// those left, so hiding one never recolours another (ADR-214); a name
@@ -5130,9 +5268,10 @@ fn too_many_measures(form: &Form, n: usize, pal: &Palette) -> IntentError {
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
     let Some(all) = c.all else {
+        let lines = series.len();
         let colors = series_scheme(&hl, filled)
             .into_iter()
-            .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+            .map(|colour| colour.resolve_among(c.pal, c.intent.claim.tone, lines))
             .collect();
         return (colors, hl);
     };
@@ -5157,11 +5296,12 @@ fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rg
     }
     let named: Vec<bool> = every.iter().map(|s| all.highlight.contains(s)).collect();
     let scheme = series_scheme(&named, filled);
+    let lines = every.len();
     let colors = series
         .iter()
         .map(|s| {
             let i = every.iter().position(|n| n == s).unwrap_or(0);
-            scheme[i].resolve(c.pal, all.claim.tone)
+            scheme[i].resolve_among(c.pal, all.claim.tone, lines)
         })
         .collect();
     (colors, hl)
@@ -5190,6 +5330,44 @@ fn cells(c: &Ctx, xs: &[String], series: &[String]) -> Cells {
         cell.1.push(r);
     }
     out
+}
+
+/// [`spread`] keeping the labels whose ids `fixed` lists where they are:
+/// the others are pushed apart round them, above and below, at least `gap`
+/// apart, centre to centre (ADR-257). Where they cannot all stand between
+/// `top` and `bottom` that way, or the fixed ones stand closer than `gap`,
+/// every label is spread as [`spread`] does.
+fn spread_round(ys: &mut [(usize, f32)], fixed: &[usize], gap: f32, (top, bottom): (f32, f32)) {
+    if !ys.iter().any(|(id, _)| fixed.contains(id)) {
+        spread(ys, gap, (top, bottom));
+        return;
+    }
+    let input = ys.to_vec();
+    ys.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for i in 1..ys.len() {
+        if !fixed.contains(&ys[i].0) {
+            ys[i].1 = ys[i].1.max(ys[i - 1].1 + gap);
+        }
+    }
+    for i in (0..ys.len().saturating_sub(1)).rev() {
+        if !fixed.contains(&ys[i].0) {
+            ys[i].1 = ys[i].1.min(ys[i + 1].1 - gap);
+        }
+    }
+    let held = ys.iter().all(|(id, y)| {
+        !fixed.contains(id)
+            || input
+                .iter()
+                .any(|(iid, iy)| iid == id && (iy - y).abs() < 0.01)
+    });
+    let fits = ys.windows(2).all(|w| w[1].1 - w[0].1 >= gap - 0.01)
+        && held
+        && ys.first().is_none_or(|e| e.1 >= top)
+        && ys.last().is_none_or(|e| e.1 <= bottom);
+    if !fits {
+        ys.copy_from_slice(&input);
+        spread(ys, gap, (top, bottom));
+    }
 }
 
 /// Pushes label centres apart so none sit closer than `gap`, moving the

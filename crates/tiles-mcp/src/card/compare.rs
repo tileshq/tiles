@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use tiles_engine::Align;
+use tiles_engine::{Align, is_other};
 use tiles_intent::{Intent, Unit};
 
 use super::Tile;
@@ -88,7 +88,7 @@ const NOTHING: &[&str] = &[
 ];
 
 /// What each card of a call shares with others; the default shares nothing.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Shared {
     /// The values its scale reaches, lowest and highest.
     pub reach: Option<(f64, f64)>,
@@ -98,6 +98,10 @@ pub(super) struct Shared {
     /// It stands among charts of its form that show something else, so it
     /// says what it shows: the measure under its title, and its own axis.
     pub own: bool,
+    /// Its bar chart shares at least two categories with another bar card of
+    /// the call, so it keeps each category's own colour keyed to the call's
+    /// category order (ADR-257), which is `None` when it does not.
+    pub hues: Option<Vec<String>>,
 }
 
 impl Shared {
@@ -106,6 +110,7 @@ impl Shared {
         align.reach = self.reach;
         align.bars = self.bars;
         align.own = self.own;
+        align.hues.clone_from(&self.hues);
     }
 }
 
@@ -294,6 +299,48 @@ fn what(name: &str) -> Vec<String> {
 pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
     let cards: Vec<&Intent> = rows.iter().flatten().map(|t| t.intent).collect();
     let mut out = vec![Shared::default(); cards.len()];
+    let mut all_cats: Vec<Vec<String>> = vec![Vec::new(); cards.len()];
+    for (i, card) in cards.iter().enumerate() {
+        if card.form != "bar" {
+            continue;
+        }
+        let Some(x) = card.column("x") else { continue };
+        let mut cats: Vec<String> = Vec::new();
+        for row in &card.table.rows {
+            let Some(cell) = row.get(x) else { continue };
+            let label = cell.label();
+            if is_other(&label) || cats.contains(&label) {
+                continue;
+            }
+            cats.push(label);
+        }
+        all_cats[i] = cats;
+    }
+    let mut kept = vec![false; cards.len()];
+    for (i, cats) in all_cats.iter().enumerate() {
+        if cats.is_empty() {
+            continue;
+        }
+        kept[i] = all_cats.iter().enumerate().any(|(j, partner)| {
+            j != i && cats.iter().filter(|label| partner.contains(label)).count() >= 2
+        });
+    }
+    let mut order: Vec<String> = Vec::new();
+    for (i, cats) in all_cats.iter().enumerate() {
+        if !kept[i] {
+            continue;
+        }
+        for label in cats {
+            if !order.contains(label) {
+                order.push(label.clone());
+            }
+        }
+    }
+    for (i, keep) in kept.into_iter().enumerate() {
+        if keep {
+            out[i].hues = Some(order.clone());
+        }
+    }
     let families = families(&cards);
     for family in &families {
         let form = &cards[family[0]].form;

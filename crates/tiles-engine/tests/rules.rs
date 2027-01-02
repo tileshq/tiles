@@ -71,6 +71,11 @@ fn role_colours(p: &Palette, role: Emphasis, fall_bar: bool) -> Vec<Rgba> {
         Emphasis::Series(i) => vec![p.categorical[i]],
         Emphasis::Neutral(i) => vec![p.neutrals[i]],
         Emphasis::Context(i) => vec![p.context[i]],
+        // ADR-257's roles: a line's sibling, the one context grey (Other's
+        // too) and a ranked bar's step of the tonal ramp.
+        Emphasis::Sibling(i) => vec![p.siblings[i]],
+        Emphasis::ContextGrey => p.context_grey.into_iter().collect(),
+        Emphasis::Ramp(i) => vec![p.ramp[i]],
         // A waterfall's step connectors are gridline-quiet in muted.
         Emphasis::Grid => vec![p.grid, p.muted],
         Emphasis::Track => vec![p.track],
@@ -389,7 +394,8 @@ fn k6_a_card_laid_out_against_the_card_with_every_series_keeps_each_colour() {
                 left.highlight.retain(|h| h != gone);
                 let what = format!("{form}, named {named}, without {gone}");
                 let align = tiles_engine::Align::default();
-                let Ok(scene) = e.scene_keeping(&left, &all, &Options::default(), align) else {
+                let Ok(scene) = e.scene_keeping(&left, &all, &Options::default(), align.clone())
+                else {
                     continue;
                 };
                 let want: Vec<_> = before.iter().filter(|(n, _)| n != gone).cloned().collect();
@@ -487,10 +493,10 @@ fn k6_a_card_laid_out_against_itself_is_the_card() {
             drawn.extend(labels.iter().map(|l| focused_on(&call, l)));
         }
         for card in drawn {
-            let Ok(own) = e.scene_aligned(&card, &opts, align) else {
+            let Ok(own) = e.scene_aligned(&card, &opts, align.clone()) else {
                 continue;
             };
-            let kept = e.scene_keeping(&card, &card, &opts, align).unwrap();
+            let kept = e.scene_keeping(&card, &card, &opts, align.clone()).unwrap();
             assert!(
                 kept == own,
                 "{} with {:?} focused",
@@ -517,14 +523,18 @@ fn k6_a_card_reads_no_series_from_its_title_that_the_card_with_every_series_did_
         named(&e.scene(&left, &opts).unwrap()),
         "by itself the card left reads 2026 from its title"
     );
-    assert!(!named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    assert!(!named(
+        &e.scene_keeping(&left, &all, &opts, align.clone()).unwrap()
+    ));
     // And one the title of the card with every series does name still
     // leads the card left, focused or not.
     let all = three_years("Every region closed more deals in 2026");
     let left = without_series(&all, "2024");
-    assert!(named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    assert!(named(
+        &e.scene_keeping(&left, &all, &opts, align.clone()).unwrap()
+    ));
     let (all, left) = (focused_on(&all, "North"), focused_on(&left, "North"));
-    let own = e.scene_aligned(&left, &opts, align).unwrap();
+    let own = e.scene_aligned(&left, &opts, align.clone()).unwrap();
     let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
     let order = |s: &Scene| -> Vec<Option<usize>> { s.marks().map(|i| i.datum).collect() };
     assert_eq!(order(&kept), order(&own), "the card's order");
@@ -568,8 +578,8 @@ fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
     assert!(e.scene(&all, &opts).is_err(), "seven refuse the focus");
     for gone in ["Free", "Starter", "Scale", "Enterprise", "Team", "Business"] {
         let left = focused_on(&without_series(&call, gone), "Growth");
-        let own = e.scene_aligned(&left, &opts, align).unwrap();
-        let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
+        let own = e.scene_aligned(&left, &opts, align.clone()).unwrap();
+        let kept = e.scene_keeping(&left, &all, &opts, align.clone()).unwrap();
         assert!(kept == own, "without {gone}");
     }
 }
@@ -1748,13 +1758,13 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
         let intent = tiles_intent::parse(&card.to_string()).unwrap();
         let widths = (280..=720).step_by(16).map(|w| w as f32);
         let widths = widths.chain([288.0, 357.0]);
-        for (width, align) in widths.flat_map(|w| aligns.map(|a| (w, a))) {
+        for (width, align) in widths.flat_map(|w| aligns.clone().map(|a| (w, a))) {
             let opts = Options {
                 width,
                 theme: dark(),
                 cell_height: Some(12.5),
             };
-            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let s = e.scene_aligned(&intent, &opts, align.clone()).unwrap();
             let inner = s.card.with_inset((border, border));
             let mut clear: Vec<_> = s.part(Part::Title).map(|t| text_box(&e, t)).collect();
             clear.extend(s.part(Part::Value).map(|v| text_box(&e, v)));
@@ -1818,8 +1828,6 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
             "bar-line at 280",
             "bar-line at 288",
             "bar-line at 296",
-            "bar-line at 312",
-            "bar-line at 408",
             "flow at 288",
             "flow at 296",
             "flow at 472",
@@ -1912,7 +1920,7 @@ fn a_big_number_tooltip_leaves_the_hover_ring_clear() {
         for width in (280..=720).step_by(16).map(|w| w as f32) {
             for (theme, align) in [dark(), light()]
                 .into_iter()
-                .flat_map(|t| aligns.map(|a| (t, a)))
+                .flat_map(|t| aligns.clone().map(|a| (t, a)))
             {
                 let opts = Options {
                     width,
@@ -3224,12 +3232,15 @@ fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
                 width,
                 ..Options::default()
             };
-            let Ok(whole) = e.scene_aligned(&intent, &opts, among) else {
+            let Ok(whole) = e.scene_aligned(&intent, &opts, among.clone()) else {
                 continue;
             };
             for shorter in [17.0_f32, 34.0, 51.0, 68.0, 85.0, 102.0, 118.0, 124.0, 400.0] {
                 let at = format!("{} at {width} px, {shorter} px shorter", form.name);
-                let align = tiles_engine::Align { shorter, ..among };
+                let align = tiles_engine::Align {
+                    shorter,
+                    ..among.clone()
+                };
                 let s = e
                     .scene_aligned(&intent, &opts, align)
                     .unwrap_or_else(|err| panic!("{at}: {err}"));
@@ -3289,14 +3300,14 @@ fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
     }
     let line = tiles_intent::parse(&fixture("line").to_string()).unwrap();
     let opts = Options::default();
-    let whole = e.scene_aligned(&line, &opts, among).unwrap();
+    let whole = e.scene_aligned(&line, &opts, among.clone()).unwrap();
     let short = e
         .scene_aligned(
             &line,
             &opts,
             tiles_engine::Align {
                 shorter: 68.0,
-                ..among
+                ..among.clone()
             },
         )
         .unwrap();
@@ -3517,7 +3528,37 @@ fn scatter_labels_stay_inside_the_plot_and_points_off_its_edge() {
 
 /// `v` laid out in every theme the build carries, each with its palette.
 fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
-    let e = engine();
+    in_every_theme_aligned(v, &Align::default())
+}
+
+/// [`in_every_theme`] in themes that carry no tonal ramp, where a bar chart
+/// keeps ADR-240's category colours; with a ramp, a lone one takes the ramp
+/// and one whose categories recur across a call's bar cards takes the
+/// call's slots after the accent (ADR-257, `tests/roles.rs`).
+fn in_every_theme_recurring(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
+    // One folder per call: tests run side by side and each removes its own.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain/tokens.json");
+    let mut tokens: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for t in tokens["themes"]["list"].as_array_mut().unwrap() {
+        t.as_object_mut().unwrap().remove("ramp");
+    }
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tiles-no-ramp-{}-{call}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tokens.json"), tokens.to_string()).unwrap();
+    let e = Engine::with_assets(Some(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    in_every_theme_of(&e, v, &Align::default())
+}
+
+fn in_every_theme_aligned(v: &serde_json::Value, align: &Align) -> Vec<(Scene, Palette)> {
+    in_every_theme_of(&engine(), v, align)
+}
+
+fn in_every_theme_of(e: &Engine, v: &serde_json::Value, align: &Align) -> Vec<(Scene, Palette)> {
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
     Theme::all()
         .iter()
@@ -3526,7 +3567,7 @@ fn in_every_theme(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
                 theme,
                 ..Options::default()
             };
-            let s = e.scene(&intent, &opts).unwrap();
+            let s = e.scene_aligned(&intent, &opts, align.clone()).unwrap();
             (s, e.tokens().palette(theme).clone())
         })
         .collect()
@@ -3600,7 +3641,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
                 .take_while(|l| **l != label)
                 .count()
         };
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             let theme = s.theme.name();
             let bad = v["claim"]["tone"] == "bad";
             let mut unnamed = 0usize;
@@ -3644,7 +3685,7 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
             .iter()
             .map(|r| r[x].as_str().unwrap().to_string())
             .collect();
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             let theme = s.theme.name();
             for m in s.marks() {
                 let row = m.datum.expect("a bar marks its row");
@@ -3667,12 +3708,12 @@ fn adr240_a_bar_card_draws_each_bar_in_its_own_category_colour() {
     let fields = serde_json::json!({"x": "c", "y": "v"});
     for form in ["bar", "column"] {
         let v = intent(form, &fields, &rows);
-        for (s, pal) in in_every_theme(&v) {
+        for (s, pal) in in_every_theme_recurring(&v) {
             assert_nine_bars_wrap(form, &s, &pal);
         }
         let mut named = v.clone();
         named["highlight"] = serde_json::json!(["C4"]);
-        for (s, pal) in in_every_theme(&named) {
+        for (s, pal) in in_every_theme_recurring(&named) {
             let theme = s.theme.name();
             let mut unnamed = 0usize;
             for (k, m) in s.marks().enumerate() {
@@ -3709,7 +3750,7 @@ fn adr240_a_bad_finding_names_its_bar_in_red_and_the_rest_keep_their_colours() {
         .map(|r| r[x].as_str().unwrap().to_string())
         .collect();
     let named_label = v["highlight"][0].as_str().unwrap().to_string();
-    for (s, pal) in in_every_theme(&v) {
+    for (s, pal) in in_every_theme_recurring(&v) {
         let theme = s.theme.name();
         let mut unnamed = 0usize;
         for m in s.marks() {
@@ -3806,7 +3847,7 @@ fn adr240_a_bar_keeps_its_category_colour_in_any_order() {
     ];
     let fields = serde_json::json!({"x": "c", "y": "v"});
     let v = intent("bar", &fields, &rows);
-    for (s, pal) in in_every_theme(&v) {
+    for (s, pal) in in_every_theme_recurring(&v) {
         let theme = s.theme.name();
         for m in s.marks() {
             let row = m.datum.expect("a bar marks its row");
@@ -4585,7 +4626,7 @@ fn adr240_too_many_series_name_the_series_count_wherever_the_named_one_sits() {
 }
 
 #[test]
-fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
+fn adr240_lines_beside_a_named_line_take_their_siblings() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let mut v = intent("multi-line", &fields, &series_rows(3));
     v["highlight"] = serde_json::json!(["S1"]);
@@ -4595,15 +4636,15 @@ fn adr240_lines_beside_a_named_line_keep_the_context_greys() {
             let Some(row) = m.datum else { continue };
             let series = v["data"]["rows"][row]["s"].as_str().unwrap();
             let want = match series {
-                "S0" => (Emphasis::Context(0), pal.context[0]),
+                "S0" => (Emphasis::Sibling(1), pal.siblings[1]),
                 "S1" => (Emphasis::Accent, pal.accent),
-                "S2" => (Emphasis::Context(1), pal.context[1]),
+                "S2" => (Emphasis::Sibling(2), pal.siblings[2]),
                 other => panic!("unknown series {other}"),
             };
             assert_eq!(
                 (m.emphasis, m.color),
                 want,
-                "ADR-240 {theme}: {series} keeps its ordered context grey"
+                "ADR-257 {theme}: {series} takes its sibling colour"
             );
         }
     }
@@ -5972,28 +6013,30 @@ fn crowded_series_never_reorder_the_periods() {
 }
 
 #[test]
-fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_count() {
+fn k1_a_spotlight_on_one_line_among_many_draws_the_rest_in_the_one_context_grey() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
     let e = engine();
     for form in ["multi-line", "slope"] {
         let mut v = intent(form, &fields, &series_rows(9));
         v["highlight"] = serde_json::json!(["S3"]);
         let s = scene_of(&v).unwrap_or_else(|e| panic!("{form}: {e}"));
-        let context = &e.tokens().palette(s.theme).context;
-        let last = context.len() - 1;
+        let grey = e.tokens().palette(s.theme).context_grey;
         for m in s.marks() {
             let Some(row) = m.datum else { continue };
             let name = v["data"]["rows"][row]["s"].as_str().unwrap();
             let i: usize = name[1..].parse().unwrap();
+            // From five lines every unnamed line takes the one grey (ADR-257).
             let want = match i {
                 3 => Emphasis::Accent,
-                // The unnamed lines in series order: S0, S1, S2, then S4 on.
-                _ => Emphasis::Context((if i < 3 { i } else { i - 1 }).min(last)),
+                _ => Emphasis::ContextGrey,
             };
             assert_eq!(
                 m.emphasis, want,
-                "K1 {form}: {name} takes the accent if named, else its context grey"
+                "K1 {form}: {name} takes the accent if named, else the one context grey"
             );
+            if want == Emphasis::ContextGrey {
+                assert_eq!(Some(Rgba { a: 255, ..m.color }), grey, "K1 {form}: {name}");
+            }
         }
     }
     let err = scene_of(&intent("multi-line", &fields, &series_rows(9)))
@@ -6437,7 +6480,11 @@ fn only_the_rest_group_ever_shares_a_series_colour() {
         match e.scene(&parsed, &opts) {
             Ok(s) => {
                 drawn += 1;
-                let quietest = *e.tokens().palette(theme).context.last().unwrap();
+                // From five lines the lines beside a named one share the one
+                // context grey (ADR-257); a theme without it, the last of
+                // the ordered greys.
+                let pal = e.tokens().palette(theme);
+                let quietest = pal.context_grey.unwrap_or(*pal.context.last().unwrap());
                 let series = drawn_series(&s, &v);
                 assert!(!series.is_empty(), "{at}: no series drawn");
                 for (i, (a, ca)) in series.iter().enumerate() {
@@ -7470,7 +7517,8 @@ fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
 }
 
 /// Each line's name sits 5 px past its line's end, at every width, with no
-/// gap that the gridlines run through (M8).
+/// gap that the gridlines run through (M8), a name moved off its line's end
+/// too, with no leader (ADR-257).
 #[test]
 fn m8_each_name_sits_five_px_past_its_lines_end() {
     let e = engine();
@@ -7492,6 +7540,13 @@ fn m8_each_name_sits_five_px_past_its_lines_end() {
             assert!(end.is_finite(), "{}: lines are drawn", v["title"]);
             let names: Vec<&Item> = s.part(Part::Legend).collect();
             assert!(!names.is_empty(), "{}: lines are named", v["title"]);
+            assert_eq!(
+                s.part(Part::Guide)
+                    .filter(|g| matches!(g.shape, Shape::Line { .. }))
+                    .count(),
+                0,
+                "M8 at {width}: no name has a leader"
+            );
             for n in names {
                 let Shape::Text { x, .. } = n.shape else {
                     panic!("{:?} is text", n.text())
@@ -8832,11 +8887,27 @@ fn m9_a_callout_reads_as_its_own_marks() {
                     b.join(text_box(&e, l));
                 }
                 let mark = named_mark(&e, &s);
-                let d = distance(&b, &mark);
+                // Within three lines of its mark with the value and name set
+                // beside it, as the layout measures it: a named line's name
+                // stays at its end (ADR-257) and the note may hang under both.
+                let reach =
+                    mark.with_outset((2.0 * t.marks.label_padding, 2.0 * t.marks.label_padding));
+                let mut own = mark;
+                for other in &texts {
+                    let ob = text_box(&e, other);
+                    if matches!(other.part, Part::Value | Part::Legend)
+                        && !lines.iter().any(|l| std::ptr::eq(*l, *other))
+                        && overlaps(&ob, &reach)
+                    {
+                        own.join(ob);
+                    }
+                }
                 assert!(
-                    d <= 3.0 * line_h + 0.5,
-                    "M9 {form} at {width}: {note:?} is {d} px from its mark"
+                    distance(&b, &own) <= 3.0 * line_h + 0.5,
+                    "M9 {form} at {width}: {note:?} is {} px from its mark and its own text",
+                    distance(&b, &own)
                 );
+                let d = distance(&b, &mark);
                 // No row label, tick or other mark's value sits as near the
                 // note as its own mark does.
                 for other in &texts {
@@ -11465,7 +11536,7 @@ fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
             width,
             ..Options::default()
         };
-        e.scene_aligned(intent, &opts, among)
+        e.scene_aligned(intent, &opts, among.clone())
     };
     // (x, baseline, right end) of each value line.
     let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
@@ -11571,7 +11642,7 @@ fn a_scorecards_comparison_is_cut_to_its_width_never_past_the_edge() {
             width,
             ..Options::default()
         };
-        e.scene_aligned(&intent, &opts, among)
+        e.scene_aligned(&intent, &opts, among.clone())
     };
     // (text, x, baseline, right end) of each value line.
     let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
@@ -12653,6 +12724,82 @@ fn m14_a_histogram_share_is_exact_wherever_its_threshold_falls() {
     );
 }
 
+/// A percent histogram's ticks and bin edges keep the decimals their step
+/// needs past a rate's one decimal (ADR-257): over 99.80% to 100% each tick
+/// and each bin's edges read apart, in order, and none under 100 reads 100.0%.
+#[test]
+fn m14_a_percent_histograms_ticks_and_bin_edges_keep_their_decimals() {
+    let rows: Vec<serde_json::Value> = (0..20)
+        .map(|i| serde_json::json!({"uptime": 99.805 + f64::from(i) * 0.01}))
+        .collect();
+    let mut v = intent("histogram", &serde_json::json!({"x": "uptime"}), &rows);
+    v["unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let percent = |t: &str| t.strip_suffix('%').and_then(|n| n.parse::<f64>().ok());
+    let ticks: Vec<f64> = s
+        .part(Part::AxisLabel)
+        .filter_map(Item::text)
+        .filter_map(percent)
+        .collect();
+    assert!(ticks.len() >= 3, "M14: the value axis ticks, {ticks:?}");
+    assert!(
+        ticks.windows(2).all(|w| w[0] < w[1]),
+        "M14: each tick reads apart, in order, {ticks:?}"
+    );
+    assert!(
+        ticks.iter().all(|t| (99.8..=100.0).contains(t)),
+        "M14: {ticks:?}"
+    );
+    let spans: Vec<(f64, f64)> = s
+        .marks()
+        .filter_map(|m| tip_value(m.tip.as_deref()?, "uptime"))
+        .map(|span| {
+            let (a, b) = span.split_once(" to ").unwrap();
+            (percent(a).unwrap(), percent(b).unwrap())
+        })
+        .collect();
+    assert!(!spans.is_empty(), "M14: each bin's span in its tip");
+    for pair in spans.windows(2) {
+        assert!(
+            pair[0].0 < pair[0].1 && (pair[0].1 - pair[1].0).abs() < 1e-9,
+            "M14: each bin's edges read apart and touch the next, {spans:?}"
+        );
+    }
+    // A threshold of 99.85% is a bin edge, and the note names the cut point
+    // the share is counted from, as that edge reads.
+    let rows: Vec<serde_json::Value> = (0..20)
+        .map(|i| serde_json::json!({"uptime": 99.805 + f64::from(i) * 0.01, "limit": 99.85}))
+        .collect();
+    let mut v = intent(
+        "histogram",
+        &serde_json::json!({"x": "uptime", "threshold": "limit"}),
+        &rows,
+    );
+    v["unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let notes = texts(&s, Part::Value);
+    let [note] = notes.as_slice() else {
+        panic!("M14: one threshold note, {notes:?}");
+    };
+    let cut = note
+        .split_once(" at ")
+        .and_then(|(_, rest)| rest.strip_suffix(" or more"))
+        .unwrap_or_else(|| panic!("M14: {note}"));
+    assert_eq!(cut, "99.85%", "M14: the note names the threshold sent");
+    let edges: Vec<String> = s
+        .marks()
+        .filter_map(|m| tip_value(m.tip.as_deref()?, "uptime"))
+        .flat_map(|span| {
+            let (a, b) = span.split_once(" to ").unwrap();
+            [a.to_string(), b.to_string()]
+        })
+        .collect();
+    assert!(
+        edges.iter().any(|e| e == cut),
+        "M14: the note's cut point is a bin edge as it reads, {cut} in {edges:?}"
+    );
+}
+
 #[test]
 fn m14_a_histogram_refuses_what_would_draw_a_wrong_count() {
     let e = engine();
@@ -13062,12 +13209,13 @@ fn m18_a_bump_chart_ranks_each_period_largest_first() {
             "M18"
         );
     }
-    // The rest take the ordered context greys; each line is named at its end.
+    // The four others of five lines take the one context grey (ADR-257);
+    // each line is named at its end.
     assert!(
         s.marks()
             .filter(|m| !m.highlighted)
-            .all(|m| matches!(m.emphasis, Emphasis::Context(_))),
-        "K1: the unnamed lines take context greys"
+            .all(|m| m.emphasis == Emphasis::ContextGrey),
+        "K1: the unnamed lines take the one context grey"
     );
     assert_eq!(
         texts(&s, Part::Legend).len(),
@@ -15429,12 +15577,14 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
     let points = line_points(&s);
     assert_eq!(points.len(), 6, "M22: a point a month");
     let values = texts(&s, Part::Value);
+    // ADR-257: the line writes its key values only, January's first,
+    // February's lowest and June's last and highest.
     assert_eq!(
         values.len(),
-        18,
-        "M22: every column's value and every point's"
+        15,
+        "M22: every column's value and the line's key values"
     );
-    for v in ["312", "4,100", "498", "4,700", "7.6%", "10.6%"] {
+    for v in ["312", "4,100", "498", "4,700", "7.6%", "7.5%", "10.6%"] {
         assert!(
             values.iter().any(|t| t == v),
             "M22: {v} written: {values:?}"
@@ -15510,7 +15660,8 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
             );
         }
     }
-    // Each line value sits on a knockout patch.
+    // Each line value sits on a knockout patch: the three key values
+    // (ADR-257).
     let knockouts: Vec<skia_safe::Rect> = s
         .part(Part::Knockout)
         .filter_map(|i| match &i.shape {
@@ -15520,7 +15671,7 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
         .collect();
     assert_eq!(
         knockouts.len(),
-        6,
+        3,
         "M22: every line value sits on a knockout patch"
     );
     // Each point stands over the middle of its month's group.
@@ -16192,14 +16343,16 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
             .filter(|t| t.text().unwrap().ends_with('%'))
             .map(|t| (t, text_box(&e, t)))
             .collect();
+        // ADR-257: the line writes its key values, January's first,
+        // February's highest, October's lowest and December's last.
         assert_eq!(
             line_vals.len(),
-            12,
-            "{at}: every line point carries its value"
+            4,
+            "{at}: every key line point carries its value"
         );
         assert_eq!(
             s.part(Part::Knockout).count(),
-            12,
+            4,
             "{at}: every line value sits on a knockout"
         );
         assert_eq!(
@@ -16289,13 +16442,17 @@ fn combo_on_a_terminal(
     (values(false), values(true), left_ticks, labels_under(e, &s))
 }
 
-/// The combo fixture's line values, its first `months` of them.
+/// The combo fixture's line values over its first `months` (6 or 12), as
+/// the line writes them: at its key points only, its first, highest,
+/// lowest and last, each to one decimal (ADR-257). Over 6 months 4.91%,
+/// 4.94% and 4.25%, the last also the lowest; over 12, 4.91%, 4.94%, 3.94%
+/// and 4.26%.
 fn combo_rates(months: usize) -> Vec<&'static str> {
-    [
-        "4.91%", "4.94%", "4.72%", "4.55%", "4.28%", "4.25%", "4.31%", "4.43%", "4.24%", "3.94%",
-        "4.28%", "4.26%",
-    ][..months]
-        .to_vec()
+    match months {
+        6 => vec!["4.9%", "4.9%", "4.2%"],
+        12 => vec!["4.9%", "4.9%", "3.9%", "4.3%"],
+        _ => unreachable!("the combo fixture is read over 6 or 12 months"),
+    }
 }
 
 /// Its month labels: the year once, on the first, as every month is in 2026.
@@ -16370,11 +16527,10 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
     // column 17 px, too narrow for a contacts value even in two figures
     // (5.1K, 25 px) beside the orders, so the card draws a left axis and
     // writes each value in three figures where it fits, tallest first: all
-    // 12 orders and no contacts. Line values are placed named and last
-    // first, then each where it is clear; February's (39 px) finds no room
-    // between January's and March's (35 px apart) under the orders' value
-    // over its point, so it is left out, read from the right-hand axis.
-    // Every month keeps its label.
+    // 12 orders and no contacts. The line writes its key values only
+    // (ADR-257): January's first, February's highest, October's lowest and
+    // December's last; with March's no longer written, February's finds room
+    // beside January's. Every month keeps its label.
     let (columns, line, left_ticks, months) = combo_on_a_terminal(&e, 12, 576.0);
     assert_eq!(
         columns,
@@ -16384,12 +16540,7 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
         ],
         "combo-12m at 576: the orders' values"
     );
-    let mut without_february = combo_rates(12);
-    without_february.remove(1);
-    assert_eq!(
-        line, without_february,
-        "combo-12m at 576: February's left out"
-    );
+    assert_eq!(line, combo_rates(12), "combo-12m at 576: every key value");
     assert!(left_ticks >= 2, "combo-12m at 576: a left axis");
     assert_eq!(months, combo_months(12), "combo-12m at 576: every month");
 }
@@ -16618,7 +16769,9 @@ fn m22_the_line_never_runs_through_its_own_values() {
         &rows,
     );
     v["line_unit"] = "percent".into();
-    v["highlight"] = serde_json::json!(["W3"]);
+    // The peak and its neighbours are named, so the line writes their
+    // values, with its first and its last and lowest (ADR-257): all but W5.
+    v["highlight"] = serde_json::json!(["W2", "W3", "W4"]);
     for width in [432.0, 640.0, 856.0] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         let s = e
@@ -16642,7 +16795,7 @@ fn m22_the_line_never_runs_through_its_own_values() {
             .filter(|t| t.text().unwrap().ends_with('%'))
             .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
             .collect();
-        assert_eq!(labels.len(), 6, "{width}: every week's rate written");
+        assert_eq!(labels.len(), 5, "{width}: every key week's rate written");
         for (text, label) in &labels {
             for pair in path.windows(2) {
                 let (from, to) = (pair[0], pair[1]);
@@ -17451,6 +17604,17 @@ fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
                     "{shape} at {width}: M{at:02}'s value nearer its own point than M{k:02}"
                 );
             }
+        }
+        // ADR-257: a rising or falling line writes only its key points, the
+        // named, the first and the last (its lowest and highest); a flat
+        // line's every point is its lowest and highest, so each is written
+        // where there is room.
+        if shape != "flat" {
+            assert!(
+                written.iter().all(|at| [0, named, n - 1].contains(at)) && written.contains(&0),
+                "{shape} at {width}: only the key values written, got {written:?}"
+            );
+            continue;
         }
         let widest = labels.iter().map(|(_, b)| b.width()).fold(0.0, f32::max);
         for (at, &(px, _)) in points.iter().enumerate() {
@@ -19757,11 +19921,12 @@ fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
     multi["target"] = serde_json::json!({"value": 300.25, "label": "Budget ceiling"});
     let mut column = fixture("column-target");
     column["data"]["rows"].as_array_mut().unwrap().truncate(5);
-    column["target"] = serde_json::json!({"value": 95.25, "label": "Budget ceiling"});
+    // A rate on the chart takes one decimal (ADR-257).
+    column["target"] = serde_json::json!({"value": 95.26, "label": "Budget ceiling"});
     for (name, v, value) in [
         ("band-line", band, "$500,000"),
         ("multi-line", multi, "300.25 ms"),
-        ("column", column, "95.25%"),
+        ("column", column, "95.3%"),
     ] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         let width = tiles_engine::MIN_WIDTH;
@@ -23604,6 +23769,234 @@ fn m25_a_flow_mended_as_a_user_sends_it_keeps_what_its_title_names() {
         assert!(
             s.marks().any(|m| m.emphasis == named),
             "M25: the mended flow still draws what it names in the accent"
+        );
+    }
+}
+
+// ADR-257: a bar-line's line writes its key values only, end names dodge
+// round the named line's, and rates take one decimal.
+
+/// The points of a bar-line's line, left to right, and the point each of
+/// its written values (the `%` values) stands over.
+fn key_written(e: &Engine, v: &serde_json::Value) -> (usize, Vec<usize>) {
+    let (points, labels) = line_values(e, v, 640.0);
+    let mut at: Vec<usize> = labels.iter().map(|(i, _)| *i).collect();
+    at.sort_unstable();
+    (points.len(), at)
+}
+
+#[test]
+fn adr257_a_bar_lines_line_writes_its_value_only_at_its_key_points() {
+    let e = engine();
+    let v = fixture("bar-line-combo");
+    let rates: Vec<f64> = bar_line_rows(&v)
+        .iter()
+        .map(|r| r["contact rate"].as_f64().unwrap())
+        .collect();
+    let lowest = (0..rates.len())
+        .min_by(|a, b| rates[*a].total_cmp(&rates[*b]))
+        .unwrap();
+    let highest = (0..rates.len())
+        .max_by(|a, b| rates[*a].total_cmp(&rates[*b]))
+        .unwrap();
+    let last = rates.len() - 1;
+    let key = [0, highest, lowest, last];
+    let (n, written) = key_written(&e, &v);
+    assert_eq!(n, rates.len(), "ADR-257: every point keeps its dot");
+    assert!(
+        written.iter().all(|i| key.contains(i)),
+        "ADR-257: the line writes its first, last, lowest and highest values only, \
+         not {written:?} (keys {key:?})"
+    );
+    for k in [last, lowest] {
+        assert!(
+            written.contains(&k),
+            "ADR-257: the last and the lowest value are written: {written:?}"
+        );
+    }
+    // A named category's point is a key point too.
+    let mut named = v.clone();
+    named["highlight"] = serde_json::json!(["2026-06"]);
+    let (_, written) = key_written(&e, &named);
+    assert!(
+        written.contains(&5) && written.contains(&last),
+        "ADR-257: the named point and the last are written: {written:?}"
+    );
+    assert!(
+        written.iter().all(|i| key.contains(i) || *i == 5),
+        "ADR-257: besides the named point only the key points: {written:?}"
+    );
+    // Every point still answers hover with its value.
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let tips = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }) && m.tip.is_some())
+        .count();
+    assert_eq!(tips, rates.len(), "ADR-257: every point keeps its hover");
+}
+
+/// A percent value's decimals: the digits after its point.
+fn decimals_of(text: &str) -> usize {
+    let number = text
+        .trim_end_matches('%')
+        .trim_start_matches(['+', '\u{2212}', '-']);
+    number.split_once('.').map_or(0, |(_, d)| d.len())
+}
+
+#[test]
+fn t6_a_rate_written_on_a_chart_takes_one_decimal() {
+    let e = engine();
+    // The line's values and the rate in each point's hover.
+    let v = fixture("bar-line-combo");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let rates: Vec<String> = s
+        .part(Part::Value)
+        .filter_map(|t| t.text().map(String::from))
+        .filter(|t| t.ends_with('%'))
+        .collect();
+    assert!(!rates.is_empty(), "T6: the card writes its rates");
+    assert!(
+        rates.iter().all(|t| decimals_of(t) <= 1),
+        "T6: a rate on a mark takes one decimal at most: {rates:?}"
+    );
+    assert!(
+        rates.contains(&"4.3%".to_string()),
+        "T6: 4.26% reads 4.3%: {rates:?}"
+    );
+    for m in s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+    {
+        let tip = m.tip.clone().unwrap_or_default();
+        for word in tip.split_whitespace().filter(|w| w.ends_with('%')) {
+            assert!(decimals_of(word) <= 1, "T6: the hover's rate {tip:?}");
+        }
+    }
+    // Columns of rates over 1%: one decimal; whole rates stay whole.
+    let columns = |values: &[f64]| {
+        let rows: Vec<serde_json::Value> = values
+            .iter()
+            .zip(["North", "South", "East", "West"])
+            .map(|(v, r)| serde_json::json!({"region": r, "rate": v}))
+            .collect();
+        let v = serde_json::json!({
+            "v": 1,
+            "form": "column",
+            "title": "Conversion by region",
+            "claim": {"kind": "compare", "tone": "neutral"},
+            "fields": {"x": "region", "y": "rate"},
+            "unit": "percent",
+            "data": {"rows": rows}
+        });
+        let mut t = texts(&scene_of(&v).unwrap(), Part::Value);
+        t.sort();
+        t
+    };
+    assert_eq!(
+        columns(&[11.83, 12.41, 12.07, 11.62]),
+        ["11.6%", "11.8%", "12.1%", "12.4%"],
+        "T6: rates written to one decimal"
+    );
+    assert_eq!(
+        columns(&[31.0, 45.0, 28.0, 39.0]),
+        ["28%", "31%", "39%", "45%"],
+        "T6: whole rates stay whole"
+    );
+    // Rates all under 1% keep the decimals that tell them apart: a call's
+    // own rows that low are refused as fractions, so `format.rs` checks it.
+}
+
+/// Three tiers of a rate over six months, Self-serve named, Managed's end
+/// at `managed_end`.
+fn three_tiers(managed_end: f64) -> serde_json::Value {
+    let months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let tiers = [
+        ("Self-serve", [11.2, 10.9, 10.5, 10.2, 9.9, 9.6]),
+        ("Managed", [12.4, 12.0, 11.5, 11.0, 10.5, managed_end]),
+        ("Enterprise", [14.8, 15.1, 15.3, 15.6, 15.8, 16.0]),
+    ];
+    let rows: Vec<serde_json::Value> = tiers
+        .iter()
+        .flat_map(|(tier, values)| {
+            months
+                .iter()
+                .zip(values)
+                .map(move |(m, v)| serde_json::json!({"month": m, "tier": tier, "rate": v}))
+        })
+        .collect();
+    serde_json::json!({
+        "v": 1,
+        "form": "multi-line",
+        "title": "Self-serve's contact rate fell fastest",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": "rate", "series": "tier"},
+        "unit": "percent",
+        "highlight": ["Self-serve"],
+        "data": {"rows": rows}
+    })
+}
+
+/// Each end name's text, x, baseline and size.
+fn end_names(s: &Scene, names: &[&str]) -> Vec<(String, f32, f32, f32)> {
+    s.part(Part::Legend)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                text, x, y, style, ..
+            } if names.contains(&text.as_str()) => Some((text.clone(), *x, *y, style.size)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn m8_the_named_lines_end_name_stays_at_its_end_and_the_others_dodge_round_it() {
+    let names = ["Self-serve", "Managed", "Enterprise"];
+    let near = scene_of(&three_tiers(10.0)).unwrap();
+    let apart = scene_of(&three_tiers(12.6)).unwrap();
+    let find = |s: &Scene, n: &str| {
+        end_names(s, &names)
+            .into_iter()
+            .find(|e| e.0 == n)
+            .unwrap_or_else(|| panic!("M8: {n} is named at its end"))
+    };
+    // Its ends sit alone in `apart`, so there it stands at its line's end.
+    let (_, x, y, _) = find(&near, "Self-serve");
+    let (_, _, ay, _) = find(&apart, "Self-serve");
+    assert!(
+        (y - ay).abs() < 0.01,
+        "M8: the named line's name stays at its end when another ends beside it: {y} vs {ay}"
+    );
+    // The names stand one and a half label sizes apart, centre to centre.
+    let all = end_names(&near, &names);
+    assert_eq!(all.len(), 3, "M8: every line is named at its end");
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert!(
+                (a.2 - b.2).abs() >= 1.5 * a.3 - 0.01,
+                "M8: {} and {} stand {} apart, under one and a half label sizes",
+                a.0,
+                b.0,
+                (a.2 - b.2).abs()
+            );
+        }
+    }
+    // Managed's name moved up or down only: every name keeps one place
+    // across, and no leader is drawn (ADR-257).
+    for (n, nx, _, _) in &all {
+        assert!(
+            (nx - x).abs() < 0.01,
+            "M8: {n} stands at {nx}, not with the others at {x}"
+        );
+    }
+    for s in [&near, &apart] {
+        assert_eq!(
+            s.part(Part::Guide)
+                .filter(|g| matches!(g.shape, Shape::Line { .. }))
+                .count(),
+            0,
+            "M8: no moved name has a leader"
         );
     }
 }

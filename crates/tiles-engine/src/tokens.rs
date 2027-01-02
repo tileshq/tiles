@@ -168,6 +168,17 @@ pub struct Palette {
     /// design that colours every slot lists none.
     #[serde(default)]
     pub near_context: Vec<usize>,
+    /// One sibling line colour per categorical slot, in the same order, for
+    /// a line beside a named line (ADR-257).
+    #[serde(default)]
+    pub siblings: Vec<Rgba>,
+    /// The one context grey every line beside a named line takes from five
+    /// lines, and a ranked bar chart's Other (ADR-257).
+    #[serde(default)]
+    pub context_grey: Option<Rgba>,
+    /// The tonal ramp of a ranked bar chart, accent first (ADR-257).
+    #[serde(default)]
+    pub ramp: Vec<Rgba>,
     pub shadows: Vec<Shadow>,
     /// Most series told apart by colour: the shortest categorical list of
     /// any theme, so a chart one theme draws every theme draws (ADR-021).
@@ -309,8 +320,10 @@ impl MotionTokens {
 
 impl Themes {
     /// A one-line reason when the list is empty or too long, a name is not a theme name
-    /// or comes twice, the default is not in the list, or a theme has fewer
-    /// than two categorical colours or no neutral or context colours.
+    /// or comes twice, the default is not in the list, a theme has fewer
+    /// than two categorical colours or no neutral or context colours, its
+    /// siblings are not one per categorical colour, or its ramp has fewer
+    /// than two steps or comes without a context grey.
     fn check(&self) -> Result<(), String> {
         if !(1..=MAX_THEMES).contains(&self.list.len()) {
             return Err(format!(
@@ -335,6 +348,21 @@ impl Themes {
             if p.neutrals.is_empty() || p.context.is_empty() {
                 return Err(format!(
                     "tokens.json: theme {name} needs neutrals and context colours"
+                ));
+            }
+            if !p.siblings.is_empty() && p.siblings.len() != p.categorical.len() {
+                return Err(format!(
+                    "tokens.json: theme {name} needs one siblings colour per categorical colour"
+                ));
+            }
+            if p.ramp.len() == 1 {
+                return Err(format!(
+                    "tokens.json: theme {name} needs a ramp of at least 2 steps"
+                ));
+            }
+            if !p.ramp.is_empty() && p.context_grey.is_none() {
+                return Err(format!(
+                    "tokens.json: theme {name} has a ramp but no context_grey; a ramp's Other is the context grey"
                 ));
             }
         }

@@ -3,7 +3,8 @@
 use skia_safe::Rect;
 
 use super::{
-    Ctx, LABEL_SHARE, MIDDLE, PAD, TOP, cells, right_to_left, series_colors, spread, symbol_radius,
+    Ctx, LABEL_SHARE, MIDDLE, PAD, TOP, cells, right_to_left, series_colors, spread_round,
+    symbol_radius,
 };
 use crate::format::NumberFormat;
 use crate::scale::{Linear, nice};
@@ -154,9 +155,15 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
         left_labels.push((si, ya, *a));
         right_labels.push((si, yb, *b));
     }
+    // The names kept at their ends follow the call's highlight, so a focus
+    // moves none (ADR-078).
+    let fixed: Vec<usize> = (0..series.len())
+        .filter(|&si| c.leads(&series[si]))
+        .collect();
     for (labels, left_side) in [(left_labels, true), (right_labels, false)] {
         let mut ys: Vec<(usize, f32)> = labels.iter().map(|(si, yy, _)| (*si, *yy)).collect();
-        spread(&mut ys, vs.size + 2.0, (top, top + h));
+        // The named line's name stays at its end (ADR-257).
+        spread_round(&mut ys, &fixed, vs.size + 2.0, (top, top + h));
         for (si, yy) in ys {
             let v = labels.iter().find(|l| l.0 == si).map_or(0.0, |l| l.2);
             let hl = series_hl[si];

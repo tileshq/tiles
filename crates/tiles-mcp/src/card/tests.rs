@@ -5773,8 +5773,9 @@ fn written(json: &serde_json::Value, look: &Look) -> Written {
 /// where ADR-159's floor counted 736, so the `contacts` values found no room
 /// between the `orders` columns and the card drew a left axis 0-12k and
 /// wrote only the `orders`. Laid out 8 px a column and painted on the same
-/// 92 cells, it writes all 24 column values, every point's value and every
-/// month, the rate on the right from 0%.
+/// 92 cells, it writes all 24 column values and every month, the rate on the
+/// right from 0%, and its line's key values: January's first and highest and
+/// December's last and lowest (ADR-257).
 #[test]
 fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
     let saved: serde_json::Value = serde_json::from_str(include_str!(
@@ -5803,13 +5804,7 @@ fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
         ],
         "every contacts and orders value"
     );
-    assert_eq!(
-        w.line,
-        [
-            "20.7%", "18.6%", "18.9%", "16.7%", "17.0%", "15.3%", "14.5%", "14.9%", "13.5%",
-            "13.4%", "12.1%", "11.2%"
-        ]
-    );
+    assert_eq!(w.line, ["20.7%", "11.2%"], "the line's key values");
     assert_eq!(w.left, 0, "no left axis");
     assert_eq!(w.right.first().map(String::as_str), Some("0%"));
     assert_eq!(
@@ -5822,7 +5817,7 @@ fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
 
 /// ADR-159's floors hold in columns on every cell: 12 months on 100- and
 /// 120-column terminals and 6 on 80, 100 and 120 write every column's value
-/// with no left axis, every point's value and every month, the rate on a
+/// with no left axis, every key point's value (ADR-257) and every month, the rate on a
 /// right-hand axis from 0%, with a cell of 7x17 px at scale 1 (iTerm2), 8x17
 /// at scale 1, 8x17 at scale 2 (Ghostty, 4 CSS px a column), 16x32 at scale 2
 /// (Warp, kitty, Ghostty) and 14x34 at scale 2 (iTerm2 on a Retina screen);
@@ -5853,7 +5848,7 @@ fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
             let at = format!("{months} months on {term_cols} columns, {cell_px:?} at {scale}");
             let w = written(&json, &look);
             assert_eq!(w.columns.len(), 2 * months, "{at}: {:?}", w.columns);
-            assert_eq!(w.line.len(), months, "{at}: {:?}", w.line);
+            assert_eq!(w.line.len(), key_points(&json), "{at}: {:?}", w.line);
             assert_eq!(w.left, 0, "{at}: no left axis");
             assert_eq!(
                 w.right.first().map(String::as_str),
@@ -5884,6 +5879,34 @@ fn a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale() {
     written(&combo, &look);
 }
 
+/// How many key points a bar-line call's line has, whose values it writes
+/// (ADR-257): the periods its highlight names, the first, the last, and
+/// those at the line's lowest and highest value.
+fn key_points(call: &serde_json::Value) -> usize {
+    let (x, line) = (
+        call["fields"]["x"].as_str().unwrap(),
+        call["fields"]["line"].as_str().unwrap(),
+    );
+    let rows = call["data"]["rows"].as_array().unwrap();
+    let rates: Vec<f64> = rows.iter().map(|r| r[line].as_f64().unwrap()).collect();
+    let lo = rates.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = rates.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let named = |r: &serde_json::Value| {
+        call["highlight"]
+            .as_array()
+            .is_some_and(|h| h.iter().any(|n| n.as_str() == r[x].as_str()))
+    };
+    (0..rows.len())
+        .filter(|&i| {
+            named(&rows[i])
+                || i == 0
+                || i + 1 == rows.len()
+                || rates[i].total_cmp(&lo).is_eq()
+                || rates[i].total_cmp(&hi).is_eq()
+        })
+        .count()
+}
+
 /// A saved call and the look it was drawn for.
 fn saved_card(json: &str) -> (serde_json::Value, Look) {
     let saved: serde_json::Value = serde_json::from_str(json).unwrap();
@@ -5907,7 +5930,7 @@ fn saved_card(json: &str) -> (serde_json::Value, Look) {
 /// kitty on a Retina screen (14x25 at scale 2, 7 CSS px a column), with
 /// `Contacts` about a twentieth of `Orders`, no `Contacts` column carried its
 /// value and a left axis 0-35k was drawn. Each now writes every value of both
-/// series, every month and no left axis.
+/// series, every month, its line's key values (ADR-257) and no left axis.
 #[test]
 fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
     for (name, json) in [
@@ -5929,7 +5952,7 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
         let (call, look) = saved_card(json);
         let w = written(&call, &look);
         assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
-        assert_eq!(w.line.len(), 12, "{name}: {:?}", w.line);
+        assert_eq!(w.line.len(), key_points(&call), "{name}: {:?}", w.line);
         assert_eq!(w.left, 0, "{name}: no left axis");
         assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
         assert_eq!(
@@ -5948,8 +5971,8 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
 /// ADR-159's amendment its 88 and 72 columns were laid out 352 and 288 px
 /// wide, so it drew a left axis, no value over any column, only some of the
 /// rates, and every second month at 99 columns and every third at 80. Laid
-/// out 8 px a column, it writes every column's value, every
-/// point's value and every month at both widths, with no left axis. The
+/// out 8 px a column, it writes every column's value, its line's key values
+/// (ADR-257) and every month at both widths, with no left axis. The
 /// calls are kept as the model sent them, less `axis`, which a bar-line now
 /// refuses, and with `highlight` naming only December, as a highlight now
 /// names values the rows hold.
@@ -5986,11 +6009,8 @@ fn a_one_series_bar_line_writes_every_value_and_month_at_80_and_99_columns() {
         );
         assert_eq!(
             w.line,
-            [
-                "3.1%", "3.4%", "3.0%", "3.8%", "4.1%", "4.4%", "4.6%", "4.5%", "4.9%", "5.2%",
-                "5.5%", "5.8%"
-            ],
-            "{name}: every point's value"
+            ["3.1%", "3.0%", "5.8%"],
+            "{name}: January's first, March's lowest and December's named, last and highest"
         );
         assert_eq!(w.left, 0, "{name}: no left axis");
         assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
@@ -6019,4 +6039,265 @@ fn the_needs_its_session_line_names_a_file_as_where_the_rows_came_from() {
         omni.starts_with("Card abc123 was drawn from Omni rows, which Tiles keeps"),
         "{omni}"
     );
+}
+
+/// ADR-257: a lone ranked bar chart takes one colour's ramp, and a bar
+/// chart whose categories recur in another card of its call keeps their
+/// category colours (ADR-240), on the chat and on the pane.
+mod recurring_categories {
+    use super::super::{EnginePainter, Look, Tile};
+    use tiles_engine::scene::{Emphasis, Shape};
+
+    fn bar_call(title: &str, names: &[&str]) -> serde_json::Value {
+        let rows: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| serde_json::json!({"region": n, "deals": 90 - 7 * i}))
+            .collect();
+        serde_json::json!({"v": 1, "form": "bar", "title": title,
+            "claim": {"kind": "rank", "tone": "neutral"},
+            "fields": {"x": "region", "y": "deals"}, "data": {"rows": rows}})
+    }
+
+    fn bar(title: &str, names: &[&str]) -> tiles_intent::Intent {
+        tiles_intent::parse(&bar_call(title, names).to_string()).unwrap()
+    }
+
+    /// A bar chart whose title names `lead`.
+    fn named_bar(title: &str, names: &[&str], lead: &str) -> tiles_intent::Intent {
+        let mut call = bar_call(title, names);
+        call["highlight"] = serde_json::json!([lead]);
+        tiles_intent::parse(&call.to_string()).unwrap()
+    }
+
+    /// A multi-line of `names` over three months.
+    fn lines_of(title: &str, names: &[&str]) -> tiles_intent::Intent {
+        let rows: Vec<_> = ["Jan", "Feb", "Mar"]
+            .iter()
+            .enumerate()
+            .flat_map(|(m, month)| {
+                names.iter().enumerate().map(move |(i, n)| {
+                    serde_json::json!({"month": month, "region": n, "deals": 40 + 5 * m + 9 * i})
+                })
+            })
+            .collect();
+        let call = serde_json::json!({"v": 1, "form": "multi-line", "title": title,
+            "claim": {"kind": "trend", "tone": "neutral"},
+            "fields": {"x": "month", "y": "deals", "series": "region"}, "data": {"rows": rows}});
+        tiles_intent::parse(&call.to_string()).unwrap()
+    }
+
+    /// Each card's bars, as their categories and roles, laid out one card a
+    /// row.
+    fn roles(
+        cards: &[tiles_intent::Intent],
+        look: &Look,
+        pane: bool,
+    ) -> Vec<Vec<(String, Emphasis)>> {
+        let rows: Vec<Vec<Tile<'_>>> = cards
+            .iter()
+            .map(|intent| {
+                vec![Tile {
+                    intent,
+                    cols: 90,
+                    key: "",
+                }]
+            })
+            .collect();
+        let painter = EnginePainter::new().unwrap();
+        let laid = if pane {
+            painter.lay_out_pane(&rows, None, look, None)
+        } else {
+            painter.lay_out(&rows, None, look)
+        }
+        .unwrap();
+        laid.cards
+            .iter()
+            .zip(cards)
+            .filter(|(c, _)| c.face.is_some())
+            .map(|(c, intent)| {
+                let x = intent.column("x").unwrap();
+                c.scene
+                    .marks()
+                    .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+                    .map(|m| {
+                        let d = m.datum.expect("a bar stands for a row");
+                        (intent.table.rows[d][x].label(), m.emphasis)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn ramp(r: &[(String, Emphasis)]) -> bool {
+        !r.is_empty() && r.iter().all(|(_, e)| matches!(e, Emphasis::Ramp(_)))
+    }
+
+    fn hues(r: &[(String, Emphasis)]) -> bool {
+        !r.is_empty() && r.iter().all(|(_, e)| matches!(e, Emphasis::Series(_)))
+    }
+
+    fn role_of(r: &[(String, Emphasis)], name: &str) -> Emphasis {
+        r.iter()
+            .find(|(l, _)| l == name)
+            .map_or_else(|| panic!("no bar for {name} in {r:?}"), |(_, e)| *e)
+    }
+
+    #[test]
+    fn a_bar_chart_whose_categories_recur_keeps_their_colours() {
+        let regions = ["North", "South", "East", "West"];
+        let shared = [
+            bar("Deals by region in Q3", &regions),
+            bar("Deals by region in Q4", &["West", "North", "East", "South"]),
+        ];
+        let apart = [
+            bar("Deals by region", &regions),
+            bar("Deals by team", &["Alpha", "Bravo", "Charlie", "Delta"]),
+        ];
+        for look in [
+            Look::default(),
+            Look {
+                beside: true,
+                term_cols: 200,
+                ..Look::default()
+            },
+        ] {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&shared, &look, pane);
+                assert!(r.iter().all(|r| hues(r)), "{what}: recurring {r:?}");
+                for name in regions {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
+                let r = roles(&apart, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: apart {r:?}");
+                let r = roles(&shared[..1], &look, pane);
+                assert!(ramp(&r[0]), "{what}: alone {r:?}");
+            }
+        }
+    }
+
+    /// ADR-257: a bar card shares colours only with one partner bar card
+    /// that holds at least two of its categories, and the partner shares
+    /// them too; categories spread over several cards keep every ramp.
+    #[test]
+    fn bar_cards_share_colours_only_with_a_partner_holding_two_categories() {
+        let spread = [
+            bar("Deals in the north and south", &["North", "South"]),
+            bar("Deals up north", &["North", "X", "Y"]),
+            bar("Deals down south", &["South", "P", "Q"]),
+        ];
+        let lone = [
+            bar("Deals up north alone", &["North"]),
+            bar("Deals up north and beyond", &["North", "X", "Y"]),
+        ];
+        let pair = [
+            bar("Deals east", &["North", "South", "East"]),
+            bar("Deals west", &["South", "West", "North"]),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&spread, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: spread {r:?}");
+                let r = roles(&lone, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: lone {r:?}");
+                let r = roles(&pair, &look, pane);
+                assert!(r.iter().all(|r| hues(r)), "{what}: pair {r:?}");
+                for name in ["North", "South"] {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn looks() -> [Look; 2] {
+        [
+            Look::default(),
+            Look {
+                beside: true,
+                term_cols: 200,
+                ..Look::default()
+            },
+        ]
+    }
+
+    /// ADR-257: a card's highlight changes the named bar's emphasis only; a
+    /// recurring category keeps its slot in the call's order whichever bar
+    /// a card names.
+    #[test]
+    fn a_named_bar_moves_no_other_recurring_categorys_colour() {
+        let regions = ["North", "South", "East", "West"];
+        let cards = [
+            named_bar("South led Q3", &regions, "South"),
+            bar("Deals by region in Q4", &regions),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                for name in ["North", "East", "West"] {
+                    assert_eq!(
+                        role_of(&r[0], name),
+                        role_of(&r[1], name),
+                        "{what}: {name} reads in one colour on both cards: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// ADR-257: categories recur only across the call's bar cards, so a bar
+    /// chart beside a multi-line of the same regions keeps its ramp.
+    #[test]
+    fn a_bar_chart_beside_lines_of_its_categories_keeps_its_ramp() {
+        let regions = ["North", "South", "East", "West"];
+        let cards = [
+            bar("Deals by region", &regions),
+            lines_of("Deals by region by month", &regions),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                assert!(ramp(&r[0]), "{what}: the bar chart {r:?}");
+            }
+        }
+    }
+
+    /// ADR-257: one card never draws two categories in one colour. Where
+    /// the call's recurring categories outnumber the category slots, the
+    /// cards keep their own ramp instead of wrapping round the slots.
+    #[test]
+    fn recurring_categories_past_the_slots_keep_each_cards_ramp() {
+        let cards = [
+            bar("Deals by region", &["A", "B", "C", "D", "E", "F"]),
+            bar("Deals by region in Q4", &["A", "B", "G"]),
+        ];
+        for look in looks() {
+            for pane in [false, true] {
+                let what = format!("beside {} pane {pane}", look.beside);
+                let r = roles(&cards, &look, pane);
+                assert!(r.iter().all(|r| ramp(r)), "{what}: {r:?}");
+                for card in &r {
+                    for (i, (one, its)) in card.iter().enumerate() {
+                        for (other, theirs) in &card[i + 1..] {
+                            assert_ne!(
+                                its, theirs,
+                                "{what}: {one} and {other} share a colour: {r:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

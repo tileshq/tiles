@@ -2,7 +2,7 @@
 
 use skia_safe::Rect;
 
-use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, cells, f, series_colors, spread};
+use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, cells, f, series_colors, spread_round};
 use crate::format::NumberFormat;
 use crate::scale::points;
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
@@ -208,7 +208,13 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         }
     }
     let mut ends: Vec<(usize, f32)> = column.iter().map(|&(si, r)| (si, ys[r - 1])).collect();
-    spread(&mut ends, ls.size + 2.0, (top, top + h));
+    // The names kept at their ends follow the call's highlight, so a focus
+    // moves none (ADR-078).
+    let fixed: Vec<usize> = (0..series.len())
+        .filter(|&si| c.leads(&series[si]))
+        .collect();
+    // The named line's name stays at its end (ADR-257).
+    spread_round(&mut ends, &fixed, ls.size + 2.0, (top, top + h));
     for &(si, yy) in &ends {
         let (style, color) = if hl[si] {
             (ls.with_weight(600), colors[si])

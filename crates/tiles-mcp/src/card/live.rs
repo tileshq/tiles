@@ -100,6 +100,7 @@ impl Painter for Recorder<'_> {
             .map(|laid| LiveCard {
                 intent: laid
                     .align
+                    .as_ref()
                     .and_then(|_| tiles.next())
                     .map(|t| t.intent.clone()),
                 laid,

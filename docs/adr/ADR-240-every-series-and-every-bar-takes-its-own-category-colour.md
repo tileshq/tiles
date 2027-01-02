@@ -1,6 +1,6 @@
 # ADR-240: Every series and every bar takes its own category colour, and the named mark keeps the accent
 
-- Status: Accepted; amends [ADR-156](ADR-156-the-mark-the-title-names-takes-the-accent.md)'s bar-line highlight, [ADR-003](ADR-003-chart-intent.md)'s `highlight` key, [ADR-047](ADR-047-context-greys-and-no-red-category.md)'s context greys and [ADR-021](ADR-021-obsidian-default-and-theme-switch.md)'s series count
+- Status: Accepted; amends [ADR-156](ADR-156-the-mark-the-title-names-takes-the-accent.md)'s bar-line highlight, [ADR-003](ADR-003-chart-intent.md)'s `highlight` key, [ADR-047](ADR-047-context-greys-and-no-red-category.md)'s context greys and [ADR-021](ADR-021-obsidian-default-and-theme-switch.md)'s series count; amended by [ADR-257](ADR-257-a-bar-lines-line-writes-its-key-values-end-names-dodge-round-the-named-one-and-colour-roles-take-their-own-tokens.md)
 - Date: 2026-12-30
 - Decision: Every series that sits side by side as an area and every bar or column takes its own category colour, the named mark keeps the accent (red on a bad finding), a bar-line's line keeps the slot after its columns, and every build carries six categorical slots
 
