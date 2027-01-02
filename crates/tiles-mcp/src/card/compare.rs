@@ -294,30 +294,12 @@ fn what(name: &str) -> Vec<String> {
     out
 }
 
-/// The labels of a card's `x` and `series` columns.
-fn labels(i: &Intent) -> Vec<String> {
-    let mut out = Vec::new();
-    for role in ["x", "series"] {
-        let Some(c) = i.column(role) else { continue };
-        for row in &i.table.rows {
-            let Some(cell) = row.get(c) else { continue };
-            let label = cell.label();
-            if !out.contains(&label) {
-                out.push(label);
-            }
-        }
-    }
-    out
-}
-
 /// What each card of a call shares, row by row; bars come after a layout
 /// ([`bars`]).
 pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
     let cards: Vec<&Intent> = rows.iter().flatten().map(|t| t.intent).collect();
     let mut out = vec![Shared::default(); cards.len()];
-    let seen: Vec<Vec<String>> = cards.iter().map(|c| labels(c)).collect();
-    let mut kept = Vec::new();
-    let mut order: Vec<String> = Vec::new();
+    let mut all_cats: Vec<Vec<String>> = vec![Vec::new(); cards.len()];
     for (i, card) in cards.iter().enumerate() {
         if card.form != "bar" {
             continue;
@@ -332,26 +314,32 @@ pub(super) fn shared(rows: &[Vec<Tile<'_>>]) -> Vec<Vec<Shared>> {
             }
             cats.push(label);
         }
-        let recur = cats
-            .iter()
-            .filter(|label| {
-                seen.iter()
-                    .enumerate()
-                    .any(|(j, ls)| j != i && cards[j].form == "bar" && ls.contains(label))
-            })
-            .count();
-        let need = if cats.len() < 2 { cats.len() } else { 2 };
-        if !cats.is_empty() && recur >= need {
-            kept.push(i);
-            for label in cats {
-                if !order.contains(&label) {
-                    order.push(label);
-                }
+        all_cats[i] = cats;
+    }
+    let mut kept = vec![false; cards.len()];
+    for (i, cats) in all_cats.iter().enumerate() {
+        if cats.is_empty() {
+            continue;
+        }
+        kept[i] = all_cats.iter().enumerate().any(|(j, partner)| {
+            j != i && cats.iter().filter(|label| partner.contains(label)).count() >= 2
+        });
+    }
+    let mut order: Vec<String> = Vec::new();
+    for (i, cats) in all_cats.iter().enumerate() {
+        if !kept[i] {
+            continue;
+        }
+        for label in cats {
+            if !order.contains(label) {
+                order.push(label.clone());
             }
         }
     }
-    for i in kept {
-        out[i].hues = Some(order.clone());
+    for (i, keep) in kept.into_iter().enumerate() {
+        if keep {
+            out[i].hues = Some(order.clone());
+        }
     }
     let families = families(&cards);
     for family in &families {
