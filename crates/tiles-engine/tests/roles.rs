@@ -186,6 +186,16 @@ fn hue_gap(a: f64, b: f64) -> f64 {
     d.min(360.0 - d)
 }
 
+/// The fill a ranked chart's unnamed bars draw at: ADR-256's primary fill
+/// (Intensity = Role). Pull request 541 owns this constant; the copy here
+/// checks the ramp as it is drawn.
+const PRIMARY_FILL: f32 = 0.78;
+
+/// `c` drawn at the primary fill over the card `card`.
+fn drawn(c: Rgba, card: Rgba) -> Rgba {
+    card.mix(c, PRIMARY_FILL)
+}
+
 /// Every way `p`'s role colours miss ADR-257's checks.
 fn role_failures(p: &Palette) -> Vec<String> {
     let theme = &p.name;
@@ -246,9 +256,17 @@ fn role_failures(p: &Palette) -> Vec<String> {
             }
         }
     }
-    if let Some(first) = p.ramp.first() {
-        if *first != p.accent {
-            out.push(format!("{theme}: the ramp starts off the accent"));
+    if !p.ramp.is_empty() {
+        let (_, _, accent_hue) = lch(p.accent);
+        for (k, s) in p.ramp.iter().enumerate() {
+            let (_, c, h) = lch(*s);
+            if c >= 10.0 && hue_gap(h, accent_hue) > 10.0 {
+                out.push(format!(
+                    "{theme}: ramp step {} is {:.0} degrees of hue from the accent",
+                    k + 1,
+                    hue_gap(h, accent_hue)
+                ));
+            }
         }
         let from_card: Vec<f64> = p.ramp.iter().map(|s| distance(*s, p.card, None)).collect();
         if from_card.windows(2).any(|w| w[1] >= w[0]) {
@@ -256,11 +274,22 @@ fn role_failures(p: &Palette) -> Vec<String> {
                 "{theme}: each ramp step stands nearer the card than the one before: {from_card:.1?}"
             ));
         }
+        // As drawn: a ranked chart's bars take the primary fill over the card.
+        for (k, w) in p.ramp.windows(2).enumerate() {
+            let r = contrast(drawn(w[0], p.card), drawn(w[1], p.card));
+            if r < 1.1 {
+                out.push(format!(
+                    "{theme}: ramp steps {} and {} drawn at the primary fill are {r:.3}:1 apart",
+                    k + 1,
+                    k + 2
+                ));
+            }
+        }
         for (k, s) in p.ramp.iter().enumerate() {
-            let r = contrast(*s, p.card);
+            let r = contrast(drawn(*s, p.card), p.card);
             if r < 3.0 {
                 out.push(format!(
-                    "{theme}: ramp step {} is {r:.2}:1 on the card",
+                    "{theme}: ramp step {} drawn at the primary fill is {r:.2}:1 on the card",
                     k + 1
                 ));
             }
@@ -317,7 +346,25 @@ fn adr257_a_faint_sibling_a_tinted_grey_or_a_ramp_that_turns_back_fails() {
     assert!(
         failures
             .iter()
-            .any(|f| f.contains("ramp step 6 is") && f.ends_with(":1 on the card")),
+            .any(|f| f.contains("ramp step 6 drawn") && f.ends_with(":1 on the card")),
+        "{failures:?}"
+    );
+    // Two steps a reader cannot tell apart once drawn, and a step off the
+    // accent's hue.
+    let mut close = e.tokens().themes.default_palette().clone();
+    close.ramp[2] = close.ramp[1];
+    let failures = role_failures(&close);
+    assert!(
+        failures.iter().any(|f| f.contains("ramp steps 2 and 3")),
+        "{failures:?}"
+    );
+    let mut off = e.tokens().themes.default_palette().clone();
+    off.ramp[1] = off.categorical[4];
+    let failures = role_failures(&off);
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.contains("ramp step 2 is") && f.contains("degrees of hue")),
         "{failures:?}"
     );
 }
