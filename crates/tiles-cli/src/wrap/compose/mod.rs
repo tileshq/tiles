@@ -716,6 +716,12 @@ pub fn run(
             .chain(window.due())
             .chain(screen.pipe.router.due())
             .chain(next_look)
+            .chain(
+                hover
+                    .as_ref()
+                    .and_then(crate::hover::Hover::buttons_due)
+                    .map(|end| started.elapsed() + end.saturating_duration_since(Instant::now())),
+            )
             .min()
             .map(|d| d.saturating_sub(started.elapsed()));
         let event = match wake.into_iter().chain(left).chain(cut).min() {
@@ -1002,6 +1008,7 @@ pub fn run(
             }
             hover.told(told);
             hover.heard(&screen.pipe);
+            hover.tick(&mut screen.pipe, Instant::now());
             if let Some(file) = &mut trace {
                 for line in hover.take_trace() {
                     let _ = writeln!(file, "{:9.1} {line}", now.as_secs_f64() * 1000.0);
