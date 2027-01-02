@@ -10,7 +10,7 @@ use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, overlaps, series_col
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Linear, log_domain, nice, points};
-use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
+use crate::scene::{Anchor, Emphasis, Finish, Grow, Item, Part, Shape};
 
 /// Space between a line's end and its name.
 const END_LABEL_GAP: f32 = 5.0;
@@ -241,18 +241,15 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 base,
             };
             c.items.push(
-                Item::new(
-                    Part::Mark,
-                    shape,
-                    e,
-                    col.with_opacity(c.t.marks.area_opacity),
-                )
-                .highlighted(series_hl[si])
-                .lifted(lift)
-                .grow(Grow::Wipe),
+                Item::new(Part::Mark, shape, e, col)
+                    .highlighted(series_hl[si])
+                    .finish(c.soft(e))
+                    .lifted(lift)
+                    .grow(Grow::Wipe),
             );
         }
-        // The approved area has no edge stroke; the labelled variant keeps one.
+        // The approved area's edge is its soft fill's firm cap, not a stroked
+        // line (ADR-256); the labelled variant keeps its stroked line too.
         if pts.len() > 1 && (!area || labelled) {
             // A lone line sits a touch under full strength, as the prototype's does.
             let alpha = if scol.is_some() {
@@ -261,8 +258,10 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 c.t.marks.line_opacity
             };
             let shape = Shape::Line { points: pts, width };
+            let glow = !area && spotlight && series_hl[si] && e != Emphasis::Bad;
             let mut item = Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
                 .highlighted(series_hl[si])
+                .finish(if glow { Finish::Glow } else { Finish::Solid })
                 .lifted(lift)
                 .grow(Grow::Wipe);
             // The line draws its series: its first row, without hover text,

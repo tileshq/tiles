@@ -484,8 +484,26 @@ pub(crate) fn parts(settled: &Rgba) -> Result<Parts, String> {
             p[3] > 0 && (0..3).map(|i| (c[i] - card[i]).abs()).sum::<f64>() > 24.0
         })
     };
+    // A bar's cap: the few rows over its fill in one opaque colour of their
+    // own, at most 8 (2 CSS px at up to 4 pixels a CSS px; ADR-256), part of
+    // the bar, not its value. Only the bar's middle half is read, since the
+    // rounded corners blend the cap's ends into the card.
+    let capped = |x0: u32, x1: u32, fill_top: u32| {
+        let (m0, m1) = (x0 + (x1 - x0) / 4, x1 - (x1 - x0) / 4);
+        let mut top = fill_top;
+        while top > 0 && fill_top - top < 8 {
+            let here = settled.pixel(m0, top - 1);
+            let one = here[3] == 255 && (m0..=m1).all(|x| settled.pixel(x, top - 1) == here);
+            if !one || (0..3).all(|i| (f64::from(here[i]) - card[i]).abs() < 0.5) {
+                break;
+            }
+            top -= 1;
+        }
+        top
+    };
     let (mut marks, mut values) = (Vec::new(), Vec::new());
     for &(colour, x0, x1, top, base) in &bars {
+        let top = capped(x0, x1, top);
         let mut y = top;
         while y > 0 && !inked(x0, x1, y - 1) {
             y -= 1;

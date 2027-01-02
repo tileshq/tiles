@@ -7,7 +7,7 @@ use super::{Cells, Ctx, MIDDLE, PAD, Swatch, Under, f, series_colors};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice, tick_step, ticks};
-use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Finish, Grow, Item, Part, PathOp, Shape};
 use crate::text::Style;
 use tiles_intent::{Tone, Unit};
 
@@ -303,7 +303,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // The values are placed clear of the line as the call drew it: a focus
     // that names the line, or takes the accent off it, draws it firm or thin
     // and moves no value (ADR-078).
-    let room_width = if c.intent.fields.get("line").is_some_and(|l| c.leads(l)) {
+    let call_names_line = c.intent.fields.get("line").is_some_and(|l| c.leads(l));
+    let room_width = if call_names_line {
         c.t.marks.line_width_named
     } else {
         c.t.marks.line_width
@@ -625,14 +626,18 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         }
     };
 
-    let (plot_x, col_rects, pts, path, has_left_axis, col_values) =
-        if let Some(placed) = wide_fits(&vec![full_nf; n]).ok().or_else(wide_compact) {
-            (wide_x, wide_rects, wide_pts, wide_path, false, placed)
+    let (plot_x, col_rects, pts, path, has_left_axis, col_values) = if !call_names_line
+        && let Some(placed) = wide_fits(&vec![full_nf; n]).ok().or_else(wide_compact)
+    {
+        (wide_x, wide_rects, wide_pts, wide_path, false, placed)
+    } else {
+        let narrow_x = layout_x(c.left + PAD + axis_w, true);
+        let (narrow_rects, narrow_pts, narrow_path) = build_geometry(&narrow_x);
+        let placed = if call_names_line {
+            Vec::new()
         } else {
-            let narrow_x = layout_x(c.left + PAD + axis_w, true);
-            let (narrow_rects, narrow_pts, narrow_path) = build_geometry(&narrow_x);
             let left_clear = narrow_x.axis_start - c.t.marks.label_padding + LINE_LABEL_GAP;
-            let placed = place_column_values(
+            place_column_values(
                 c,
                 &narrow_rects,
                 &narrow_pts,
@@ -644,16 +649,17 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 narrow_x.tick_x,
                 MAX_COL_LIFT_LINES * vs.size,
                 room_width,
-            );
-            (
-                narrow_x,
-                narrow_rects,
-                narrow_pts,
-                narrow_path,
-                true,
-                placed,
             )
         };
+        (
+            narrow_x,
+            narrow_rects,
+            narrow_pts,
+            narrow_path,
+            true,
+            placed,
+        )
+    };
 
     let band = plot_x.band;
     let axis_start = plot_x.axis_start;
@@ -729,6 +735,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             Item::new(Part::Mark, shape, e, col)
                 .datum(rows[0], tip)
                 .highlighted(hl)
+                .finish(c.bar_finish(e, hl || !line_named))
                 .grow(Grow::FromY(zero)),
         );
     }
@@ -814,6 +821,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         };
         let mut item = Item::new(Part::Mark, shape, le, lcol)
             .highlighted(line_named)
+            .finish(if line_named && le != Emphasis::Bad {
+                Finish::Glow
+            } else {
+                Finish::Solid
+            })
             .grow(Grow::Wipe);
         item.datum = line
             .iter()
@@ -939,6 +951,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // Right-hand axis: the line's ticks on the shared gridlines, in the line's
     // colour, or in muted text where that colour stands under the 4.5:1 text
     // floor on the card.
+    let right_from = c.items.len();
     for v in &scales.rticks {
         c.text(
             Part::AxisLabel,
@@ -950,6 +963,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             line_text,
         );
     }
+    let rise = scales
+        .rticks
+        .first()
+        .and_then(|v| {
+            let item = c.items.get(right_from)?;
+            Some(scales.ly.map(*v) - c.text_box(item)?.top)
+        })
+        .unwrap_or(0.0);
 
     // A value under a negative column keeps clear of the category labels below
     // the plot.
@@ -964,7 +985,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let highest = c.items[plot_from..]
         .iter()
         .map(|i| c.text_box(i).unwrap_or_else(|| i.bounds()).top)
-        .fold(bars_top, f32::min);
+        // A scale whose top carries no tick keeps the room a tick label there
+        // would take, so a shortened plot gives no more than it was asked
+        // (ADR-204).
+        .fold(bars_top - rise, f32::min);
     let lift = (highest - top).floor().max(0.0);
     for item in &mut c.items[plot_from..] {
         item.shift(0.0, -lift);

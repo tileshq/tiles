@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use tiles_engine::color::Rgba;
 use tiles_engine::forms::RoleKind;
 use tiles_engine::hit::{hit_at, hit_map};
-use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
+use tiles_engine::scene::{Anchor, Corners, Emphasis, Finish, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Align, Engine, Moment, Options, RenderError, Scene, Theme};
 
@@ -105,6 +105,24 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
                 .any(|c| opaque(c) == opaque(y.color)),
             "{theme}: {y:?} takes its role's colour"
         );
+        // A context mark takes its role's fill in each theme, a primary bar
+        // keeps the one primary fill, a glow stays a glow, and a full mark
+        // stays full (ADR-256, Intensity = Role).
+        let primary = e.tokens().marks.primary_fill_opacity;
+        let fill = |role: Emphasis| {
+            let default = e.tokens().marks.fill_opacity;
+            match role {
+                Emphasis::Series(i) => palette.fill_opacity(i, default),
+                Emphasis::Accent => palette.fill_opacity(0, default),
+                _ => default,
+            }
+        };
+        let finish = match x.finish {
+            Finish::Soft(f) if (f - primary).abs() < 1e-6 => Finish::Soft(primary),
+            Finish::Soft(_) => Finish::Soft(fill(y.emphasis)),
+            other => other,
+        };
+        assert_eq!(y.finish, finish, "{theme}: {y:?} keeps its finish");
     }
 }
 
@@ -734,11 +752,14 @@ fn m4_lines_are_firm_with_points_and_areas_are_light_from_zero() {
         .marks()
         .find(|m| matches!(m.shape, Shape::Area { .. }))
         .expect("M4: an area");
-    assert!(marks.area_opacity < 0.5, "M4: areas are light");
+    // An area is its ink at the soft fill, under a firm edge (ADR-256).
+    let Finish::Soft(fill) = area.finish else {
+        panic!("M4: an area is soft: {:?}", area.finish)
+    };
+    assert!(fill < 0.5, "M4: areas are light");
     assert_eq!(
-        f32::from(area.color.a),
-        (marks.area_opacity * 255.0).round(),
-        "M4: area at the tokens' opacity"
+        area.color.a, 255,
+        "M4: the area keeps its full ink for its edge"
     );
     let zero = texts(&s, Part::AxisLabel).iter().any(|t| t == "0");
     assert!(zero, "M4: the area's axis starts at zero");
@@ -1819,7 +1840,6 @@ fn every_pane_tooltip_stays_inside_the_card_border() {
             "bar-line at 288",
             "bar-line at 296",
             "bar-line at 312",
-            "bar-line at 408",
             "flow at 288",
             "flow at 296",
             "flow at 472",
@@ -5653,18 +5673,16 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
                 "ADR-240 {theme}: every column keeps its series colour: {m:?}"
             );
         }
+        // The line carries the claim, so no column writes a value: June's
+        // no more than the rest (ADR-256).
         let column_values: Vec<&Item> = s
             .part(Part::Value)
             .filter(|v| v.text().is_some_and(|t| !t.ends_with('%')))
             .collect();
-        assert!(!column_values.is_empty(), "{theme}: column values drawn");
-        for v in &column_values {
-            assert_eq!(
-                (v.color, v.highlighted),
-                (column_values[0].color, false),
-                "K4 {theme}: June's column values muted like the rest: {v:?}"
-            );
-        }
+        assert!(
+            column_values.is_empty(),
+            "ADR-256 {theme}: no column value beside the named line: {column_values:?}"
+        );
     }
 }
 
@@ -16890,11 +16908,21 @@ fn m22_two_column_values_side_by_side_never_read_as_one_number() {
     );
 }
 
+/// The combo fixture under a title that names neither its line nor any
+/// column series: where the line carries the claim its columns write no
+/// value (ADR-256, `tests/fills.rs`), so ADR-159's floors for column values
+/// are held on the combo whose line nothing names.
+fn combo_by_its_columns() -> serde_json::Value {
+    let mut combo = fixture("bar-line-combo");
+    combo["title"] = "Monthly totals for 2026".into();
+    combo
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // Checks 896 px and 960 px layout invariants on the combo fixture.
 fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     let e = engine();
-    let combo = fixture("bar-line-combo");
+    let combo = combo_by_its_columns();
     let rates: Vec<f64> = combo["data"]["rows"]
         .as_array()
         .unwrap()
@@ -17010,7 +17038,7 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     }
 }
 
-/// The combo fixture's first `months` months as a card `width` px wide: its
+/// The combo whose line nothing names, its first `months` months as a card `width` px wide: its
 /// column values in month order, line values, left-axis ticks and month
 /// labels, after checking the line reads from its right-hand axis.
 fn combo_on_a_terminal(
@@ -17018,7 +17046,7 @@ fn combo_on_a_terminal(
     months: usize,
     width: f32,
 ) -> (Vec<String>, Vec<String>, usize, Vec<String>) {
-    let mut combo = fixture("bar-line-combo");
+    let mut combo = combo_by_its_columns();
     let rows = combo["data"]["rows"].as_array().unwrap()[..months].to_vec();
     let rates: Vec<f64> = rows
         .iter()
